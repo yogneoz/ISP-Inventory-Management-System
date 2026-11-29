@@ -226,6 +226,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     )),
     screenRoute('approvals', (
         <ApprovalWorkflowCenter
+          sseRefreshKey={registerRefresh.assetReviewQueue}
           currentUser={currentUser}
           dateMode={dateMode}
           onProcessApproval={handleProcessApprovalRequest}

@@ -33,6 +33,7 @@ import {
   ASSET_LIFECYCLE_MARK_APPLIED_SQL,
   ASSET_LIFECYCLE_MARK_REJECTED_SQL,
   ASSET_LIFECYCLE_QUEUE_COUNT_SQL,
+  ASSET_LIFECYCLE_QUEUE_COUNTS_SQL,
   ASSET_LIFECYCLE_QUEUE_SQL,
   ASSET_LIFECYCLE_RECORD_ERROR_SQL,
   ASSET_SERIAL_ADVISORY_LOCK_SQL,
@@ -386,6 +387,7 @@ async function applyReturnToStock(client: any, event: any): Promise<void> {
 export async function applyAssetLifecycleEvent(input: {
   eventId: string;
   actor: string;
+  canReviewLifecycle: boolean;
   canApproveCapitalization: boolean;
   note?: string | null;
 }): Promise<{ event: any; alreadyApplied: boolean }> {
@@ -401,6 +403,14 @@ export async function applyAssetLifecycleEvent(input: {
         throw new ApiError(
           403,
           'Capitalisation approvals need the finance grant; a store approver cannot post to the ledger.'
+        );
+      }
+      // The mirror gate: widening the route to either grant means a finance-only
+      // caller could otherwise reach this switch and move a unit.
+      if (event.review_kind !== 'CAPITALIZATION' && !input.canReviewLifecycle) {
+        throw new ApiError(
+          403,
+          'Custody events need the store review grant; a finance-only approver cannot move a unit.'
         );
       }
 
@@ -458,6 +468,8 @@ export async function rejectAssetLifecycleEvent(input: {
   eventId: string;
   actor: string;
   reason: string;
+  canReviewLifecycle: boolean;
+  canApproveCapitalization: boolean;
 }): Promise<any> {
   const reason = String(input.reason || '').trim();
   if (reason.length < 5) {
@@ -469,6 +481,20 @@ export async function rejectAssetLifecycleEvent(input: {
     if (event.status === 'REJECTED') return event;
     if (event.status !== 'PENDING_REVIEW') {
       throw new ApiError(409, `This event is ${event.status}; it cannot be rejected.`);
+    }
+    // Rejecting is a decision too: an assets-review-only approver must not be
+    // able to discard a capitalisation request they cannot apply.
+    if (event.review_kind === 'CAPITALIZATION' && !input.canApproveCapitalization) {
+      throw new ApiError(
+        403,
+        'Capitalisation approvals need the finance grant; a store approver cannot reject one.'
+      );
+    }
+    if (event.review_kind !== 'CAPITALIZATION' && !input.canReviewLifecycle) {
+      throw new ApiError(
+        403,
+        'Custody events need the store review grant; a finance-only approver cannot reject one.'
+      );
     }
     const rejected = (
       await client.query(ASSET_LIFECYCLE_MARK_REJECTED_SQL, [
@@ -484,25 +510,64 @@ export async function rejectAssetLifecycleEvent(input: {
 export async function listAssetLifecycleQueue(input: {
   status?: string | null;
   reviewKind?: string | null;
+  eventType?: string | null;
+  search?: string | null;
   branches: string[] | null;
+  /** The review kinds this caller may action; the SQL filters on it. */
+  allowedKinds: string[];
   page?: number;
   pageSize?: number;
-}): Promise<{ rows: any[]; total: number; page: number; pageSize: number }> {
+}): Promise<{
+  rows: any[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: { lifecycle: number; capitalization: number; total: number };
+}> {
   const page = Math.max(1, Math.trunc(Number(input.page) || 1));
   const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(input.pageSize) || 25)));
   const status = input.status ? String(input.status).toUpperCase() : null;
   const reviewKind = input.reviewKind ? String(input.reviewKind).toUpperCase() : null;
-  const [rows, count] = await Promise.all([
+  const eventType = input.eventType ? String(input.eventType).toUpperCase() : null;
+  const search = input.search ? String(input.search).trim() : null;
+  // Never an empty array here: `= ANY('{}')` already matches nothing, but the
+  // sentinel keeps the intent obvious and survives a caller passing [].
+  const allowedKinds = input.allowedKinds.length > 0 ? input.allowedKinds : ['__none__'];
+  const [rows, count, counts] = await Promise.all([
     pgPool.query(ASSET_LIFECYCLE_QUEUE_SQL, [
       status,
       reviewKind,
       input.branches,
+      allowedKinds,
+      eventType,
+      search,
       pageSize,
       (page - 1) * pageSize,
     ]),
-    pgPool.query(ASSET_LIFECYCLE_QUEUE_COUNT_SQL, [status, reviewKind, input.branches]),
+    pgPool.query(ASSET_LIFECYCLE_QUEUE_COUNT_SQL, [
+      status,
+      reviewKind,
+      input.branches,
+      allowedKinds,
+      eventType,
+      search,
+    ]),
+    // The badge: pending, branch-scoped, allowed-kind only — never the list's
+    // current status/kind/search filters.
+    pgPool.query(ASSET_LIFECYCLE_QUEUE_COUNTS_SQL, [input.branches, allowedKinds]),
   ]);
-  return { rows: rows.rows, total: Number(count.rows[0]?.total || 0), page, pageSize };
+  const badge = counts.rows[0] || {};
+  return {
+    rows: rows.rows,
+    total: Number(count.rows[0]?.total || 0),
+    page,
+    pageSize,
+    counts: {
+      lifecycle: Number(badge.lifecycle || 0),
+      capitalization: Number(badge.capitalization || 0),
+      total: Number(badge.total || 0),
+    },
+  };
 }
 
 export async function getAssetLifecycleEvent(id: string): Promise<any | null> {

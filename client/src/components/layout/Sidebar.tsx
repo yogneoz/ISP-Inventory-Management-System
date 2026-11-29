@@ -488,7 +488,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const canViewFinanceDashboard = isOperationAllowed('fin-statements', currentUser?.role);
   const canApproveWorkflow =
     isOperationAllowed('workflow-approval', currentUser?.role) ||
-    isOperationAllowed('workflow-approval-cancel', currentUser?.role);
+    isOperationAllowed('workflow-approval-cancel', currentUser?.role) ||
+    // The same page carries the Asset Lifecycle Review view, so an asset-only
+    // approver must be able to open it.
+    isOperationAllowed('assets-review', currentUser?.role) ||
+    isOperationAllowed('assets-capitalize-approve', currentUser?.role);
   const canViewCompanyOverview =
     isOperationAllowed('prod-view', currentUser?.role) ||
     isOperationAllowed('stock-valuation', currentUser?.role) ||

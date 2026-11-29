@@ -95,6 +95,7 @@ export function useSyncStream(options: SyncStreamOptions): {
     shipments: 0,
     customerDevices: 0,
     fixedAssets: 0,
+    assetReviewQueue: 0,
     transactionLog: 0,
   });
 

@@ -36,7 +36,7 @@ import { DOMAIN_BY_MODULE, resolveDomain } from '../server/src/syncDomains';
 import { DOCS_FILES, checkScreenClaims } from '../scripts/docsTestCounts';
 
 // The complete register vocabulary kept in App.tsx's registerRefresh state.
-const REGISTER_KEYS = ['serialLog', 'purchaseOrders', 'purchaseInvoices', 'consumableRegister', 'returnsRegister', 'salesInvoices', 'shipments', 'customerDevices', 'fixedAssets', 'transactionLog'];
+const REGISTER_KEYS = ['serialLog', 'purchaseOrders', 'purchaseInvoices', 'consumableRegister', 'returnsRegister', 'salesInvoices', 'shipments', 'customerDevices', 'fixedAssets', 'assetReviewQueue', 'transactionLog'];
 
 // Server domains whose mutations never touch any of the paged
 // registers: they refresh bootstrap slices only. Kept in sync by the
@@ -192,7 +192,7 @@ describe('SSE domain → register refresh mapping', () => {
     // movement-ledger rows, so they also bump the transactionLog read.
     // ASSET-1: the asset registers page their own reads now, so asset events
     // (and the recalculation job that rewrites depreciation) bump fixedAssets.
-    assert.deepEqual(DOMAIN_REGISTER_KEYS.ASSETS, ['serialLog', 'customerDevices', 'fixedAssets', 'transactionLog']);
+    assert.deepEqual(DOMAIN_REGISTER_KEYS.ASSETS, ['serialLog', 'customerDevices', 'fixedAssets', 'assetReviewQueue', 'transactionLog']);
     // Recalculation rewrites ledger before/after balances, so the three
     // self-fetching movement screens must re-read; it also rewrites fixed-asset
     // depreciation, so those registers re-read too.
@@ -274,27 +274,27 @@ describe('SSE domain → register refresh mapping', () => {
 describe('bumpAllRegisterRefresh (manual full refresh)', () => {
   test('increments all ten register counters', () => {
     assert.deepEqual(
-      bumpAllRegisterRefresh({ serialLog: 0, purchaseOrders: 0, purchaseInvoices: 0, consumableRegister: 0, returnsRegister: 0, salesInvoices: 0, shipments: 0, customerDevices: 0, fixedAssets: 0, transactionLog: 0 }),
-      { serialLog: 1, purchaseOrders: 1, purchaseInvoices: 1, consumableRegister: 1, returnsRegister: 1, salesInvoices: 1, shipments: 1, customerDevices: 1, fixedAssets: 1, transactionLog: 1 }
+      bumpAllRegisterRefresh({ serialLog: 0, purchaseOrders: 0, purchaseInvoices: 0, consumableRegister: 0, returnsRegister: 0, salesInvoices: 0, shipments: 0, customerDevices: 0, fixedAssets: 0, assetReviewQueue: 0, transactionLog: 0 }),
+      { serialLog: 1, purchaseOrders: 1, purchaseInvoices: 1, consumableRegister: 1, returnsRegister: 1, salesInvoices: 1, shipments: 1, customerDevices: 1, fixedAssets: 1, assetReviewQueue: 1, transactionLog: 1 }
     );
   });
 
   test('increments from any counter values', () => {
     assert.deepEqual(
-      bumpAllRegisterRefresh({ serialLog: 7, purchaseOrders: 3, purchaseInvoices: 11, consumableRegister: 42, returnsRegister: 5, salesInvoices: 9, shipments: 2, customerDevices: 42, fixedAssets: 6, transactionLog: 4 }),
-      { serialLog: 8, purchaseOrders: 4, purchaseInvoices: 12, consumableRegister: 43, returnsRegister: 6, salesInvoices: 10, shipments: 3, customerDevices: 43, fixedAssets: 7, transactionLog: 5 }
+      bumpAllRegisterRefresh({ serialLog: 7, purchaseOrders: 3, purchaseInvoices: 11, consumableRegister: 42, returnsRegister: 5, salesInvoices: 9, shipments: 2, customerDevices: 42, fixedAssets: 6, assetReviewQueue: 6, transactionLog: 4 }),
+      { serialLog: 8, purchaseOrders: 4, purchaseInvoices: 12, consumableRegister: 43, returnsRegister: 6, salesInvoices: 10, shipments: 3, customerDevices: 43, fixedAssets: 7, assetReviewQueue: 7, transactionLog: 5 }
     );
   });
 
   test('is pure: returns a new record and never mutates its input', () => {
-    const prev = { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, transactionLog: 0 };
+    const prev = { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, assetReviewQueue: 2, transactionLog: 0 };
     const next = bumpAllRegisterRefresh(prev);
     assert.notEqual(next, prev);
-    assert.deepEqual(prev, { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, transactionLog: 0 });
+    assert.deepEqual(prev, { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, assetReviewQueue: 2, transactionLog: 0 });
   });
 
   test('covers exactly the register keys', () => {
-    const next = bumpAllRegisterRefresh({ serialLog: 0, purchaseOrders: 0, purchaseInvoices: 0, consumableRegister: 0, returnsRegister: 0, salesInvoices: 0, shipments: 0, customerDevices: 0, fixedAssets: 0, transactionLog: 0 });
+    const next = bumpAllRegisterRefresh({ serialLog: 0, purchaseOrders: 0, purchaseInvoices: 0, consumableRegister: 0, returnsRegister: 0, salesInvoices: 0, shipments: 0, customerDevices: 0, fixedAssets: 0, assetReviewQueue: 0, transactionLog: 0 });
     assert.deepEqual(Object.keys(next).sort(), [...REGISTER_KEYS].sort());
   });
 });
@@ -331,8 +331,8 @@ describe('SSE burst → full-bootstrap fallback (App.tsx SSE handler path)', () 
     // The fallback runs refreshAllData(), whose first line bumps
     // every paged-register counter — from any starting values.
     assert.deepEqual(
-      runFullRefresh({ serialLog: 2, purchaseOrders: 5, purchaseInvoices: 1, consumableRegister: 0, returnsRegister: 7, salesInvoices: 4, shipments: 3, customerDevices: 9, fixedAssets: 3, transactionLog: 3 }),
-      { serialLog: 3, purchaseOrders: 6, purchaseInvoices: 2, consumableRegister: 1, returnsRegister: 8, salesInvoices: 5, shipments: 4, customerDevices: 10, fixedAssets: 4, transactionLog: 4 }
+      runFullRefresh({ serialLog: 2, purchaseOrders: 5, purchaseInvoices: 1, consumableRegister: 0, returnsRegister: 7, salesInvoices: 4, shipments: 3, customerDevices: 9, fixedAssets: 3, assetReviewQueue: 3, transactionLog: 3 }),
+      { serialLog: 3, purchaseOrders: 6, purchaseInvoices: 2, consumableRegister: 1, returnsRegister: 8, salesInvoices: 5, shipments: 4, customerDevices: 10, fixedAssets: 4, assetReviewQueue: 4, transactionLog: 4 }
     );
   });
 
@@ -373,7 +373,7 @@ describe('SSE burst → full-bootstrap fallback (App.tsx SSE handler path)', () 
     assert.deepEqual(plan, { mode: 'targeted', domains: ['SALES', 'SHIPMENTS'] });
     // The targeted branch bumps DOMAIN_REGISTER_KEYS[domain] only —
     // the bump-everything increment is exclusive to the fallback path.
-    const prev = { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, transactionLog: 0 };
+    const prev = { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, assetReviewQueue: 2, transactionLog: 0 };
     const next = { ...prev };
     for (const d of plan.mode === 'targeted' ? plan.domains : []) {
       for (const reg of DOMAIN_REGISTER_KEYS[d]) next[reg] = prev[reg] + 1;
@@ -381,7 +381,7 @@ describe('SSE burst → full-bootstrap fallback (App.tsx SSE handler path)', () 
     // SALES and SHIPMENTS both write serial_log and transaction_log rows. The
     // counter is a refresh trigger, not a tally: a register mapped by two
     // domains in one burst is bumped once, which is enough to re-run its fetch.
-    assert.deepEqual(next, { serialLog: 2, purchaseOrders: 3, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 6, salesInvoices: 7, shipments: 1, customerDevices: 6, fixedAssets: 2, transactionLog: 1 });
+    assert.deepEqual(next, { serialLog: 2, purchaseOrders: 3, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 6, salesInvoices: 7, shipments: 1, customerDevices: 6, fixedAssets: 2, assetReviewQueue: 2, transactionLog: 1 });
   });
 
   test('a repeated same-domain burst coalesces to a targeted plan', () => {
@@ -410,10 +410,10 @@ describe('SSE burst → full-bootstrap fallback (App.tsx SSE handler path)', () 
     assert.deepEqual(plan, { mode: 'targeted', domains: ['SALES'] });
     // The targeted branch bumps DOMAIN_REGISTER_KEYS[domain] only —
     // the bump-everything increment is exclusive to the fallback path.
-    const prev = { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, transactionLog: 0 };
+    const prev = { serialLog: 1, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 5, salesInvoices: 6, shipments: 0, customerDevices: 6, fixedAssets: 2, assetReviewQueue: 2, transactionLog: 0 };
     const next = { ...prev };
     for (const reg of DOMAIN_REGISTER_KEYS.SALES) next[reg] = prev[reg] + 1;
-    assert.deepEqual(next, { serialLog: 2, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 6, salesInvoices: 7, shipments: 0, customerDevices: 6, fixedAssets: 2, transactionLog: 1 });
+    assert.deepEqual(next, { serialLog: 2, purchaseOrders: 2, purchaseInvoices: 3, consumableRegister: 4, returnsRegister: 6, salesInvoices: 7, shipments: 0, customerDevices: 6, fixedAssets: 2, assetReviewQueue: 2, transactionLog: 1 });
   });
 
   test('App.tsx wiring: the SSE effect uses the burst accumulator and its fallback runs refreshAllData', () => {
@@ -1514,7 +1514,21 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     'sales/SalesAgentsAreasManagement.tsx': ['createArea', 'createSalesAgent', 'deleteArea', 'deleteSalesAgent', 'getAreas', 'getSalesAgents', 'updateArea', 'updateSalesAgent'],
     'sales/ImportCustomers.tsx': [],
-    'settings/ApprovalWorkflowCenter.tsx': [],
+    // The Workflow page hosts the asset review view; the queue is server-paged
+    // and SSE-wired to the assetReviewQueue counter, and the badge is the same
+    // server-filtered count the list header uses.
+    'settings/ApprovalWorkflowCenter.tsx': ['getAssetReviewQueue'],
+    'settings/AssetLifecycleReviewPanel.tsx': [
+      'applyAssetReviewEvent',
+      'getAssetCustody',
+      'getAssetCustodyBySerial',
+      'getAssetReviewQueue',
+      'rejectAssetReviewEvent',
+      'type AssetCustody',
+      'type AssetReviewQueueCounts',
+      'type AssetReviewQueuePage',
+      'type AssetReviewQueueRow',
+    ],
     'settings/BranchesManagement.tsx': ['getCostCenters'],
     'settings/CompanySetupManagement.tsx': [],
 
@@ -1730,6 +1744,8 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
         'procurement/PurchaseOrders.tsx',
         'sales/CustomerMasterDirectory.tsx',
         'sales/SalesInvoices.tsx',
+        'settings/ApprovalWorkflowCenter.tsx',
+        'settings/AssetLifecycleReviewPanel.tsx',
       ],
       'a server-paged fetch outside the wired screens is a register missing its sseRefreshKey — wire it end to end (register key + DOMAIN_REGISTER_KEYS + App.tsx) before paging on the server'
     );

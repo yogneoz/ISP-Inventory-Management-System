@@ -31,40 +31,107 @@ export const ASSET_LIFECYCLE_BY_ID_SQL = `
          fa.tag_number AS asset_tag_number,
          fa.name AS asset_name,
          c.customer_name AS customer_display_name,
-         w.work_order_no AS work_order_no
+         w.work_order_no AS work_order_no,
+         b.name AS branch_name
     FROM asset_lifecycle_events e
     LEFT JOIN fixed_assets fa ON fa.id = e.asset_id
     LEFT JOIN customer_records c ON c.id = e.customer_id
     LEFT JOIN field_work_orders w ON w.id = e.work_order_id
+    LEFT JOIN branches b ON b.id = e.branch_id
    WHERE e.id = $1`;
 
 /** The decision row: locked so two approvers cannot apply one event twice. */
 export const ASSET_LIFECYCLE_LOCK_SQL = `
   SELECT * FROM asset_lifecycle_events WHERE id = $1 FOR UPDATE`;
 
-/** Pending queue, branch-scoped from the session. `$3` null means every branch. */
+/**
+ * The queue. Parameters, all nullable except the page window:
+ *   $1 status, $2 review kind, $3 branch scope (null = every branch),
+ *   $4 the review kinds this caller may action (never null; an empty array
+ *   matches nothing, so a caller with no grant can never leak a row),
+ *   $5 event type, $6 free-text search, $7 limit, $8 offset.
+ *
+ * `to_location_label` resolves custody the same way `v_serial_custody` does:
+ * a branch/location id reads `locations.name`, a customer reads the customer
+ * record, and an employee-held unit reads the employee name. The client never
+ * guesses a label from an id.
+ */
 export const ASSET_LIFECYCLE_QUEUE_SQL = `
   SELECT e.*,
          fa.tag_number AS asset_tag_number,
          fa.name AS asset_name,
          c.customer_name AS customer_display_name,
-         w.work_order_no AS work_order_no
+         w.work_order_no AS work_order_no,
+         b.name AS branch_name,
+         CASE
+           WHEN e.to_location_kind = 'CUSTOMER' THEN COALESCE(c.customer_name, to_loc.name)
+           WHEN e.to_location_kind = 'EMPLOYEE' THEN to_emp.name
+           ELSE to_loc.name
+         END AS to_location_label,
+         CASE
+           WHEN e.from_location_kind = 'CUSTOMER' THEN c.customer_name
+           WHEN e.from_location_kind = 'EMPLOYEE' THEN from_emp.name
+           ELSE from_loc.name
+         END AS from_location_label
     FROM asset_lifecycle_events e
     LEFT JOIN fixed_assets fa ON fa.id = e.asset_id
     LEFT JOIN customer_records c ON c.id = e.customer_id
     LEFT JOIN field_work_orders w ON w.id = e.work_order_id
+    LEFT JOIN branches b ON b.id = e.branch_id
+    LEFT JOIN locations to_loc ON to_loc.id = e.to_location_id
+    LEFT JOIN locations from_loc ON from_loc.id = e.from_location_id
+    LEFT JOIN employees to_emp ON to_emp.id = e.to_location_id
+    LEFT JOIN employees from_emp ON from_emp.id = e.from_location_id
    WHERE ($1::text IS NULL OR e.status = $1)
      AND ($2::text IS NULL OR e.review_kind = $2)
      AND ($3::text[] IS NULL OR e.branch_id = ANY($3::text[]))
+     AND e.review_kind = ANY($4::text[])
+     AND ($5::text IS NULL OR e.event_type = $5)
+     AND (
+       $6::text IS NULL
+       OR e.device_serial ILIKE '%' || $6 || '%'
+       OR fa.tag_number ILIKE '%' || $6 || '%'
+       OR fa.name ILIKE '%' || $6 || '%'
+       OR e.requested_by ILIKE '%' || $6 || '%'
+       OR c.customer_name ILIKE '%' || $6 || '%'
+     )
    ORDER BY e.occurred_on_ad DESC, e.created_at DESC
-   LIMIT $4 OFFSET $5`;
+   LIMIT $7 OFFSET $8`;
 
+/** Total for the current list filters, so pagination matches the rows. */
 export const ASSET_LIFECYCLE_QUEUE_COUNT_SQL = `
   SELECT count(*)::int AS total
     FROM asset_lifecycle_events e
+    LEFT JOIN fixed_assets fa ON fa.id = e.asset_id
+    LEFT JOIN customer_records c ON c.id = e.customer_id
    WHERE ($1::text IS NULL OR e.status = $1)
      AND ($2::text IS NULL OR e.review_kind = $2)
-     AND ($3::text[] IS NULL OR e.branch_id = ANY($3::text[]))`;
+     AND ($3::text[] IS NULL OR e.branch_id = ANY($3::text[]))
+     AND e.review_kind = ANY($4::text[])
+     AND ($5::text IS NULL OR e.event_type = $5)
+     AND (
+       $6::text IS NULL
+       OR e.device_serial ILIKE '%' || $6 || '%'
+       OR fa.tag_number ILIKE '%' || $6 || '%'
+       OR fa.name ILIKE '%' || $6 || '%'
+       OR e.requested_by ILIKE '%' || $6 || '%'
+       OR c.customer_name ILIKE '%' || $6 || '%'
+     )`;
+
+/**
+ * The tab badge. Deliberately independent of the list filters: it counts every
+ * PENDING_REVIEW row this caller can act on, in the same branch scope, so a
+ * status/kind filter can never make the badge under-report work.
+ */
+export const ASSET_LIFECYCLE_QUEUE_COUNTS_SQL = `
+  SELECT
+    count(*) FILTER (WHERE e.review_kind = 'LIFECYCLE')::int AS lifecycle,
+    count(*) FILTER (WHERE e.review_kind = 'CAPITALIZATION')::int AS capitalization,
+    count(*)::int AS total
+  FROM asset_lifecycle_events e
+  WHERE e.status = 'PENDING_REVIEW'
+    AND ($1::text[] IS NULL OR e.branch_id = ANY($1::text[]))
+    AND e.review_kind = ANY($2::text[])`;
 
 export const ASSET_LIFECYCLE_MARK_APPLIED_SQL = `
   UPDATE asset_lifecycle_events

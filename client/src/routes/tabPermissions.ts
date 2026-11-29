@@ -56,7 +56,14 @@ export const TAB_PERMISSIONS: Record<string, string | string[]> = {
   'stock-valuation': 'stock-valuation',
   'fixed-assets': 'assets-view',
   'depreciation-register': 'assets-view',
-  approvals: ['workflow-approval', 'workflow-approval-cancel'],
+  // Asset approvers reach the Workflow page too; the inner Asset Lifecycle
+  // Review view hides itself unless one of the asset grants is held.
+  approvals: [
+    'workflow-approval',
+    'workflow-approval-cancel',
+    'assets-review',
+    'assets-capitalize-approve',
+  ],
   // Read with the HR view grant; legacy payroll managers keep access.
   employees: HR_VIEW,
   // The chart reads the directory and the catalogue; no separate write grant.
@@ -84,7 +91,12 @@ export const TAB_PERMISSIONS: Record<string, string | string[]> = {
   // rechecked server-side against the manage grant.
   'hr-lifecycle': HR_VIEW,
   'hr-org-masters': ['hr-employee-manage', 'gl-payroll-manage'],
-  'workflow-approval': ['workflow-approval', 'workflow-approval-cancel'],
+  'workflow-approval': [
+    'workflow-approval',
+    'workflow-approval-cancel',
+    'assets-review',
+    'assets-capitalize-approve',
+  ],
   accounting: 'gl-view',
   'accounting-bs-summary': 'gl-view',
   'accounting-profit-loss': 'gl-view',

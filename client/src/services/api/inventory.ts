@@ -823,3 +823,206 @@ export async function cancelApprovalRequest(id: string, user?: User | null, reas
     body: JSON.stringify({ user, reason }),
   });
 }
+
+// Asset lifecycle review queue (Phase 4) — typed reads and decisions.
+//
+// The list is branch-scoped and permission-filtered server-side; the browser
+// never sends a branch it is not allowed to see, and an out-of-scope branch is
+// refused rather than silently narrowed.
+
+export type AssetReviewKind = 'LIFECYCLE' | 'CAPITALIZATION';
+export type AssetLifecycleEventType =
+  | 'CAPITALIZE'
+  | 'INSTALL'
+  | 'SWAP_OUT'
+  | 'SWAP_IN'
+  | 'RETURN'
+  | 'TRANSFER'
+  | 'WRITE_OFF'
+  | 'REINSTALL';
+
+export interface AssetReviewQueueRow {
+  id: string;
+  event_type: AssetLifecycleEventType | string;
+  review_kind: AssetReviewKind | string;
+  status: 'PENDING_REVIEW' | 'APPLIED' | 'REJECTED' | string;
+  asset_id: string | null;
+  device_serial: string | null;
+  product_id: string | null;
+  branch_id: string;
+  branch_name?: string | null;
+  work_order_id?: string | null;
+  work_order_no?: string | null;
+  customer_id?: string | null;
+  customer_display_name?: string | null;
+  technician_id?: string | null;
+  from_location_kind?: string | null;
+  from_location_id?: string | null;
+  from_location_label?: string | null;
+  to_location_kind?: string | null;
+  to_location_id?: string | null;
+  to_location_label?: string | null;
+  occurred_on_ad: string;
+  occurred_on_bs: string;
+  quantity: number;
+  unit_cost?: number | null;
+  prior_event_id?: string | null;
+  original_install_date_ad?: string | null;
+  warranty_end_date_ad?: string | null;
+  source: 'MOBILE' | 'WEB' | 'SYSTEM' | string;
+  source_ref?: string | null;
+  idempotency_key: string;
+  requested_by: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  review_note?: string | null;
+  rejection_reason?: string | null;
+  last_error?: string | null;
+  applied_at?: string | null;
+  created_at: string;
+  asset_tag_number?: string | null;
+  asset_name?: string | null;
+  alreadyApplied?: boolean;
+}
+
+export interface AssetReviewQueueCounts {
+  lifecycle: number;
+  capitalization: number;
+  total: number;
+}
+
+export interface AssetReviewQueuePage {
+  rows: AssetReviewQueueRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: AssetReviewQueueCounts;
+}
+
+export interface AssetReviewQueueParams {
+  status?: string;
+  kind?: AssetReviewKind | 'ALL';
+  eventType?: AssetLifecycleEventType | 'ALL';
+  branchId?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AssetCustodyTimelineRow {
+  id: string;
+  event_type: string;
+  review_kind: string;
+  status: string;
+  device_serial?: string | null;
+  asset_id?: string | null;
+  to_location_kind?: string | null;
+  to_location_id?: string | null;
+  customer_id?: string | null;
+  technician_id?: string | null;
+  occurred_on_ad: string;
+  occurred_on_bs?: string | null;
+  source?: string | null;
+  source_ref?: string | null;
+  requested_by?: string | null;
+  reviewed_by?: string | null;
+  review_note?: string | null;
+  rejection_reason?: string | null;
+  applied_at?: string | null;
+  created_at: string;
+}
+
+/**
+ * `v_serial_custody` joined to the asset row: the fields match the custody view
+ * plus the asset's own assignment columns. Every field is optional because the
+ * same screen also reads a serial with no asset row at all.
+ */
+export interface AssetCustody {
+  asset_id?: string | null;
+  tag_number?: string | null;
+  asset_name?: string | null;
+  asset_status?: string | null;
+  branch_id?: string | null;
+  assigned_type?: string | null;
+  assigned_customer_id?: string | null;
+  assigned_customer_name?: string | null;
+  assigned_location_id?: string | null;
+  assigned_employee_id?: string | null;
+  assignment_date_ad?: string | null;
+  device_serial?: string | null;
+  product_name?: string | null;
+  serial_status?: string | null;
+  status?: string | null;
+  location_kind?: string | null;
+  location_id?: string | null;
+  location_name?: string | null;
+  customer_id?: string | null;
+  customer_name?: string | null;
+  holder_employee_id?: string | null;
+  installed_date_ad?: string | null;
+  installed_date_bs?: string | null;
+  vendor_warranty_expiry_ad?: string | null;
+  seller_warranty_expiry_ad?: string | null;
+  timeline?: AssetCustodyTimelineRow[];
+}
+
+function assetReviewQueryString(params: AssetReviewQueueParams): string {
+  const q = new URLSearchParams();
+  if (params.status && params.status !== 'ALL') q.set('status', params.status);
+  if (params.kind && params.kind !== 'ALL') q.set('kind', params.kind);
+  if (params.eventType && params.eventType !== 'ALL') q.set('eventType', params.eventType);
+  if (params.branchId && params.branchId !== 'ALL') q.set('branchId', params.branchId);
+  if (params.search && params.search.trim()) q.set('search', params.search.trim());
+  if (params.page) q.set('page', String(params.page));
+  if (params.pageSize) q.set('pageSize', String(params.pageSize));
+  const qs = q.toString();
+  return qs ? `?${qs}` : '';
+}
+
+/** One server-paged slice of the review queue, with the actionable counts. */
+export async function getAssetReviewQueue(
+  params: AssetReviewQueueParams = {}
+): Promise<AssetReviewQueuePage> {
+  return fetchJson(`/api/assets/review-queue${assetReviewQueryString(params)}`);
+}
+
+export async function getAssetReviewEvent(id: string): Promise<AssetReviewQueueRow> {
+  return fetchJson(`/api/assets/review-queue/${encodeURIComponent(id)}`);
+}
+
+/**
+ * The decision is silent at the transport boundary: a refusal (including the
+ * expected CAPITALIZATION 409) is shown inline by the panel, not as a generic
+ * toast over a dialog.
+ */
+export async function applyAssetReviewEvent(
+  id: string,
+  note?: string
+): Promise<AssetReviewQueueRow> {
+  return fetchJson(
+    `/api/assets/review-queue/${encodeURIComponent(id)}/apply`,
+    { method: 'POST', body: JSON.stringify({ note: note || null }) },
+    { silent: true }
+  );
+}
+
+export async function rejectAssetReviewEvent(
+  id: string,
+  reason: string
+): Promise<AssetReviewQueueRow> {
+  return fetchJson(
+    `/api/assets/review-queue/${encodeURIComponent(id)}/reject`,
+    { method: 'POST', body: JSON.stringify({ reason }) },
+    { silent: true }
+  );
+}
+
+/** Current custody for one asset, including its recent lifecycle timeline. */
+export async function getAssetCustody(assetId: string): Promise<AssetCustody> {
+  return fetchJson(`/api/assets/custody/${encodeURIComponent(assetId)}`);
+}
+
+/** Current custody resolved from the serial register (a unit may have no asset). */
+export async function getAssetCustodyBySerial(serial: string): Promise<AssetCustody> {
+  return fetchJson(`/api/assets/custody-by-serial/${encodeURIComponent(serial)}`);
+}

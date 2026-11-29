@@ -62,13 +62,13 @@ app.patch('/api/assets/:id/status', requirePermission('assets-manage'), async (r
 
 // Phase 4 — custody register and the Pending Capitalization / Asset Review
 // Queue. A mobile action stages here; only an approver's apply moves a unit.
-app.get('/api/assets/review-queue', requirePermission('assets-review'), async (req, res, next) => { get_assetReviewQueue(req as any, res as any).catch(next); });
+app.get('/api/assets/review-queue', requirePermissionAny('assets-review', 'assets-capitalize-approve'), async (req, res, next) => { get_assetReviewQueue(req as any, res as any).catch(next); });
 
-app.get('/api/assets/review-queue/:id', requirePermission('assets-review'), async (req, res, next) => { get_assetReviewEvent(req as any, res as any).catch(next); });
+app.get('/api/assets/review-queue/:id', requirePermissionAny('assets-review', 'assets-capitalize-approve'), async (req, res, next) => { get_assetReviewEvent(req as any, res as any).catch(next); });
 
-app.post('/api/assets/review-queue/:id/apply', requirePermission('assets-review'), async (req, res, next) => { post_assetReviewApply(req as any, res as any).catch(next); });
+app.post('/api/assets/review-queue/:id/apply', requirePermissionAny('assets-review', 'assets-capitalize-approve'), async (req, res, next) => { post_assetReviewApply(req as any, res as any).catch(next); });
 
-app.post('/api/assets/review-queue/:id/reject', requirePermission('assets-review'), async (req, res, next) => { post_assetReviewReject(req as any, res as any).catch(next); });
+app.post('/api/assets/review-queue/:id/reject', requirePermissionAny('assets-review', 'assets-capitalize-approve'), async (req, res, next) => { post_assetReviewReject(req as any, res as any).catch(next); });
 
 app.get('/api/assets/custody/:assetId', requirePermission('assets-view'), async (req, res, next) => { get_assetCustody(req as any, res as any).catch(next); });
 

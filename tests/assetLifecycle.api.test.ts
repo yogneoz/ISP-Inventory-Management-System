@@ -449,4 +449,245 @@ describe('field custody and staged asset events (real HTTP + PostgreSQL)', { ski
     const auditor = await request('GET', '/api/assets/review-queue', undefined, auditorToken);
     assert.equal(auditor.status, 403);
   });
+/**
+ * Authority matrix for the asset review queue. Uses the suite's real HTTP app
+ * and PostgreSQL, like the tests above it.
+ */
+  test('the review queue authority matrix and counts respect the caller grant', async () => {
+    const lifecycle = await withTransaction((client) =>
+      stageAssetLifecycleEvent(client, {
+        eventType: 'INSTALL',
+        branchId: BRANCH,
+        deviceSerial: 'P4-SN-FILTER',
+        occurredOnAD: TODAY,
+        source: 'WEB',
+        sourceRef: 'P4-FILTER-LIFECYCLE',
+        idempotencyKey: 'p4-filter-lifecycle',
+        requestedBy: 'p4-filter@example.com',
+      })
+    );
+    const capitalization = await withTransaction((client) =>
+      stageAssetLifecycleEvent(client, {
+        eventType: 'CAPITALIZE',
+        reviewKind: 'CAPITALIZATION',
+        branchId: BRANCH,
+        occurredOnAD: TODAY,
+        quantity: 1,
+        unitCost: 500,
+        source: 'WEB',
+        sourceRef: 'P4-FILTER-CAP',
+        idempotencyKey: 'p4-filter-cap',
+        requestedBy: 'p4-filter@example.com',
+      })
+    );
+
+    // A store approver holds assets-review only: the queue, its total and its
+    // badge must never contain a capitalisation row.
+    const store = await request('GET', '/api/assets/review-queue', undefined, storeToken);
+    assert.equal(store.status, 200, JSON.stringify(store.body));
+    assert.ok(
+      store.body.rows.some((row: any) => row.id === lifecycle.event.id),
+      'the store approver sees the lifecycle event'
+    );
+    assert.ok(
+      !store.body.rows.some((row: any) => row.id === capitalization.event.id),
+      'a capitalisation row is not listed for assets-review'
+    );
+    assert.ok(
+      store.body.rows.every((row: any) => row.review_kind === 'LIFECYCLE'),
+      'every listed row is a custody event'
+    );
+    assert.equal(store.body.counts.capitalization, 0, 'the badge never counts work it cannot action');
+    assert.ok(store.body.counts.lifecycle >= 1);
+    assert.equal(store.body.counts.total, store.body.counts.lifecycle);
+
+    // The counts ignore the list's status filter: it is pending work, always.
+    const appliedFilter = await request(
+      'GET',
+      '/api/assets/review-queue?status=APPLIED',
+      undefined,
+      storeToken
+    );
+    assert.equal(appliedFilter.status, 200, JSON.stringify(appliedFilter.body));
+    assert.deepEqual(appliedFilter.body.counts, store.body.counts, 'counts do not follow the status filter');
+
+    // Detail is gated by kind, not just by branch.
+    const storeDetail = await request(
+      'GET',
+      `/api/assets/review-queue/${capitalization.event.id}`,
+      undefined,
+      storeToken
+    );
+    assert.equal(storeDetail.status, 403, 'a store approver cannot read a capitalisation event');
+
+    // Apply and reject are both refused for the kind the caller cannot decide.
+    const storeApply = await request(
+      'POST',
+      `/api/assets/review-queue/${capitalization.event.id}/apply`,
+      {},
+      storeToken
+    );
+    assert.equal(storeApply.status, 403, JSON.stringify(storeApply.body));
+    const storeReject = await request(
+      'POST',
+      `/api/assets/review-queue/${capitalization.event.id}/reject`,
+      { reason: 'store cannot decide this' },
+      storeToken
+    );
+    assert.equal(storeReject.status, 403, 'the reject hole for capitalisation events is closed');
+
+    // Now flip the matrix so ACCOUNTANT holds the finance grant only.
+    const financeOnly = user('p4-finance-only', 'ACCOUNTANT', BRANCH);
+    const financeOnlyToken = issueAuthToken(financeOnly as any);
+    try {
+      setPermissionMatrix({
+        'assets-view': { SUPER_ADMIN: true, ACCOUNTANT: true, BRANCH_MANAGER: true, AUDITOR: true },
+        'assets-review': { SUPER_ADMIN: true, ACCOUNTANT: false, BRANCH_MANAGER: true, AUDITOR: false },
+        'assets-capitalize-approve': { SUPER_ADMIN: true, ACCOUNTANT: true, BRANCH_MANAGER: false, AUDITOR: false },
+      } as any);
+
+      const finance = await request('GET', '/api/assets/review-queue', undefined, financeOnlyToken);
+      assert.equal(finance.status, 200, JSON.stringify(finance.body));
+      assert.ok(
+        finance.body.rows.some((row: any) => row.id === capitalization.event.id),
+        'a capitalisation-only approver sees the capitalisation row'
+      );
+      assert.ok(
+        !finance.body.rows.some((row: any) => row.id === lifecycle.event.id),
+        'a capitalisation-only approver never sees a custody row'
+      );
+      assert.ok(finance.body.rows.every((row: any) => row.review_kind === 'CAPITALIZATION'));
+      assert.equal(finance.body.counts.lifecycle, 0);
+      assert.equal(finance.body.counts.total, finance.body.counts.capitalization);
+
+      const financeOnLifecycle = await request(
+        'POST',
+        `/api/assets/review-queue/${lifecycle.event.id}/apply`,
+        {},
+        financeOnlyToken
+      );
+      assert.equal(financeOnLifecycle.status, 403, 'finance-only cannot move custody');
+      const financeRejectLifecycle = await request(
+        'POST',
+        `/api/assets/review-queue/${lifecycle.event.id}/reject`,
+        { reason: 'finance cannot decide this' },
+        financeOnlyToken
+      );
+      assert.equal(financeRejectLifecycle.status, 403, 'finance-only cannot reject custody');
+
+      // The expected Phase 4 refusal: the grant passes, the ledger path is not wired.
+      const financeApply = await request(
+        'POST',
+        `/api/assets/review-queue/${capitalization.event.id}/apply`,
+        {},
+        financeOnlyToken
+      );
+      assert.notEqual(financeApply.status, 403, 'the finance grant is accepted');
+      assert.equal(financeApply.status, 409, JSON.stringify(financeApply.body));
+
+      const auditor = await request('GET', '/api/assets/review-queue', undefined, auditorToken);
+      assert.equal(auditor.status, 403, 'neither grant means no queue');
+    } finally {
+      setPermissionMatrix({
+        'assets-view': { SUPER_ADMIN: true, BRANCH_MANAGER: true, ACCOUNTANT: true, AUDITOR: true },
+        'assets-manage': { SUPER_ADMIN: true, BRANCH_MANAGER: true, ACCOUNTANT: true, AUDITOR: false },
+        'assets-review': { SUPER_ADMIN: true, BRANCH_MANAGER: true, ACCOUNTANT: true, AUDITOR: false },
+        'assets-capitalize-approve': { SUPER_ADMIN: true, BRANCH_MANAGER: false, ACCOUNTANT: true, AUDITOR: false },
+      } as any);
+    }
+  });
+
+  test('the review queue event-type, branch and search filters are honoured', async () => {
+    const install = await withTransaction((client) =>
+      stageAssetLifecycleEvent(client, {
+        eventType: 'INSTALL',
+        branchId: BRANCH,
+        deviceSerial: 'P4-SN-FILTER-2',
+        occurredOnAD: TODAY,
+        source: 'WEB',
+        sourceRef: 'P4-FILTER-INSTALL-2',
+        idempotencyKey: 'p4-filter-install-2',
+        requestedBy: 'p4-filter-search@example.com',
+      })
+    );
+    const otherBranch = await withTransaction((client) =>
+      stageAssetLifecycleEvent(client, {
+        eventType: 'RETURN',
+        branchId: BRANCH_B,
+        deviceSerial: 'P4-SN-FILTER-3',
+        occurredOnAD: TODAY,
+        source: 'WEB',
+        sourceRef: 'P4-FILTER-OTHER-BRANCH',
+        idempotencyKey: 'p4-filter-other-branch',
+        requestedBy: 'p4-filter-search@example.com',
+      })
+    );
+
+    const byEvent = await request(
+      'GET',
+      '/api/assets/review-queue?eventType=INSTALL',
+      undefined,
+      superToken
+    );
+    assert.equal(byEvent.status, 200, JSON.stringify(byEvent.body));
+    assert.ok(byEvent.body.rows.length >= 1);
+    assert.ok(byEvent.body.rows.every((row: any) => row.event_type === 'INSTALL'), 'event type filters');
+    assert.ok(byEvent.body.rows.some((row: any) => row.id === install.event.id));
+
+    const bySearch = await request(
+      'GET',
+      '/api/assets/review-queue?search=p4-filter-search',
+      undefined,
+      superToken
+    );
+    assert.equal(bySearch.status, 200, JSON.stringify(bySearch.body));
+    assert.ok(
+      bySearch.body.rows.some((row: any) => row.id === otherBranch.event.id),
+      'search matches the requester on another branch for a global account'
+    );
+
+    const ownBranch = await request(
+      'GET',
+      `/api/assets/review-queue?branchId=${BRANCH}`,
+      undefined,
+      storeToken
+    );
+    assert.equal(ownBranch.status, 200, JSON.stringify(ownBranch.body));
+    assert.ok(
+      ownBranch.body.rows.every((row: any) => row.branch_id === BRANCH),
+      'a branch filter only narrows inside the session scope'
+    );
+    assert.ok(
+      !ownBranch.body.rows.some((row: any) => row.id === otherBranch.event.id),
+      'another branch is not visible'
+    );
+
+    // A branch the caller does not hold is a refusal, not a silent narrowing.
+    const foreign = await request(
+      'GET',
+      `/api/assets/review-queue?branchId=${BRANCH_B}`,
+      undefined,
+      storeToken
+    );
+    assert.equal(foreign.status, 403, JSON.stringify(foreign.body));
+
+    // And acting on another branch's event is refused too.
+    const foreignApply = await request(
+      'POST',
+      `/api/assets/review-queue/${otherBranch.event.id}/apply`,
+      {},
+      storeToken
+    );
+    assert.equal(foreignApply.status, 403, 'a branch approver cannot act outside their branch');
+
+    // HQ may narrow to any branch.
+    const hqNarrowed = await request(
+      'GET',
+      `/api/assets/review-queue?branchId=${BRANCH_B}`,
+      undefined,
+      superToken
+    );
+    assert.equal(hqNarrowed.status, 200, JSON.stringify(hqNarrowed.body));
+    assert.ok(hqNarrowed.body.rows.every((row: any) => row.branch_id === BRANCH_B));
+  });
 });

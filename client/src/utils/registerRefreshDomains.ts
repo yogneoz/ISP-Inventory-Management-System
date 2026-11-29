@@ -24,6 +24,7 @@ export type RegisterRefreshKey =
   | 'shipments'
   | 'customerDevices'
   | 'fixedAssets'
+  | 'assetReviewQueue'
   | 'transactionLog';
 
 /**
@@ -58,6 +59,11 @@ export type RegisterRefreshKey =
  * - fixedAssets: the Fixed Asset Register, Asset Deployments, Depreciation
  *   Register and the deployment pickers read their own server-paged data.
  *   ASSETS events create/flip/deploy assets; RECALC rewrites their depreciation.
+ * - assetReviewQueue: the Asset Lifecycle Review queue on the Workflow page
+ *   pages on the server, so a staged event, an approval or a decision re-reads
+ *   it in place. It is an ASSETS-domain surface: a mobile install/swap/return
+ *   stages an event and an approval applies or rejects one, all audited under
+ *   FIXED_ASSETS.
  * - transactionLog: the three movement-ledger screens (Dashboard recent
  *   activity, Audit Trail's stock tab and the Stock Movement Ledger) now read
  *   `/api/transaction-logs` themselves instead of the bootstrap slice. Every
@@ -75,7 +81,7 @@ export const DOMAIN_REGISTER_KEYS: Record<string, RegisterRefreshKey[]> = {
   // paged transfer register re-reads when the approval queue changes.
   APPROVALS: ['shipments'],
   CUSTOMER_DEVICES: ['serialLog', 'customerDevices', 'transactionLog'],
-  ASSETS: ['serialLog', 'customerDevices', 'fixedAssets', 'transactionLog'],
+  ASSETS: ['serialLog', 'customerDevices', 'fixedAssets', 'assetReviewQueue', 'transactionLog'],
   RECALC: ['fixedAssets', 'transactionLog'],
 };
 
@@ -128,6 +134,7 @@ export function bumpAllRegisterRefresh(
     shipments: prev.shipments + 1,
     customerDevices: prev.customerDevices + 1,
     fixedAssets: prev.fixedAssets + 1,
+    assetReviewQueue: prev.assetReviewQueue + 1,
     transactionLog: prev.transactionLog + 1,
   };
 }

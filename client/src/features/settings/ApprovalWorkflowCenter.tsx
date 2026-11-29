@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ApprovalRequest, Branch, User } from '../../types';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { isOperationAllowed } from '../../utils/permissions';
@@ -19,14 +19,19 @@ import {
   RotateCcw,
   Truck,
   ClipboardCheck,
+  PackageCheck,
 } from 'lucide-react';
 import { useClientPagination, TablePagination } from '../../components/common/TablePagination';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { AssetLifecycleReviewPanel } from './AssetLifecycleReviewPanel';
+import { getAssetReviewQueue } from '../../services/api/inventory';
 
 interface ApprovalWorkflowCenterProps {
   currentUser?: User | null;
   dateMode: 'BS' | 'AD';
+  /** SSE register counter: a staged/approved event re-reads the asset queue. */
+  sseRefreshKey?: number;
   onProcessApproval: (
     id: string,
     status: 'APPROVED' | 'REJECTED',
@@ -42,6 +47,7 @@ export const ApprovalWorkflowCenter: React.FC<ApprovalWorkflowCenterProps> = ({
   onProcessApproval,
   onCancelApproval,
   onNavigateToStockAudit,
+  sseRefreshKey,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { approvalRequests, branches } = useBootstrapData();
@@ -57,6 +63,9 @@ export const ApprovalWorkflowCenter: React.FC<ApprovalWorkflowCenterProps> = ({
   const [viewingReq, setViewingReq] = useState<ApprovalRequest | null>(null);
   const [isProcessingId, setIsProcessingId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // The asset queue is a second view inside this page, never a separate tab.
+  const [activeView, setActiveView] = useState<'approvals' | 'assets'>('approvals');
+  const [assetPendingCount, setAssetPendingCount] = useState(0);
 
   const canApprove = isOperationAllowed('workflow-approval', currentUser?.role);
 
@@ -64,6 +73,28 @@ export const ApprovalWorkflowCenter: React.FC<ApprovalWorkflowCenterProps> = ({
   // (`workflow-approval-cancel`). Branch Manager and Front Desk are excluded by
   // the default matrix and can never receive this permission via the UI.
   const canCancelApprovalRequest = isOperationAllowed('workflow-approval-cancel', currentUser?.role);
+
+  // Phase 4: the storage and finance halves of the asset review queue.
+  const canReviewLifecycleAssets = isOperationAllowed('assets-review', currentUser?.role);
+  const canApproveCapitalization = isOperationAllowed('assets-capitalize-approve', currentUser?.role);
+  const canUseAssetReview = canReviewLifecycleAssets || canApproveCapitalization;
+
+  // The tab badge is server-computed (pending, branch-scoped, allowed kinds);
+  // it is fetched once so the badge is right before the view is ever opened.
+  useEffect(() => {
+    if (!canUseAssetReview) return;
+    let cancelled = false;
+    getAssetReviewQueue({ status: 'PENDING_REVIEW', pageSize: 1 })
+      .then((result) => {
+        if (!cancelled) setAssetPendingCount(result.counts?.total || 0);
+      })
+      .catch(() => {
+        // The panel renders its own load error; a badge must not blank the page.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canUseAssetReview, currentUser?.id, currentUser?.branchId, sseRefreshKey]);
 
   const pendingCount = approvalRequests.filter((r) => r.status === 'PENDING').length;
   const approvedCount = approvalRequests.filter((r) => r.status === 'APPROVED').length;
@@ -206,6 +237,59 @@ export const ApprovalWorkflowCenter: React.FC<ApprovalWorkflowCenterProps> = ({
         </div>
       )}
 
+      {/* Embedded view switcher: approval requests stay the default view. */}
+      {canUseAssetReview && (
+        <div className="flex items-center gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-2">
+          <button
+            type="button"
+            onClick={() => setActiveView('approvals')}
+            aria-pressed={activeView === 'approvals'}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeView === 'approvals'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Approval Requests</span>
+            {pendingCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white">
+                {pendingCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('assets')}
+            aria-pressed={activeView === 'assets'}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeView === 'assets'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 dark:bg-slate-800/80 dark:text-indigo-300 dark:hover:bg-slate-700'
+            }`}
+          >
+            <PackageCheck className="h-3.5 w-3.5" />
+            <span>Asset Lifecycle Review</span>
+            {assetPendingCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white">
+                {assetPendingCount}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {activeView === 'assets' && canUseAssetReview ? (
+        <AssetLifecycleReviewPanel
+          currentUser={currentUser}
+          dateMode={dateMode}
+          canReviewLifecycle={canReviewLifecycleAssets}
+          canApproveCapitalization={canApproveCapitalization}
+          sseRefreshKey={sseRefreshKey}
+          onCountsChange={(counts) => setAssetPendingCount(counts.total)}
+        />
+      ) : (
+        <>
       {/* Header & Role Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-slate-800">
         <div>
@@ -1367,6 +1451,8 @@ export const ApprovalWorkflowCenter: React.FC<ApprovalWorkflowCenterProps> = ({
             </form>
           </ModalPanel>
         </div>
+      )}
+        </>
       )}
     </div>
   );
