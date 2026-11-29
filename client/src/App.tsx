@@ -1057,7 +1057,20 @@ export default function App() {
     setCurrentUser(res.user);
     setRootUser(res.user);
     saveUserSession(res.user, res.user, res.token);
-    refreshAllData();
+    // Switch the view scope in the SAME batch as the identity, exactly as a
+    // profile switch does below. `refreshAllData` reads the previous render's
+    // scope, so refreshing here would send the LAST account's scope (or the
+    // 'ALL' default) with the new token - and bootstrap.ts sends ALL as no
+    // branchId at all, which the server refuses for a branch account. Letting
+    // the selectedBranchId effect fetch instead means the first bootstrap of
+    // the session already carries a branch this account can read.
+    const nextBranchId = resolveBranchSelection(res.user, branches, selectedBranchId);
+    if (nextBranchId !== selectedBranchId) {
+      // The selectedBranchId effect performs the refresh with the new scope.
+      setSelectedBranchId(nextBranchId);
+    } else {
+      await refreshAllData();
+    }
   };
 
   const handleLogout = () => {
