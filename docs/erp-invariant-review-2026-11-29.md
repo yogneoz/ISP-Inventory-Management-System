@@ -1,6 +1,6 @@
 # ERP invariant review — what is most at risk
 
-**Date:** 2026-11-29 · **Scope:** `docs/audit-2026-11-28.md`, `docs/accounting-module-review.md`, `docs/architecture-backlog.md` read against the actual server code. **No code changed.**
+**Date:** 2026-11-29 · **Status the same day:** R1 is implemented (commit `c74afa2`): `PERIOD_FOR_SHARE_SQL` used only by `ensureOpenPeriod`, plus `tests/periodCloseRace.concurrency.test.ts`. Deleting `FOR SHARE OF p` turns that suite red on the blocking assertion. R2–R4 are unchanged and still open. **Scope:** `docs/audit-2026-11-28.md`, `docs/accounting-module-review.md`, `docs/architecture-backlog.md` read against the actual server code. **No code changed.**
 
 ## Method and limits
 
@@ -16,7 +16,7 @@ The 2026-11-28 audit is a strong document and it closed three real criticals. Th
 
 | # | Invariant | State today | Why it ranks here |
 |---|---|---|---|
-| **R1** | A posting never lands inside a period reported closed | **Open** — the fiscal-year twin of C3 was fixed, the *period* one was not | Runs 12× a year, not once; breaks the close's own attestation; invisible afterwards because the ledger is append-only |
+| **R1** | A posting never lands inside a period reported closed | **Open when this was written, fixed the same day** — see the status note above | Runs 12× a year, not once; breaks the close's own attestation; invisible afterwards because the ledger is append-only |
 | **R2** | Every worker enforces the committed RBAC answer | **Fixed for delivery, open for loss** — pub/sub has no replay and no resync | Authorization, silent, unbounded duration; only visible if you compare two workers |
 | **R3** | A restore produces a system whose *domain* invariants hold | **Partial** — the drill compares the restore to the backup, not to the invariants | A wrong-but-consistent source passes every check |
 | **R4** | A control account always equals the sum of its subledger | **Guarded at write, unproven as a whole** | Mostly already correct; what's missing is one cross-path test and any runtime signal |
@@ -46,6 +46,8 @@ The 2026-11-28 audit is a strong document and it closed three real criticals. Th
 **The smallest test that exposes it.** Copy the harness of `tests/fiscalCloseRace.concurrency.test.ts` — it already owns a throwaway database and the parking trick (a fourth connection holds the document-sequence row the posting claims next, which parks the posting *inside* `postJournal`, after `ensureOpenPeriod` and before the journal write). Then: parked posting + `closePeriodWithChecklist` on a second connection, with a `lock_timeout` on the close. Assert the close **must block** (SQLSTATE `55P03`) and that the year/period is still open when the posting commits. On today's code the close returns immediately and the test is red — that is the point. A second assertion covers the ordered case: after the close commits, the next posting must be refused `409` (this half already works and is worth pinning).
 
 **Fix shape (not implemented).** A `PERIOD_FOR_SHARE_SQL` used by `ensureOpenPeriod` only, ending in `FOR SHARE` — the same one-word change that fixed C3, on the row that matters monthly. Two details: read-only listings must keep the unlocked `PERIOD_BY_KEY_SQL`, and both paths must take locks in the same order (year, then period) or a close and a posting can deadlock each other instead of serialising.
+
+**Implemented (2026-11-29, `c74afa2`).** `PERIOD_FOR_SHARE_SQL` is `PERIOD_BY_KEY_SQL` with `FOR SHARE OF p`, and `ensureOpenPeriod` is its only caller; the read-only paths keep the unlocked constant. The proof parks a real posting inside `postJournal` on its document-sequence row and requires the real `closePeriodWithChecklist` to block on it (`55P03`) with the period open, then pins the close-first `409` and the reopen. Removing the lock clause fails it on exactly that assertion.
 
 **Cost.** Small — one SQL constant, one call site, plus the concurrency test. It is the cheapest high-severity item in this document.
 
