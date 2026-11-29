@@ -648,6 +648,31 @@ export const PERIOD_BY_KEY_SQL = `SELECT ${PERIOD_COLUMNS}
 FROM gl_periods p JOIN fiscal_years fy ON fy.id = p.fiscal_year_id
 WHERE p.fiscal_year_id = $1 AND p.period_key = $2`;
 
+/**
+ * The posting path's period read: the same row as `PERIOD_BY_KEY_SQL`, with a
+ * shared row lock on `gl_periods` held for the rest of the transaction.
+ *
+ * The close writes `status`, `closed_at`, `closed_by` and `updated_at` — all
+ * non-key columns — so its `UPDATE` takes `FOR NO KEY UPDATE`, and that does
+ * NOT conflict with the `FOR KEY SHARE` the `gl_journals.period_id` foreign key
+ * already takes on insert. The foreign key therefore orders nothing here: a
+ * posting could read the period OPEN, the close could commit, and the posting
+ * would then insert a journal into a period reported closed, which the
+ * append-only trigger makes permanent.
+ *
+ * `FOR SHARE` does conflict with it, so the two serialize: a posting that read
+ * first makes the close wait (and land with the journal in its period), and a
+ * close that committed first makes this read wait and return `status =
+ * 'CLOSED'`. It is SHARE, not UPDATE, so concurrent postings into the same
+ * period never block each other. Read-only listings keep the unlocked
+ * `PERIOD_BY_KEY_SQL`: locking there would queue screens behind every in-flight
+ * posting and protect nothing.
+ */
+export const PERIOD_FOR_SHARE_SQL = `SELECT ${PERIOD_COLUMNS}
+FROM gl_periods p JOIN fiscal_years fy ON fy.id = p.fiscal_year_id
+WHERE p.fiscal_year_id = $1 AND p.period_key = $2
+FOR SHARE OF p`;
+
 export const PERIOD_LIST_SQL = `SELECT ${PERIOD_COLUMNS}
 FROM gl_periods p JOIN fiscal_years fy ON fy.id = p.fiscal_year_id
 WHERE ($1::varchar IS NULL OR p.fiscal_year_id = $1)

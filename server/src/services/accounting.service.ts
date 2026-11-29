@@ -56,6 +56,7 @@ import {
   NORMAL_BALANCE_BY_POSTING_ROLE,
   PERIOD_BY_ID_SQL,
   PERIOD_BY_KEY_SQL,
+  PERIOD_FOR_SHARE_SQL,
   PERIOD_INSERT_IF_MISSING_SQL,
   PERIOD_INSERT_SQL,
   PERIOD_SET_STATUS_SQL,
@@ -313,6 +314,11 @@ async function fiscalYearForDate(client: AccountingClient, date: string): Promis
 /**
  * The monthly period for a date, created OPEN on first use. A period that was
  * explicitly closed stays closed: posting must fail, not reopen it by accident.
+ *
+ * The row is read with `FOR SHARE OF p`, so the answer cannot change under the
+ * posting: a close either waits for this transaction or has already committed
+ * when the read returns. The foreign key from `gl_journals` is not enough — it
+ * takes FOR KEY SHARE, which does not conflict with the close's UPDATE.
  */
 async function ensureOpenPeriod(client: AccountingClient, date: string): Promise<any> {
   const fiscalYear = await fiscalYearForDate(client, date);
@@ -329,7 +335,7 @@ async function ensureOpenPeriod(client: AccountingClient, date: string): Promise
     );
   }
   const { periodKey, startDateAD, endDateAD } = periodBounds(periodKeyForDate(date));
-  let period = (await client.query(PERIOD_BY_KEY_SQL, [fiscalYear.id, periodKey])).rows[0];
+  let period = (await client.query(PERIOD_FOR_SHARE_SQL, [fiscalYear.id, periodKey])).rows[0];
   if (!period) {
     // Two concurrent first-postings of the same month must both end up on the
     // one period row; the loser's ON CONFLICT no-op is followed by a re-read.
@@ -347,7 +353,7 @@ async function ensureOpenPeriod(client: AccountingClient, date: string): Promise
       endDateAD,
       endDateBS,
     ]);
-    period = (await client.query(PERIOD_BY_KEY_SQL, [fiscalYear.id, periodKey])).rows[0];
+    period = (await client.query(PERIOD_FOR_SHARE_SQL, [fiscalYear.id, periodKey])).rows[0];
   }
   if (period.status !== 'OPEN') {
     throw new ApiError(409, `Accounting period ${periodKey} is closed. Reopen it before posting.`);
