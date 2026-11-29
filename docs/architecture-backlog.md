@@ -498,6 +498,19 @@ claim must point at a `warranty_coverages` row, never at a recomputed date — a
 the existing approval workflow is the pattern for its state machine. Do not add
 claim demo data or screens before that requirement exists.
 
+## Tech debt register
+
+### FD-1 — Fixed-asset postings bypass `accounting_outbox` (tracked 2026-11-29)
+
+| | |
+|---|---|
+| **Debt** | The Phase 2 monthly depreciation run, the Phase 3 disposal/reversal journals and bulk GRN capitalisation post through `server/src/services/cpePosting.service.ts` directly, inside the caller's transaction. `accounting_outbox` (migration 0058) queues only expense claims, so an asset posting has no queue row, no retry record and no single flusher. |
+| **Why it is accepted now** | The path is tested, period-locked and idempotent per asset + period. Moving it to the outbox is a pipeline refactor; it would stop Phase 3 closing and Phase 4 starting. Owner ruling 2026-11-29 ([ADR 0001](adr/0001-fixed-asset-phase3-rulings.md#decision-3--phase-2-keeps-posting-journals-directly-unification-is-tracked-debt)). |
+| **Risk while open** | A crash after the journal commits but before the caller finishes leaves the asset's own posting-lock row as the only record; there is no operator-visible failed-posting queue for assets, so a stuck asset is diagnosed from the journals rather than from a queue. A second posting consumer would need its own locking, because there is one direct caller today. |
+| **Trigger to pay down** | Before asset postings leave the request transaction, before a second worker or consumer posts them, or at the next accounting-pipeline unification — whichever comes first. |
+| **Done when** | Depreciation, disposal/reversal and capitalisation each write one `accounting_outbox` row (`source_type` extended beyond `EXPENSE_CLAIM`) in the same transaction as the business row; the flusher posts them; the existing period-posting row stays the idempotency claim; and a test proves a queued asset posting that is retried posts exactly once and a failed attempt is visible on the queue. |
+| **Do not** | Refactor it as part of Phase 4. Phase 4's staged review queue is a business boundary, not a reason to move the posting path. |
+
 ## Explicitly not doing
 
 - **No big-bang App.tsx extraction.** Screens come out one at a time, behind A6.
@@ -505,3 +518,4 @@ claim demo data or screens before that requirement exists.
 - **No PM2 cluster mode** until sessions, caches and SSE are shared (see D3).
 - **No global state library** before A6; motion is not a reason to add one.
 - **No dropping `items` or `history_json`** even after B4; they remain the export/audit format.
+
