@@ -384,6 +384,8 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
         FRONT_DESK: false,
         ACCOUNTANT: false,
       },
+      'assets-review': { SUPER_ADMIN: true, INVENTORY_MANAGER: true, BRANCH_MANAGER: true, FIELD_TECHNICIAN: false, AUDITOR: false, FRONT_DESK: false, ACCOUNTANT: true },
+      'assets-capitalize-approve': { SUPER_ADMIN: true, INVENTORY_MANAGER: false, BRANCH_MANAGER: false, FIELD_TECHNICIAN: false, AUDITOR: false, FRONT_DESK: false, ACCOUNTANT: true },
       'field-work-order': { INVENTORY_MANAGER: true, BRANCH_MANAGER: true, FIELD_TECHNICIAN: true, AUDITOR: false },
     } as any);
 
@@ -564,6 +566,24 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
     assert.equal(res.body.installedAssets[0].assetId, assetId);
     assert.equal(res.body.installedAssets[0].customerName, CUSTOMER_NAME);
     assert.equal(res.body.installedAssets[0].warrantyStartDateAD, TODAY);
+    assert.equal(res.body.installedAssets[0].status, 'PENDING_REVIEW');
+
+    // Phase 4: the phone staged the install; no register moved yet.
+    assert.equal(res.body.stagedEvents.length, 1);
+    assert.equal(res.body.stagedEvents[0].type, 'INSTALL');
+    assert.equal((await assetRow(assetId)).status, 'IN_USE', 'a staged install does not move the asset');
+    assert.equal(
+      (await serialRow(UNIT_MOBILE.serial)).status,
+      'IN_CUSTODY',
+      'the technician still holds the unit until approval'
+    );
+
+    const applied = await call(
+      `/api/assets/review-queue/${res.body.stagedEvents[0].id}/apply`,
+      approverToken,
+      { method: 'POST', body: {} }
+    );
+    assert.equal(applied.status, 200, JSON.stringify(applied.body));
 
     const asset = await assetRow(assetId);
     assert.equal(asset.status, 'ASSIGNED_TO_CUSTOMER');

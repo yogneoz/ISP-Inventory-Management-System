@@ -31,7 +31,7 @@ import {
   EmployeeStockRefusal,
 } from '../models/employeeStock.repo';
 import { custodySerials, SerialCustodyRefusal } from './serialCustody.service';
-import { CustodyInstallRefusal, installHeldSerialsForWorkOrder } from './custodyInstall.service';
+import { stageMobileLifecycleEvents } from './assetLifecycle.service';
 import {
   appendFieldWorkOrderEvidence,
   listFieldWorkOrderEvidence,
@@ -986,30 +986,28 @@ export async function completeWorkOrder(req: any, employee: any, id: string, bod
     // also writes the customer-device row and the seller warranty starting on
     // this completion date. The serials that are not held assets keep the
     // ordinary custody-consumption path below.
-    const installedAssets: any[] = [];
-    let remainingSerials = serials;
-    if (serials.length > 0) {
-      try {
-        const installed = await installHeldSerialsForWorkOrder({
-          client,
-          employeeId: String(employee.id),
-          workOrderId,
-          dateAD: businessDateAD(),
-          actor: String(req.user?.email || employee.employee_code),
-          serials,
-        });
-        installedAssets.push(...installed.installed);
-        remainingSerials = installed.remainingSerials;
-      } catch (error) {
-        if (error instanceof CustodyInstallRefusal) {
-          throw new ApiError(error.status, error.message, { code: error.code });
-        }
-        if (error instanceof SerialCustodyRefusal) {
-          throw new ApiError(error.status, error.message, { code: error.code });
-        }
-        throw error;
-      }
-    }
+    // Phase 4: the phone stages lifecycle events; it never moves a register.
+    // Store/finance applies them, so a technician's tap cannot change custody,
+    // the customer-device register or a warranty on its own.
+    const staged = await stageMobileLifecycleEvents({
+      client,
+      employee,
+      order: existing,
+      dateAD: businessDateAD(),
+      installSerials: serials,
+      returnedSerials: Array.isArray(body?.returnedSerials) ? body.returnedSerials : [],
+      swaps: Array.isArray(body?.swappedSerials)
+        ? body.swappedSerials.filter((pair: any) => pair && pair.out && pair.in)
+        : [],
+      actor: String(req.user?.email || employee.employee_code),
+    });
+    const stagedInstallSerials = new Set(
+      staged.installs.map((event) => String(event.device_serial || '').trim().toLowerCase())
+    );
+    const remainingSerials = serials.filter(
+      (serial) => !stagedInstallSerials.has(serial.trim().toLowerCase())
+    );
+
     const consumedMeters = Math.trunc(Number(body?.consumedCableMeters) || 0);
     const consumed =
       remainingSerials.length > 0 && consumedMeters === 0 ? remainingSerials.length : consumedMeters;
@@ -1064,12 +1062,24 @@ export async function completeWorkOrder(req: any, employee: any, id: string, bod
       // The units this completion installed at the visit's customer, with the
       // date their seller warranty now runs from. Empty when the job consumed
       // cable or a quantity instead of installing a held CPE.
-      installedAssets: installedAssets.map((row) => ({
-        assetId: row.assetId,
-        tagNumber: row.tagNumber,
-        deviceSerial: row.deviceSerial,
-        customerName: row.customerName,
-        warrantyStartDateAD: row.warrantyStartDateAD,
+      // The phone may show what it staged, never a register row it changed.
+      // `installedAssets` stays for one app version and mirrors the INSTALL
+      // intents; `warrantyStartDateAD` is the intended start (the visit date),
+      // which approval applies unchanged.
+      installedAssets: staged.installs.map((event) => ({
+        eventId: event.id,
+        assetId: event.asset_id,
+        deviceSerial: event.device_serial,
+        customerName: existing.customer_name || null,
+        warrantyStartDateAD: event.occurred_on_ad,
+        status: event.status,
+      })),
+      stagedEvents: staged.staged.map((event) => ({
+        id: event.id,
+        type: event.event_type,
+        reviewKind: event.review_kind,
+        status: event.status,
+        deviceSerial: event.device_serial,
       })),
     };
   });

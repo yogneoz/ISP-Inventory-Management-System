@@ -1,7 +1,8 @@
 # Phase 4 — field custody and staged mobile asset events
 
-**Status: proposed, not implemented.** This is the schema and API plan for review before any
-code or migration is written. It builds on Phase 3 ([ADR 0001](adr/0001-fixed-asset-phase3-rulings.md)).
+**Status: approved (2026-11-29) and implemented.** This is the schema and API plan that was
+reviewed and signed off; the rulings are recorded in §11. It builds on Phase 3
+([ADR 0001](adr/0001-fixed-asset-phase3-rulings.md)).
 
 Two deliverables:
 
@@ -290,15 +291,42 @@ replaying history.
    update.
 5. Phase 4 session note; only then consider FD-1.
 
-## 11. Open questions for sign-off
+## 11. Sign-off (2026-11-29) and how the implementation follows it
 
-1. **Who approves?** Recommendation: store applies, finance sees the same queue; one
-   `assets-review` grant covers both, and the decision is recorded by name.
-2. **Are web/POP deployments reviewed too?** Recommendation: yes, `source = 'WEB'`,
-   same queue and same permission — one rule, not a mobile-only exception.
-3. **Does a RETURN retire the seller coverage?** Recommendation: yes, with
-   `retired_reason = 'RETURNED'`, matching the existing returns behaviour, instead of
-   deleting the row.
-4. **Swap warranty continuity.** Recommendation: the replacement unit gets a new SELLER
-   period from the swap date; the returned unit's period is retired, because the customer
-   holds a different physical unit.
+The four open questions were ruled on by product/accounting and the implementation
+encodes each one:
+
+1. **Approver split.** One `assets-review` grant opens the queue and applies
+   LIFECYCLE events (store or finance). A CAPITALIZATION apply additionally needs
+   `assets-capitalize-approve`, which only finance/admin roles hold, so a store
+   approver cannot post a journal. The apply endpoint returns 403 for that case
+   and the event stays pending.
+2. **Web/POP sharing the queue.** A web completion by a caller holding
+   `assets-review` applies the install directly (the office's one-step flow); a
+   field/ops caller stages a `WEB` event into the same queue and audit trail.
+   Mobile always stages.
+3. **Returns keep seller coverage.** A RETURN (and a SWAP_OUT) moves the unit to
+   branch stock and writes no coverage change: the SELLER period stays current
+   because warranty follows the physical serial. Only damage/RMA or an explicit
+   scrap retires it.
+4. **Swap warranty continuity.** VENDOR coverage stays on each unit's own serial
+   and is never copied. The replacement's SELLER period is written with the
+   customer's original `original_install_date_ad` and `warranty_end_date_ad`,
+   captured at staging from the swapped-out unit, so a defective unit neither
+   resets nor shortens the customer's window.
+
+Implementation notes that differ from this document's earlier draft:
+
+- Migration **0072** adds `ON DELETE CASCADE` to the events' branch FK. 0069 had
+  RESTRICT, which broke branch deletion once a fixture staged an event; the
+  serial register already cascades with its branch.
+- Migration **0073** adds `original_install_date_bs` and `warranty_end_date_bs`
+  beside the event's preserved AD dates, because the finance dual-date guard
+  requires every AD business date to carry its BS half in the same INSERT.
+- A CAPITALIZATION event can be staged and its finance gate is enforced, but the
+  apply path deliberately answers 409: Phase 4 has no mobile/GRN-less
+  capitalisation source to post from. The queue and the permission split are
+  ready for the phase that adds one.
+- The queue is addressed at `/api/assets/review-queue`; the branch-scope
+  registry gained a longest-prefix rule so an event id is not looked up as a
+  fixed-asset id.

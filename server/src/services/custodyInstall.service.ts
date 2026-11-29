@@ -76,6 +76,9 @@ export interface InstallHeldAssetInput {
   /** The completion date — the day the customer received the unit. */
   dateAD: string;
   dateBS?: string;
+  /** A swap keeps the customer's original window on the replacement. */
+  coverageStartDateAD?: string;
+  coverageEndDateAD?: string;
   actor?: string | null;
   /** Product master rows the caller already holds (optional; read when absent). */
   products?: readonly InstallProduct[];
@@ -281,13 +284,15 @@ export async function installHeldAssetAtCustomer(
     notes: `[RENTAL CPE ASSET - Tag: ${asset.tagNumber}] Installed on work order ${order.work_order_no}`,
   } as any);
 
+  const coverageStart = input.coverageStartDateAD || dateAD;
   const plan = buildSellerCoverageCaptures({
-    startDateAD: dateAD,
+    startDateAD: coverageStart,
     entries: [
       {
         deviceSerial: serial,
         productId: asset.productId,
         productName: String(asset.name || product?.name || serial),
+        warrantyEndDateAD: input.coverageEndDateAD || undefined,
       },
     ],
     productFor: () => product as Product | undefined,
@@ -315,7 +320,7 @@ export async function installHeldAssetAtCustomer(
     customerName,
     workOrderId: String(order.id),
     workOrderNo: String(order.work_order_no),
-    warrantyStartDateAD: dateAD,
+    warrantyStartDateAD: coverageStart,
     warrantyWritten: plan.captures.length > 0,
     customerDeviceAction,
   };

@@ -344,6 +344,18 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
         permissions: DEFAULT_PERMISSIONS_MATRIX['assets-manage'],
       },
       {
+        id: 'assets-review',
+        operationName: 'Review Asset Lifecycle Events',
+        description: 'Apply or reject staged install, swap and return events from the field (store or finance)',
+        permissions: DEFAULT_PERMISSIONS_MATRIX['assets-review'],
+      },
+      {
+        id: 'assets-capitalize-approve',
+        operationName: 'Approve Asset Capitalisation',
+        description: 'Apply a CAPITALIZATION review event, which posts the acquisition journal; finance only',
+        permissions: DEFAULT_PERMISSIONS_MATRIX['assets-capitalize-approve'],
+      },
+      {
         id: 'fin-statements',
         operationName: 'Open Finance Dashboard',
         description: 'Access the ledger-backed Finance Dashboard (profitability, cash and bank, working capital, cash movement, AR/AP aging and control health)',

@@ -45,6 +45,10 @@ export interface BranchScopeExemption {
 export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   { prefix: '/stock', table: 'inventory_stock', columns: ['branch_id'] },
   { prefix: '/assets', table: 'fixed_assets', columns: ['branch_id'] },
+  // Phase 4 review queue: addressed by event id, not asset id, so it needs
+  // its own entry; the longest-prefix lookup below keeps /assets/custody/:id
+  // on the fixed_assets guard.
+  { prefix: '/assets/review-queue', table: 'asset_lifecycle_events', columns: ['branch_id'] },
   { prefix: '/purchase-orders', table: 'purchase_orders', columns: ['branch_id'] },
   { prefix: '/purchase-invoices', table: 'purchase_invoices', columns: ['branch_id'] },
   { prefix: '/vendor-payments', table: 'vendor_payments', columns: ['branch_id'] },
@@ -375,9 +379,11 @@ export const COLLECTION_SEGMENTS: ReadonlySet<string> = new Set([
 
 /** Finds the guarded resource for a path, matching whole segments only. */
 export function findBranchScopedResource(path: string): BranchScopedResource | undefined {
-  return BRANCH_SCOPED_RESOURCES.find(
+  // Longest prefix wins: /assets/review-queue/:id is an event, not an
+  // asset, even though it starts with /assets.
+  return BRANCH_SCOPED_RESOURCES.filter(
     (resource) => path === resource.prefix || path.startsWith(`${resource.prefix}/`)
-  );
+  ).sort((a, b) => b.prefix.length - a.prefix.length)[0];
 }
 
 /**

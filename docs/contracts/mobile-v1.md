@@ -299,6 +299,30 @@ The response repeats what was installed, so an offline queue can show it:
 }
 ```
 
+**Phase 4 — the phone stages, an approver applies.** The completion no longer
+moves an asset or a serial itself. It writes `asset_lifecycle_events` rows in
+`PENDING_REVIEW` and returns them:
+
+```json
+{
+  "stagedEvents": [
+    { "id": "uuid", "type": "INSTALL", "reviewKind": "LIFECYCLE", "status": "PENDING_REVIEW", "deviceSerial": "ONU-0001" }
+  ]
+}
+```
+
+The same completion accepts two more optional arrays:
+
+- `returnedSerials: ["ONU-0003"]` — units the customer handed back;
+- `swappedSerials: [{ "out": "ONU-0001", "in": "ONU-0009" }]` — a swap, staged
+  as a linked SWAP_OUT + SWAP_IN pair.
+
+`installedAssets` is kept for one app version and mirrors the staged INSTALL
+intents; its `status` is `PENDING_REVIEW` and `warrantyStartDateAD` is the visit
+date approval will apply. A store or finance approver applies the events at
+`POST /api/assets/review-queue/:id/apply`; until then the unit stays in the
+technician's custody. A replayed completion returns the rows it already staged.
+
 A serial that is **not** a unit in this technician's custody is not installed: it
 keeps the ordinary consumption path below, so a visit that merely records its ONT
 tag still closes. A serial that names a unit held by somebody else, dispatched for

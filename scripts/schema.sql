@@ -1353,6 +1353,13 @@ CREATE TABLE IF NOT EXISTS serial_log (
     -- The person a serialised unit is in the custody of (its van stock). Set by
     -- an issue (IN_CUSTODY) and cleared by the return, installation or write-off.
     holder_employee_id VARCHAR(50),
+    -- Custody (Phase 4): where the unit is, since when, and the vendor-warranty
+    -- snapshot. `warranty_coverages` stays the source of truth for the term.
+    location_kind VARCHAR(16),
+    location_id VARCHAR(50),
+    installed_date_ad DATE,
+    installed_date_bs VARCHAR(20),
+    vendor_warranty_expiry_ad DATE,
     status VARCHAR(30) NOT NULL DEFAULT 'IN_STOCK' CHECK (status IN ('IN_STOCK', 'IN_TRANSIT', 'CUSTOMER_ASSIGNED', 'POP_LOCATION_ASSIGNED', 'DAMAGED', 'RETURNED', 'SOLD', 'RETURNED_TO_VENDOR', 'CONSUMED', 'IN_CUSTODY', 'LOST')),
     source_type VARCHAR(30) NOT NULL DEFAULT 'PURCHASE',
     source_id VARCHAR(50),
@@ -1516,7 +1523,7 @@ CREATE TABLE IF NOT EXISTS uom (
 CREATE TABLE IF NOT EXISTS locations (
     id VARCHAR(50) PRIMARY KEY,
     name VARCHAR(150) NOT NULL,
-    type VARCHAR(50) NOT NULL CHECK (type IN ('POP_SERVER_ROOM', 'FIBER_NETWORK_NODE', 'CUSTOMER_SITE', 'WAREHOUSE', 'BRANCH_OFFICE', 'STORE', 'OFFICE', 'DEPOT')),
+    type VARCHAR(50) NOT NULL CHECK (type IN ('POP_SERVER_ROOM', 'FIBER_NETWORK_NODE', 'CUSTOMER_SITE', 'WAREHOUSE', 'BRANCH_OFFICE', 'STORE', 'OFFICE', 'DEPOT', 'TOWER')),
     branch_id VARCHAR(50) REFERENCES branches(id) ON DELETE CASCADE,
     address TEXT,
     coordinates JSONB,
@@ -6321,6 +6328,111 @@ CREATE INDEX IF NOT EXISTS idx_employee_stock_movement_serials_serial
 -- 1. Account × branch × period.
 -- 0050 mobile + partner integration mirror
 -- (identical DDL to scripts/migrations/0050_mobile_and_integration.sql)
+
+-- ==========================================
+-- Fixed asset lifecycle events (Phase 4 review queue)
+-- ==========================================
+CREATE TABLE IF NOT EXISTS asset_lifecycle_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_type VARCHAR(24) NOT NULL CHECK (event_type IN
+        ('CAPITALIZE','INSTALL','SWAP_OUT','SWAP_IN','RETURN','TRANSFER','WRITE_OFF','REINSTALL')),
+    review_kind VARCHAR(16) NOT NULL DEFAULT 'LIFECYCLE'
+        CHECK (review_kind IN ('CAPITALIZATION','LIFECYCLE')),
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING_REVIEW'
+        CHECK (status IN ('PENDING_REVIEW','APPLIED','REJECTED','CANCELLED')),
+    asset_id VARCHAR(50) REFERENCES fixed_assets(id) ON DELETE SET NULL,
+    device_serial VARCHAR(100),
+    product_id VARCHAR(50) REFERENCES products(id) ON DELETE SET NULL,
+    branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    work_order_id UUID REFERENCES field_work_orders(id) ON DELETE SET NULL,
+    customer_id VARCHAR(50) REFERENCES customer_records(id) ON DELETE SET NULL,
+    technician_id VARCHAR(50) REFERENCES employees(id) ON DELETE SET NULL,
+    from_location_kind VARCHAR(16),
+    from_location_id VARCHAR(50),
+    to_location_kind VARCHAR(16) CHECK (to_location_kind IS NULL OR to_location_kind IN
+        ('POP','TOWER','BRANCH','CUSTOMER','EMPLOYEE','VENDOR','STORE')),
+    to_location_id VARCHAR(50),
+    occurred_on_ad DATE NOT NULL,
+    occurred_on_bs VARCHAR(20) NOT NULL,
+    quantity INT NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    unit_cost NUMERIC(14,2),
+    prior_event_id UUID REFERENCES asset_lifecycle_events(id) ON DELETE SET NULL,
+    original_install_date_ad DATE,
+    original_install_date_bs VARCHAR(20),
+    warranty_end_date_ad DATE,
+    warranty_end_date_bs VARCHAR(20),
+    source VARCHAR(16) NOT NULL CHECK (source IN ('MOBILE','WEB','SYSTEM')),
+    source_ref VARCHAR(120) NOT NULL,
+    idempotency_key VARCHAR(200) NOT NULL,
+    requested_by VARCHAR(150) NOT NULL,
+    reviewed_by VARCHAR(150),
+    reviewed_at TIMESTAMP WITH TIME ZONE,
+    review_note VARCHAR(500),
+    rejection_reason VARCHAR(500),
+    applied_at TIMESTAMP WITH TIME ZONE,
+    journal_id VARCHAR(50),
+    last_error VARCHAR(500),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    CONSTRAINT asset_lifecycle_applied_state
+      CHECK ((status = 'APPLIED') = (applied_at IS NOT NULL)),
+    CONSTRAINT asset_lifecycle_rejected_reason
+      CHECK (status <> 'REJECTED' OR rejection_reason IS NOT NULL)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_asset_lifecycle_idempotency
+    ON asset_lifecycle_events (idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_asset_lifecycle_queue
+    ON asset_lifecycle_events (branch_id, occurred_on_ad DESC)
+    WHERE status = 'PENDING_REVIEW';
+CREATE INDEX IF NOT EXISTS idx_asset_lifecycle_asset
+    ON asset_lifecycle_events (asset_id, occurred_on_ad DESC);
+CREATE INDEX IF NOT EXISTS idx_asset_lifecycle_serial
+    ON asset_lifecycle_events (lower(device_serial));
+CREATE INDEX IF NOT EXISTS idx_asset_lifecycle_status
+    ON asset_lifecycle_events (status, occurred_on_ad DESC);
+
+-- ==========================================
+-- Custody register (Phase 4)
+-- ==========================================
+CREATE OR REPLACE VIEW v_serial_custody AS
+SELECT
+    s.device_serial,
+    s.product_id,
+    s.product_name,
+    s.branch_id,
+    s.status,
+    s.location_kind,
+    s.location_id,
+    loc.name AS location_name,
+    s.customer_id,
+    s.customer_name,
+    s.holder_employee_id,
+    s.installed_date_ad,
+    s.installed_date_bs,
+    COALESCE(s.vendor_warranty_expiry_ad, vendor.end_date_ad) AS vendor_warranty_expiry_ad,
+    seller.end_date_ad AS seller_warranty_expiry_ad,
+    seller.start_date_ad AS seller_warranty_start_ad,
+    s.updated_at
+FROM serial_log s
+LEFT JOIN locations loc
+    ON loc.id = s.location_id
+LEFT JOIN LATERAL (
+    SELECT w.end_date_ad
+      FROM warranty_coverages w
+     WHERE w.serial_number = s.device_serial
+       AND w.coverage_type = 'VENDOR'
+       AND w.is_current
+     LIMIT 1
+) vendor ON TRUE
+LEFT JOIN LATERAL (
+    SELECT w.end_date_ad, w.start_date_ad
+      FROM warranty_coverages w
+     WHERE w.serial_number = s.device_serial
+       AND w.coverage_type = 'SELLER'
+       AND w.is_current
+     LIMIT 1
+) seller ON TRUE;
+
 -- ==========================================
 -- 0050 — mobile client backend + external partner integration spine.
 --
@@ -6884,6 +6996,20 @@ END $$;
 -- table exists. An issued device names the person holding it; deleting that
 -- person must not delete the register row, so the FK clears the holder.
 ALTER TABLE serial_log ADD COLUMN IF NOT EXISTS holder_employee_id VARCHAR(50);
+
+-- Phase 4 custody columns: declared in the CREATE block above for a fresh
+-- install, repeated here for a database that already has serial_log.
+ALTER TABLE serial_log ADD COLUMN IF NOT EXISTS location_kind VARCHAR(16);
+ALTER TABLE serial_log ADD COLUMN IF NOT EXISTS location_id VARCHAR(50);
+ALTER TABLE serial_log ADD COLUMN IF NOT EXISTS installed_date_ad DATE;
+ALTER TABLE serial_log ADD COLUMN IF NOT EXISTS installed_date_bs VARCHAR(20);
+ALTER TABLE serial_log ADD COLUMN IF NOT EXISTS vendor_warranty_expiry_ad DATE;
+CREATE INDEX IF NOT EXISTS idx_serial_log_location
+    ON serial_log (location_kind, location_id)
+    WHERE location_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_serial_log_vendor_warranty_expiry
+    ON serial_log (vendor_warranty_expiry_ad)
+    WHERE vendor_warranty_expiry_ad IS NOT NULL;
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -7352,4 +7478,3 @@ BEGIN
         PERFORM rebuild_gl_party_period_balances();
     END IF;
 END $$;
-

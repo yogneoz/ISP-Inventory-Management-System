@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3007 tests; CI runs
+                                        #   drift/concurrency guards — 3013 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -610,6 +610,12 @@ The server registers ~130 routes. The most important ones:
 | `/api/fixed-assets/depreciation` | POST | Post one branch's exact-day depreciation for a `YYYY-MM` period (`fin-depreciation-post`). Each asset gets a journal keyed `<assetId>:<periodKey>`; a second run for the same month returns **200** with `alreadyPosted` and writes nothing, and the branch+period advisory lock plus the posting-lock row close the concurrent-run race |
 | `/api/fixed-assets/capitalize-grn` | POST | Capitalize a whole goods receipt in one transaction (`assets-manage`): `{ grnId, branchId, capitalizationDateAD, lines[] }`, each line with a product, quantity or serials and an optional unit cost. Every unit gets its own FAR tag, acquisition journal and product-master depreciation profile; a retried receipt returns what it already made. No separate GRN ledger exists, so `grnId` + line/serial is the idempotency key |
 | `/api/fixed-assets/:id/transfer` | POST | Move an asset to another branch (`assets-manage`): `{ branchId }`. Accumulated depreciation and posting rows are untouched and past journals stay with the branch that earned them; later depreciation is posted under the new branch. Repeating the same move is a no-op; disposed/voided assets are refused |
+| `/api/assets/review-queue` | GET | Pending Capitalization / Asset Review Queue (`assets-review`), branch-scoped from the session and paged. A mobile completion stages here and changes no register |
+| `/api/assets/review-queue/:id` | GET | One staged event with the asset/serial/customer names (`assets-review`) |
+| `/api/assets/review-queue/:id/apply` | POST | Apply one event (`assets-review`): INSTALL/SWAP_IN install at the visit customer on the event's date; SWAP_OUT/RETURN return the unit to branch stock and keep its seller coverage; a second apply is a 200 `alreadyApplied`. A CAPITALIZATION apply also needs `assets-capitalize-approve` (403 otherwise) |
+| `/api/assets/review-queue/:id/reject` | POST | Reject with a reason; every register stays untouched (`assets-review`) |
+| `/api/assets/custody/:assetId` | GET | Current custody for one asset — location, custodian, installed AD/BS, vendor and seller warranty expiry — plus the event timeline (`assets-view`) |
+| `/api/assets/custody-by-serial/:serial` | GET | Same custody record for a unit that is not (yet) a fixed asset (`assets-view`) |
 
 ### 6.5 Serial Correction Endpoints (permission: `edit-device-serials`)
 
@@ -1545,7 +1551,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3007 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3013 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM

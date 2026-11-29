@@ -26,9 +26,12 @@ import {
   listFieldWorkOrders,
 } from '../models/fieldWorkOrders.repo';
 import { withTransaction } from '../db/transactions';
-import { FIXED_ASSET_HELD_BY_SERIAL_SQL } from '../models/inventory.repo';
+import { FIXED_ASSET_HELD_BY_SERIAL_SQL, FIXED_ASSET_LOCK_BY_ID_SQL } from '../models/inventory.repo';
 import { businessDateAD } from '../../../shared/businessDate';
 import { CustodyInstallRefusal, installHeldAssetAtCustomer } from '../services/custodyInstall.service';
+import { stageAssetLifecycleEvent } from '../services/assetLifecycle.service';
+import { effectivePermission } from '../services/permissionOverrides.service';
+import { permissionMatrix, userPermissionOverrides, userPermissionSetGrants } from '../app';
 import {
   appendFieldWorkOrderEvidence,
   findFieldWorkOrderEvidenceContent,
@@ -36,6 +39,10 @@ import {
 } from '../models/fieldWorkOrderEvidence.repo';
 import { parseEvidenceBody } from '../services/workOrderEvidence.service';
 import { logAuditEvent } from '../services/audit.service';
+
+function event_customer_id(order: any): string | null {
+  return order?.customer_id ? String(order.customer_id) : null;
+}
 
 const KINDS = new Set(['INSTALL', 'SERVICE', 'DISCONNECT']);
 const STATUSES = new Set(['OPEN', 'ASSIGNED', 'COMPLETED', 'CANCELLED']);
@@ -197,12 +204,25 @@ export async function post_fieldWorkOrderComplete(req: Request, res: Response): 
     planName: text(req.body?.planName, 120),
   };
 
+  // Phase 4: a field/ops completion stages the install for store/finance
+  // review; a caller who already holds the review grant (finance/admin) may
+  // apply it directly, so the office keeps its one-step flow and the queue
+  // still holds the single audit trail.
+  const reviewActor = actorEmail(req);
+  const canReview = effectivePermission(
+    (req as any).user,
+    'assets-review',
+    permissionMatrix,
+    userPermissionOverrides,
+    userPermissionSetGrants
+  );
   let installed: Awaited<ReturnType<typeof installHeldAssetAtCustomer>> | null = null;
+  let stagedEvent: any | null = null;
   try {
     const outcome = await withTransaction(async (client) => {
       const done = await completeFieldWorkOrderInTransaction(client, String(req.params.id), completion);
       if (!done) return null;
-      if (!installedAssetId && !installedSerial) return { installed: null };
+      if (!installedAssetId && !installedSerial) return { installed: null, stagedEvent: null };
       const holderId = String(existing.technician_id || '');
       if (!holderId) {
         throw new CustodyInstallRefusal(
@@ -223,6 +243,33 @@ export async function post_fieldWorkOrderComplete(req: Request, res: Response): 
         }
         assetId = String(held.id);
       }
+      if (!canReview) {
+        const asset = (await client.query(FIXED_ASSET_LOCK_BY_ID_SQL, [assetId])).rows[0];
+        const serial = String(asset?.deviceSerial || installedSerial || '').trim();
+        if (!serial) {
+          throw new CustodyInstallRefusal(409, 'That unit has no device serial to install.', 'ASSET_NO_SERIAL');
+        }
+        const staged = await stageAssetLifecycleEvent(client, {
+          eventType: 'INSTALL',
+          assetId,
+          deviceSerial: serial,
+          productId: asset?.productId ? String(asset.productId) : null,
+          branchId: String(existing.branch_id),
+          workOrderId: String(existing.id),
+          customerId: event_customer_id(existing),
+          technicianId: holderId,
+          fromLocationKind: 'EMPLOYEE',
+          fromLocationId: holderId,
+          toLocationKind: 'CUSTOMER',
+          toLocationId: event_customer_id(existing),
+          occurredOnAD: businessDateAD(),
+          source: 'WEB',
+          sourceRef: `WORK_ORDER:${existing.id}`,
+          idempotencyKey: `WEB_WO:${existing.id}:INSTALL:${serial}`,
+          requestedBy: reviewActor,
+        });
+        return { installed: null, stagedEvent: staged.event };
+      }
       const result = await installHeldAssetAtCustomer({
         client,
         assetId,
@@ -231,10 +278,11 @@ export async function post_fieldWorkOrderComplete(req: Request, res: Response): 
         dateAD: businessDateAD(),
         actor: (req as any).user?.email || null,
       });
-      return { installed: result };
+      return { installed: result, stagedEvent: null };
     });
     if (!outcome) return conflict(res, existing.status);
     installed = outcome.installed;
+    stagedEvent = outcome.stagedEvent;
   } catch (error) {
     if (error instanceof CustodyInstallRefusal) {
       return res.status(error.status).json({ message: error.message, code: error.code });
@@ -244,7 +292,13 @@ export async function post_fieldWorkOrderComplete(req: Request, res: Response): 
 
   const updated = await findFieldWorkOrder(String(req.params.id));
   res.set('Cache-Control', 'private, no-store');
-  res.json(installed ? { ...updated, installedAsset: installed } : updated);
+  res.json(
+    installed
+      ? { ...updated, installedAsset: installed }
+      : stagedEvent
+        ? { ...updated, stagedEvent }
+        : updated
+  );
 }
 
 /** GET /api/field-work-orders/:id/evidence — metadata for the visit's captures. */

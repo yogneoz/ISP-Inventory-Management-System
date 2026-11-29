@@ -6,6 +6,14 @@
  */
 import type { Express } from 'express';
 import { get_stock, patch_Id, patch_reorderLevel, post_bulkReorderLevels, post_reconcileAudit, post_assets, patch_status, get_stockOperations, post_stockOperations, post_reverse, post_reverseConsumable, post_reversePullout, post_reverseStockOut, post_receive, get_customerDevicesPage, get_customerDevicesOverview, post_customerDevices, patch_status2, get_lookup, get_exchangeLookup, post_exchangeRefusal, post_dual, post_exchange, get_serialLog } from '../controllers/inventory.controller';
+import {
+  get_assetCustody,
+  get_serialCustody,
+  get_assetReviewQueue,
+  get_assetReviewEvent,
+  post_assetReviewApply,
+  post_assetReviewReject,
+} from '../controllers/assetLifecycle.controller';
 import { get_fixedAssetsPage, get_fixedAssetsOverview, get_fixedAssetsAvailable, get_fixedAssetsLookup, postFixedAssetDepreciation, voidFixedAsset,
   postBulkGrnCapitalization,
   postFixedAssetTransfer
@@ -51,6 +59,20 @@ app.post('/api/stock/reconcile-audit', requireRole('SUPER_ADMIN', 'HEAD_OFFICE_A
 app.post('/api/assets', requirePermission('assets-manage'), async (req, res, next) => { post_assets(req as any, res as any).catch(next); });
 
 app.patch('/api/assets/:id/status', requirePermission('assets-manage'), async (req, res, next) => { patch_status(req as any, res as any).catch(next); });
+
+// Phase 4 — custody register and the Pending Capitalization / Asset Review
+// Queue. A mobile action stages here; only an approver's apply moves a unit.
+app.get('/api/assets/review-queue', requirePermission('assets-review'), async (req, res, next) => { get_assetReviewQueue(req as any, res as any).catch(next); });
+
+app.get('/api/assets/review-queue/:id', requirePermission('assets-review'), async (req, res, next) => { get_assetReviewEvent(req as any, res as any).catch(next); });
+
+app.post('/api/assets/review-queue/:id/apply', requirePermission('assets-review'), async (req, res, next) => { post_assetReviewApply(req as any, res as any).catch(next); });
+
+app.post('/api/assets/review-queue/:id/reject', requirePermission('assets-review'), async (req, res, next) => { post_assetReviewReject(req as any, res as any).catch(next); });
+
+app.get('/api/assets/custody/:assetId', requirePermission('assets-view'), async (req, res, next) => { get_assetCustody(req as any, res as any).catch(next); });
+
+app.get('/api/assets/custody-by-serial/:serial', requirePermission('assets-view'), async (req, res, next) => { get_serialCustody(req as any, res as any).catch(next); });
 
 // ASSET-1: fixed assets left the login payload. The registers page through
 // /page, the dashboard/statements/FY-closing aggregates read /overview, the

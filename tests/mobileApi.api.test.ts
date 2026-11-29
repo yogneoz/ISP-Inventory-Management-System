@@ -859,7 +859,7 @@ describe('mobile v1 API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
     assert.equal(done.status, 200, JSON.stringify(done.json));
     assert.deepEqual(
       Object.keys(done.json).sort(),
-      ['baseVersion', 'installedAssets', 'message', 'resultStatus', 'workOrderId'],
+      ['baseVersion', 'installedAssets', 'message', 'resultStatus', 'stagedEvents', 'workOrderId'],
       'the response is exactly the shape docs/contracts/mobile-v1.md documents'
     );
     assert.deepEqual(done.json.installedAssets, [], 'a visit with no held unit installs none');
