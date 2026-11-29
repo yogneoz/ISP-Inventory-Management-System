@@ -257,21 +257,107 @@ export const FIXED_ASSET_DEPRECIATION_CANDIDATES_SQL = `SELECT
   name,
   branch_id AS "branchId",
   acquisition_cost AS "acquisitionCost",
-  COALESCE(placed_in_service_date_ad, acquisition_date_ad) AS "inServiceDateAD",
+  COALESCE(capitalization_date_ad, placed_in_service_date_ad, acquisition_date_ad) AS "serviceStartAD",
   depreciation_method AS "depreciationMethod",
   depreciation_rate_percent AS "depreciationRatePercent",
+  useful_life_years AS "usefulLifeYears",
+  salvage_value_percent AS "salvageValuePercent",
   accumulated_depreciation AS "accumulatedDepreciation",
   net_book_value AS "netBookValue",
-  status
+  status,
+  disposed_date_ad::text AS "disposedDateAD",
+  updated_at::date::text AS "updatedDateAD"
 FROM fixed_assets
 WHERE branch_id = $1
   AND acquisition_cost > 0
-  AND depreciation_rate_percent > 0
-  AND UPPER(status) NOT IN ('DISPOSED', 'WRITTEN_OFF')
-  AND COALESCE(placed_in_service_date_ad, acquisition_date_ad) <= $2
+  AND (depreciation_rate_percent > 0 OR useful_life_years IS NOT NULL)
+  AND UPPER(status) <> 'VOIDED'
+  AND COALESCE(capitalization_date_ad, placed_in_service_date_ad, acquisition_date_ad) <= $2
 ORDER BY tag_number ASC, id ASC`;
 
-/** One asset's ledger-relevant fields, by id (no branch filter of its own). */
+/** The Phase 1 posting lock: one row per asset per period. */
+export const FIXED_ASSET_DEPRECIATION_POSTING_EXISTS_SQL = `SELECT 1
+  FROM fixed_asset_depreciation_postings
+ WHERE asset_id = $1 AND gl_period_key = $2`;
+
+export const FIXED_ASSET_DEPRECIATION_POSTING_INSERT_SQL = `INSERT INTO fixed_asset_depreciation_postings
+  (asset_id, gl_period_key, posted_amount)
+VALUES ($1, $2, 0)
+ON CONFLICT (asset_id, gl_period_key) DO NOTHING
+RETURNING id`;
+
+export const FIXED_ASSET_DEPRECIATION_POSTING_UPDATE_SQL = `UPDATE fixed_asset_depreciation_postings
+   SET posted_amount = $1, journal_id = $2, journal_no = $3
+ WHERE asset_id = $4 AND gl_period_key = $5`;
+
+/** All depreciation ever posted for an asset, independent of the GL clearing
+ *  a disposal performs. Used as the authoritative "already taken" figure so a
+ *  disposed asset cannot be depreciated a second time after its accumulated
+ *  account was credited out. */
+export const FIXED_ASSET_DEPRECIATION_TOTAL_POSTED_SQL = `SELECT
+  COALESCE(SUM(posted_amount), 0)::numeric AS posted
+FROM fixed_asset_depreciation_postings
+WHERE asset_id = $1`;
+
+/** Serializes a GRN capitalization batch so a retry cannot create the same
+ *  receipt lines twice while both requests are in flight. */
+export const GRN_CAPITALIZATION_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext($1))::text AS lock`;
+
+/** Product-master depreciation profile for the SKUs on a GRN. */
+export const PRODUCT_ASSET_PROFILES_SQL = `SELECT
+  id,
+  sku,
+  name,
+  category,
+  cost_price::numeric AS "costPrice",
+  depreciation_method AS "depreciationMethod",
+  depreciation_rate::numeric AS "depreciationRate",
+  useful_life_years AS "usefulLifeYears",
+  salvage_value_percent::numeric AS "salvageValuePercent"
+FROM products
+WHERE id = ANY($1::text[])`;
+
+/** Branch transfer locks the register row so two moves cannot interleave. */
+export const FIXED_ASSET_TRANSFER_LOCK_SQL = `SELECT
+  id,
+  tag_number AS "tagNumber",
+  name,
+  branch_id AS "branchId",
+  status,
+  accumulated_depreciation::numeric AS "accumulatedDepreciation",
+  net_book_value::numeric AS "netBookValue"
+FROM fixed_assets
+WHERE id = $1
+FOR UPDATE`;
+
+/** Moving the register row does not touch accumulated depreciation, the
+ *  posting rows or any journal: history stays with the branch that earned it. */
+export const FIXED_ASSET_SET_BRANCH_SQL = `UPDATE fixed_assets SET
+  branch_id = $1,
+  updated_at = CURRENT_TIMESTAMP
+ WHERE id = $2`;
+
+/** Existing rows for a GRN, so a retried batch returns what it already made. */
+export const FIXED_ASSET_BY_SOURCE_KEYS_SQL = `SELECT
+  id,
+  tag_number AS "tagNumber",
+  name,
+  branch_id AS "branchId",
+  acquisition_cost::numeric AS "acquisitionCost",
+  capitalization_source_id AS "capitalizationSourceId"
+FROM fixed_assets
+WHERE capitalization_source_type = $1
+  AND capitalization_source_id = ANY($2::text[])`;
+
+/** A period's status by key and a date inside it (any fiscal year). */
+export const GL_PERIOD_STATUS_BY_KEY_SQL = `SELECT status
+  FROM gl_periods
+ WHERE period_key = $1
+   AND start_date_ad <= $2::date
+   AND end_date_ad >= $2::date
+ ORDER BY start_date_ad ASC
+ LIMIT 1`;
+
 export const FIXED_ASSET_ACCOUNTING_ROW_SQL = `SELECT
   id,
   tag_number AS "tagNumber",
@@ -280,6 +366,11 @@ export const FIXED_ASSET_ACCOUNTING_ROW_SQL = `SELECT
   acquisition_cost AS "acquisitionCost",
   accumulated_depreciation AS "accumulatedDepreciation",
   net_book_value AS "netBookValue",
+  COALESCE(capitalization_date_ad, placed_in_service_date_ad, acquisition_date_ad) AS "serviceStartAD",
+  depreciation_method AS "depreciationMethod",
+  depreciation_rate_percent AS "depreciationRatePercent",
+  useful_life_years AS "usefulLifeYears",
+  salvage_value_percent AS "salvageValuePercent",
   status
 FROM fixed_assets
 WHERE id = $1`;

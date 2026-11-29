@@ -432,7 +432,14 @@ export const FixedAssetRegister: React.FC<FixedAssetRegisterProps> = ({
                         {(asset.acquisitionCost ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                       <td className="p-2.5 text-right text-slate-500 dark:text-slate-400 font-mono text-[11px]">
-                        {asset.depreciationMethod === 'STRAIGHT_LINE' ? 'SL' : 'RB'} @ {asset.depreciationRatePercent}%
+                        <span title="Profile as of capitalization">
+                          {asset.depreciationMethod === 'STRAIGHT_LINE' ? 'SL' : 'RB'} @ {asset.depreciationRatePercent}%
+                          {asset.usefulLifeYears != null ? ` / ${asset.usefulLifeYears}y` : ''}
+                          {asset.salvageValuePercent != null ? ` / ${asset.salvageValuePercent}% salvage` : ''}
+                        </span>
+                        <span className="block text-[10px] uppercase tracking-wide text-slate-400" title="Locked at capitalization; later product changes never rewrite it">
+                          Profile as of capitalization
+                        </span>
                       </td>
                       <td className="p-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
                         {(financials.accumulatedDepreciation ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

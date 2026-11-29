@@ -11,6 +11,7 @@
  * like the paged shipment/customer/device reads. A PG-down demo mirror applies
  * the same scope, filters and paging rules over the operational cache.
  */
+import { randomUUID } from 'node:crypto';
 import { businessDateAD } from '../../../shared/businessDate';
 import type { Response } from 'express';
 import { assetRegister, getPgConnected, pgPool } from '../app';
@@ -19,9 +20,12 @@ import { ApiError } from '../errors/ApiError';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { logAuditEvent } from '../services/audit.service';
-import { periodBounds } from '../services/accounting.service';
+import { isAccountingDate, periodBounds } from '../services/accounting.service';
+import { periodDepreciation } from '../../../shared/fixedAssetSchedule';
 import {
+  postFixedAssetAcquisitionJournal,
   postFixedAssetDepreciationJournal,
+  postFixedAssetVoidJournal,
   readFixedAssetCostValue,
   readFixedAssetDepreciationPosted,
 } from '../services/cpePosting.service';
@@ -30,7 +34,17 @@ import {
   FIXED_ASSET_AVAILABLE_MAX,
   FIXED_ASSET_EXPORT_MAX,
   FIXED_ASSET_DEPRECIATION_CANDIDATES_SQL,
+  FIXED_ASSET_DEPRECIATION_POSTING_EXISTS_SQL,
+  FIXED_ASSET_DEPRECIATION_POSTING_INSERT_SQL,
+  FIXED_ASSET_DEPRECIATION_POSTING_UPDATE_SQL,
+  GL_PERIOD_STATUS_BY_KEY_SQL,
   FIXED_ASSET_SET_DEPRECIATION_SQL,
+  FIXED_ASSET_BY_SOURCE_KEYS_SQL,
+  FIXED_ASSET_DEPRECIATION_TOTAL_POSTED_SQL,
+  GRN_CAPITALIZATION_LOCK_SQL,
+  PRODUCT_ASSET_PROFILES_SQL,
+  FIXED_ASSET_TRANSFER_LOCK_SQL,
+  FIXED_ASSET_SET_BRANCH_SQL,
   buildFixedAssetAggregateQuery,
   buildFixedAssetAvailableQuery,
   buildFixedAssetCountQuery,
@@ -43,8 +57,19 @@ import {
   normalizeFixedAssetStatuses,
   type FixedAssetQueryOptions,
 } from '../models/fixedAssets.repo';
+import {
+  ASSET_UPSERT_SQL,
+  assetUpsertParams,
+  FIXED_ASSET_DEPRECIATION_POSTINGS_COUNT_SQL,
+  FIXED_ASSET_MARK_VOIDED_SQL,
+  FIXED_ASSET_VOID_LOCK_SQL,
+  SERIAL_LOG_RESTORE_ON_VOID_SQL,
+  STOCK_RETURN_FROM_ASSET_SQL,
+} from '../models/inventory.repo';
 import { cursorTimestamp, decodeKeysetCursor, encodeKeysetCursor, keysetEnvelope, keysetLimit, requireLargeTableScope } from '../utils/keysetCursor';
 import { calculateFixedAssetValues } from '../../../shared/depreciation';
+import { bsDateOr400 } from '../utils/bsDate';
+import { generateNextDocNumberForServer } from '../services/serverDocNumber';
 import { roundMoney } from '../utils/money';
 
 interface FixedAssetTotals {
@@ -535,16 +560,81 @@ export async function get_fixedAssetsLookup(req: any, res: Response): Promise<an
 }
 
 /**
- * POST /api/fixed-assets/depreciation — post one branch's depreciation for a
- * calendar month.
+ * Void a capitalization that was made by mistake. Allowed only while no
+ * depreciation period has posted; the acquisition journal is mirrored and the
+ * serialized unit goes back to IN_STOCK.
+ */
+export async function voidFixedAsset(req: any, res: Response): Promise<any> {
+  if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
+  const assetId = String(req.params?.id || '').trim();
+  if (!assetId) return res.status(400).json({ message: 'Name the asset to void.' });
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) return res.status(400).json({ message: 'A void reason is required.' });
+  const actor = getUserFromReq(req)?.email || null;
+
+  const result = await withTransaction(async (client) => {
+    const asset = (await client.query(FIXED_ASSET_VOID_LOCK_SQL, [assetId])).rows[0];
+    if (!asset) throw new ApiError(404, 'Fixed asset not found.');
+    if (String(asset.status) === 'VOIDED') {
+      return { asset, journal: null, alreadyVoided: true };
+    }
+    const posted = (await client.query(FIXED_ASSET_DEPRECIATION_POSTINGS_COUNT_SQL, [assetId])).rows[0];
+    if (Number(posted?.count || 0) > 0) {
+      throw new ApiError(
+        409,
+        `Asset ${asset.tagNumber} already has posted depreciation. Reverse those periods before voiding the capitalization.`
+      );
+    }
+    const journal = await postFixedAssetVoidJournal(client, {
+      assetId,
+      tagNumber: String(asset.tagNumber),
+      branchId: String(asset.branchId),
+      dateAD: businessDateAD(),
+      reason,
+      actor,
+    });
+
+    // A serialized unit that left the shelf returns to it. Quantity-only
+    // assets have no unit to restore.
+    if (asset.deviceSerial && asset.productId && asset.branchId) {
+      await client.query(STOCK_RETURN_FROM_ASSET_SQL, [
+        String(asset.productId),
+        String(asset.branchId),
+        1,
+        `stk-void-${assetId}`,
+        Number(asset.acquisitionCost) || 0,
+      ]);
+      await client.query(SERIAL_LOG_RESTORE_ON_VOID_SQL, [String(asset.deviceSerial)]);
+    }
+
+    const updated = (await client.query(FIXED_ASSET_MARK_VOIDED_SQL, [assetId, actor, reason])).rows[0];
+    await logAuditEvent(
+      req,
+      'VOID_FIXED_ASSET',
+      'FIXED_ASSETS',
+      `Voided capitalization of asset ${asset.tagNumber} (${assetId}): ${reason}`,
+      String(asset.branchId),
+      client
+    );
+    return { asset: updated, journal, alreadyVoided: false };
+  });
+
+  return res.json(result);
+}
+/**
+ * POST /api/fixed-assets/depreciation — one branch's monthly NFRS run.
  *
- * The run is idempotent per (asset, month): each asset's journal is keyed by
- * `<assetId>:<periodKey>`, a repeat run for a month that is already posted is
- * refused before anything writes, and the whole run holds a per-branch/period
- * advisory lock so two concurrent requests cannot both pass the check. The
- * charge is the method's cumulative depreciation at month end minus what the
- * ledger has already posted for that asset, so a skipped month is caught up
- * without ever double-charging one.
+ * The run is exact-day, not whole-month: each asset's target accumulated
+ * depreciation is the schedule's cumulative value at period end (prorated from
+ * its capitalisation date and stopped at its disposal day or life end), and the
+ * charge is that target minus what the ledger already posted. The final period
+ * therefore lands exactly on cost minus salvage and absorbs any rounding cents.
+ *
+ * Idempotency is two-layered: the whole branch/period holds a transaction
+ * advisory lock, and each asset claims `(asset_id, gl_period_key)` in
+ * `fixed_asset_depreciation_postings` before its journal. A repeat run finds the
+ * claim and reports the asset as already posted; a concurrent run loses the
+ * unique conflict and posts nothing, so no duplicate journal can exist.
  */
 export async function postFixedAssetDepreciation(req: any, res: Response): Promise<any> {
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
@@ -565,64 +655,110 @@ export async function postFixedAssetDepreciation(req: any, res: Response): Promi
   if (!rawPeriod) {
     return res.status(400).json({ message: 'Name the period to depreciate as YYYY-MM.' });
   }
-  const { periodKey, endDateAD } = periodBounds(rawPeriod);
+  const { periodKey, startDateAD, endDateAD } = periodBounds(rawPeriod);
   const actor = getUserFromReq(req)?.email || null;
 
   const run = await withTransaction(async (client) => {
-    // Serialize the same branch+month across requests before the duplicate
-    // check, so the check cannot be raced by a concurrent run.
+    // A closed period refuses the whole run before any asset is touched. The
+    // journal path enforces the same rule again, so neither entry point can
+    // slip a posting into a closed month.
+    const periodState = (await client.query(GL_PERIOD_STATUS_BY_KEY_SQL, [periodKey, endDateAD])).rows[0];
+    if (periodState && String(periodState.status).toUpperCase() !== 'OPEN') {
+      throw new ApiError(409, `Accounting period ${periodKey} is closed. Reopen it before running depreciation.`);
+    }
+
+    // Serialize the same branch+month across requests before the posting
+    // claim, so a concurrent run cannot pass the per-asset check together.
     await client.query(DEPRECIATION_RUN_LOCK_SQL, [`fixed-asset-depreciation:${branchId}:${periodKey}`]);
 
     const candidates = (
       await client.query(FIXED_ASSET_DEPRECIATION_CANDIDATES_SQL, [branchId, endDateAD])
     ).rows as any[];
 
-    for (const asset of candidates) {
-      const posted = (
-        await client.query(JOURNAL_FIND_BY_SOURCE_SQL, [
-          'FIXED_ASSET_DEPRECIATION',
-          `${asset.id}:${periodKey}`,
-        ])
-      ).rows[0];
-      if (posted) {
-        throw new ApiError(
-          409,
-          `Depreciation for ${periodKey} has already been posted for ${branchId} (journal ${posted.journalNo}). Re-running the same month would double-post.`
-        );
-      }
-    }
-
-    const postedJournals: Array<{ assetId: string; tagNumber: string; amount: number; journalNo: string }> = [];
-    const updates: Array<{ assetId: string; accumulated: number; netBookValue: number }> = [];
+    const posted: Array<{
+      assetId: string;
+      tagNumber: string;
+      amount: number;
+      journalNo: string;
+      accumulatedBefore: number;
+      accumulatedAfter: number;
+      base: number;
+      netBookValueAfter: number;
+    }> = [];
+    const alreadyPosted: Array<{ assetId: string; tagNumber: string }> = [];
     const skipped: Array<{ assetId: string; tagNumber: string; reason: string }> = [];
+    const updates: Array<{ assetId: string; accumulated: number; netBookValue: number }> = [];
 
     for (const asset of candidates) {
-      const cost = await readFixedAssetCostValue(client, String(asset.id));
-      if (cost < 0.005) {
-        skipped.push({
-          assetId: String(asset.id),
-          tagNumber: String(asset.tagNumber || ''),
-          reason: 'no posted acquisition cost in the ledger',
-        });
+      const assetId = String(asset.id);
+      const tagNumber = String(asset.tagNumber || '');
+
+      // A row in the Phase 1 lock table means this period is already posted;
+      // rerunning must not post a second journal.
+      const claimedBefore = (
+        await client.query(FIXED_ASSET_DEPRECIATION_POSTING_EXISTS_SQL, [assetId, periodKey])
+      ).rows[0];
+      if (claimedBefore) {
+        alreadyPosted.push({ assetId, tagNumber });
         continue;
       }
-      const values = calculateFixedAssetValues({
-        acquisitionCost: cost,
-        acquisitionDateAD: String(asset.inServiceDateAD || '').slice(0, 10),
-        asOfDateAD: endDateAD,
-        depreciationMethod: asset.depreciationMethod,
-        depreciationRatePercent: faNumber(asset.depreciationRatePercent),
-        accumulatedDepreciation: 0,
-        netBookValue: cost,
-      });
-      const target = roundMoney(Math.min(Math.max(faNumber(values.accumulatedDepreciation), 0), cost));
-      const alreadyPosted = await readFixedAssetDepreciationPosted(client, String(asset.id));
-      const amount = roundMoney(target - alreadyPosted);
-      if (amount < 0.005) continue;
+
+      const cost = await readFixedAssetCostValue(client, assetId);
+      if (cost < 0.005) {
+        skipped.push({ assetId, tagNumber, reason: 'no posted acquisition cost in the ledger' });
+        continue;
+      }
+
+      // A disposed or written-off unit stops on its disposal date; a legacy
+      // row without one uses the day it was last changed. VOIDED rows never
+      // reach this query.
+      const status = String(asset.status || '').toUpperCase();
+      const serviceEndAD = asset.disposedDateAD
+        ? String(asset.disposedDateAD).slice(0, 10)
+        : status === 'DISPOSED' || status === 'WRITTEN_OFF'
+          ? String(asset.updatedDateAD || '').slice(0, 10) || null
+          : null;
+
+      const values = periodDepreciation(
+        {
+          acquisitionCost: cost,
+          salvageValuePercent: faNumber(asset.salvageValuePercent),
+          depreciationMethod: asset.depreciationMethod,
+          depreciationRatePercent: faNumber(asset.depreciationRatePercent),
+          usefulLifeYears: faNumber(asset.usefulLifeYears) > 0 ? faNumber(asset.usefulLifeYears) : null,
+          serviceStartAD: String(asset.serviceStartAD || '').slice(0, 10),
+          serviceEndAD,
+        },
+        startDateAD,
+        endDateAD
+      );
+      const already = await readFixedAssetDepreciationPosted(client, assetId);
+      if (already > values.base + 0.005) {
+        skipped.push({ assetId, tagNumber, reason: 'already at or above the depreciable base' });
+        continue;
+      }
+      // At end of life the target is the base exactly, so this period's
+      // amount absorbs any cents left by earlier period rounding.
+      const target = roundMoney(Math.min(values.targetAccumulated, values.base));
+      const amount = roundMoney(Math.max(0, target - already));
+      if (amount < 0.005) {
+        skipped.push({ assetId, tagNumber, reason: 'no further depreciation is due this period' });
+        continue;
+      }
+
+      // Claim (asset, period) before the journal. Losing the unique conflict
+      // means a concurrent run already posted it, so this run posts nothing.
+      const claimed = (
+        await client.query(FIXED_ASSET_DEPRECIATION_POSTING_INSERT_SQL, [assetId, periodKey])
+      ).rows[0];
+      if (!claimed) {
+        alreadyPosted.push({ assetId, tagNumber });
+        continue;
+      }
 
       const journal = await postFixedAssetDepreciationJournal(client, {
-        assetId: String(asset.id),
-        tagNumber: String(asset.tagNumber || ''),
+        assetId,
+        tagNumber,
         branchId,
         periodKey,
         dateAD: endDateAD,
@@ -630,34 +766,46 @@ export async function postFixedAssetDepreciation(req: any, res: Response): Promi
         actor,
       });
       if (!journal) continue;
-      const accumulated = roundMoney(alreadyPosted + amount);
-      const netBookValue = roundMoney(cost - accumulated);
-      await client.query(FIXED_ASSET_SET_DEPRECIATION_SQL, [accumulated, netBookValue, asset.id]);
-      postedJournals.push({
-        assetId: String(asset.id),
-        tagNumber: String(asset.tagNumber || ''),
+      await client.query(FIXED_ASSET_DEPRECIATION_POSTING_UPDATE_SQL, [
+        amount,
+        journal.id,
+        journal.journalNo,
+        assetId,
+        periodKey,
+      ]);
+
+      const accumulated = roundMoney(Math.min(already + amount, values.base));
+      const netBookValue = roundMoney(Math.max(0, cost - accumulated));
+      await client.query(FIXED_ASSET_SET_DEPRECIATION_SQL, [accumulated, netBookValue, assetId]);
+      posted.push({
+        assetId,
+        tagNumber,
         amount,
         journalNo: journal.journalNo,
+        accumulatedBefore: already,
+        accumulatedAfter: accumulated,
+        base: roundMoney(values.base),
+        netBookValueAfter: netBookValue,
       });
-      updates.push({ assetId: String(asset.id), accumulated, netBookValue });
+      updates.push({ assetId, accumulated, netBookValue });
     }
 
-    const total = roundMoney(postedJournals.reduce((sum, entry) => sum + entry.amount, 0));
-    if (postedJournals.length > 0) {
+    const total = roundMoney(posted.reduce((sum, entry) => sum + entry.amount, 0));
+    if (posted.length > 0) {
       await logAuditEvent(
         req,
         'RUN_FIXED_ASSET_DEPRECIATION',
         'FIXED_ASSETS',
-        `Posted depreciation for ${periodKey} at ${branchId}: ${postedJournals.length} asset(s), NPR ${total.toFixed(2)} total.`,
+        `Posted depreciation for ${periodKey} at ${branchId}: ${posted.length} asset(s), NPR ${total.toFixed(2)} total.`,
         branchId,
         client
       );
     }
-    return { postedJournals, updates, skipped, total };
+    return { posted, alreadyPosted, skipped, updates, total };
   });
 
-  // The register reads its cached columns; keep the mirror equal to the ledger
-  // immediately instead of waiting for the next cache refresh.
+  // The register reads its cached columns; keep the mirror equal to the
+  // ledger immediately instead of waiting for the next cache refresh.
   for (const update of run.updates) {
     const row = assetRegister.find((asset) => String(asset.id) === update.assetId);
     if (row) {
@@ -666,22 +814,366 @@ export async function postFixedAssetDepreciation(req: any, res: Response): Promi
     }
   }
 
-  return res.status(run.postedJournals.length > 0 ? 201 : 200).json({
+  return res.status(run.posted.length > 0 ? 201 : 200).json({
     periodKey,
     branchId,
     journalDateAD: endDateAD,
-    posted: run.postedJournals,
+    posted: run.posted,
+    alreadyPosted: run.alreadyPosted,
     skipped: run.skipped,
     total: run.total,
+    // The journal lines post exactly one amount per posted asset, so the
+    // aggregate equals both the per-asset sum and the ledger charge.
+    journalTotal: run.total,
+    assetCount: run.posted.length,
     message:
-      run.postedJournals.length > 0
-        ? `Posted depreciation of NPR ${run.total.toFixed(2)} for ${run.postedJournals.length} asset(s) in ${periodKey}.`
-        : run.skipped.length > 0
-          ? `Nothing was posted for ${periodKey}: ${run.skipped.length} asset(s) are not capitalised in the ledger.`
-          : `No further depreciation is due for ${periodKey}.`,
+      run.posted.length > 0
+        ? `Posted depreciation of NPR ${run.total.toFixed(2)} for ${run.posted.length} asset(s) in ${periodKey}.`
+        : run.alreadyPosted.length > 0
+          ? `Depreciation for ${periodKey} was already posted for ${run.alreadyPosted.length} asset(s); nothing new was posted.`
+          : run.skipped.length > 0
+            ? `Nothing was posted for ${periodKey}: ${run.skipped.length} asset(s) had no depreciation due.`
+            : `No eligible assets for ${periodKey}.`,
   });
 }
 
 // Re-exported for tests that pin the shared WHERE and the aggregate rules
 // without hitting a database.
 export { buildFixedAssetWhere, summarizeFixedAssetRows };
+
+
+/**
+ * Phase 3 — bulk GRN capitalization.
+ *
+ * One goods receipt can bring in many serialized or quantity-tracked units at
+ * once. This endpoint takes the whole receipt and writes every asset, its
+ * acquisition journal and its tag number inside one transaction, so a partial
+ * receipt can never leave half a batch in the register.
+ *
+ * Identity: this repo has no separate GRN ledger (receipts are stock
+ * operations / purchase invoices), so the caller's receipt number plus each
+ * line's id (or serial) is the stable source key. A retry with the same
+ * `grnId` returns the rows already created and creates only the missing ones;
+ * the advisory lock closes the concurrent-retry race.
+ *
+ * Cost, useful life, salvage and method come from the product master (or an
+ * explicit line override), which is exactly the profile
+ * `shared/fixedAssetSchedule.ts` reads, so the assets depreciate from their
+ * own capitalization date without a follow-up patch.
+ */
+export async function postBulkGrnCapitalization(req: any, res: Response): Promise<any> {
+  try {
+    if (!getPgConnected()) {
+      return res.status(503).json({ message: 'Bulk GRN capitalization needs the PostgreSQL register.' });
+    }
+    const body = req.body || {};
+    const grnId = String(body.grnId || '').trim().slice(0, 64);
+    const branchId = String(body.branchId || '').trim();
+    if (!grnId) return res.status(400).json({ message: 'A GRN number is required for bulk capitalization.' });
+    if (!branchId) return res.status(400).json({ message: 'A branch is required for bulk capitalization.' });
+    const scope = allowedBranchScope(getUserFromReq(req));
+    if (scope && !scope.has(branchId)) {
+      return res.status(403).json({ message: 'Forbidden: you cannot capitalize a receipt outside your branches.' });
+    }
+    const capitalizationDateAD = String(body.capitalizationDateAD || businessDateAD()).split('T')[0];
+    if (!isAccountingDate(capitalizationDateAD)) {
+      return res.status(400).json({ message: 'Capitalization date must be a real date in YYYY-MM-DD form.' });
+    }
+    const purchaseInvoiceDateAD = String(body.purchaseInvoiceDateAD || capitalizationDateAD).split('T')[0];
+    if (!isAccountingDate(purchaseInvoiceDateAD)) {
+      return res.status(400).json({ message: 'Purchase invoice date must be a real date in YYYY-MM-DD form.' });
+    }
+    const rawLines = Array.isArray(body.lines) ? body.lines : [];
+    if (rawLines.length === 0) return res.status(400).json({ message: 'At least one GRN line is required.' });
+    if (rawLines.length > 50) return res.status(400).json({ message: 'A GRN batch is capped at 50 lines.' });
+
+    const numberOrNull = (value: unknown, min: number, max: number): number | null => {
+      const numeric = Number(value);
+      return Number.isFinite(numeric) && numeric >= min && numeric <= max ? numeric : null;
+    };
+    const lineUnits: Array<{
+      lineIndex: number;
+      sourceId: string;
+      serial: string | null;
+      productId: string;
+      quantity: number;
+      unitCost: number | null;
+      name: string | null;
+      category: string | null;
+      usefulLifeYears: number | null;
+      salvageValuePercent: number | null;
+      depreciationMethod: string | null;
+      depreciationRatePercent: number | null;
+    }> = [];
+    const productIds = new Set<string>();
+    for (let index = 0; index < rawLines.length; index += 1) {
+      const line = rawLines[index] || {};
+      const productId = String(line.productId || '').trim();
+      if (!productId) return res.status(400).json({ message: `GRN line ${index + 1} is missing its product.` });
+      if (!productIds.has(productId)) productIds.add(productId);
+      const serials: string[] = Array.isArray(line.serials)
+        ? ([...new Set(line.serials.map((serial: unknown) => String(serial || '').trim()).filter(Boolean))] as string[])
+        : [];
+      const quantity = serials.length > 0 ? serials.length : Math.trunc(Number(line.quantity));
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        return res.status(400).json({ message: `GRN line ${index + 1} needs a positive quantity or serial list.` });
+      }
+      if (quantity > 50) return res.status(400).json({ message: `GRN line ${index + 1} is capped at 50 units.` });
+      if (serials.length > 0 && Array.isArray(line.serials) && line.serials.length !== serials.length) {
+        return res.status(400).json({ message: `GRN line ${index + 1} repeats a serial.` });
+      }
+      const lineId = String(line.lineId || `L${index + 1}`).trim().slice(0, 40) || `L${index + 1}`;
+      for (let unit = 0; unit < quantity; unit += 1) {
+        const serial = serials[unit] || null;
+        lineUnits.push({
+          lineIndex: index,
+          sourceId: `GRN:${grnId}:${lineId}:${serial || `U${unit + 1}`}`.slice(0, 200),
+          serial,
+          productId,
+          quantity: 1,
+          unitCost: numberOrNull(line.unitCost, 0, 1_000_000_000),
+          name: line.name ? String(line.name).slice(0, 200) : null,
+          category: line.category ? String(line.category).slice(0, 120) : null,
+          usefulLifeYears: numberOrNull(line.usefulLifeYears, 1, 100),
+          salvageValuePercent: numberOrNull(line.salvageValuePercent, 0, 100),
+          depreciationMethod: ['STRAIGHT_LINE', 'DECLINING_BALANCE', 'WRITTEN_DOWN_VALUE'].includes(
+            String(line.depreciationMethod || '').toUpperCase()
+          )
+            ? String(line.depreciationMethod).toUpperCase()
+            : null,
+          depreciationRatePercent: numberOrNull(line.depreciationRatePercent ?? line.depreciationRate, 0, 100),
+        });
+      }
+    }
+    if (lineUnits.length > 200) {
+      return res.status(400).json({ message: 'A GRN batch is capped at 200 capitalized units.' });
+    }
+
+    const capitalizationDateBS = await bsDateOr400(res, capitalizationDateAD);
+    if (!capitalizationDateBS) return;
+    const purchaseInvoiceDateBS = await bsDateOr400(res, purchaseInvoiceDateAD);
+    if (!purchaseInvoiceDateBS) return;
+
+    const actor = getUserFromReq(req)?.email || null;
+    const purchaseInvoiceId = body.purchaseInvoiceId ? String(body.purchaseInvoiceId) : null;
+    const created: any[] = [];
+    const skipped: any[] = [];
+
+    await withTransaction(async (client) => {
+      await client.query(GRN_CAPITALIZATION_LOCK_SQL, [`GRN-CAP:${grnId}`]);
+      const sourceIds = lineUnits.map((unit) => unit.sourceId);
+      const existing = await client.query(FIXED_ASSET_BY_SOURCE_KEYS_SQL, ['GRN', sourceIds]);
+      const existingBySource = new Map<string, any>(
+        (existing.rows as any[]).map((row) => [String(row.capitalizationSourceId), row])
+      );
+      const profiles = await client.query(PRODUCT_ASSET_PROFILES_SQL, [[...productIds]]);
+      const profileById = new Map<string, any>(
+        (profiles.rows as any[]).map((row) => [String(row.id), row])
+      );
+      for (const productId of productIds) {
+        if (!profileById.has(productId)) {
+          throw new ApiError(400, `Product ${productId} was not found; nothing was capitalized.`);
+        }
+      }
+      const invoicePosted = purchaseInvoiceId
+        ? Boolean(
+            (await client.query(JOURNAL_FIND_BY_SOURCE_SQL, ['PURCHASE_INVOICE', purchaseInvoiceId])).rows[0]
+          )
+        : false;
+
+      for (const unit of lineUnits) {
+        const duplicate = existingBySource.get(unit.sourceId);
+        if (duplicate) {
+          skipped.push(duplicate);
+          continue;
+        }
+        const profile = profileById.get(unit.productId);
+        const cost = Number(unit.unitCost ?? profile?.costPrice ?? 0);
+        if (!Number.isFinite(cost) || cost <= 0) {
+          throw new ApiError(
+            400,
+            `GRN line ${unit.lineIndex + 1} needs a unit cost (the product master has none).`
+          );
+        }
+        let tagNumber: string;
+        try {
+          tagNumber = await generateNextDocNumberForServer('FAR', client);
+        } catch (err: any) {
+          // A deployment that has not configured the FAR sequence still has to
+          // be able to capitalize a receipt: fall back to a deterministic tag
+          // derived from the receipt, never a time/random value.
+          if (err instanceof ApiError && Number(err.status) === 404) {
+            tagNumber = `FAR-${grnId}-${unit.lineIndex + 1}-${unit.sourceId.split(':').pop()}`.slice(0, 100);
+          } else {
+            throw err;
+          }
+        }
+        const method = [String(profile?.depreciationMethod || '').toUpperCase(), String(unit.depreciationMethod || '')]
+          .find((value) => ['STRAIGHT_LINE', 'DECLINING_BALANCE', 'WRITTEN_DOWN_VALUE'].includes(value)) || 'STRAIGHT_LINE';
+        const rate = numberOrNull(profile?.depreciationRate, 0, 100) ?? unit.depreciationRatePercent ?? 15;
+        const usefulLifeYears = numberOrNull(profile?.usefulLifeYears, 1, 100) ?? unit.usefulLifeYears;
+        const salvageValuePercent = numberOrNull(profile?.salvageValuePercent, 0, 100) ?? unit.salvageValuePercent;
+        const newAsset: Record<string, any> = {
+          id: `ast-${randomUUID()}`,
+          tagNumber,
+          name: unit.name || String(profile?.name || 'Fixed Asset'),
+          category: unit.category || String(profile?.category || 'Fixed Asset'),
+          branchId,
+          acquisitionDateAD: capitalizationDateAD,
+          acquisitionDateBS: capitalizationDateBS,
+          purchaseInvoiceDateAD,
+          purchaseInvoiceDateBS,
+          capitalizationDateAD,
+          capitalizationDateBS,
+          placedInServiceDateAD: capitalizationDateAD,
+          placedInServiceDateBS: capitalizationDateBS,
+          acquisitionCost: cost,
+          depreciationMethod: method,
+          depreciationRatePercent: rate,
+          usefulLifeYears,
+          salvageValuePercent,
+          accumulatedDepreciation: 0,
+          netBookValue: cost,
+          status: 'ACTIVE',
+          supplierName: body.supplierName ? String(body.supplierName) : '',
+          invoiceNo: body.invoiceNo ? String(body.invoiceNo) : '',
+          purchaseInvoiceId,
+          productId: unit.productId,
+          deviceSerial: unit.serial,
+          capitalizationSourceType: 'GRN',
+          capitalizationSourceId: unit.sourceId,
+          capitalizationIdempotencyKey: unit.sourceId,
+        };
+        await client.query(ASSET_UPSERT_SQL, assetUpsertParams(newAsset));
+        await postFixedAssetAcquisitionJournal(client, {
+          assetId: String(newAsset.id),
+          tagNumber,
+          branchId,
+          dateAD: capitalizationDateAD,
+          cost,
+          purchaseInvoiceId,
+          purchaseInvoiceNumber: body.purchaseInvoiceNumber ? String(body.purchaseInvoiceNumber) : null,
+          invoicePosted,
+          supplierId: body.supplierId ? String(body.supplierId) : null,
+          supplierName: newAsset.supplierName || null,
+          paymentMethod: body.paymentMethod ? String(body.paymentMethod) : null,
+          actor,
+        });
+        created.push({
+          id: newAsset.id,
+          tagNumber,
+          name: newAsset.name,
+          serial: unit.serial,
+          acquisitionCost: cost,
+          usefulLifeYears,
+          salvageValuePercent,
+          capitalizationDateAD,
+          capitalizationDateBS,
+        });
+      }
+    });
+
+    await logAuditEvent(
+      req,
+      'CAPITALIZE_GRN_ASSETS',
+      'FIXED_ASSETS',
+      `Capitalized GRN ${grnId}: ${created.length} new asset(s), ${skipped.length} already existed, at branch ${branchId}`
+    );
+    res.status(created.length > 0 ? 201 : 200).json({
+      grnId,
+      branchId,
+      capitalizationDateAD,
+      created,
+      skipped,
+      createdCount: created.length,
+      skippedCount: skipped.length,
+      total: created.length + skipped.length,
+    });
+  } catch (err: any) {
+    const { status, message } = (() => {
+      if (err instanceof ApiError) return { status: err.status, message: err.message };
+      return { status: 500, message: 'Bulk GRN capitalization failed; nothing was written.' };
+    })();
+    if (status >= 500) console.error('Error capitalizing GRN assets:', err);
+    res.status(status).json({ message });
+  }
+}
+
+
+/**
+ * Phase 3 — branch transfer.
+ *
+ * History semantics: the accumulated depreciation and the posting rows are
+ * facts about the asset, not about a branch, so they stay exactly as posted.
+ * Only `branch_id` moves. Past journals remain attributed to the branch that
+ * earned them; every later depreciation, disposal or acquisition-adjacent
+ * posting uses the new branch. A transfer therefore never re-credits a prior
+ * period or rewrites a journal, and the month-end run simply picks the asset
+ * up under its new branch.
+ *
+ * Idempotent: moving the asset to the branch it already sits in is a no-op.
+ * The row is locked FOR UPDATE, so two concurrent transfers cannot interleave.
+ */
+export async function postFixedAssetTransfer(req: any, res: Response): Promise<any> {
+  try {
+    if (!getPgConnected()) {
+      return res.status(503).json({ message: 'Asset transfers need the PostgreSQL register.' });
+    }
+    const id = String(req.params.id || '');
+    const targetBranchId = String(req.body?.branchId || '').trim();
+    if (!targetBranchId) return res.status(400).json({ message: 'A target branch is required.' });
+    const scope = allowedBranchScope(getUserFromReq(req));
+    if (scope) {
+      if (!scope.has(targetBranchId)) {
+        return res.status(403).json({ message: 'Forbidden: the target branch is outside your branches.' });
+      }
+    }
+    let result: any = null;
+    let refusal: { status: number; message: string } | null = null;
+    await withTransaction(async (client) => {
+      const row = (await client.query(FIXED_ASSET_TRANSFER_LOCK_SQL, [id])).rows[0];
+      if (!row) {
+        refusal = { status: 404, message: 'Fixed asset not found.' };
+        return;
+      }
+      if (scope && !scope.has(String(row.branchId))) {
+        refusal = { status: 403, message: 'Forbidden: this asset is outside your branches.' };
+        return;
+      }
+      const status = String(row.status || '').toUpperCase();
+      if (status === 'VOIDED') {
+        refusal = { status: 409, message: 'A voided asset cannot be transferred.' };
+        return;
+      }
+      if (status === 'DISPOSED' || status === 'WRITTEN_OFF') {
+        refusal = {
+          status: 409,
+          message: 'Reverse the disposal before transferring this asset to another branch.',
+        };
+        return;
+      }
+      const fromBranchId = String(row.branchId || '');
+      if (fromBranchId !== targetBranchId) {
+        await client.query(FIXED_ASSET_SET_BRANCH_SQL, [targetBranchId, id]);
+      }
+      result = {
+        ...row,
+        branchId: targetBranchId,
+        transferredFrom: fromBranchId,
+        moved: fromBranchId !== targetBranchId,
+      };
+    });
+    if (refusal) return res.status((refusal as any).status).json({ message: (refusal as any).message });
+    await logAuditEvent(
+      req,
+      'TRANSFER_FIXED_ASSET',
+      'FIXED_ASSETS',
+      `Transferred Fixed Asset #${result?.tagNumber || id} from ${result?.transferredFrom || '?'} to ${targetBranchId}`
+    );
+    res.json(result);
+  } catch (err: any) {
+    const status = err instanceof ApiError ? err.status : 500;
+    if (status >= 500) console.error('Error transferring fixed asset:', err);
+    res.status(status).json({ message: status >= 500 ? 'Asset transfer failed; nothing changed.' : err.message });
+  }
+}

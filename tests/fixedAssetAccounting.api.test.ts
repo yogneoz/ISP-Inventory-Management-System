@@ -288,30 +288,30 @@ describe('fixed-asset ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb
     );
   });
 
-  test('a depreciation run posts the month once and refuses a duplicate run', async () => {
+  test('a depreciation run posts the month once and reports a duplicate without posting again', async () => {
     const run = await post('/api/fixed-assets/depreciation', { branchId: BR, periodKey: PERIOD });
     assert.equal(run.status, 201, JSON.stringify(run.json));
     assert.equal(run.json.periodKey, PERIOD);
-    assert.equal(run.json.total, 24, 'two assets × 1200 × 12% / 12');
+    assert.equal(run.json.total, 41, 'exact-day catch-up: 52 days × 1200 / 3044 per asset, rounded');
     assert.equal(run.json.posted.length, 2);
 
     for (const entry of run.json.posted) {
       const [journal] = await journalFor('FIXED_ASSET_DEPRECIATION', `${entry.assetId}:${PERIOD}`);
       assert.ok(journal, `${entry.assetId} must have its own period journal`);
       const lines = await journalLines(journal.id);
-      assert.equal(lines.find((line) => line.code === '7210')?.debit, 12);
-      assert.equal(lines.find((line) => line.code === '1090')?.credit, 12);
+      assert.equal(lines.find((line) => line.code === '7210')?.debit, 20.5);
+      assert.equal(lines.find((line) => line.code === '1090')?.credit, 20.5);
     }
 
     const credited = await accountNet('ACCUMULATED_DEPRECIATION');
-    assert.equal(credited, 24);
+    assert.equal(credited, 41);
 
     const beforeDuplicate = await pool!.query(
       "SELECT COUNT(*)::int AS count FROM gl_journals WHERE source_type = 'FIXED_ASSET_DEPRECIATION' AND source_id LIKE 'fad-%'"
     );
     const duplicate = await post('/api/fixed-assets/depreciation', { branchId: BR, periodKey: PERIOD });
-    assert.equal(duplicate.status, 409, JSON.stringify(duplicate.json));
-    assert.match(duplicate.json.message, /already been posted/i);
+    assert.equal(duplicate.status, 200, JSON.stringify(duplicate.json));
+    assert.match(duplicate.json.message, /already posted/i);
 
     const afterDuplicate = await pool!.query(
       "SELECT COUNT(*)::int AS count FROM gl_journals WHERE source_type = 'FIXED_ASSET_DEPRECIATION' AND source_id LIKE 'fad-%'"
@@ -319,23 +319,23 @@ describe('fixed-asset ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb
     assert.equal(
       Number(afterDuplicate.rows[0].count),
       Number(beforeDuplicate.rows[0].count),
-      'a refused duplicate run writes nothing'
+      'a duplicate run writes nothing'
     );
-    assert.equal(await accountNet('ACCUMULATED_DEPRECIATION'), 24);
+    assert.equal(await accountNet('ACCUMULATED_DEPRECIATION'), 41);
 
     // The register's cached columns follow the posted amounts.
     const asset = await pool!.query(
       "SELECT accumulated_depreciation::numeric AS accumulated, net_book_value::numeric AS nbv FROM fixed_assets WHERE id = 'fad-cash'"
     );
-    assert.equal(Number(asset.rows[0].accumulated), 12);
-    assert.equal(Number(asset.rows[0].nbv), 1188);
+    assert.equal(Number(asset.rows[0].accumulated), 20.5);
+    assert.equal(Number(asset.rows[0].nbv), 1179.5);
   });
 
   test('disposal clears cost and accumulated depreciation and books the loss', async () => {
     const disposed = await patch('/api/assets/fad-cash/status', {
       status: 'DISPOSED',
       disposalDateAD: MONTH_END,
-      disposalProceeds: 1180,
+      disposalProceeds: 1170,
       disposalPaymentMethod: 'CASH',
     });
     assert.equal(disposed.status, 200, JSON.stringify(disposed.json));
@@ -343,9 +343,9 @@ describe('fixed-asset ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb
     const [journal] = await journalFor('FIXED_ASSET_DISPOSAL', 'fad-cash');
     assert.ok(journal, 'disposal must write a journal');
     const lines = await journalLines(journal.id);
-    assert.equal(lines.find((line) => line.code === '1090')?.debit, 12, 'accumulated depreciation is cleared');
-    assert.equal(lines.find((line) => line.code === '2310')?.debit, 1180, 'proceeds are received');
-    assert.equal(lines.find((line) => line.code === '7240')?.debit, 8, 'NBV 1188 − proceeds 1180');
+    assert.equal(lines.find((line) => line.code === '1090')?.debit, 20.5, 'accumulated depreciation is cleared');
+    assert.equal(lines.find((line) => line.code === '2310')?.debit, 1170, 'proceeds are received');
+    assert.equal(lines.find((line) => line.code === '7240')?.debit, 9.5, 'NBV 1179.50 − proceeds 1170');
     assert.equal(lines.find((line) => line.code === '1000')?.credit, 1200, 'cost is cleared');
     assert.equal(lines.reduce((sum, line) => sum + line.debit, 0), 1200);
     assert.equal(lines.reduce((sum, line) => sum + line.credit, 0), 1200);
@@ -356,7 +356,7 @@ describe('fixed-asset ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb
     const fixedAssets = balanceSheet.json.assets.sections.find(
       (section: any) => section.statementGroup === 'NON_CURRENT_ASSET'
     );
-    assert.equal(fixedAssets.amount, 1188, 'fixed assets at cost less accumulated depreciation');
+    assert.equal(fixedAssets.amount, 1179.5, 'fixed assets at cost less accumulated depreciation');
     assert.equal(balanceSheet.json.balanced, true);
     assert.equal(
       balanceSheet.json.totalAssets,
@@ -364,13 +364,13 @@ describe('fixed-asset ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb
       'the balance sheet still balances after the disposal'
     );
     assert.equal(await accountNet('FIXED_ASSET'), 1200);
-    assert.equal(await accountNet('ACCUMULATED_DEPRECIATION'), 12);
+    assert.equal(await accountNet('ACCUMULATED_DEPRECIATION'), 20.5);
 
     // A second disposal of the same asset is refused rather than posting twice.
     const again = await patch('/api/assets/fad-cash/status', {
       status: 'DISPOSED',
       disposalDateAD: MONTH_END,
-      disposalProceeds: 1180,
+      disposalProceeds: 1170,
     });
     assert.equal(again.status, 200, 'repeating the status stays idempotent');
     assert.equal((await journalFor('FIXED_ASSET_DISPOSAL', 'fad-cash')).length, 1);
@@ -380,6 +380,9 @@ describe('fixed-asset ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb
     // has no accumulated depreciation to clear.
     const gainAsset = await post('/api/assets', assetBody('fad-gain', 'FAD-GAIN', {
       acquisitionCost: 500,
+      // Same-day acquisition/disposal: the disposal records no final charge,
+      // so this scenario stays about gain-on-disposal arithmetic.
+      acquisitionDateAD: MONTH_END,
       paymentMethod: 'CASH',
     }));
     assert.equal(gainAsset.status, 201, JSON.stringify(gainAsset.json));

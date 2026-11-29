@@ -80,9 +80,11 @@ describe('productUpdateParams', () => {
     const params = productUpdateParams(p, 'prod-1');
     assert.deepEqual(params, [
       'SKU-1', '', 'Router', 'CPE', 'Product Item', 'Pcs',
-      0, 0, 13, 5, false, 'QUANTITY_ONLY', '', 'ACTIVE', 12, 12, 'prod-1',
+      0, 0, 13, 5, false, 'QUANTITY_ONLY', '', 'ACTIVE', 12, 12,
+      null, null, null, null,
+      'prod-1',
     ]);
-    assert.equal(params.length, 17);
+    assert.equal(params.length, 21);
     assert.equal(
       productUpdateParams({ sku: 'S', name: 'N', category: 'C' }, 'id1')[4],
       undefined,
@@ -106,6 +108,39 @@ describe('productUpdateParams', () => {
     assert.equal(params[8], 5);
     assert.equal(params[9], 2);
     assert.equal(params[13], 'INACTIVE');
+  });
+
+  test('preserves an explicit zero minReorderLevel (never reorder) instead of resetting it to 5', () => {
+    // Was `Number(p.minReorderLevel) || 5`: a fixed asset — or any product in an
+    // asset/fixed category, which the form sets to 0 — silently gained a
+    // reorder level and started appearing in low-stock alerts.
+    const params = productUpdateParams({ sku: 'S', name: 'N', category: 'C', minReorderLevel: 0 }, 'id1');
+    assert.equal(params[9], 0);
+    assert.equal(productUpdateParams({ sku: 'S', name: 'N', category: 'C', minReorderLevel: '0' }, 'id1')[9], 0);
+    assert.equal(
+      productUpdateParams({ sku: 'S', name: 'N', category: 'C' }, 'id1')[9],
+      5,
+      'a missing level still falls back to the production default'
+    );
+  });
+
+  test('carries the four depreciation columns for a fixed asset and NULLs for the rest', () => {
+    // The SKU form collected these and the save dropped them; the builder now
+    // writes them in column order so the edit modal reopens on what was saved.
+    const asset = productUpdateParams(
+      {
+        sku: 'S', name: 'N', category: 'C',
+        depreciationMethod: 'DECLINING_BALANCE',
+        depreciationRate: 22.5,
+        usefulLifeYears: 7,
+        salvageValuePercent: 25,
+      },
+      'id1'
+    );
+    assert.deepEqual(asset.slice(16, 20), ['DECLINING_BALANCE', 22.5, 7, 25]);
+
+    const stockItem = productUpdateParams({ sku: 'S', name: 'N', category: 'C' }, 'id1');
+    assert.deepEqual(stockItem.slice(16, 20), [null, null, null, null]);
   });
 
   test('preserves an explicit zero taxRate (VAT exempt) instead of resetting it', () => {

@@ -21,9 +21,12 @@
 import { ApiError } from '../errors/ApiError';
 import { roundMoney } from '../utils/money';
 import {
+  ACCOUNT_NORMAL_BALANCES_SQL,
   ACCOUNTS_BY_POSTING_ROLES_SQL,
   ASSET_DEPRECIATION_POSTED_SQL,
   JOURNAL_FIND_BY_SOURCE_SQL,
+  JOURNAL_LINES_SQL,
+  JOURNAL_SUBLEDGER_SQL,
   JOURNAL_SOURCE_ACCOUNT_NET_SQL,
   type PostingRole,
 } from '../models/accounting.repo';
@@ -317,6 +320,140 @@ export async function postFixedAssetAcquisitionJournal(
     sourceId: input.assetId,
     actor: input.actor || null,
     legs,
+  });
+}
+
+export interface FixedAssetVoidInput {
+  assetId: string;
+  tagNumber: string;
+  branchId: string;
+  dateAD: string;
+  reason: string;
+  actor?: string | null;
+}
+
+/**
+ * Void a capitalization: mirror the acquisition journal's legs so the ledger
+ * returns to where it was before the asset existed. A stock-funded deploy has
+ * no acquisition journal (the value moved through the CPE-asset posting), so
+ * there is nothing to reverse here and the caller still restores the unit.
+ */
+async function mirrorSourceJournal(
+  client: AccountingClient,
+  opts: {
+    sourceType: string;
+    sourceId: string;
+    reversalSourceType: string;
+    dateAD: string;
+    branchId: string;
+    memo: string;
+    actor?: string | null;
+  }
+) {
+  const source = (
+    await client.query(JOURNAL_FIND_BY_SOURCE_SQL, [opts.sourceType, opts.sourceId])
+  ).rows[0];
+  if (!source) return null;
+  // A retried reversal must not post a second contra.
+  const already = (
+    await client.query(JOURNAL_FIND_BY_SOURCE_SQL, [opts.reversalSourceType, opts.sourceId])
+  ).rows[0];
+  if (already) return null;
+  const [lineRows, subledgerRows] = await Promise.all([
+    client.query(JOURNAL_LINES_SQL, [source.id]),
+    client.query(JOURNAL_SUBLEDGER_SQL, [source.id]),
+  ]);
+  const lines = lineRows.rows as any[];
+  if (lines.length === 0) return null;
+  const subledgerByLine = new Map<string, any>(
+    (subledgerRows.rows as any[]).map((entry) => [entry.journalLineId, entry])
+  );
+  const accountIds = [...new Set(lines.map((line) => String(line.accountId)))];
+  const balanceRows = (await client.query(ACCOUNT_NORMAL_BALANCES_SQL, [accountIds])).rows as any[];
+  const normalBalanceById = new Map(
+    balanceRows.map((row) => [String(row.id), String(row.normalBalance || 'D').toUpperCase()])
+  );
+  const legs: JournalLeg[] = lines.map((line) => {
+    const debit = Number(line.debit) || 0;
+    const normalBalance = normalBalanceById.get(String(line.accountId)) || 'D';
+    // Mirror the side the original leg posted on: a debit reverses to a
+    // credit and vice versa. `increase` is relative to the account's normal
+    // side, so the same side means true and the opposite side means false.
+    const reversalSide = debit > 0 ? 'C' : 'D';
+    const leg: JournalLeg = {
+      accountId: String(line.accountId),
+      increase: (normalBalance === 'D') === (reversalSide === 'D'),
+      amount: Math.max(debit, Number(line.credit) || 0),
+      memo: opts.memo,
+    };
+    const subledger = subledgerByLine.get(String(line.id));
+    if (subledger) {
+      leg.subledgerType = subledger.subledgerType;
+      leg.partyId = subledger.partyId;
+      leg.partyName = subledger.partyName || undefined;
+    }
+    return leg;
+  });
+  return postJournalLegs(client, {
+    journalDateAD: opts.dateAD,
+    branchId: opts.branchId,
+    memo: opts.memo,
+    sourceType: opts.reversalSourceType,
+    sourceId: opts.sourceId,
+    actor: opts.actor || null,
+    legs,
+  });
+}
+
+/**
+ * Void a capitalization: mirror the acquisition journal's legs so the ledger
+ * returns to where it was before the asset existed. A stock-funded deploy has
+ * no acquisition journal (the value moved through the CPE-asset posting), so
+ * there is nothing to reverse here and the caller still restores the unit.
+ */
+export async function postFixedAssetVoidJournal(
+  client: AccountingClient,
+  input: FixedAssetVoidInput
+) {
+  return mirrorSourceJournal(client, {
+    sourceType: 'FIXED_ASSET_ACQUISITION',
+    sourceId: input.assetId,
+    reversalSourceType: 'FIXED_ASSET_VOID',
+    dateAD: input.dateAD,
+    branchId: input.branchId,
+    memo: `Void capitalization of fixed asset ${input.tagNumber}: ${input.reason}`.slice(0, 300),
+    actor: input.actor || null,
+  });
+}
+
+export interface FixedAssetDisposalReversalInput {
+  assetId: string;
+  tagNumber: string;
+  branchId: string;
+  dateAD: string;
+  reason: string;
+  actor?: string | null;
+}
+
+/**
+ * Reverse a disposal: mirror the disposal journal so the cost, the accumulated
+ * depreciation it cleared and the proceeds/gain/loss all return to the ledger.
+ * The register restores the asset and removes the disposal date; depreciation
+ * already charged up to that date is deliberately kept, because reversing the
+ * disposal does not un-use the asset.
+ */
+export async function postFixedAssetDisposalReversalJournal(
+  client: AccountingClient,
+  input: FixedAssetDisposalReversalInput
+) {
+  return mirrorSourceJournal(client, {
+    sourceType: 'FIXED_ASSET_DISPOSAL',
+    sourceId: input.assetId,
+    reversalSourceType: 'FIXED_ASSET_DISPOSAL_REVERSAL',
+    dateAD: input.dateAD,
+    branchId: input.branchId,
+    memo: `Reversal of disposal of fixed asset ${input.tagNumber}: ${input.reason}`.slice(0, 300),
+    actor: input.actor || null,
   });
 }
 

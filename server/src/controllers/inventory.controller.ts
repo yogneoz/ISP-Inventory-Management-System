@@ -46,21 +46,22 @@ import { validateDualEditPayload, applyDualEdit, generateParkTag } from '../serv
 import { isActiveCdrStatus, isLegacyCdrStatus, upsertCdrMirror } from '../services/cdrSerialSync';
 import { cdrDuplicateFromRow, cdrDuplicateMessage, findCdrDuplicate } from '../services/cdrDuplicates';
 import { macKey } from '../../../shared/macAddress';
-import { computeOperationTotalValue, computeLegacyOperationTotalValue } from '../utils/money';
+import { computeOperationTotalValue, computeLegacyOperationTotalValue, roundMoney } from '../utils/money';
 import { loadStockAverageCosts, postStockValueJournal, reverseStockOperationJournal } from '../services/stockPosting.service';
 import { applyStockLevelAdjustment, computeStockLevelAdjustment } from '../services/stockLevelAdjustment.service';
-import { postCpeIssueJournal, postCpeReleaseJournal, postFixedAssetAcquisitionJournal, postFixedAssetDisposalJournal } from '../services/cpePosting.service';
+import { postCpeIssueJournal, postCpeReleaseJournal, postFixedAssetAcquisitionJournal, postFixedAssetDisposalJournal, postFixedAssetDisposalReversalJournal, postFixedAssetDepreciationJournal, readFixedAssetCostValue, readFixedAssetDepreciationPosted } from '../services/cpePosting.service';
 import { TXN_ISSUE_COST_SQL } from '../models/inventory.repo';
 import { PI_FIND_BY_ID_SQL } from '../models/procurement.repo';
 import { JOURNAL_FIND_BY_SOURCE_SQL } from '../models/accounting.repo';
-import { FIXED_ASSET_ACCOUNTING_ROW_SQL } from '../models/fixedAssets.repo';
+import { FIXED_ASSET_ACCOUNTING_ROW_SQL, FIXED_ASSET_DEPRECIATION_POSTING_EXISTS_SQL, FIXED_ASSET_DEPRECIATION_POSTING_INSERT_SQL, FIXED_ASSET_DEPRECIATION_POSTING_UPDATE_SQL, FIXED_ASSET_DEPRECIATION_TOTAL_POSTED_SQL, FIXED_ASSET_SET_DEPRECIATION_SQL } from '../models/fixedAssets.repo';
 import {
   EmployeeStockRefusal,
   findCustodyEmployee,
   issueEmployeeStockInTransaction,
   returnEmployeeStockInTransaction,
 } from '../models/employeeStock.repo';
-import { isAccountingDate } from '../services/accounting.service';
+import { isAccountingDate, periodBounds, periodKeyForDate } from '../services/accounting.service';
+import { periodDepreciation } from '../../../shared/fixedAssetSchedule';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import { resolveBsDateForLedger, todayBs } from '../utils/bsDate';
 import {
@@ -92,6 +93,8 @@ import {
   ASSET_UPSERT_SQL,
   assetUpsertParams,
   ASSET_SET_ASSIGNMENT_SQL,
+  ASSET_SET_DISPOSAL_DATE_SQL,
+  ASSET_CLEAR_DISPOSAL_DATE_SQL,
   ASSET_FIND_BY_ID_SQL,
   EMPLOYEE_FOR_ASSET_DISPATCH_SQL,
   WORK_ORDER_FOR_ASSET_DISPATCH_SQL,
@@ -704,6 +707,74 @@ try {
     const tagNum = req.body.tagNumber || req.body.assetTag || `AST-${Math.floor(1000 + Math.random() * 9000)}`;
     // C4: resolve the BS fallback from the AD date actually being stored.
     const newAssetAcquisitionAD = String(req.body.acquisitionDateAD || req.body.acquisitionDateAd || businessDateAD()).split('T')[0];
+    // A capitalised SKU inherits the depreciation profile configured on its
+    // product master (SKU form: method, rate, useful life, salvage %), so the
+    // asset depreciates the way the product was set up instead of a hardcoded
+    // default. Product values win over the request body — the caller is
+    // capitalising FROM that SKU — and a profile that is only partly filled
+    // falls back field by field. A manual asset (no productId) or a product
+    // with no profile keeps the historical STRAIGHT_LINE / 15% defaults.
+    const newAssetProductId = req.body.productId ? String(req.body.productId) : null;
+    const sourceProduct = newAssetProductId
+      ? products.find((p: any) => p.id === newAssetProductId)
+      : undefined;
+
+    // Idempotent capitalization (Phase 1): a retry or a race for the same
+    // source serial / stock movement / idempotency key returns the asset
+    // that already exists instead of duplicating it or posting a second
+    // acquisition journal.
+    const capitalizationSourceType = req.body?.capitalizationSource?.type
+      ? String(req.body.capitalizationSource.type).toUpperCase()
+      : req.body?.deviceSerial
+        ? 'SERIAL'
+        : req.body?.stockMovementId
+          ? 'STOCK_MOVEMENT'
+          : null;
+    const capitalizationSourceId = req.body?.capitalizationSource?.id
+      ? String(req.body.capitalizationSource.id)
+      : req.body?.deviceSerial
+        ? String(req.body.deviceSerial)
+        : req.body?.stockMovementId
+          ? String(req.body.stockMovementId)
+          : null;
+    const capitalizationIdempotencyKey =
+      req.body?.idempotencyKey || req.body?.capitalizationIdempotencyKey
+        ? String(req.body.idempotencyKey || req.body.capitalizationIdempotencyKey)
+        : null;
+
+    if (getPgConnected() && (capitalizationSourceId || capitalizationIdempotencyKey)) {
+      const existingRes = await pgPool.query(
+        `SELECT * FROM fixed_assets
+          WHERE (capitalization_source_type = $1 AND capitalization_source_id = $2)
+             OR (capitalization_idempotency_key = $3)
+          LIMIT 1`,
+        [capitalizationSourceType, capitalizationSourceId, capitalizationIdempotencyKey]
+      );
+      if (existingRes.rows[0]) {
+        res.status(200).json(existingRes.rows[0]);
+        return;
+      }
+    }
+
+    const assetInRange = (value: unknown, min: number, max: number): number | null => {
+      const numeric = Number(value);
+      return Number.isFinite(numeric) && numeric >= min && numeric <= max ? numeric : null;
+    };
+    const assetDepreciationMethod = [
+      sourceProduct?.depreciationMethod ? String(sourceProduct.depreciationMethod) : '',
+      String(req.body.depreciationMethod || ''),
+    ].find((method) => ['STRAIGHT_LINE', 'DECLINING_BALANCE', 'WRITTEN_DOWN_VALUE'].includes(method));
+    const assetDepreciation = {
+      method: assetDepreciationMethod || 'STRAIGHT_LINE',
+      rate:
+        assetInRange(sourceProduct?.depreciationRate, 0, 100) ??
+        (Number(req.body.depreciationRatePercent || req.body.depreciationRate) || 15),
+      usefulLifeYears:
+        assetInRange(sourceProduct?.usefulLifeYears, 1, 100) ?? assetInRange(req.body.usefulLifeYears, 1, 100),
+      salvageValuePercent:
+        assetInRange(sourceProduct?.salvageValuePercent, 0, 100) ?? assetInRange(req.body.salvageValuePercent, 0, 100),
+    };
+
     const newAsset: Record<string, any> = {
       id: req.body.id || `ast-${Date.now()}`,
       tagNumber: tagNum,
@@ -721,15 +792,17 @@ try {
       placedInServiceDateAD: req.body.placedInServiceDateAD || req.body.placedInServiceDateAd || req.body.acquisitionDateAD || req.body.acquisitionDateAd || businessDateAD(),
       placedInServiceDateBS: null,
       acquisitionCost: Number(req.body.acquisitionCost) || 0,
-      depreciationMethod: req.body.depreciationMethod || 'STRAIGHT_LINE',
-      depreciationRatePercent: Number(req.body.depreciationRatePercent || req.body.depreciationRate) || 15,
+      depreciationMethod: assetDepreciation.method,
+      depreciationRatePercent: assetDepreciation.rate,
+      usefulLifeYears: assetDepreciation.usefulLifeYears,
+      salvageValuePercent: assetDepreciation.salvageValuePercent,
       accumulatedDepreciation: 0,
       netBookValue: 0,
       status: req.body.status || 'ACTIVE',
       supplierName: req.body.supplierName || '',
       invoiceNo: req.body.invoiceNo || '',
       purchaseInvoiceId: req.body.purchaseInvoiceId || null,
-      productId: req.body.productId || null,
+      productId: newAssetProductId,
       // Assignment metadata for assets created already-deployed (Assign Fixed
       // Asset flow creates serialized assets straight into POP/customer use).
       assignedType: req.body.assignedType || null,
@@ -748,6 +821,9 @@ try {
       assignmentNotes: req.body.assignmentNotes || null,
       // Serial of the IN_STOCK unit consumed from branch stock (deploy-from-stock flow).
       deviceSerial: req.body.deviceSerial || null,
+      capitalizationSourceType: capitalizationSourceType,
+      capitalizationSourceId: capitalizationSourceId,
+      capitalizationIdempotencyKey: capitalizationIdempotencyKey,
       // Optional device identity forwarded to the rental-CPE row this flow
       // now creates atomically (PON / MAC are CDR columns, not asset columns).
       devicePonSerial: req.body.devicePonSerial || null,
@@ -1312,6 +1388,82 @@ try {
 }
 
 /** Forwarded from inventory.routes.ts (patch_status). */
+/**
+ * Charge the disposal month up to the disposal date before the disposal
+ * journal clears the asset. Without this, a mid-month disposal would either
+ * skip the days it was in service (if the month-end run comes later, the
+ * disposed row's cost is already gone from the ledger) or leave the loss/gain
+ * measured on a stale NBV. The period lock makes the later run a no-op.
+ */
+async function postFinalDepreciationAtDisposal(
+  client: any,
+  row: any,
+  disposalDateAD: string,
+  actor: string | null
+): Promise<number> {
+  const assetId = String(row.id);
+  const period = periodBounds(periodKeyForDate(disposalDateAD));
+  const claimed = (
+    await client.query(FIXED_ASSET_DEPRECIATION_POSTING_EXISTS_SQL, [assetId, period.periodKey])
+  ).rows[0];
+  if (claimed) return 0;
+  const cost = await readFixedAssetCostValue(client, assetId);
+  if (cost < 0.005) return 0;
+  // A unit capitalised on (or after) its disposal day was never in service
+  // for a full day; charging a rounding cent would only distort the loss.
+  const serviceStartAD = String(row.serviceStartAD || '').slice(0, 10);
+  if (serviceStartAD && serviceStartAD >= disposalDateAD) return 0;
+  const values = periodDepreciation(
+    {
+      acquisitionCost: cost,
+      salvageValuePercent: Number(row.salvageValuePercent) || 0,
+      depreciationMethod: row.depreciationMethod,
+      depreciationRatePercent: Number(row.depreciationRatePercent) || 0,
+      usefulLifeYears: Number(row.usefulLifeYears) > 0 ? Number(row.usefulLifeYears) : null,
+      serviceStartAD: String(row.serviceStartAD || '').slice(0, 10),
+      serviceEndAD: disposalDateAD,
+    },
+    period.startDateAD,
+    period.endDateAD
+  );
+  const glPosted = await readFixedAssetDepreciationPosted(client, assetId);
+  const ledgerPosted = Number(
+    (await client.query(FIXED_ASSET_DEPRECIATION_TOTAL_POSTED_SQL, [assetId])).rows[0]?.posted
+  ) || 0;
+  const already = Math.max(glPosted, ledgerPosted);
+  const target = roundMoney(Math.min(values.targetAccumulated, values.base));
+  const amount = roundMoney(Math.max(0, target - already));
+  if (amount < 0.005) return 0;
+  const claim = (
+    await client.query(FIXED_ASSET_DEPRECIATION_POSTING_INSERT_SQL, [assetId, period.periodKey])
+  ).rows[0];
+  if (!claim) return 0;
+  const journal = await postFixedAssetDepreciationJournal(client, {
+    assetId,
+    tagNumber: String(row.tagNumber || assetId),
+    branchId: String(row.branchId || ''),
+    periodKey: period.periodKey,
+    dateAD: disposalDateAD,
+    amount,
+    actor,
+  });
+  if (!journal) return 0;
+  const accumulated = roundMoney(already + amount);
+  await client.query(FIXED_ASSET_DEPRECIATION_POSTING_UPDATE_SQL, [
+    amount,
+    journal.id,
+    journal.journalNo,
+    assetId,
+    period.periodKey,
+  ]);
+  await client.query(FIXED_ASSET_SET_DEPRECIATION_SQL, [
+    accumulated,
+    roundMoney(Math.max(cost - accumulated, Number(row.salvageValuePercent) ? cost * (Number(row.salvageValuePercent) / 100) : 0)),
+    assetId,
+  ]);
+  return amount;
+}
+
 export async function patch_status(req: any, res: Response): Promise<any> {
   let asset: any = null;
   let assetBefore: any = null;
@@ -1337,6 +1489,13 @@ try {
     // and auditors hold it without `stock-deploy`.
     const requestedStatus = String(req.body?.status || '').toUpperCase();
     const requestedType = String(req.body?.assignedType || '').toUpperCase();
+    // A void is an accounting correction, not a status flip: it must post
+    // the reversal journal and restore the unit through POST /void.
+    if (requestedStatus === 'VOIDED') {
+      return res.status(400).json({
+        message: 'Void the capitalization through POST /api/fixed-assets/:id/void so the reversal journal is posted.',
+      });
+    }
     const deployingPatch =
       ['IN_USE', 'ASSIGNED_TO_CUSTOMER', 'ASSIGNED_TO_LOCATION'].includes(requestedStatus) ||
       ['EMPLOYEE', 'CUSTOMER', 'LOCATION'].includes(requestedType);
@@ -1399,6 +1558,13 @@ try {
     // WTY-4: a disposed asset keeps its coverage history but stops being a
     // current supplier obligation.
     const isDisposal = String(req.body?.status || '') === 'DISPOSED';
+    // Moving a DISPOSED row back to any live status is a reversal of the
+    // disposal, not an ordinary reassignment: the disposal journal and the
+    // disposal date must both come back off.
+    const isDisposalReversal =
+      prevStatus === 'DISPOSED' &&
+      requestedStatus !== '' &&
+      requestedStatus !== 'DISPOSED';
     const todayAD = businessDateAD();
     let restockTxn: TransactionLog | null = null;
 
@@ -1518,6 +1684,26 @@ try {
       }
     }
 
+    let disposalDateAD: string | null = null;
+    let disposalDateBS: string | null = null;
+    let disposalReversalDateAD: string | null = null;
+    if (isDisposal && prevStatus !== 'DISPOSED') {
+      disposalDateAD = String(req.body?.disposalDateAD || todayAD).split('T')[0];
+      if (!isAccountingDate(disposalDateAD)) {
+        return res.status(400).json({ message: 'Disposal date must be a real date in YYYY-MM-DD form.' });
+      }
+      disposalDateBS = await bsDateOr400(res, disposalDateAD);
+      if (!disposalDateBS) return;
+    }
+    if (isDisposalReversal) {
+      disposalReversalDateAD = String(
+        req.body?.reversalDateAD || req.body?.disposalReversalDateAD || todayAD
+      ).split('T')[0];
+      if (!isAccountingDate(disposalReversalDateAD)) {
+        return res.status(400).json({ message: 'Reversal date must be a real date in YYYY-MM-DD form.' });
+      }
+    }
+
     if (getPgConnected() && !(isUnassign && asset)) {
       // Persist the full assignment payload, not just status: the Assign
       // Fixed Asset flow sends assignedType/customer/location and dates, and
@@ -1534,6 +1720,20 @@ try {
         assignmentDateBS = derived;
       }
       await withTransaction(async (client) => {
+        // A reversal posts the contra and removes the disposal date in the
+        // same transaction as the status flip. A closed period refuses here,
+        // before the row says ACTIVE while the ledger still says disposed.
+        if (isDisposalReversal && asset) {
+          await postFixedAssetDisposalReversalJournal(client, {
+            assetId: id,
+            tagNumber: String(asset.tagNumber || id),
+            branchId: String(asset.branchId || ''),
+            dateAD: disposalReversalDateAD as string,
+            reason: String(req.body?.reversalReason || req.body?.reason || 'disposal reversed'),
+            actor: getUserFromReq(req)?.email || null,
+          });
+          await client.query(ASSET_CLEAR_DISPOSAL_DATE_SQL, [id]);
+        }
         await client.query(ASSET_SET_ASSIGNMENT_SQL, [
           b.status || 'ACTIVE',
           b.assignedType || null,
@@ -1577,21 +1777,27 @@ try {
         // Repeating the same disposal is a no-op; a second *journal* is
         // refused by the posting service.
         if (isDisposal && prevStatus !== 'DISPOSED') {
-          const row = asset || (await client.query(FIXED_ASSET_ACCOUNTING_ROW_SQL, [id])).rows[0];
+          const row = (await client.query(FIXED_ASSET_ACCOUNTING_ROW_SQL, [id])).rows[0];
           if (!row) throw new OperationError(404, 'Fixed asset not found.');
-          const disposalDateAD = String(b.disposalDateAD || todayAD).split('T')[0];
-          if (!isAccountingDate(disposalDateAD)) {
-            throw new OperationError(400, 'Disposal date must be a real date in YYYY-MM-DD form.');
-          }
+          const actor = getUserFromReq(req)?.email || null;
+          // Charge the days in service up to the disposal date first: the
+          // disposal journal then clears an accumulated balance that already
+          // includes them, and the month-end run sees the period claimed.
+          await postFinalDepreciationAtDisposal(client, row, disposalDateAD as string, actor);
           await postFixedAssetDisposalJournal(client, {
             assetId: String(row.id),
             tagNumber: String(row.tagNumber || id),
             branchId: String(row.branchId || ''),
-            dateAD: disposalDateAD,
+            dateAD: disposalDateAD as string,
             proceeds: Number(b.disposalProceeds) || 0,
             paymentMethod: b.disposalPaymentMethod || b.paymentMethod || null,
-            actor: getUserFromReq(req)?.email || null,
+            actor,
           });
+          await client.query(ASSET_SET_DISPOSAL_DATE_SQL, [
+            disposalDateAD,
+            disposalDateBS,
+            String(row.id),
+          ]);
         }
         if (isDisposal) await supersedeVendorCoverageForAsset(client, id);
       });

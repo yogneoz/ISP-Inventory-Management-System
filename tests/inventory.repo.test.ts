@@ -230,8 +230,8 @@ describe('fixed assets', () => {
     assert.ok(!buildAssetListQuery('ALL').sql.includes(' WHERE '));
   });
 
-  test('upsert passes 35 binds and refreshes the documented columns on conflict', () => {
-    assert.equal(maxPlaceholder(ASSET_UPSERT_SQL), 35);
+  test('upsert passes 40 binds and refreshes the documented columns on conflict', () => {
+    assert.equal(maxPlaceholder(ASSET_UPSERT_SQL), 40);
     for (const col of ['tag_number', 'name', 'acquisition_cost', 'net_book_value', 'status', 'placed_in_service_date_ad', 'assigned_type', 'assigned_employee_id', 'assigned_work_order_id', 'assignment_date_ad']) {
       assert.ok(ASSET_UPSERT_SQL.includes(`${col} = EXCLUDED.${col}`), `missing conflict update for ${col}`);
     }
@@ -240,7 +240,7 @@ describe('fixed assets', () => {
     // One positional bind per column, and every employee/work-order bind
     // defaults to NULL — never `undefined` (which pg would send untyped).
     const params = assetUpsertParams({ id: 'a1', tagNumber: 'T-1', name: 'N', category: 'IT', branchId: 'WH001' });
-    assert.equal(params.length, 35);
+    assert.equal(params.length, 40);
     assert.deepEqual(params.slice(0, 5), ['a1', 'T-1', 'N', 'IT', 'WH001']);
     assert.ok(params.slice(23).every((value) => value === null), 'assignment binds default to NULL');
   });

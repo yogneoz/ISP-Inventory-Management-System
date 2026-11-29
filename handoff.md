@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 2950 tests; CI runs
+                                        #   drift/concurrency guards — 3007 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -607,7 +607,9 @@ The server registers ~130 routes. The most important ones:
 | `/api/accounting/wallet-settlements` | POST | Post one settlement allocation against an ONLINE wallet receipt: Dr bank net + Dr Payment Processing Fees + Cr wallet clearing gross. The receipt is locked, the allocation cannot exceed its gross (partial settlement is allowed), and the wallet/bank ledger kinds and provider must agree (`gl-cash-close`) |
 | `/api/accounting/wallet-reconciliation/import` | POST | Import the provider's CSV/OFX statement into the shared statement-line engine for one `WALLET` ledger, then auto-match net deposits to unmatched settlement nets by amount and provider reference. Duplicate lines are counted, not reinserted (`gl-cash-close`) |
 | `/api/accounting/wallet-reconciliation/lines/:id/match` | POST | Manually match one provider statement line to a settlement. Refuses a line or settlement that is already matched, a different wallet ledger, or a net that differs from the settlement net (`gl-cash-close`) |
-| `/api/fixed-assets/depreciation` | POST | Post one branch's depreciation for a `YYYY-MM` period (`fin-statements`). Each asset gets a journal keyed `<assetId>:<periodKey>`; a second run for the same month is **409** and writes nothing, and the branch+period advisory lock closes the concurrent-run race |
+| `/api/fixed-assets/depreciation` | POST | Post one branch's exact-day depreciation for a `YYYY-MM` period (`fin-depreciation-post`). Each asset gets a journal keyed `<assetId>:<periodKey>`; a second run for the same month returns **200** with `alreadyPosted` and writes nothing, and the branch+period advisory lock plus the posting-lock row close the concurrent-run race |
+| `/api/fixed-assets/capitalize-grn` | POST | Capitalize a whole goods receipt in one transaction (`assets-manage`): `{ grnId, branchId, capitalizationDateAD, lines[] }`, each line with a product, quantity or serials and an optional unit cost. Every unit gets its own FAR tag, acquisition journal and product-master depreciation profile; a retried receipt returns what it already made. No separate GRN ledger exists, so `grnId` + line/serial is the idempotency key |
+| `/api/fixed-assets/:id/transfer` | POST | Move an asset to another branch (`assets-manage`): `{ branchId }`. Accumulated depreciation and posting rows are untouched and past journals stay with the branch that earned them; later depreciation is posted under the new branch. Repeating the same move is a no-op; disposed/voided assets are refused |
 
 ### 6.5 Serial Correction Endpoints (permission: `edit-device-serials`)
 
@@ -1543,7 +1545,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 2950 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3007 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM

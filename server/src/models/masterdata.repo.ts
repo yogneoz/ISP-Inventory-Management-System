@@ -114,7 +114,7 @@ export const SUPPLIER_DELETE_SQL = 'DELETE FROM suppliers WHERE id = $1';
 // ---------------------------------------------------------------------------
 
 export const PRODUCT_SELECT =
-  'SELECT id, sku, barcode, name, category, product_group AS "productGroup", unit, cost_price AS "costPrice", selling_price AS "sellingPrice", tax_rate AS "taxRate", min_reorder_level AS "minReorderLevel", requires_serial_tracking AS "requiresSerialTracking", tracking_type AS "trackingType", description, vendor_warranty_months AS "vendorWarrantyMonths", seller_warranty_months AS "sellerWarrantyMonths", status FROM products ORDER BY created_at DESC';
+  'SELECT id, sku, barcode, name, category, product_group AS "productGroup", unit, cost_price AS "costPrice", selling_price AS "sellingPrice", tax_rate AS "taxRate", min_reorder_level AS "minReorderLevel", requires_serial_tracking AS "requiresSerialTracking", tracking_type AS "trackingType", description, vendor_warranty_months AS "vendorWarrantyMonths", seller_warranty_months AS "sellerWarrantyMonths", depreciation_method AS "depreciationMethod", depreciation_rate AS "depreciationRate", useful_life_years AS "usefulLifeYears", salvage_value_percent AS "salvageValuePercent", status FROM products ORDER BY created_at DESC';
 
 /** WTY-1 term bounds: 0 = no warranty, 120 = ten years. */
 function warrantyMonths(value: unknown, fallback = 12): number {
@@ -122,15 +122,59 @@ function warrantyMonths(value: unknown, fallback = 12): number {
   return Number.isFinite(numeric) && numeric >= 0 && numeric <= 120 ? Math.trunc(numeric) : fallback;
 }
 
-export const PRODUCT_UPSERT_SQL = `INSERT INTO products (id, sku, barcode, name, category, product_group, unit, cost_price, selling_price, tax_rate, min_reorder_level, requires_serial_tracking, tracking_type, description, vendor_warranty_months, seller_warranty_months, status)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+/**
+ * Reorder level bounds. 0 is a real value ("never reorder"), not "missing": the
+ * old `Number(value) || 5` rewrote every explicit 0 to 5, which is exactly the
+ * setting a fixed asset or an asset category is configured with.
+ */
+export function reorderLevel(value: unknown, fallback = 5): number {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric >= 0 ? Math.trunc(numeric) : fallback;
+}
+
+/**
+ * The four depreciation columns travel together. A product whose group is not
+ * FIXED_ASSET stores NULLs, so reclassifying a product cannot leave asset
+ * settings behind on a stock item.
+ */
+function depreciationFields(p: Record<string, any>): unknown[] {
+  if (p.depreciationMethod === undefined || p.depreciationMethod === null || p.depreciationMethod === '') {
+    return [null, null, null, null];
+  }
+  const rate = Number(p.depreciationRate);
+  const life = Number(p.usefulLifeYears);
+  const salvage = Number(p.salvageValuePercent);
+  return [
+    String(p.depreciationMethod),
+    Number.isFinite(rate) ? rate : null,
+    Number.isFinite(life) ? Math.trunc(life) : null,
+    Number.isFinite(salvage) ? salvage : null,
+  ];
+}
+
+export const PRODUCT_UPSERT_SQL = `INSERT INTO products (id, sku, barcode, name, category, product_group, unit, cost_price, selling_price, tax_rate, min_reorder_level, requires_serial_tracking, tracking_type, description, vendor_warranty_months, seller_warranty_months, status, depreciation_method, depreciation_rate, useful_life_years, salvage_value_percent)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
  ON CONFLICT (id) DO UPDATE SET
    sku = EXCLUDED.sku,
+   barcode = EXCLUDED.barcode,
    name = EXCLUDED.name,
    category = EXCLUDED.category,
+   product_group = EXCLUDED.product_group,
+   unit = EXCLUDED.unit,
+   cost_price = EXCLUDED.cost_price,
    selling_price = EXCLUDED.selling_price,
+   tax_rate = EXCLUDED.tax_rate,
+   min_reorder_level = EXCLUDED.min_reorder_level,
+   requires_serial_tracking = EXCLUDED.requires_serial_tracking,
+   tracking_type = EXCLUDED.tracking_type,
+   description = EXCLUDED.description,
    vendor_warranty_months = EXCLUDED.vendor_warranty_months,
-   seller_warranty_months = EXCLUDED.seller_warranty_months;`;
+   seller_warranty_months = EXCLUDED.seller_warranty_months,
+   status = EXCLUDED.status,
+   depreciation_method = EXCLUDED.depreciation_method,
+   depreciation_rate = EXCLUDED.depreciation_rate,
+   useful_life_years = EXCLUDED.useful_life_years,
+   salvage_value_percent = EXCLUDED.salvage_value_percent;`;
 
 export function productUpsertParams(p: Record<string, any>): unknown[] {
   return [
@@ -138,6 +182,7 @@ export function productUpsertParams(p: Record<string, any>): unknown[] {
     p.costPrice, p.sellingPrice, p.taxRate, p.minReorderLevel,
     p.requiresSerialTracking, p.trackingType, p.description,
     warrantyMonths(p.vendorWarrantyMonths), warrantyMonths(p.sellerWarrantyMonths), p.status,
+    ...depreciationFields(p),
   ];
 }
 
@@ -157,8 +202,12 @@ export const PRODUCT_UPDATE_SQL = `UPDATE products SET
    description = $13,
    status = $14,
    vendor_warranty_months = $15,
-   seller_warranty_months = $16
- WHERE id = $17;`;
+   seller_warranty_months = $16,
+   depreciation_method = $17,
+   depreciation_rate = $18,
+   useful_life_years = $19,
+   salvage_value_percent = $20
+ WHERE id = $21;`;
 
 export function productUpdateParams(
   p: Record<string, any>,
@@ -186,13 +235,14 @@ export function productUpdateParams(
     Number(p.costPrice) || 0,
     Number(p.sellingPrice) || 0,
     effectiveTaxRate,
-    Number(p.minReorderLevel) || 5,
+    reorderLevel(p.minReorderLevel),
     Boolean(p.requiresSerialTracking),
     p.trackingType || 'QUANTITY_ONLY',
     p.description || '',
     p.status || 'ACTIVE',
     warrantyMonths(p.vendorWarrantyMonths),
     warrantyMonths(p.sellerWarrantyMonths),
+    ...depreciationFields(p),
     id,
   ];
 }
@@ -238,6 +288,16 @@ export function categoryUpdateParams(c: Record<string, any>, id: string): unknow
 }
 
 export const CATEGORY_DELETE_SQL = 'DELETE FROM categories WHERE id = $1;';
+
+/**
+ * products.category is a plain string (no foreign key), so a category rename
+ * must rewrite the products that still carry the old label — otherwise the
+ * category's own product count drops to zero and the Dashboard's
+ * special-tracked table silently loses rows. The comparison is case-insensitive
+ * because the string was stored by older, less strict write paths.
+ */
+export const PRODUCT_CATEGORY_RENAME_SQL =
+  'UPDATE products SET category = $1 WHERE lower(category) = lower($2)';
 
 // ---------------------------------------------------------------------------
 // Product groups

@@ -428,7 +428,7 @@ export function flattenTxnParams(rows: unknown[][]): unknown[] {
 // ---------------------------------------------------------------------------
 
 export const ASSET_SELECT_COLUMNS =
-  'id, tag_number AS "tagNumber", name, category, branch_id AS "branchId", acquisition_date_ad AS "acquisitionDateAD", acquisition_date_bs AS "acquisitionDateBS", purchase_invoice_date_ad AS "purchaseInvoiceDateAD", purchase_invoice_date_bs AS "purchaseInvoiceDateBS", capitalization_date_ad AS "capitalizationDateAD", capitalization_date_bs AS "capitalizationDateBS", placed_in_service_date_ad AS "placedInServiceDateAD", placed_in_service_date_bs AS "placedInServiceDateBS", acquisition_cost AS "acquisitionCost", depreciation_method AS "depreciationMethod", depreciation_rate_percent AS "depreciationRatePercent", accumulated_depreciation AS "accumulatedDepreciation", net_book_value AS "netBookValue", status, supplier_name AS "supplierName", invoice_no AS "invoiceNo", purchase_invoice_id AS "purchaseInvoiceId", product_id AS "productId", assigned_type AS "assignedType", assigned_customer_id AS "assignedCustomerId", assigned_customer_name AS "assignedCustomerName", assigned_location_id AS "assignedLocationId", assigned_location_name AS "assignedLocationName", assigned_employee_id AS "assignedEmployeeId", assigned_employee_name AS "assignedEmployeeName", assigned_work_order_id AS "assignedWorkOrderId", assignment_date_ad AS "assignmentDateAD", assignment_date_bs AS "assignmentDateBS", assignment_notes AS "assignmentNotes", device_serial AS "deviceSerial", created_at AS "createdAt"';
+  'id, tag_number AS "tagNumber", name, category, branch_id AS "branchId", acquisition_date_ad AS "acquisitionDateAD", acquisition_date_bs AS "acquisitionDateBS", purchase_invoice_date_ad AS "purchaseInvoiceDateAD", purchase_invoice_date_bs AS "purchaseInvoiceDateBS", capitalization_date_ad AS "capitalizationDateAD", capitalization_date_bs AS "capitalizationDateBS", placed_in_service_date_ad AS "placedInServiceDateAD", placed_in_service_date_bs AS "placedInServiceDateBS", acquisition_cost AS "acquisitionCost", depreciation_method AS "depreciationMethod", depreciation_rate_percent AS "depreciationRatePercent", useful_life_years AS "usefulLifeYears", salvage_value_percent AS "salvageValuePercent", accumulated_depreciation AS "accumulatedDepreciation", net_book_value AS "netBookValue", status, supplier_name AS "supplierName", invoice_no AS "invoiceNo", purchase_invoice_id AS "purchaseInvoiceId", product_id AS "productId", assigned_type AS "assignedType", assigned_customer_id AS "assignedCustomerId", assigned_customer_name AS "assignedCustomerName", assigned_location_id AS "assignedLocationId", assigned_location_name AS "assignedLocationName", assigned_employee_id AS "assignedEmployeeId", assigned_employee_name AS "assignedEmployeeName", assigned_work_order_id AS "assignedWorkOrderId", assignment_date_ad AS "assignmentDateAD", assignment_date_bs AS "assignmentDateBS", assignment_notes AS "assignmentNotes", device_serial AS "deviceSerial", capitalization_source_type AS "capitalizationSourceType", capitalization_source_id AS "capitalizationSourceId", capitalization_idempotency_key AS "capitalizationIdempotencyKey", voided_at AS "voidedAt", voided_by AS "voidedBy", void_reason AS "voidReason", created_at AS "createdAt"';
 
 /**
  * One asset row, read without a lock. The status PATCH uses it as its baseline:
@@ -453,8 +453,9 @@ export function buildAssetListQuery(branchId?: unknown): { sql: string; params: 
 export const ASSET_UPSERT_SQL = `INSERT INTO fixed_assets (
    id, tag_number, name, category, branch_id, acquisition_date_ad, acquisition_date_bs, purchase_invoice_date_ad, purchase_invoice_date_bs, capitalization_date_ad, capitalization_date_bs, placed_in_service_date_ad, placed_in_service_date_bs, acquisition_cost, depreciation_method, depreciation_rate_percent, accumulated_depreciation, net_book_value, status, supplier_name, invoice_no, purchase_invoice_id, product_id,
    assigned_type, assigned_customer_id, assigned_customer_name, assigned_location_id, assigned_location_name,
-   assigned_employee_id, assigned_employee_name, assigned_work_order_id, assignment_date_ad, assignment_date_bs, assignment_notes, device_serial
- ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)
+   assigned_employee_id, assigned_employee_name, assigned_work_order_id, assignment_date_ad, assignment_date_bs, assignment_notes, device_serial, useful_life_years, salvage_value_percent,
+   capitalization_source_type, capitalization_source_id, capitalization_idempotency_key
+ ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40)
  ON CONFLICT (id) DO UPDATE SET
    tag_number = EXCLUDED.tag_number,
    name = EXCLUDED.name,
@@ -467,6 +468,10 @@ export const ASSET_UPSERT_SQL = `INSERT INTO fixed_assets (
   placed_in_service_date_ad = EXCLUDED.placed_in_service_date_ad,
   placed_in_service_date_bs = EXCLUDED.placed_in_service_date_bs,
    acquisition_cost = EXCLUDED.acquisition_cost,
+   depreciation_method = EXCLUDED.depreciation_method,
+   depreciation_rate_percent = EXCLUDED.depreciation_rate_percent,
+   useful_life_years = EXCLUDED.useful_life_years,
+   salvage_value_percent = EXCLUDED.salvage_value_percent,
    net_book_value = EXCLUDED.net_book_value,
    status = EXCLUDED.status,
    assigned_type = EXCLUDED.assigned_type,
@@ -480,7 +485,10 @@ export const ASSET_UPSERT_SQL = `INSERT INTO fixed_assets (
    assignment_date_ad = EXCLUDED.assignment_date_ad,
    assignment_date_bs = EXCLUDED.assignment_date_bs,
    assignment_notes = EXCLUDED.assignment_notes,
-   device_serial = EXCLUDED.device_serial;`;
+   device_serial = EXCLUDED.device_serial,
+   capitalization_source_type = COALESCE(fixed_assets.capitalization_source_type, EXCLUDED.capitalization_source_type),
+   capitalization_source_id = COALESCE(fixed_assets.capitalization_source_id, EXCLUDED.capitalization_source_id),
+   capitalization_idempotency_key = COALESCE(fixed_assets.capitalization_idempotency_key, EXCLUDED.capitalization_idempotency_key);`;
 
 export function assetUpsertParams(a: Record<string, any>): unknown[] {
   return [
@@ -519,6 +527,11 @@ export function assetUpsertParams(a: Record<string, any>): unknown[] {
     a.assignmentDateBS ?? null,
     a.assignmentNotes ?? null,
     a.deviceSerial ?? null,
+    a.usefulLifeYears ?? null,
+    a.salvageValuePercent ?? null,
+    a.capitalizationSourceType ?? null,
+    a.capitalizationSourceId ?? null,
+    a.capitalizationIdempotencyKey ?? null,
   ];
 }
 
@@ -558,6 +571,21 @@ export const ASSET_SET_ASSIGNMENT_SQL = `UPDATE fixed_assets SET
   assignment_date_bs = $11,
   assignment_notes = $12
  WHERE id = $13`;
+
+/** The lifecycle date a disposal records. Kept separate from the assignment
+ *  payload so a status edit that is not a disposal never touches it. */
+export const ASSET_SET_DISPOSAL_DATE_SQL = `UPDATE fixed_assets SET
+  disposed_date_ad = $1,
+  disposed_date_bs = $2,
+  updated_at = CURRENT_TIMESTAMP
+ WHERE id = $3`;
+
+/** Reversing a disposal removes the date the engine prorated against. */
+export const ASSET_CLEAR_DISPOSAL_DATE_SQL = `UPDATE fixed_assets SET
+  disposed_date_ad = NULL,
+  disposed_date_bs = NULL,
+  updated_at = CURRENT_TIMESTAMP
+ WHERE id = $1`;
 
 // ---------------------------------------------------------------------------
 // Fixed-asset ↔ CPE lifecycle (CPE-3)
@@ -1441,6 +1469,31 @@ export const SERIAL_LOG_ASSIGN_ON_DEPLOY_SQL =
  * (unassign restock). IN_STOCK clears the customer attribution, matching the
  * CDR-sync semantics (SERIAL_LOG_SYNC_ON_CDR_SQL clears on IN_STOCK).
  */
+/** Lock the asset row while it is voided; the caller owns the transaction. */
+export const FIXED_ASSET_VOID_LOCK_SQL = `
+  SELECT id, tag_number AS "tagNumber", branch_id AS "branchId", product_id AS "productId",
+         device_serial AS "deviceSerial", status, acquisition_cost AS "acquisitionCost",
+         depreciation_method AS "depreciationMethod", depreciation_rate_percent AS "depreciationRatePercent",
+         useful_life_years AS "usefulLifeYears", salvage_value_percent AS "salvageValuePercent",
+         capitalization_date_ad AS "capitalizationDateAD", is_demo AS "isDemo"
+    FROM fixed_assets WHERE id = $1 FOR UPDATE`;
+
+/** A voided capitalization must have no depreciation already posted against it. */
+export const FIXED_ASSET_DEPRECIATION_POSTINGS_COUNT_SQL = `
+  SELECT COUNT(*)::int AS count FROM fixed_asset_depreciation_postings WHERE asset_id = $1`;
+
+export const FIXED_ASSET_MARK_VOIDED_SQL = `
+  UPDATE fixed_assets
+     SET status = 'VOIDED', voided_at = now(), voided_by = $2, void_reason = $3,
+         updated_at = now()
+   WHERE id = $1 AND status <> 'VOIDED'
+  RETURNING ${ASSET_SELECT_COLUMNS}`;
+
+/** A voided unit returns to the shelf whatever deployed state it had. */
+export const SERIAL_LOG_RESTORE_ON_VOID_SQL = `
+  UPDATE serial_log SET status = 'IN_STOCK', customer_id = NULL, customer_name = NULL,
+         holder_employee_id = NULL, updated_at = now()
+   WHERE lower(trim(device_serial)) = lower(trim($1)) AND status <> 'IN_STOCK'`;
 export const SERIAL_LOG_RESTORE_ON_UNASSIGN_SQL =
   `UPDATE serial_log SET status = 'IN_STOCK', source_type = 'FIXED_ASSET', source_id = $1, customer_id = NULL, customer_name = NULL, updated_at = $2
    WHERE lower(trim(device_serial)) = lower(trim($3)) AND status IN ('POP_LOCATION_ASSIGNED', 'CUSTOMER_ASSIGNED')`;

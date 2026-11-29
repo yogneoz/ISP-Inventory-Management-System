@@ -338,6 +338,10 @@ export interface Asset {
   acquisitionCost: number;
   depreciationMethod: 'STRAIGHT_LINE' | 'REDUCING_BALANCE' | 'DECLINING_BALANCE' | 'WRITTEN_DOWN_VALUE';
   depreciationRatePercent: number;
+  /** Copied from the product master when the asset was capitalised from a SKU. */
+  usefulLifeYears?: number | null;
+  /** Copied from the product master; a percentage of the acquisition cost. */
+  salvageValuePercent?: number | null;
   accumulatedDepreciation: number;
   netBookValue: number;
   status: 'ACTIVE' | 'MAINTENANCE' | 'DISPOSED' | 'IN_USE' | 'ASSIGNED_TO_CUSTOMER' | 'ASSIGNED_TO_LOCATION';

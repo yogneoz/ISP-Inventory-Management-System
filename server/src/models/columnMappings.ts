@@ -100,6 +100,14 @@ export const BOOTSTRAP_TABLES = {
       // drop the values, so an omitted term fell back to 12 on every edit.
       ['vendor_warranty_months', 'vendorWarrantyMonths'],
       ['seller_warranty_months', 'sellerWarrantyMonths'],
+      // The SKU form's depreciation block writes these four columns. The cache
+      // feeds the edit modal and the PUT merge, so a column that is missing
+      // here would come back as undefined and the save would reset it to the
+      // column default — the exact defect this mapping prevents.
+      ['depreciation_method', 'depreciationMethod'],
+      ['depreciation_rate', 'depreciationRate'],
+      ['useful_life_years', 'usefulLifeYears'],
+      ['salvage_value_percent', 'salvageValuePercent'],
       ['status', 'status'],
     ],
   },

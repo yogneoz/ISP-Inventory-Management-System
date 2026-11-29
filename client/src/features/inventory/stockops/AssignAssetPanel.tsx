@@ -8,6 +8,56 @@ import {
   Product,
 } from '../../../types';
 import type { AssignBinLine } from './StockOperationsContext';
+
+const DEPRECIATION_METHOD_LABELS: Record<string, string> = {
+  STRAIGHT_LINE: 'Straight line',
+  DECLINING_BALANCE: 'Declining balance',
+  WRITTEN_DOWN_VALUE: 'Written down value',
+};
+
+const depreciationNumber = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+};
+
+/**
+ * The depreciation profile the panel sends when it capitalises a SKU. It
+ * mirrors the server's precedence (the product master first, then the
+ * historical STRAIGHT_LINE / 15% default) so the caption below each line shows
+ * exactly the values the fixed_assets row will carry.
+ */
+function depreciationProfileOf(product?: {
+  depreciationMethod?: string | null;
+  depreciationRate?: number | null;
+  usefulLifeYears?: number | null;
+  salvageValuePercent?: number | null;
+}): {
+  method: 'STRAIGHT_LINE' | 'DECLINING_BALANCE' | 'WRITTEN_DOWN_VALUE';
+  rate: number;
+  usefulLifeYears: number | null;
+  salvageValuePercent: number | null;
+} {
+  const method =
+    product?.depreciationMethod && DEPRECIATION_METHOD_LABELS[product.depreciationMethod]
+      ? (product.depreciationMethod as 'STRAIGHT_LINE' | 'DECLINING_BALANCE' | 'WRITTEN_DOWN_VALUE')
+      : 'STRAIGHT_LINE';
+  return {
+    method,
+    rate: depreciationNumber(product?.depreciationRate) ?? 15,
+    usefulLifeYears: depreciationNumber(product?.usefulLifeYears),
+    salvageValuePercent: depreciationNumber(product?.salvageValuePercent),
+  };
+}
+
+/** One readable line: the method, rate, life and salvage that will apply. */
+function depreciationSummary(product?: Parameters<typeof depreciationProfileOf>[0]): string {
+  const profile = depreciationProfileOf(product);
+  const parts = [`${DEPRECIATION_METHOD_LABELS[profile.method]} ${profile.rate}% a year`];
+  if (profile.usefulLifeYears !== null) parts.push(`${profile.usefulLifeYears}-year life`);
+  if (profile.salvageValuePercent !== null) parts.push(`${profile.salvageValuePercent}% salvage`);
+  return parts.join(' \u00b7 ');
+}
 import { api } from '../../../services/api';
 import { ensureBSDayForAD, BS_SEEDING_MENU_PATH } from '../../../utils/nepaliCalendar';
 import { FormCard } from '../../../components/common/FormCard';
@@ -304,6 +354,7 @@ export const AssignAssetPanel: React.FC = () => {
     const deployAssignLine = async (item: AssignBinLine) => {
       if (item.kind === 'PRODUCT') {
         const prodMeta = products.find((p) => p.id === item.productId);
+        const depreciation = depreciationProfileOf(prodMeta);
         for (let unitIdx = 0; unitIdx < item.quantity; unitIdx++) {
           const unitTag = `FA-${item.sku.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10)}-${Math.floor(1000 + Math.random() * 9000)}`;
           // A serialized bin line holds ONE serial pair, so only the first unit
@@ -319,8 +370,10 @@ export const AssignAssetPanel: React.FC = () => {
             acquisitionDateAD: todayAD,
             acquisitionDateBS: todayBS,
             acquisitionCost: prodMeta?.costPrice || 0,
-            depreciationMethod: 'STRAIGHT_LINE',
-            depreciationRatePercent: prodMeta?.depreciationRate || 15,
+            depreciationMethod: depreciation.method,
+            depreciationRatePercent: depreciation.rate,
+            usefulLifeYears: depreciation.usefulLifeYears ?? undefined,
+            salvageValuePercent: depreciation.salvageValuePercent ?? undefined,
             productId: item.productId,
             status:
               item.usedAtType === 'EMPLOYEE'
@@ -651,6 +704,15 @@ export const AssignAssetPanel: React.FC = () => {
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
+
+                        {/* The asset inherits this profile from the product master;
+                            showing it here means the operator sees the numbers the
+                            capitalised row will actually carry. */}
+                        {item.kind === 'PRODUCT' && (
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                            Depreciation: {depreciationSummary(products.find((p) => p.id === item.productId))}
+                          </p>
+                        )}
 
                         {/* Line fields: Qty (serialized locked) + destination + per-line remarks */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">

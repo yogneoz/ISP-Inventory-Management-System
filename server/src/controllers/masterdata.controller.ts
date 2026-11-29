@@ -104,29 +104,65 @@ const UNIT_TYPE_BY_SYMBOL: Record<string, UnitOfMeasure['type']> = {
   SET: 'Count', PCS: 'Count', PAIR: 'Count', UNIT: 'Count',
 };
 
-async function ensureCategoryName(req: any, submitted: unknown): Promise<string> {
+/**
+ * Category is curated master data: a product may only reference a category
+ * that already exists. The old helper CREATED the row from whatever a product
+ * save carried, so a typo in a CSV became a permanent master record with a
+ * generated code. An unknown name is now a 400 naming the field.
+ */
+function resolveCategoryForWrite(submitted: unknown): { name?: string; error?: string } {
   const clean = String(submitted ?? '').trim();
-  if (!clean) return '';
-  const existing = categories.find((c) => (c.name || '').toLowerCase() === clean.toLowerCase());
-  if (existing) return existing.name;
+  if (!clean) return { error: 'Category is required.' };
+  const existing = categories.find((c) => (c.name || '').trim().toLowerCase() === clean.toLowerCase());
+  if (!existing) {
+    return { error: `'${clean}' is not a category. Add it in Category Management first.` };
+  }
+  return { name: existing.name };
+}
 
-  const slug = clean.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'CAT';
-  let code = `CAT-${slug}`;
-  let suffix = 2;
-  while (categories.some((c) => (c.code || '').toUpperCase() === code)) code = `CAT-${slug}-${suffix++}`;
+const DEPRECIATION_METHODS = ['STRAIGHT_LINE', 'DECLINING_BALANCE', 'WRITTEN_DOWN_VALUE'] as const;
 
-  const created: Category = {
-    id: `cat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    name: clean,
-    code,
-    description: 'Created automatically from a product save.',
-    isSpecialTracked: false,
-  };
-  setCategories(withAppended(categories, created));
-  if (getPgConnected()) await pgPool.query(CATEGORY_UPSERT_SQL, categoryUpsertParams(created));
-  await logAuditEvent(req, 'CREATE_CATEGORY', 'CATEGORIES', `Created category ${created.name} (${created.code}) from a product save`);
-  broadcastChange({ type: 'CATEGORY_CREATED', entity: 'CATEGORIES' });
-  return created.name;
+type DepreciationMethod = (typeof DEPRECIATION_METHODS)[number];
+
+interface DepreciationValues {
+  method: DepreciationMethod;
+  rate: number;
+  life: number;
+  salvage: number;
+}
+
+/**
+ * Depreciation only means something for a FIXED_ASSET group, so every other
+ * behaviour clears the four columns. Bounds mirror the SKU form and the
+ * products.salvage_value_percent CHECK: an out-of-range value is a 400 naming
+ * the field, never a 500 from the database. A field the caller omits keeps its
+ * stored value (the warranty-term rule), so an API client that only changes the
+ * rate cannot reset the method or the useful life.
+ */
+function depreciationForWrite(
+  body: Record<string, any>,
+  behavior: ProductGroupBehavior,
+  stored?: DepreciationValues
+): { values?: DepreciationValues; error?: string; field?: string } {
+  if (behavior !== 'FIXED_ASSET') return { values: undefined };
+
+  const method = String(body.depreciationMethod ?? stored?.method ?? 'STRAIGHT_LINE');
+  if (!(DEPRECIATION_METHODS as readonly string[]).includes(method)) {
+    return { error: `Unknown depreciation method '${method}'.`, field: 'depreciationMethod' };
+  }
+  const rate = Number(body.depreciationRate ?? stored?.rate ?? 15);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    return { error: 'Depreciation rate must be between 0 and 100.', field: 'depreciationRate' };
+  }
+  const life = Number(body.usefulLifeYears ?? stored?.life ?? 5);
+  if (!Number.isFinite(life) || life < 1 || life > 100) {
+    return { error: 'Useful life must be between 1 and 100 years.', field: 'usefulLifeYears' };
+  }
+  const salvage = Number(body.salvageValuePercent ?? stored?.salvage ?? 10);
+  if (!Number.isFinite(salvage) || salvage < 0 || salvage > 100) {
+    return { error: 'Salvage value must be between 0 and 100 percent.', field: 'salvageValuePercent' };
+  }
+  return { values: { method: method as DepreciationMethod, rate, life: Math.trunc(life), salvage } };
 }
 
 async function ensureUnitSymbol(req: any, submitted: unknown): Promise<string> {
@@ -155,8 +191,8 @@ import {
   UOM_SELECT, UOM_UPSERT_SQL, upsertUomParams, UOM_UPDATE_SQL, updateUomParams, UOM_DELETE_SQL,
   buildLocationSelectSql, LOCATION_UPSERT_SQL, locationParams, LOCATION_DELETE_SQL,
   SUPPLIER_SELECT, SUPPLIER_UPSERT_SQL, supplierUpsertParams, SUPPLIER_UPDATE_SQL, supplierUpdateParams, SUPPLIER_DELETE_SQL,
-  PRODUCT_SELECT, PRODUCT_UPSERT_SQL, productUpsertParams, PRODUCT_UPDATE_SQL, productUpdateParams, PRODUCT_DELETE_SQL, STOCK_INIT_SQL, stockInitParams,
-  CATEGORY_SELECT, CATEGORY_UPSERT_SQL, categoryUpsertParams, CATEGORY_UPDATE_SQL, categoryUpdateParams, CATEGORY_DELETE_SQL,
+  PRODUCT_SELECT, PRODUCT_UPSERT_SQL, productUpsertParams, PRODUCT_UPDATE_SQL, productUpdateParams, PRODUCT_DELETE_SQL, STOCK_INIT_SQL, stockInitParams, reorderLevel,
+  CATEGORY_SELECT, CATEGORY_UPSERT_SQL, categoryUpsertParams, CATEGORY_UPDATE_SQL, categoryUpdateParams, CATEGORY_DELETE_SQL, PRODUCT_CATEGORY_RENAME_SQL,
   PRODUCT_GROUP_SELECT, PRODUCT_GROUP_UPSERT_SQL, productGroupUpsertParams, PRODUCT_GROUP_UPDATE_SQL, productGroupUpdateParams, PRODUCT_GROUP_DELETE_SQL,
   buildCustomerListQuery, buildCustomerListAggregateQuery, normalizeCustomerPaging, CUSTOMER_UPSERT_SQL, customerUpsertParams,
   CUSTOMER_UPDATE_BY_ID_OR_CODE_SQL, customerUpdateByIdOrCodeParams, CUSTOMER_DELETE_BY_ID_OR_CODE_SQL,
@@ -465,6 +501,12 @@ function warrantyMonthsOrError(value: unknown): { months?: number; error?: strin
 
 /** Forwarded from masterdata.routes.ts (post_products). */
 export async function post_products(req: any, res: Response): Promise<any> {
+  // Snapshot the operational cache before any write: it is mutated ahead of the
+  // transaction, so a failed insert must not leave a phantom SKU behind (the
+  // operator's retry would then be refused as a duplicate of a product that was
+  // never stored).
+  const productsBefore = products;
+  const stockBefore = inventoryStock;
 try {
     const name = String(req.body.name ?? '').trim();
     if (!name) return res.status(400).json({ message: 'Product name is required.' });
@@ -478,16 +520,35 @@ try {
     const resolvedGroup = resolveProductGroupForWrite(req.body.productGroup);
     if (!resolvedGroup.group) return res.status(400).json({ message: resolvedGroup.error });
 
-    // Category and unit are resolved against their tables. A value only a CSV
-    // import can introduce is created (and audited) rather than stored as free
-    // text, so products never point at a master row that does not exist.
-    const category = await ensureCategoryName(req, req.body.category);
-    if (!category) return res.status(400).json({ message: 'Category is required.' });
+    // Category is curated master data and must already exist; unit still
+    // resolves through UoM (a CSV-only symbol is created there, which is
+    // harmless because a unit carries no cross-screen lifecycle).
+    const resolvedCategory = resolveCategoryForWrite(req.body.category);
+    if (!resolvedCategory.name) {
+      return res.status(400).json({ message: resolvedCategory.error, field: 'category' });
+    }
+    const category = resolvedCategory.name;
+
+    // A duplicate SKU is a field error here, not a PostgreSQL 23505 surfacing
+    // as "Database error" to the operator.
+    const submittedSku = String(req.body.sku ?? '').trim();
+    if (submittedSku && products.some((p) => (p.sku || '').toLowerCase() === submittedSku.toLowerCase())) {
+      return res.status(400).json({
+        message: `SKU '${submittedSku}' already exists. Choose a different product code.`,
+        field: 'sku',
+      });
+    }
+
+    const depreciation = depreciationForWrite(req.body, resolvedGroup.group.behavior);
+    if (depreciation.error) {
+      return res.status(400).json({ message: depreciation.error, field: depreciation.field });
+    }
+
     const unit = (await ensureUnitSymbol(req, req.body.unit)) || uomList[0]?.symbol || 'Pcs';
 
     const newProd = {
       id: `prod-${Date.now()}`,
-      sku: req.body.sku || `SKU-${Date.now()}`,
+      sku: submittedSku || `SKU-${Date.now()}`,
       barcode: req.body.barcode || '',
       name,
       category,
@@ -496,13 +557,23 @@ try {
       costPrice: Number(req.body.costPrice) || 0,
       sellingPrice: Number(req.body.sellingPrice) || 0,
       taxRate: taxRateOrDefault(req.body.taxRate),
-      minReorderLevel: Number(req.body.minReorderLevel) || 5,
+      // 0 is a real reorder level ("never alert"), not "missing": fixed assets
+      // and asset/fixed categories set it deliberately.
+      minReorderLevel: reorderLevel(req.body.minReorderLevel),
       requiresSerialTracking: Boolean(req.body.requiresSerialTracking),
       trackingType: req.body.trackingType || 'QUANTITY_ONLY',
       description: req.body.description || '',
       vendorWarrantyMonths: vendorTerm.months,
       sellerWarrantyMonths: sellerTerm.months,
       status: req.body.status || 'ACTIVE',
+      ...(depreciation.values
+        ? {
+            depreciationMethod: depreciation.values.method,
+            depreciationRate: depreciation.values.rate,
+            usefulLifeYears: depreciation.values.life,
+            salvageValuePercent: depreciation.values.salvage,
+          }
+        : {}),
     };
     setProducts(withAppended(products, newProd));
 
@@ -539,6 +610,17 @@ try {
     await logAuditEvent(req, 'CREATE_PRODUCT', 'PRODUCTS', `Created new product SKU ${newProd.sku} (${newProd.name}) - Price: NPR ${newProd.sellingPrice}`);
     res.status(201).json(newProd);
   } catch (err: any) {
+    // Undo the pre-transaction cache writes (see the snapshot above).
+    setProducts(productsBefore);
+    setInventoryStock(stockBefore);
+    // 23505 = unique violation from a write that slipped between the cache
+    // check above and the insert. Name the column instead of the SQLSTATE.
+    if (err?.code === '23505') {
+      return res.status(400).json({
+        message: 'That SKU already exists. Choose a different product code.',
+        field: 'sku',
+      });
+    }
     console.error('Error creating product in database:', err);
     res.status(500).json({ message: `Database error: ${err.message}` });
   }
@@ -575,10 +657,40 @@ try {
     if (!resolvedGroup.group) return res.status(400).json({ message: resolvedGroup.error });
     next.productGroup = resolvedGroup.group.name;
 
+    // Depreciation belongs to a FIXED_ASSET product. An edit that omits the
+    // fields keeps the stored ones (the warranty-term rule); a product moved out
+    // of a fixed-asset group clears them, so a stock item cannot keep asset
+    // settings it no longer has.
+    const storedDepreciation: DepreciationValues | undefined = previous.depreciationMethod
+      ? {
+          method: String(previous.depreciationMethod) as DepreciationMethod,
+          rate: Number(previous.depreciationRate ?? 15),
+          life: Number(previous.usefulLifeYears ?? 5),
+          salvage: Number(previous.salvageValuePercent ?? 10),
+        }
+      : undefined;
+    const depreciation = depreciationForWrite(req.body, resolvedGroup.group.behavior, storedDepreciation);
+    if (depreciation.error) {
+      return res.status(400).json({ message: depreciation.error, field: depreciation.field });
+    }
+    if (depreciation.values) {
+      next.depreciationMethod = depreciation.values.method;
+      next.depreciationRate = depreciation.values.rate;
+      next.usefulLifeYears = depreciation.values.life;
+      next.salvageValuePercent = depreciation.values.salvage;
+    } else {
+      delete next.depreciationMethod;
+      delete next.depreciationRate;
+      delete next.usefulLifeYears;
+      delete next.salvageValuePercent;
+    }
+
     if (req.body.category !== undefined) {
-      const category = await ensureCategoryName(req, req.body.category);
-      if (!category) return res.status(400).json({ message: 'Category is required.' });
-      next.category = category;
+      const resolvedCategory = resolveCategoryForWrite(req.body.category);
+      if (!resolvedCategory.name) {
+        return res.status(400).json({ message: resolvedCategory.error, field: 'category' });
+      }
+      next.category = resolvedCategory.name;
     }
     if (req.body.unit !== undefined) {
       next.unit = (await ensureUnitSymbol(req, req.body.unit)) || previous.unit;
@@ -597,6 +709,12 @@ try {
     await logAuditEvent(req, 'UPDATE_PRODUCT_SKU', 'PRODUCTS', changeMsg);
     res.json(products[idx]);
   } catch (err: any) {
+    if (err?.code === '23505') {
+      return res.status(400).json({
+        message: 'That SKU already exists. Choose a different product code.',
+        field: 'sku',
+      });
+    }
     console.error('Error updating product in database:', err);
     res.status(500).json({ message: `Database error: ${err.message}` });
   }
@@ -641,19 +759,38 @@ if (getPgConnected()) {
 /** Forwarded from masterdata.routes.ts (post_categories). */
 export async function post_categories(req: any, res: Response): Promise<any> {
 try {
+    const name = String(req.body.name ?? '').trim();
+    const code = String(req.body.code ?? '').trim();
+    if (!name) return res.status(400).json({ message: 'Category name is required.', field: 'name' });
+    if (!code) return res.status(400).json({ message: 'Category code is required.', field: 'code' });
+
+    // Name and code are both UNIQUE in the table. Checking them here makes a
+    // duplicate a field-level 400 instead of a 23505 surfacing as "Database
+    // error", and replaces the old habit of silently overwriting the category
+    // that already owned the name.
+    const nameTaken = categories.find((c) => (c.name || '').trim().toLowerCase() === name.toLowerCase());
+    if (nameTaken) {
+      return res.status(400).json({
+        message: `A category named '${nameTaken.name}' already exists.`,
+        field: 'name',
+      });
+    }
+    const codeTaken = categories.find((c) => (c.code || '').trim().toLowerCase() === code.toLowerCase());
+    if (codeTaken) {
+      return res.status(400).json({
+        message: `Category code '${codeTaken.code}' is already used by '${codeTaken.name}'.`,
+        field: 'code',
+      });
+    }
+
     const newCat: Category = {
       id: req.body.id || `cat-${Date.now()}`,
-      name: req.body.name || 'New Category',
-      code: req.body.code || `CAT-${Date.now().toString().slice(-4)}`,
+      name,
+      code,
       description: req.body.description || '',
       isSpecialTracked: Boolean(req.body.isSpecialTracked),
     };
-    const existingIdx = categories.findIndex((c) => c.id === newCat.id || c.name.toLowerCase() === newCat.name.toLowerCase());
-    if (existingIdx !== -1) {
-      setCategories(withReplaced(categories, existingIdx, newCat));
-    } else {
-      setCategories(withAppended(categories, newCat));
-    }
+    setCategories(withAppended(categories, newCat));
 
     if (getPgConnected()) {
       await pgPool.query(CATEGORY_UPSERT_SQL, categoryUpsertParams(newCat));
@@ -662,6 +799,17 @@ try {
     broadcastChange({ type: 'CATEGORY_CREATED', entity: 'categories' });
     res.status(201).json(newCat);
   } catch (err: any) {
+    // 23505 = unique violation from a concurrent insert that slipped between
+    // the checks above. Name the offending column, never "Database error".
+    if (err?.code === '23505') {
+      const field = String(err.constraint || '').includes('code') ? 'code' : 'name';
+      return res.status(400).json({
+        message: field === 'code'
+          ? `Category code '${req.body.code}' is already in use.`
+          : `A category named '${req.body.name}' already exists.`,
+        field,
+      });
+    }
     console.error('Error creating category:', err);
     res.status(500).json({ message: `Database error: ${err.message}` });
   }
@@ -673,18 +821,90 @@ export async function put_Id5(req: any, res: Response): Promise<any> {
 try {
     const { id } = req.params;
     const idx = categories.findIndex((c) => c.id === id);
-    if (idx !== -1) {
-      setCategories(withReplaced(categories, idx, { ...categories[idx], ...req.body }));
+    if (idx === -1) return res.status(404).json({ message: 'Category not found.' });
+    const current = categories[idx];
+
+    const name = req.body.name === undefined ? current.name : String(req.body.name).trim();
+    const code = req.body.code === undefined ? current.code : String(req.body.code).trim();
+    if (!name) return res.status(400).json({ message: 'Category name is required.', field: 'name' });
+    if (!code) return res.status(400).json({ message: 'Category code is required.', field: 'code' });
+
+    const nameTaken = categories.find(
+      (c) => c.id !== id && (c.name || '').trim().toLowerCase() === name.toLowerCase()
+    );
+    if (nameTaken) {
+      return res.status(400).json({
+        message: `A category named '${nameTaken.name}' already exists.`,
+        field: 'name',
+      });
     }
-    const updated = categories[idx] || { id, ...req.body };
+    const codeTaken = categories.find(
+      (c) => c.id !== id && (c.code || '').trim().toLowerCase() === code.toLowerCase()
+    );
+    if (codeTaken) {
+      return res.status(400).json({
+        message: `Category code '${codeTaken.code}' is already used by '${codeTaken.name}'.`,
+        field: 'code',
+      });
+    }
+
+    const updated: Category = {
+      ...current,
+      name,
+      code,
+      description: req.body.description === undefined ? (current.description || '') : req.body.description,
+      isSpecialTracked: req.body.isSpecialTracked === undefined
+        ? Boolean(current.isSpecialTracked)
+        : Boolean(req.body.isSpecialTracked),
+    };
+    setCategories(withReplaced(categories, idx, updated));
 
     if (getPgConnected()) {
       await pgPool.query(CATEGORY_UPDATE_SQL, categoryUpdateParams(updated, id));
     }
-    await logAuditEvent(req, 'UPDATE_CATEGORY', 'CATEGORIES', `Updated category ${updated.name}`);
-    broadcastChange({ type: 'CATEGORY_UPDATED', entity: 'categories' });
+
+    // products.category is a string, so the rename has to be carried to every
+    // product that still reads the old name. Without this the category screen
+    // showed "0 Products" after a rename and the Dashboard's special-tracked
+    // tabs lost their rows, with nothing in the UI explaining why.
+    const renamed = (current.name || '').trim().toLowerCase() !== name.toLowerCase();
+    let cascaded = 0;
+    if (renamed) {
+      const oldName = (current.name || '').trim().toLowerCase();
+      cascaded = products.filter((p) => (p.category || '').trim().toLowerCase() === oldName).length;
+      if (cascaded > 0) {
+        setProducts(
+          products.map((p) =>
+            (p.category || '').trim().toLowerCase() === oldName ? { ...p, category: name } : p
+          )
+        );
+        if (getPgConnected()) {
+          await pgPool.query(PRODUCT_CATEGORY_RENAME_SQL, [name, current.name]);
+        }
+      }
+    }
+
+    await logAuditEvent(
+      req,
+      'UPDATE_CATEGORY',
+      'CATEGORIES',
+      renamed && cascaded > 0
+        ? `Renamed category ${current.name} to ${updated.name} and moved ${cascaded} product(s) to it`
+        : `Updated category ${updated.name}`
+    );
+    broadcastChange({ type: 'CATEGORY_UPDATED', entity: 'CATEGORIES' });
+    broadcastChange({ type: 'MASTER_DATA_UPDATED', entity: 'MASTER_DATA' });
     res.json(updated);
   } catch (err: any) {
+    if (err?.code === '23505') {
+      const field = String(err.constraint || '').includes('code') ? 'code' : 'name';
+      return res.status(400).json({
+        message: field === 'code'
+          ? `Category code '${req.body.code}' is already in use.`
+          : `A category named '${req.body.name}' already exists.`,
+        field,
+      });
+    }
     console.error('Error updating category:', err);
     res.status(500).json({ message: `Database error: ${err.message}` });
   }
@@ -696,12 +916,26 @@ export async function delete_Id5(req: any, res: Response): Promise<any> {
 try {
     const { id } = req.params;
     const cat = categories.find((c) => c.id === id);
+    if (!cat) return res.status(404).json({ message: 'Category not found.' });
+
+    // Mirrors the product-group rule: a category products still reference is
+    // refused with 409, because deleting it would orphan their label (the
+    // column has no foreign key) and silently empty the Dashboard's
+    // special-tracked table.
+    const catName = (cat.name || '').trim().toLowerCase();
+    const inUse = products.filter((p) => (p.category || '').trim().toLowerCase() === catName).length;
+    if (inUse > 0) {
+      return res.status(409).json({
+        message: `'${cat.name}' is used by ${inUse} product${inUse === 1 ? '' : 's'}. Move them to another category first, then delete this one.`,
+      });
+    }
+
     setCategories(categories.filter((c) => c.id !== id));
 
     if (getPgConnected()) {
       await pgPool.query(CATEGORY_DELETE_SQL, [id]);
     }
-    await logAuditEvent(req, 'DELETE_CATEGORY', 'CATEGORIES', `Deleted category ${cat?.name || id}`);
+    await logAuditEvent(req, 'DELETE_CATEGORY', 'CATEGORIES', `Deleted category ${cat.name}`);
     broadcastChange({ type: 'CATEGORY_DELETED', entity: 'categories' });
     res.json({ success: true });
   } catch (err: any) {

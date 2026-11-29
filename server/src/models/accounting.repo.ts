@@ -290,6 +290,11 @@ LEFT JOIN (
 
 export const JOURNAL_BY_ID_SQL = `${JOURNAL_HEADER_SQL} WHERE j.id = $1`;
 
+export const ACCOUNT_NORMAL_BALANCES_SQL = `
+  SELECT id, normal_balance AS "normalBalance"
+    FROM gl_accounts
+   WHERE id = ANY($1::text[])`;
+
 export const JOURNAL_LINES_SQL = `SELECT l.id,
   l.journal_id AS "journalId",
   l.line_no AS "lineNo",

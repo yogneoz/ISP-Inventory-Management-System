@@ -267,6 +267,12 @@ CREATE TABLE IF NOT EXISTS products (
     depreciation_method VARCHAR(50),
     depreciation_rate NUMERIC(5, 2),
     useful_life_years INT,
+    -- The SKU form already collected a salvage percentage; the column is what
+    -- makes that field a stored value instead of a value the save discarded.
+    -- Nullable like the three columns above it: a product whose group is not
+    -- FIXED_ASSET stores NULL so a reclassified stock item keeps no asset data.
+    salvage_value_percent NUMERIC(5, 2) DEFAULT 10.00
+        CONSTRAINT products_salvage_value_percent_check CHECK (salvage_value_percent BETWEEN 0 AND 100),
     -- WTY-1: term defaults only. A coverage row snapshots the term and its exact
     -- expiry; changing these never rewrites coverage already captured.
     vendor_warranty_months INT NOT NULL DEFAULT 12 CHECK (vendor_warranty_months BETWEEN 0 AND 120),
@@ -383,9 +389,21 @@ CREATE TABLE IF NOT EXISTS fixed_assets (
     acquisition_cost NUMERIC(12, 2) NOT NULL,
     depreciation_method VARCHAR(50) DEFAULT 'STRAIGHT_LINE',
     depreciation_rate_percent NUMERIC(5, 2) DEFAULT 15.00,
+    -- Copied from the product master at capitalisation (SKU depreciation form).
+    -- NULL means "not configured": the rate remains the effective rule.
+    useful_life_years INT CONSTRAINT fixed_assets_useful_life_years_check CHECK (useful_life_years BETWEEN 1 AND 100),
+    salvage_value_percent NUMERIC(5, 2) CONSTRAINT fixed_assets_salvage_value_percent_check CHECK (salvage_value_percent BETWEEN 0 AND 100),
+    capitalization_source_type VARCHAR(40),
+    capitalization_source_id VARCHAR(120),
+    capitalization_idempotency_key VARCHAR(120),
+    voided_at TIMESTAMP WITH TIME ZONE,
+    voided_by VARCHAR(150),
+    void_reason TEXT,
+    disposed_date_ad DATE,
+    disposed_date_bs VARCHAR(20),
     accumulated_depreciation NUMERIC(12, 2) DEFAULT 0.00,
     net_book_value NUMERIC(12, 2) NOT NULL,
-    status VARCHAR(30) DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISPOSED', 'WRITTEN_OFF', 'MAINTENANCE', 'IN_USE', 'ASSIGNED_TO_CUSTOMER', 'ASSIGNED_TO_LOCATION')),
+    status VARCHAR(30) DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISPOSED', 'WRITTEN_OFF', 'MAINTENANCE', 'IN_USE', 'ASSIGNED_TO_CUSTOMER', 'ASSIGNED_TO_LOCATION', 'VOIDED')),
     supplier_name VARCHAR(200),
     invoice_no VARCHAR(100),
     purchase_invoice_id VARCHAR(50),
@@ -417,11 +435,46 @@ ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS placed_in_service_date_bs VARC
 ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS assigned_employee_id VARCHAR(50);
 ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS assigned_employee_name VARCHAR(200);
 ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS assigned_work_order_id VARCHAR(50);
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS useful_life_years INT;
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS salvage_value_percent NUMERIC(5, 2);
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS capitalization_source_type VARCHAR(40);
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS capitalization_source_id VARCHAR(120);
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS capitalization_idempotency_key VARCHAR(120);
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS voided_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS voided_by VARCHAR(150);
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS void_reason TEXT;
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS disposed_date_ad DATE;
+ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS disposed_date_bs VARCHAR(20);
+CREATE UNIQUE INDEX IF NOT EXISTS fixed_assets_capitalization_source_unique
+  ON fixed_assets (capitalization_source_type, capitalization_source_id)
+  WHERE capitalization_source_type IS NOT NULL
+    AND capitalization_source_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS fixed_assets_capitalization_idempotency_key_unique
+  ON fixed_assets (capitalization_idempotency_key)
+  WHERE capitalization_idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_fixed_assets_assigned_employee
   ON fixed_assets(assigned_employee_id);
 CREATE INDEX IF NOT EXISTS idx_fixed_assets_assigned_work_order
   ON fixed_assets(assigned_work_order_id)
   WHERE assigned_work_order_id IS NOT NULL;
+
+-- ==========================================
+-- Fixed asset depreciation postings (Phase 2 lock; Phase 1 void guard)
+-- ==========================================
+CREATE TABLE IF NOT EXISTS fixed_asset_depreciation_postings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    asset_id VARCHAR(50) NOT NULL REFERENCES fixed_assets(id) ON DELETE CASCADE,
+    gl_period_key VARCHAR(20) NOT NULL,
+    posted_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+    journal_id VARCHAR(50),
+    journal_no VARCHAR(50),
+    posted_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (asset_id, gl_period_key)
+);
+CREATE INDEX IF NOT EXISTS idx_fixed_asset_depreciation_postings_asset
+  ON fixed_asset_depreciation_postings(asset_id);
+CREATE INDEX IF NOT EXISTS idx_fixed_asset_depreciation_postings_period
+  ON fixed_asset_depreciation_postings(gl_period_key);
 
 -- ==========================================
 -- 9. Purchase Orders Table (with items JSONB)

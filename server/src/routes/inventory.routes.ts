@@ -6,7 +6,10 @@
  */
 import type { Express } from 'express';
 import { get_stock, patch_Id, patch_reorderLevel, post_bulkReorderLevels, post_reconcileAudit, post_assets, patch_status, get_stockOperations, post_stockOperations, post_reverse, post_reverseConsumable, post_reversePullout, post_reverseStockOut, post_receive, get_customerDevicesPage, get_customerDevicesOverview, post_customerDevices, patch_status2, get_lookup, get_exchangeLookup, post_exchangeRefusal, post_dual, post_exchange, get_serialLog } from '../controllers/inventory.controller';
-import { get_fixedAssetsPage, get_fixedAssetsOverview, get_fixedAssetsAvailable, get_fixedAssetsLookup, postFixedAssetDepreciation } from '../controllers/fixedAssets.controller';
+import { get_fixedAssetsPage, get_fixedAssetsOverview, get_fixedAssetsAvailable, get_fixedAssetsLookup, postFixedAssetDepreciation, voidFixedAsset,
+  postBulkGrnCapitalization,
+  postFixedAssetTransfer
+} from '../controllers/fixedAssets.controller';
 import {
   handleUpdateSerials,
   requirePermission,
@@ -65,6 +68,13 @@ app.get('/api/fixed-assets/lookup', requirePermissionAny('assets-view', 'assets-
 // The depreciation run is its own period-end control: a role may read the
 // statements without being allowed to post a depreciation journal.
 app.post('/api/fixed-assets/depreciation', requirePermission('fin-depreciation-post'), async (req, res, next) => { postFixedAssetDepreciation(req as any, res as any).catch(next); });
+
+// Phase 3 lifecycle: a whole GRN capitalizes atomically, and an asset can move
+// between branches without losing its accumulated depreciation or postings.
+app.post('/api/fixed-assets/capitalize-grn', requirePermission('assets-manage'), async (req, res, next) => { postBulkGrnCapitalization(req as any, res as any).catch(next); });
+
+app.post('/api/fixed-assets/:id/transfer', requirePermission('assets-manage'), async (req, res, next) => { postFixedAssetTransfer(req as any, res as any).catch(next); });
+app.post('/api/fixed-assets/:id/void', requirePermission('fin-depreciation-post'), async (req, res, next) => { voidFixedAsset(req as any, res as any).catch(next); });
 
 app.get('/api/stock-operations', async (req, res, next) => { get_stockOperations(req as any, res as any).catch(next); });
 
