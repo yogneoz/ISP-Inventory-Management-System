@@ -1409,6 +1409,54 @@ bounded offset windows. The absent `api_key_audit_logs`/journal-line endpoints a
 open items in the SCALE-2 note; `EXPLAIN`/5M timing and partitioning remain
 SCALE-3.
 
+### 14.5 Production deployment checklist — fixed-asset Phase 4
+
+Run this once per environment that receives migration 0069–0073. Each item is a
+release blocker, not an optional hardening step.
+
+**1. Raise the PostgreSQL lock table before the first restore drill.**
+`DROP SCHEMA public CASCADE` (used by `restore.sh --force` and the BAK-2/BAK-3
+drills) takes a lock on every relation it drops. This database is already at
+~2,937 relations, and the default `max_locks_per_transaction = 64` fails with
+`out of shared memory` mid-restore. Set it to **256** in `postgresql.conf`:
+
+```conf
+max_locks_per_transaction = 256   # requires a restart
+```
+
+For containers, pass `-c max_locks_per_transaction=256` in the Postgres
+command (or the equivalent managed-service parameter group), restart, and
+verify with `SHOW max_locks_per_transaction;`. Re-run
+`npm run check:restore-drill` after the change; both BAK suites must be green
+before the release.
+
+**2. Apply migrations through `0073_asset_lifecycle_event_bs_dates`.**
+A normal boot applies them and logs
+`Schema migrations at 0073_asset_lifecycle_event_bs_dates`. Confirm that line,
+then check `v_serial_custody` exists and `asset_lifecycle_events` carries
+`original_install_date_bs` / `warranty_end_date_bs`. 0072 changes the events
+branch FK to `ON DELETE CASCADE`; 0073 adds the BS halves of the preserved
+warranty window.
+
+**3. Assign the two Phase 4 permissions immediately after deploy.**
+- `assets-review` → operations and admin roles: `SUPER_ADMIN`,
+  `INVENTORY_MANAGER`, `BRANCH_MANAGER`, `HEAD_OFFICE_ADMIN`, `ACCOUNTANT`.
+  Until the review-queue screen ships, this grant is what lets a web/POP
+  completion auto-apply in one step; callers without it stage a `WEB` event
+  that nobody can action from the UI yet.
+- `assets-capitalize-approve` → finance only: `SUPER_ADMIN`, `ACCOUNTANT`,
+  `HEAD_OFFICE_ADMIN`. Never grant it to store or branch staff: the apply path
+  is the GL gate for CAPITALIZATION events.
+
+Verify both by signing in as a store user (stages, cannot capitalise) and a
+finance user (may apply LIFECYCLE and CAPITALIZATION) against
+`GET /api/assets/review-queue`.
+
+**4. Smoke the custody path.** Stage an install from mobile, confirm
+`GET /api/assets/custody` still shows the unit with its technician, apply the
+event as an approver, and confirm the serial moves to the customer without a
+journal. A return must leave its SELLER coverage current.
+
 ---
 
 ## 15. Known Patterns & Design Decisions
