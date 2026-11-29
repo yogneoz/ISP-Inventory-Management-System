@@ -572,14 +572,26 @@ describe('mobile v1 API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
   });
 
   test('sync pull advances its cursor after a change', async () => {
-    const pull = await request('GET', '/api/v1/sync/pull?updated_since=0');
-    assert.equal(pull.status, 200, JSON.stringify(pull.json));
-    assert.ok(pull.json.serverCursor > 0, 'a cursor is returned');
+    // The change log is shared, so the punch from this run can sit past the
+    // first page: drain the feed instead of assuming one 200-row page holds it.
+    const MAX_PAGES = 50;
+    const seen: any[] = [];
+    let cursor = 0;
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const pull = await request('GET', `/api/v1/sync/pull?updated_since=${cursor}`);
+      assert.equal(pull.status, 200, JSON.stringify(pull.json));
+      assert.ok(pull.json.serverCursor >= cursor, 'the cursor never moves backwards');
+      if (pull.json.changes.length === 0) break;
+      assert.ok(pull.json.serverCursor > cursor, 'a non-empty page advances the cursor');
+      seen.push(...pull.json.changes);
+      cursor = pull.json.serverCursor;
+    }
+    assert.ok(cursor > 0, 'a cursor is returned');
     assert.ok(
-      pull.json.changes.some((change: any) => change.entity === 'ATTENDANCE'),
+      seen.some((change: any) => change.entity === 'ATTENDANCE'),
       'the punch is visible in the change feed'
     );
-    const ahead = await request('GET', `/api/v1/sync/pull?updated_since=${pull.json.serverCursor}`);
+    const ahead = await request('GET', `/api/v1/sync/pull?updated_since=${cursor}`);
     assert.equal(ahead.json.changes.length, 0, 'nothing new past the cursor');
   });
 
