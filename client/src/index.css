@@ -129,6 +129,9 @@ button {
 	.printable-document .print-table th,
 	.printable-document .print-table td { color: #000 !important; }
 	.printable-document .print-table td.text-right { white-space: nowrap !important; }
+	/* Codes and rates are single tokens: breaking them mid-value reads as a
+	   different code on paper, so keep the font-mono cells on one line. */
+	.printable-document .print-table td.font-mono { white-space: nowrap !important; }
 }
 
 /* =====================================================================
