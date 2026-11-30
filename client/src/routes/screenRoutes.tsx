@@ -36,7 +36,7 @@ import {
   EmployeeSelfService, MyStock, EmployeePayslips, EmployeeLeave, EmployeeAttendance, EmployeeDocuments, Recruitment,
   Performance, Lifecycle, HrReports, AttendanceLeave, OrgMasters, OrgChart, Payroll,
   NarrationTemplatesManagement, DailyCashClose, FinanceDashboard, CompanyOverview, VatRegister,
-  DepreciationRegister, AuditTrailReports, DocumentNumbering, OpeningStockManager, VendorOpeningBalances,
+  DepreciationRegister, AuditTrailReports, DocumentNumbering, InvoiceAnalysisRegister, ProductAnalysisRegister, OpeningStockManager, VendorOpeningBalances,
   VendorLedger, CustomerLedger, EmployeeLedger, FiscalYearClosingWizard, LocationsManagement,
   ImportCustomers, ClearDemoDataView, DataRecalculationMaintenance, BsCalendarUtility,
   NepaliFiscalManagement, PermissionManagementLazy, ApiKeysLazy, IntegrationPartnersLazy,
@@ -1095,6 +1095,29 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     )),
     screenRoute('accounting-aging', (
         <AgingRegister dateMode={dateMode} currentUser={currentUser} />
+    )),
+    screenRoute('sales-analysis', (
+        <InvoiceAnalysisRegister
+          side="SALES"
+          dateMode={dateMode}
+          currentUser={currentUser}
+          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
+        />
+    )),
+    screenRoute('purchase-analysis', (
+        <InvoiceAnalysisRegister
+          side="PURCHASE"
+          dateMode={dateMode}
+          currentUser={currentUser}
+          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
+        />
+    )),
+    screenRoute('product-analysis', (
+        <ProductAnalysisRegister
+          dateMode={dateMode}
+          currentUser={currentUser}
+          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
+        />
     )),
     screenRoute('journal-entry', (
         <JournalEntry currentUser={currentUser} />

@@ -151,6 +151,9 @@ export type NavTab =
   | 'accounting-cash-book'
   | 'recurring-close'
   | 'accounting-aging'
+  | 'sales-analysis'
+  | 'purchase-analysis'
+  | 'product-analysis'
   | 'journal-entry'
   | 'cash-bank-entry'
   | 'posted-vouchers'
@@ -270,6 +273,9 @@ export const NAV_TABS: NavTab[] = [
   'accounting-cash-book',
   'recurring-close',
   'accounting-aging',
+  'sales-analysis',
+  'purchase-analysis',
+  'product-analysis',
   'journal-entry',
   'cash-bank-entry',
   'posted-vouchers',
@@ -892,6 +898,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     financeChildren.push(
       { id: 'fixed-assets' as NavTab, label: 'Fixed Asset Register', icon: Building, section: 'Tax & assets' },
       { id: 'depreciation-register' as NavTab, label: 'Tax Depreciation Schedule', icon: Calculator, section: 'Tax & assets' }
+    );
+  }
+  // Analysis — the item-level pivot over sales, purchases and the product
+  // catalogue. It sits beside the statements because it reads the same
+  // documents under the same ledger grant, not because it posts anything.
+  if (isOperationAllowed('gl-view', currentUser?.role)) {
+    financeChildren.push(
+      { id: 'sales-analysis' as NavTab, label: 'Sales Analysis', icon: TrendingUp, section: 'Analysis' },
+      { id: 'purchase-analysis' as NavTab, label: 'Purchase Analysis', icon: ShoppingCart, section: 'Analysis' },
+      { id: 'product-analysis' as NavTab, label: 'Product Analysis', icon: Package, section: 'Analysis' }
     );
   }
   if (financeChildren.length > 0) {

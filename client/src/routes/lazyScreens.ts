@@ -271,3 +271,9 @@ export const ApprovalWorkflowCenter = React.lazy(() =>
 export const HelpDocumentationLazy = React.lazy(() =>
   import('../components/common/HelpDocumentation').then((m) => ({ default: m.HelpDocumentation }))
 );
+export const InvoiceAnalysisRegister = React.lazy(() =>
+  import('../features/finance/InvoiceAnalysisRegister').then((m) => ({ default: m.InvoiceAnalysisRegister }))
+);
+export const ProductAnalysisRegister = React.lazy(() =>
+  import('../features/finance/ProductAnalysisRegister').then((m) => ({ default: m.ProductAnalysisRegister }))
+);

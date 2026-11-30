@@ -45,6 +45,11 @@ import {
   search_accounts,
 } from '../controllers/accounting.controller';
 import {
+  get_productAnalysis,
+  get_purchaseAnalysis,
+  get_salesAnalysis,
+} from '../controllers/analysis.controller';
+import {
   delete_cashFlowManualInput,
   get_cashFlowManualInputs,
   patch_cashFlowManualInput,
@@ -517,6 +522,18 @@ export function registerAccountingRoutes(app: Express) {
   });
   app.get('/api/accounting/statements/branch-balance-sheet', requirePermission('gl-view'), async (req, res, next) => {
     get_branchBalanceSheet(req as any, res as any).catch(next);
+  });
+  // Item-level analysis. The pivot (group by product group / product /
+  // customer / agent / area / branch / supplier) runs inside PostgreSQL over
+  // the invoice lines, so no register ships a document list to the browser.
+  app.get('/api/accounting/analysis/sales', requirePermission('gl-view'), async (req, res, next) => {
+    get_salesAnalysis(req as any, res as any).catch(next);
+  });
+  app.get('/api/accounting/analysis/purchase', requirePermission('gl-view'), async (req, res, next) => {
+    get_purchaseAnalysis(req as any, res as any).catch(next);
+  });
+  app.get('/api/accounting/analysis/products', requirePermission('gl-view'), async (req, res, next) => {
+    get_productAnalysis(req as any, res as any).catch(next);
   });
   app.get('/api/accounting/statements/bs-summary', requirePermission('gl-view'), async (req, res, next) => {
     get_bsLedgerSummary(req as any, res as any).catch(next);

@@ -33,6 +33,7 @@ import * as sales from './sales';
 import * as salesMasters from './salesMasters';
 import * as finance from './finance';
 import * as accounting from './accounting';
+import * as analysis from './analysis';
 import * as recurringClose from './recurringClose';
 import * as admin from './admin';
 import * as search from './search';
@@ -503,6 +504,9 @@ export const api = {
   getFinancialSummary: finance.getFinancialSummary,
 
   // Accounting ledger (statements, cash book, chart and posting defaults)
+  getSalesAnalysis: analysis.getSalesAnalysis,
+  getPurchaseAnalysis: analysis.getPurchaseAnalysis,
+  getProductAnalysis: analysis.getProductAnalysis,
   getAccountingGroups: accounting.getAccountingGroups,
   createAccountingGroup: accounting.createAccountingGroup,
   updateAccountingGroup: accounting.updateAccountingGroup,
@@ -844,3 +848,12 @@ export const api = {
   saveCompanyOverviewCardOrder: settings.saveCompanyOverviewCardOrder,
   resetCompanyOverviewCardOrder: settings.resetCompanyOverviewCardOrder,
 };
+export type {
+  AnalysisGroupBy,
+  AnalysisQuery,
+  AnalysisRow,
+  AnalysisSide,
+  InvoiceAnalysisResponse,
+  ProductAnalysisResponse,
+  ProductAnalysisRow,
+} from './analysis';

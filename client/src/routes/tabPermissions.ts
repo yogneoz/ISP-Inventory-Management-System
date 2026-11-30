@@ -106,6 +106,9 @@ export const TAB_PERMISSIONS: Record<string, string | string[]> = {
   'accounting-cash-book': 'gl-view',
   'recurring-close': 'gl-view',
   'accounting-aging': 'gl-view',
+  'sales-analysis': 'gl-view',
+  'purchase-analysis': 'gl-view',
+  'product-analysis': 'gl-view',
   // Entry forms are operation screens: a reader without gl-post cannot post,
   // so the screen is not offered at all. The read-only result lives on
   // Posted Vouchers under gl-view.

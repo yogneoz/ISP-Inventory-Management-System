@@ -141,7 +141,7 @@ const EXPECTED: Record<string, { sections: string[]; items: string[] }> = {
     ],
   },
   finance: {
-    sections: ['Entries', 'Statements & ledgers', 'Tax & assets'],
+    sections: ['Entries', 'Statements & ledgers', 'Tax & assets', 'Analysis'],
     items: [
       'journal-entry', 'cash-bank-entry', 'posted-vouchers', 'finance-payroll-postings',
       'accounting',
@@ -150,6 +150,7 @@ const EXPECTED: Record<string, { sections: string[]; items: string[] }> = {
       'accounting-cash-book', 'recurring-close', 'accounting-aging', 'lenders',
       'cash-position', 'vendor-ledger', 'customer-ledger', 'employee-ledger', 'vendor-opening-balances',
       'vat-register', 'fixed-assets', 'depreciation-register',
+      'sales-analysis', 'purchase-analysis', 'product-analysis',
     ],
   },
   people: {

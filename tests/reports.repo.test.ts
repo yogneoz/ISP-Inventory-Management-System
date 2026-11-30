@@ -17,6 +17,10 @@ import {
   buildVendorPaymentsQuery,
   buildDamageLossQuery,
   buildTradingTotalsQuery,
+  ANALYSIS_GROUPS,
+  buildInvoiceAnalysisQuery,
+  buildProductAnalysisQuery,
+  isAnalysisGroupBy,
 } from '../server/src/models/reports.repo';
 
 describe('reports.repo', () => {
@@ -159,5 +163,92 @@ describe('reports.repo', () => {
       assert.match(sql, /item\."totalValue" IS NOT NULL OR item\."sellingPrice" IS NOT NULL/);
       assert.deepEqual(params, []);
     });
+  });
+});
+
+describe('analysis query builders', () => {
+  test('sales analysis expands invoice lines and binds period then branch once', () => {
+    const { sql, params } = buildInvoiceAnalysisQuery({
+      side: 'SALES',
+      groupBy: 'PRODUCT_GROUP',
+      fromDateAD: '2026-07-17',
+      toDateAD: '2026-07-31',
+      branchId: 'BR-1',
+    });
+    assert.match(sql, /FROM sales_invoices i/);
+    assert.match(sql, /FROM sales_returns r/);
+    assert.match(sql, /jsonb_to_recordset/);
+    assert.match(sql, /WHERE i\.status = 'POSTED'/);
+    assert.match(sql, /r\.status = 'POSTED'/);
+    assert.match(sql, /i\.invoice_date_ad >= \$1/);
+    assert.match(sql, /i\.invoice_date_ad <= \$2/);
+    assert.match(sql, /i\.branch_id = \$3/);
+    assert.match(sql, /LEFT JOIN product_groups pg ON pg\.name = line\.product_group/);
+    assert.match(sql, /FILTER \(WHERE line\.kind = 'MAIN'\)/);
+    assert.match(sql, /FILTER \(WHERE line\.kind = 'RETURN'\)/);
+    assert.deepEqual(params, ['2026-07-17', '2026-07-31', 'BR-1']);
+  });
+
+  test('the return branch reuses the invoice placeholders instead of doubling params', () => {
+    const { sql, params } = buildInvoiceAnalysisQuery({
+      side: 'SALES',
+      groupBy: 'PRODUCT',
+      fromDateAD: '2026-07-01',
+      toDateAD: '2026-07-31',
+    });
+    assert.match(sql, /r\.return_date_ad >= \$1/);
+    assert.match(sql, /r\.return_date_ad <= \$2/);
+    assert.deepEqual(params, ['2026-07-01', '2026-07-31']);
+  });
+
+  test('purchase analysis reads purchase documents and offers no sales-agent grouping', () => {
+    assert.deepEqual(ANALYSIS_GROUPS.PURCHASE, ['PRODUCT_GROUP', 'PRODUCT', 'SUPPLIER', 'BRANCH', 'NONE']);
+    assert.equal(isAnalysisGroupBy('AGENT', 'PURCHASE'), false);
+    assert.equal(isAnalysisGroupBy('SUPPLIER', 'SALES'), false);
+    assert.equal(isAnalysisGroupBy('PRODUCT_GROUP', 'SALES'), true);
+
+    const { sql } = buildInvoiceAnalysisQuery({ side: 'PURCHASE', groupBy: 'SUPPLIER' });
+    assert.match(sql, /FROM purchase_invoices i/);
+    assert.match(sql, /FROM purchase_returns r/);
+    assert.doesNotMatch(sql, /FROM sales_invoices/);
+    assert.match(sql, /COALESCE\(NULLIF\(line\.party_id, ''\), 'NO_SUPPLIER'\) AS group_key/);
+  });
+
+  test('a product-group filter binds last and leaves the grouping untouched', () => {
+    const { sql, params } = buildInvoiceAnalysisQuery({
+      side: 'SALES',
+      groupBy: 'PRODUCT_GROUP',
+      toDateAD: '2026-07-31',
+      productGroup: 'FIXED_ASSET',
+    });
+    assert.match(sql, /WHERE line\.product_group = \$2/);
+    assert.deepEqual(params, ['2026-07-31', 'FIXED_ASSET']);
+    assert.match(sql, /GROUP BY 1, 2, 3, 4, 5, 6, 7/);
+  });
+
+  test('group keys keep the id so unnamed parties do not collapse into one bucket', () => {
+    const customer = buildInvoiceAnalysisQuery({ side: 'SALES', groupBy: 'CUSTOMER' }).sql;
+    assert.match(customer, /COALESCE\(NULLIF\(line\.party_id, ''\), 'WALK_IN'\) AS group_key/);
+    assert.match(customer, /COALESCE\(NULLIF\(line\.party_name, ''\), 'Walk-in customer'\) AS group_name/);
+
+    const total = buildInvoiceAnalysisQuery({ side: 'SALES', groupBy: 'NONE' }).sql;
+    assert.match(total, /'ALL'::text AS group_key/);
+  });
+
+  test('product analysis unions all four movements and reads the live stock balance', () => {
+    const { sql, params } = buildProductAnalysisQuery({
+      fromDateAD: '2026-07-17',
+      toDateAD: '2026-07-31',
+      branchId: 'BR-9',
+    });
+    assert.match(sql, /'SALE'::text AS kind/);
+    assert.match(sql, /'SALES_RETURN'/);
+    assert.match(sql, /'PURCHASE'/);
+    assert.match(sql, /'PURCHASE_RETURN'/);
+    assert.match(sql, /SUM\(s\.quantity_on_hand\)/);
+    assert.match(sql, /s\.branch_id = \$3/);
+    assert.match(sql, /line\.product_id <> ''/);
+    assert.match(sql, /GROUP BY line\.product_id/);
+    assert.deepEqual(params, ['2026-07-17', '2026-07-31', 'BR-9']);
   });
 });
