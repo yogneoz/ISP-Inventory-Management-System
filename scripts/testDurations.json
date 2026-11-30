@@ -2,1327 +2,1331 @@
   "files": [
     {
       "file": "tests/acc5OrganisationBoundary.api.test.ts",
-      "durationMs": 42091
+      "durationMs": 39819
     },
     {
       "file": "tests/acc5OrganisationDefaults.ui.test.ts",
-      "durationMs": 5530
+      "durationMs": 7327
     },
     {
       "file": "tests/acc6ChartGovernance.api.test.ts",
-      "durationMs": 35183
+      "durationMs": 38292
     },
     {
       "file": "tests/acc6ChartGovernance.ui.test.ts",
-      "durationMs": 5599
+      "durationMs": 7424
     },
     {
       "file": "tests/acc7DemoSeed.api.test.ts",
-      "durationMs": 36078
+      "durationMs": 41652
     },
     {
       "file": "tests/acc7Upgrade.api.test.ts",
-      "durationMs": 36350
+      "durationMs": 37205
     },
     {
       "file": "tests/accountJournalLegs.test.ts",
-      "durationMs": 338
+      "durationMs": 601
     },
     {
       "file": "tests/accounting.api.test.ts",
-      "durationMs": 40544
+      "durationMs": 38845
     },
     {
       "file": "tests/accountingAging.api.test.ts",
-      "durationMs": 10982
+      "durationMs": 15563
     },
     {
       "file": "tests/accountingMasters.api.test.ts",
-      "durationMs": 35191
+      "durationMs": 34669
     },
     {
       "file": "tests/accountingOpeningClosing.api.test.ts",
-      "durationMs": 10553
+      "durationMs": 19058
     },
     {
       "file": "tests/accountingOutbox.api.test.ts",
-      "durationMs": 63685
+      "durationMs": 65243
     },
     {
       "file": "tests/accountingStatements.api.test.ts",
-      "durationMs": 36750
+      "durationMs": 35373
     },
     {
       "file": "tests/accountingWorkspaceRoute.test.ts",
-      "durationMs": 23773
+      "durationMs": 12989
     },
     {
       "file": "tests/admin.repo.test.ts",
-      "durationMs": 325
+      "durationMs": 298
     },
     {
       "file": "tests/adminPerformance.api.test.ts",
-      "durationMs": 32822
+      "durationMs": 32892
     },
     {
       "file": "tests/apiDedup.test.ts",
-      "durationMs": 1917
+      "durationMs": 258
     },
     {
       "file": "tests/apiKeys.api.test.ts",
-      "durationMs": 41283
+      "durationMs": 32419
     },
     {
       "file": "tests/apiToastSilencing.test.ts",
-      "durationMs": 488
+      "durationMs": 188
     },
     {
       "file": "tests/apikeyRpmProofScript.test.ts",
-      "durationMs": 467
-    },
-    {
-      "file": "tests/appPaths.test.ts",
-      "durationMs": 1260
-    },
-    {
-      "file": "tests/appRouteRegistry.test.ts",
-      "durationMs": 2534
-    },
-    {
-      "file": "tests/appRouteTree.test.ts",
-      "durationMs": 7287
-    },
-    {
-      "file": "tests/appShellRenderCount.test.ts",
-      "durationMs": 3686
-    },
-    {
-      "file": "tests/assetCapitalization.api.test.ts",
-      "durationMs": 33987
-    },
-    {
-      "file": "tests/assetLifecycle.api.test.ts",
-      "durationMs": 33071
-    },
-    {
-      "file": "tests/assignAssetDispatchRefusal.ui.test.ts",
-      "durationMs": 2109
-    },
-    {
-      "file": "tests/assignmentExchange.concurrency.test.ts",
-      "durationMs": 32118
-    },
-    {
-      "file": "tests/auditAwait.guard.test.ts",
-      "durationMs": 370
-    },
-    {
-      "file": "tests/auditFixes.test.ts",
-      "durationMs": 31635
-    },
-    {
-      "file": "tests/auditModuleVocabulary.guard.test.ts",
-      "durationMs": 231
-    },
-    {
-      "file": "tests/auditRowMerge.test.ts",
-      "durationMs": 139
-    },
-    {
-      "file": "tests/auth.branch.guard.test.ts",
-      "durationMs": 32555
-    },
-    {
-      "file": "tests/auth.repo.test.ts",
-      "durationMs": 218
-    },
-    {
-      "file": "tests/authSecretGuard.test.ts",
-      "durationMs": 2636
-    },
-    {
-      "file": "tests/authorization.audit.test.ts",
-      "durationMs": 34091
-    },
-    {
-      "file": "tests/availableAssetsReset.test.ts",
-      "durationMs": 2202
-    },
-    {
-      "file": "tests/backupScript.test.ts",
-      "durationMs": 8976
-    },
-    {
-      "file": "tests/bankReconciliation.api.test.ts",
-      "durationMs": 32663
-    },
-    {
-      "file": "tests/bankReconciliation.parser.test.ts",
-      "durationMs": 312
-    },
-    {
-      "file": "tests/billTerms.test.ts",
-      "durationMs": 171
-    },
-    {
-      "file": "tests/bootFailureExit.test.ts",
-      "durationMs": 2978
-    },
-    {
-      "file": "tests/bootTimingRetry.test.ts",
-      "durationMs": 166
-    },
-    {
-      "file": "tests/bootstrapEtag.test.ts",
-      "durationMs": 32196
-    },
-    {
-      "file": "tests/bootstrapFiscalYearHonesty.test.ts",
-      "durationMs": 4186
-    },
-    {
-      "file": "tests/bootstrapPayloadMeasure.test.ts",
-      "durationMs": 153
-    },
-    {
-      "file": "tests/bootstrapProbe.test.ts",
-      "durationMs": 33446
-    },
-    {
-      "file": "tests/bootstrapSlices.test.ts",
-      "durationMs": 243
-    },
-    {
-      "file": "tests/bootstrapTrim.test.ts",
-      "durationMs": 32708
-    },
-    {
-      "file": "tests/bootstrapTrimStep5.test.ts",
-      "durationMs": 167
-    },
-    {
-      "file": "tests/branchPredicates.guard.test.ts",
-      "durationMs": 263
-    },
-    {
-      "file": "tests/branchScopeRegistry.test.ts",
-      "durationMs": 157
-    },
-    {
-      "file": "tests/branchScopeSelection.test.ts",
-      "durationMs": 1439
-    },
-    {
-      "file": "tests/branchStock.test.ts",
-      "durationMs": 165
-    },
-    {
-      "file": "tests/browserPageErrors.test.ts",
-      "durationMs": 191
-    },
-    {
-      "file": "tests/bsCalendarCoverageGuidance.test.ts",
-      "durationMs": 366
-    },
-    {
-      "file": "tests/bsCalendarGate.test.ts",
-      "durationMs": 1385
-    },
-    {
-      "file": "tests/bsCalendarIntegrity.test.ts",
-      "durationMs": 419
-    },
-    {
-      "file": "tests/bsCalendarMirrorInvariant.test.ts",
-      "durationMs": 1629
-    },
-    {
-      "file": "tests/bsCalendarPatroData.test.ts",
-      "durationMs": 378
-    },
-    {
-      "file": "tests/bsDateMandatory.test.ts",
-      "durationMs": 259
-    },
-    {
-      "file": "tests/bsDateMarker.test.ts",
-      "durationMs": 471
-    },
-    {
-      "file": "tests/bsLedgerSummary.integration.test.ts",
-      "durationMs": 5225
-    },
-    {
-      "file": "tests/bsRangeSpan.test.ts",
-      "durationMs": 207
-    },
-    {
-      "file": "tests/bs_date.guard.test.ts",
-      "durationMs": 402
-    },
-    {
-      "file": "tests/budgetAllocation.api.test.ts",
-      "durationMs": 33530
-    },
-    {
-      "file": "tests/budgetVariance.api.test.ts",
-      "durationMs": 5981
-    },
-    {
-      "file": "tests/businessDate.test.ts",
-      "durationMs": 569
-    },
-    {
-      "file": "tests/c1.e2e.test.ts",
-      "durationMs": 2435
-    },
-    {
-      "file": "tests/cacheLoads.parity.test.ts",
-      "durationMs": 291
-    },
-    {
-      "file": "tests/cashCustody.api.test.ts",
-      "durationMs": 34518
-    },
-    {
-      "file": "tests/cashFlowForecast.api.test.ts",
-      "durationMs": 5569
-    },
-    {
-      "file": "tests/catalogCache.test.ts",
-      "durationMs": 1025
-    },
-    {
-      "file": "tests/categories.repo.test.ts",
-      "durationMs": 339
-    },
-    {
-      "file": "tests/categoryLifecycle.api.test.ts",
-      "durationMs": 33078
-    },
-    {
-      "file": "tests/cdrDuplicates.test.ts",
-      "durationMs": 152
-    },
-    {
-      "file": "tests/cdrSerialSync.test.ts",
-      "durationMs": 192
-    },
-    {
-      "file": "tests/chartHealth.normalize.test.ts",
-      "durationMs": 122
-    },
-    {
-      "file": "tests/ciLocal.test.ts",
-      "durationMs": 741
-    },
-    {
-      "file": "tests/ciTestAnnotations.test.ts",
-      "durationMs": 189
-    },
-    {
-      "file": "tests/closeoutResiduals.test.ts",
-      "durationMs": 1383
-    },
-    {
-      "file": "tests/coalescingRunner.test.ts",
-      "durationMs": 138
-    },
-    {
-      "file": "tests/companyOverviewOrder.api.test.ts",
-      "durationMs": 31777
-    },
-    {
-      "file": "tests/companyOverviewOrder.test.ts",
-      "durationMs": 151
-    },
-    {
-      "file": "tests/comparativeStatements.test.ts",
-      "durationMs": 140
-    },
-    {
-      "file": "tests/cpeAssetLifecycle.test.ts",
-      "durationMs": 1235
-    },
-    {
-      "file": "tests/cpeMacConflict.test.ts",
-      "durationMs": 32291
-    },
-    {
-      "file": "tests/cpeStatusAuthz.test.ts",
-      "durationMs": 32203
-    },
-    {
-      "file": "tests/custodyAssetChain.api.test.ts",
-      "durationMs": 33210
-    },
-    {
-      "file": "tests/customerDevicesOffBootstrap.test.ts",
-      "durationMs": 34567
-    },
-    {
-      "file": "tests/customerDirectoryFailure.test.ts",
-      "durationMs": 33393
-    },
-    {
-      "file": "tests/customerLedgerCursor.api.test.ts",
-      "durationMs": 34586
-    },
-    {
-      "file": "tests/customerLedgerExport.ui.test.ts",
-      "durationMs": 2169
-    },
-    {
-      "file": "tests/customerPaging.api.test.ts",
-      "durationMs": 31791
-    },
-    {
-      "file": "tests/customerPicker.test.ts",
-      "durationMs": 1909
-    },
-    {
-      "file": "tests/customersOffBootstrap.test.ts",
-      "durationMs": 32110
-    },
-    {
-      "file": "tests/dailyCashClose.api.test.ts",
-      "durationMs": 32523
-    },
-    {
-      "file": "tests/damage.service.test.ts",
-      "durationMs": 227
-    },
-    {
-      "file": "tests/dashboardBudgetAlerts.test.ts",
-      "durationMs": 1654
-    },
-    {
-      "file": "tests/databaseSetupBanner.test.ts",
-      "durationMs": 3917
-    },
-    {
-      "file": "tests/dbAvailability.test.ts",
-      "durationMs": 36109
-    },
-    {
-      "file": "tests/defaultPartitionRepair.test.ts",
-      "durationMs": 2490
-    },
-    {
-      "file": "tests/demoFinanceLedger.test.ts",
-      "durationMs": 2455
-    },
-    {
-      "file": "tests/demoPermissionFixtures.test.ts",
-      "durationMs": 340
-    },
-    {
-      "file": "tests/demoSeedCoverage.test.ts",
-      "durationMs": 972
-    },
-    {
-      "file": "tests/demoWarrantySeed.test.ts",
-      "durationMs": 10508
-    },
-    {
-      "file": "tests/depreciation.test.ts",
       "durationMs": 143
     },
     {
-      "file": "tests/df12Cleanup.test.ts",
-      "durationMs": 1427
+      "file": "tests/appPaths.test.ts",
+      "durationMs": 420
     },
     {
-      "file": "tests/df13StatementsRefresh.test.ts",
-      "durationMs": 124
+      "file": "tests/appRouteRegistry.test.ts",
+      "durationMs": 1803
     },
     {
-      "file": "tests/df14LedgerRefresh.test.ts",
-      "durationMs": 159
+      "file": "tests/appRouteTree.test.ts",
+      "durationMs": 6796
     },
     {
-      "file": "tests/df15SerialLookupFailure.test.ts",
-      "durationMs": 2046
+      "file": "tests/appShellRenderCount.test.ts",
+      "durationMs": 3675
     },
     {
-      "file": "tests/df17SilentReads.test.ts",
-      "durationMs": 146
+      "file": "tests/assetCapitalization.api.test.ts",
+      "durationMs": 33643
     },
     {
-      "file": "tests/directoryPickers.test.ts",
-      "durationMs": 150
+      "file": "tests/assetLifecycle.api.test.ts",
+      "durationMs": 32293
     },
     {
-      "file": "tests/disasterRecoveryRunbook.test.ts",
-      "durationMs": 139
+      "file": "tests/assignAssetDispatchRefusal.ui.test.ts",
+      "durationMs": 2023
     },
     {
-      "file": "tests/docnumber.concurrency.test.ts",
-      "durationMs": 646
+      "file": "tests/assignmentExchange.concurrency.test.ts",
+      "durationMs": 32864
     },
     {
-      "file": "tests/docsCounts.guard.test.ts",
-      "durationMs": 155
+      "file": "tests/auditAwait.guard.test.ts",
+      "durationMs": 582
     },
     {
-      "file": "tests/docsTruth.guard.test.ts",
-      "durationMs": 160
+      "file": "tests/auditFixes.test.ts",
+      "durationMs": 32205
     },
     {
-      "file": "tests/documentNumber.service.test.ts",
-      "durationMs": 272
-    },
-    {
-      "file": "tests/draftSeeding.guard.test.ts",
-      "durationMs": 284
-    },
-    {
-      "file": "tests/dualDateReportExportGuard.test.ts",
-      "durationMs": 514
-    },
-    {
-      "file": "tests/employeeStock.api.test.ts",
-      "durationMs": 31871
-    },
-    {
-      "file": "tests/employeeStockTransfer.api.test.ts",
-      "durationMs": 32019
-    },
-    {
-      "file": "tests/envDocs.guard.test.ts",
-      "durationMs": 660
-    },
-    {
-      "file": "tests/envGuard.test.ts",
-      "durationMs": 206
-    },
-    {
-      "file": "tests/envWiring.test.ts",
-      "durationMs": 1670
-    },
-    {
-      "file": "tests/equipmentCustodyScreen.test.ts",
-      "durationMs": 2192
-    },
-    {
-      "file": "tests/excel.helper.test.ts",
-      "durationMs": 676
-    },
-    {
-      "file": "tests/exchange.concurrency.test.ts",
-      "durationMs": 32263
-    },
-    {
-      "file": "tests/exchangeDeviceLoadSchedule.test.ts",
-      "durationMs": 1954
-    },
-    {
-      "file": "tests/exchangeDevices.test.ts",
-      "durationMs": 327
-    },
-    {
-      "file": "tests/exchangeRefusalAudit.test.ts",
-      "durationMs": 31936
-    },
-    {
-      "file": "tests/exportLiveSearchDraft.test.ts",
-      "durationMs": 201
-    },
-    {
-      "file": "tests/fieldWorkOrderEvidenceScreen.test.ts",
-      "durationMs": 1667
-    },
-    {
-      "file": "tests/fieldWorkOrders.api.test.ts",
-      "durationMs": 32477
-    },
-    {
-      "file": "tests/filterCardDebounce.test.ts",
-      "durationMs": 4430
-    },
-    {
-      "file": "tests/filterCardRowHeight.test.ts",
-      "durationMs": 240
-    },
-    {
-      "file": "tests/financeBsDateReports.test.ts",
-      "durationMs": 922
-    },
-    {
-      "file": "tests/financeBsDateWriteGuard.test.ts",
-      "durationMs": 229
-    },
-    {
-      "file": "tests/financeMicroPermissions.test.ts",
-      "durationMs": 172
-    },
-    {
-      "file": "tests/financialSummary.test.ts",
-      "durationMs": 32895
-    },
-    {
-      "file": "tests/fiscalCloseRace.concurrency.test.ts",
-      "durationMs": 4368
-    },
-    {
-      "file": "tests/fiscalOpeningBranchScope.test.ts",
-      "durationMs": 3109
-    },
-    {
-      "file": "tests/fiscalYearCurrent.test.ts",
-      "durationMs": 10824
-    },
-    {
-      "file": "tests/fiscalYearFirstCreation.test.ts",
-      "durationMs": 4600
-    },
-    {
-      "file": "tests/fiscalYearWriteLock.test.ts",
-      "durationMs": 211
-    },
-    {
-      "file": "tests/fixedAssetAccounting.api.test.ts",
-      "durationMs": 33619
-    },
-    {
-      "file": "tests/fixedAssetDepreciation.api.test.ts",
-      "durationMs": 35515
-    },
-    {
-      "file": "tests/fixedAssetLifecycle.api.test.ts",
-      "durationMs": 33140
-    },
-    {
-      "file": "tests/fixedAssetSchedule.test.ts",
-      "durationMs": 160
-    },
-    {
-      "file": "tests/fixedAssetWarranty.api.test.ts",
-      "durationMs": 32224
-    },
-    {
-      "file": "tests/fixedAssetWarrantyForm.test.ts",
-      "durationMs": 1888
-    },
-    {
-      "file": "tests/fixedAssetsOffBootstrap.test.ts",
-      "durationMs": 1858
-    },
-    {
-      "file": "tests/glPeriodBalances.test.ts",
-      "durationMs": 2542
-    },
-    {
-      "file": "tests/globalSearch.api.test.ts",
-      "durationMs": 32360
-    },
-    {
-      "file": "tests/globalSearchContract.test.ts",
-      "durationMs": 219
-    },
-    {
-      "file": "tests/hrEmployeeProfile.api.test.ts",
-      "durationMs": 32742
-    },
-    {
-      "file": "tests/hrEmployeeProfile.ui.test.ts",
-      "durationMs": 2988
-    },
-    {
-      "file": "tests/hrLifecycle.api.test.ts",
-      "durationMs": 32208
-    },
-    {
-      "file": "tests/hrLifecycle.ui.test.ts",
-      "durationMs": 3420
-    },
-    {
-      "file": "tests/hrOffboardingCustody.api.test.ts",
-      "durationMs": 32281
-    },
-    {
-      "file": "tests/hrOrgBranchView.test.ts",
-      "durationMs": 184
-    },
-    {
-      "file": "tests/hrOrgCatalogue.test.ts",
-      "durationMs": 174
-    },
-    {
-      "file": "tests/hrOrgCatalogueExport.test.ts",
-      "durationMs": 183
-    },
-    {
-      "file": "tests/hrOrgChartBoard.test.ts",
-      "durationMs": 432
-    },
-    {
-      "file": "tests/hrOrgMasterRename.api.test.ts",
-      "durationMs": 32602
-    },
-    {
-      "file": "tests/hrPayrollRun.api.test.ts",
-      "durationMs": 35404
-    },
-    {
-      "file": "tests/hrPerformance.api.test.ts",
-      "durationMs": 32582
-    },
-    {
-      "file": "tests/hrPerformance.ui.test.ts",
-      "durationMs": 1889
-    },
-    {
-      "file": "tests/hrRecruitment.api.test.ts",
-      "durationMs": 34279
-    },
-    {
-      "file": "tests/hrRecruitment.ui.test.ts",
-      "durationMs": 1982
-    },
-    {
-      "file": "tests/hrReports.api.test.ts",
-      "durationMs": 32544
-    },
-    {
-      "file": "tests/hrReports.ui.test.ts",
-      "durationMs": 4596
-    },
-    {
-      "file": "tests/hrSalaryStructure.api.test.ts",
-      "durationMs": 32981
-    },
-    {
-      "file": "tests/hrSelfService.api.test.ts",
-      "durationMs": 32185
-    },
-    {
-      "file": "tests/hrSelfService.ui.test.ts",
-      "durationMs": 3761
-    },
-    {
-      "file": "tests/hrSelfServiceAttendance.api.test.ts",
-      "durationMs": 31779
-    },
-    {
-      "file": "tests/hrSelfServiceAttendance.ui.test.ts",
-      "durationMs": 3759
-    },
-    {
-      "file": "tests/hrSelfServiceDocuments.api.test.ts",
-      "durationMs": 32491
-    },
-    {
-      "file": "tests/hrSelfServiceDocuments.ui.test.ts",
-      "durationMs": 4351
-    },
-    {
-      "file": "tests/hrSelfServiceLeave.api.test.ts",
-      "durationMs": 32505
-    },
-    {
-      "file": "tests/hrSelfServiceLeave.ui.test.ts",
-      "durationMs": 3509
-    },
-    {
-      "file": "tests/hrSelfServiceLeaveWrite.api.test.ts",
-      "durationMs": 32091
-    },
-    {
-      "file": "tests/hrSelfServicePayslips.api.test.ts",
-      "durationMs": 32226
-    },
-    {
-      "file": "tests/hrSelfServicePayslips.ui.test.ts",
-      "durationMs": 3261
-    },
-    {
-      "file": "tests/hrShiftRoster.api.test.ts",
-      "durationMs": 32462
-    },
-    {
-      "file": "tests/hrStatutory.api.test.ts",
-      "durationMs": 32771
-    },
-    {
-      "file": "tests/httpHardening.test.ts",
-      "durationMs": 31755
-    },
-    {
-      "file": "tests/hydrationFlow.test.ts",
-      "durationMs": 154
-    },
-    {
-      "file": "tests/inputReadiness.test.ts",
-      "durationMs": 163
-    },
-    {
-      "file": "tests/integrationPartners.ui.test.ts",
-      "durationMs": 1950
-    },
-    {
-      "file": "tests/inventory.repo.test.ts",
-      "durationMs": 293
-    },
-    {
-      "file": "tests/inventoryCoverage.api.test.ts",
-      "durationMs": 32555
-    },
-    {
-      "file": "tests/invoiceAccounting.api.test.ts",
-      "durationMs": 34468
-    },
-    {
-      "file": "tests/journalLineCap.test.ts",
-      "durationMs": 2194
-    },
-    {
-      "file": "tests/journalPartitionKeeper.test.ts",
-      "durationMs": 1085
-    },
-    {
-      "file": "tests/journalPartitions.test.ts",
-      "durationMs": 835
-    },
-    {
-      "file": "tests/keepMountedRenderCount.test.ts",
-      "durationMs": 2239
-    },
-    {
-      "file": "tests/latestOnly.test.ts",
-      "durationMs": 320
-    },
-    {
-      "file": "tests/ledgerPurgeBypass.guard.test.ts",
-      "durationMs": 321
-    },
-    {
-      "file": "tests/lenderTdsCertificate.test.ts",
-      "durationMs": 221
-    },
-    {
-      "file": "tests/lenderTdsCertificatePrint.test.ts",
-      "durationMs": 5200
-    },
-    {
-      "file": "tests/lenders.api.test.ts",
-      "durationMs": 48388
-    },
-    {
-      "file": "tests/lifecycleLiveDrain.test.ts",
-      "durationMs": 18290
-    },
-    {
-      "file": "tests/lifecycleProcess.test.ts",
-      "durationMs": 11110
-    },
-    {
-      "file": "tests/lifecycleShutdown.test.ts",
-      "durationMs": 3132
-    },
-    {
-      "file": "tests/lineQuantity.test.ts",
-      "durationMs": 244
-    },
-    {
-      "file": "tests/lineQuantityApi.test.ts",
-      "durationMs": 32263
-    },
-    {
-      "file": "tests/loadStateNotice.test.ts",
-      "durationMs": 1533
-    },
-    {
-      "file": "tests/locationDefaults.test.ts",
-      "durationMs": 423
-    },
-    {
-      "file": "tests/locationPicker.test.ts",
-      "durationMs": 1828
-    },
-    {
-      "file": "tests/logTablePartitions.test.ts",
-      "durationMs": 5401
-    },
-    {
-      "file": "tests/macAddress.test.ts",
-      "durationMs": 181
-    },
-    {
-      "file": "tests/mapWithConcurrency.test.ts",
+      "file": "tests/auditModuleVocabulary.guard.test.ts",
       "durationMs": 261
     },
     {
-      "file": "tests/masterdata.repo.test.ts",
-      "durationMs": 436
+      "file": "tests/auditRowMerge.test.ts",
+      "durationMs": 183
     },
     {
-      "file": "tests/migrationChecksums.test.ts",
-      "durationMs": 3199
+      "file": "tests/auth.branch.guard.test.ts",
+      "durationMs": 32283
     },
     {
-      "file": "tests/mirrorStep3.test.ts",
-      "durationMs": 32624
+      "file": "tests/auth.repo.test.ts",
+      "durationMs": 241
     },
     {
-      "file": "tests/misc.repo.test.ts",
-      "durationMs": 290
+      "file": "tests/authSecretGuard.test.ts",
+      "durationMs": 2294
     },
     {
-      "file": "tests/mobileApi.api.test.ts",
-      "durationMs": 33485
+      "file": "tests/authorization.audit.test.ts",
+      "durationMs": 33005
     },
     {
-      "file": "tests/mobileExpoTabs.render.test.ts",
-      "durationMs": 1853
+      "file": "tests/availableAssetsReset.test.ts",
+      "durationMs": 1649
     },
     {
-      "file": "tests/mobileRosterWindow.test.ts",
-      "durationMs": 1704
+      "file": "tests/backupScript.test.ts",
+      "durationMs": 11361
     },
     {
-      "file": "tests/modalPanel.test.ts",
-      "durationMs": 4400
+      "file": "tests/bankReconciliation.api.test.ts",
+      "durationMs": 33414
     },
     {
-      "file": "tests/money.test.ts",
-      "durationMs": 479
+      "file": "tests/bankReconciliation.parser.test.ts",
+      "durationMs": 327
     },
     {
-      "file": "tests/no_inline_sql.guard.test.ts",
-      "durationMs": 1636
+      "file": "tests/billTerms.test.ts",
+      "durationMs": 179
     },
     {
-      "file": "tests/openingStockDraftSeed.test.ts",
-      "durationMs": 4237
+      "file": "tests/bootFailureExit.test.ts",
+      "durationMs": 3031
     },
     {
-      "file": "tests/ops4Config.test.ts",
-      "durationMs": 36556
+      "file": "tests/bootTimingRetry.test.ts",
+      "durationMs": 147
     },
     {
-      "file": "tests/pageReadIndexes.test.ts",
-      "durationMs": 1149
+      "file": "tests/bootstrapEtag.test.ts",
+      "durationMs": 32391
     },
     {
-      "file": "tests/partnerIntegration.api.test.ts",
-      "durationMs": 34747
+      "file": "tests/bootstrapFiscalYearHonesty.test.ts",
+      "durationMs": 4442
     },
     {
-      "file": "tests/partyBalance.test.ts",
-      "durationMs": 189
-    },
-    {
-      "file": "tests/partyLedgerBook.service.test.ts",
-      "durationMs": 155
-    },
-    {
-      "file": "tests/paymentCashBook.api.test.ts",
-      "durationMs": 35951
-    },
-    {
-      "file": "tests/payrollAccounting.api.test.ts",
-      "durationMs": 36313
-    },
-    {
-      "file": "tests/payrollOutputs.ui.test.ts",
-      "durationMs": 3820
-    },
-    {
-      "file": "tests/pdfPrint.api.test.ts",
-      "durationMs": 37311
-    },
-    {
-      "file": "tests/performanceMetrics.test.ts",
-      "durationMs": 186
-    },
-    {
-      "file": "tests/periodCloseRace.concurrency.test.ts",
-      "durationMs": 5865
-    },
-    {
-      "file": "tests/periodRangeBsMode.test.ts",
-      "durationMs": 2636
-    },
-    {
-      "file": "tests/periodRangeQueryGate.test.ts",
-      "durationMs": 10736
-    },
-    {
-      "file": "tests/permissionEpochResync.test.ts",
-      "durationMs": 4483
-    },
-    {
-      "file": "tests/permissionGates.test.ts",
-      "durationMs": 33976
-    },
-    {
-      "file": "tests/permissionMatrixPublish.test.ts",
-      "durationMs": 285
-    },
-    {
-      "file": "tests/permissionOverrides.test.ts",
-      "durationMs": 34248
-    },
-    {
-      "file": "tests/permissionSeedMigration.test.ts",
-      "durationMs": 239
-    },
-    {
-      "file": "tests/permissionSets.test.ts",
-      "durationMs": 32696
-    },
-    {
-      "file": "tests/permissions.repo.test.ts",
-      "durationMs": 137
-    },
-    {
-      "file": "tests/pgbouncerReadiness.test.ts",
-      "durationMs": 350
-    },
-    {
-      "file": "tests/physicalAuditDirectReconcile.test.ts",
-      "durationMs": 6809
-    },
-    {
-      "file": "tests/procurement.repo.test.ts",
-      "durationMs": 223
-    },
-    {
-      "file": "tests/procurementPendingStore.test.ts",
+      "file": "tests/bootstrapPayloadMeasure.test.ts",
       "durationMs": 146
     },
     {
-      "file": "tests/productDepreciation.api.test.ts",
-      "durationMs": 32214
+      "file": "tests/bootstrapProbe.test.ts",
+      "durationMs": 34030
     },
     {
-      "file": "tests/productGroupBehaviour.test.ts",
-      "durationMs": 308
+      "file": "tests/bootstrapSlices.test.ts",
+      "durationMs": 340
     },
     {
-      "file": "tests/productGroupModal.test.ts",
-      "durationMs": 2745
+      "file": "tests/bootstrapTrim.test.ts",
+      "durationMs": 33053
     },
     {
-      "file": "tests/productGroups.repo.test.ts",
-      "durationMs": 203
+      "file": "tests/bootstrapTrimStep5.test.ts",
+      "durationMs": 170
     },
     {
-      "file": "tests/productWarranty.api.test.ts",
-      "durationMs": 32725
+      "file": "tests/branchPredicates.guard.test.ts",
+      "durationMs": 261
     },
     {
-      "file": "tests/productWarrantyForm.test.ts",
-      "durationMs": 2777
+      "file": "tests/branchScopeRegistry.test.ts",
+      "durationMs": 179
     },
     {
-      "file": "tests/profileEditReseed.test.ts",
-      "durationMs": 4939
+      "file": "tests/branchScopeSelection.test.ts",
+      "durationMs": 1484
     },
     {
-      "file": "tests/profileHardening.test.ts",
-      "durationMs": 2037
+      "file": "tests/branchStock.test.ts",
+      "durationMs": 158
     },
     {
-      "file": "tests/profilePhoto.test.ts",
-      "durationMs": 133
+      "file": "tests/browserPageErrors.test.ts",
+      "durationMs": 141
     },
     {
-      "file": "tests/purchaseOrderDualDate.api.test.ts",
-      "durationMs": 31831
+      "file": "tests/bsCalendarCoverageGuidance.test.ts",
+      "durationMs": 491
     },
     {
-      "file": "tests/purchaseWarrantyCapture.api.test.ts",
-      "durationMs": 32334
+      "file": "tests/bsCalendarGate.test.ts",
+      "durationMs": 1372
     },
     {
-      "file": "tests/rateLimiter.test.ts",
-      "durationMs": 651
+      "file": "tests/bsCalendarIntegrity.test.ts",
+      "durationMs": 423
     },
     {
-      "file": "tests/readModels.test.ts",
-      "durationMs": 2058
+      "file": "tests/bsCalendarMirrorInvariant.test.ts",
+      "durationMs": 1737
     },
     {
-      "file": "tests/readRouting.test.ts",
-      "durationMs": 156
+      "file": "tests/bsCalendarPatroData.test.ts",
+      "durationMs": 313
     },
     {
-      "file": "tests/receiveLane403.test.ts",
-      "durationMs": 33838
+      "file": "tests/bsDateMandatory.test.ts",
+      "durationMs": 174
     },
     {
-      "file": "tests/recurringClose.api.test.ts",
-      "durationMs": 34877
+      "file": "tests/bsDateMarker.test.ts",
+      "durationMs": 358
     },
     {
-      "file": "tests/referenceCacheInvalidation.test.ts",
-      "durationMs": 991
+      "file": "tests/bsLedgerSummary.integration.test.ts",
+      "durationMs": 3913
     },
     {
-      "file": "tests/referenceDataHygiene.test.ts",
-      "durationMs": 7523
+      "file": "tests/bsRangeSpan.test.ts",
+      "durationMs": 155
     },
     {
-      "file": "tests/registerAudienceContract.test.ts",
-      "durationMs": 307
+      "file": "tests/bs_date.guard.test.ts",
+      "durationMs": 295
     },
     {
-      "file": "tests/registerDateModeWiring.test.ts",
-      "durationMs": 359
+      "file": "tests/budgetAllocation.api.test.ts",
+      "durationMs": 34044
     },
     {
-      "file": "tests/registerLoadError.test.ts",
-      "durationMs": 5147
+      "file": "tests/budgetVariance.api.test.ts",
+      "durationMs": 6770
     },
     {
-      "file": "tests/registerRefreshDomains.test.ts",
-      "durationMs": 363
+      "file": "tests/businessDate.test.ts",
+      "durationMs": 231
     },
     {
-      "file": "tests/reports.repo.test.ts",
-      "durationMs": 214
+      "file": "tests/c1.e2e.test.ts",
+      "durationMs": 1479
     },
     {
-      "file": "tests/requirePostgresGate.test.ts",
-      "durationMs": 3310
+      "file": "tests/cacheLoads.parity.test.ts",
+      "durationMs": 188
     },
     {
-      "file": "tests/restoreDrill.test.ts",
-      "durationMs": 234758
+      "file": "tests/cashCustody.api.test.ts",
+      "durationMs": 32489
     },
     {
-      "file": "tests/restoreScript.test.ts",
-      "durationMs": 70586
+      "file": "tests/cashFlowForecast.api.test.ts",
+      "durationMs": 4739
     },
     {
-      "file": "tests/returnSerials.capture.test.ts",
-      "durationMs": 2547
+      "file": "tests/catalogCache.test.ts",
+      "durationMs": 727
     },
     {
-      "file": "tests/returnSerials.service.test.ts",
-      "durationMs": 635
+      "file": "tests/categories.repo.test.ts",
+      "durationMs": 212
     },
     {
-      "file": "tests/returns.api.test.ts",
-      "durationMs": 34544
+      "file": "tests/categoryLifecycle.api.test.ts",
+      "durationMs": 32658
     },
     {
-      "file": "tests/returns.repo.test.ts",
-      "durationMs": 621
+      "file": "tests/cdrDuplicates.test.ts",
+      "durationMs": 148
     },
     {
-      "file": "tests/returnsInvoicePicker.test.ts",
-      "durationMs": 35285
+      "file": "tests/cdrSerialSync.test.ts",
+      "durationMs": 172
     },
     {
-      "file": "tests/returnsPaged.repo.test.ts",
-      "durationMs": 332
+      "file": "tests/chartHealth.normalize.test.ts",
+      "durationMs": 147
     },
     {
-      "file": "tests/returnsTransferCpeAccounting.api.test.ts",
-      "durationMs": 45376
+      "file": "tests/ciLocal.test.ts",
+      "durationMs": 708
     },
     {
-      "file": "tests/salesFormConsolidation.test.ts",
-      "durationMs": 2667
+      "file": "tests/ciTestAnnotations.test.ts",
+      "durationMs": 163
     },
     {
-      "file": "tests/salesInvoiceCancel.test.ts",
-      "durationMs": 40149
+      "file": "tests/closeoutResiduals.test.ts",
+      "durationMs": 1481
     },
     {
-      "file": "tests/salesInvoiceOpenFilter.test.ts",
-      "durationMs": 210
+      "file": "tests/coalescingRunner.test.ts",
+      "durationMs": 158
     },
     {
-      "file": "tests/salesInvoicePartitions.test.ts",
-      "durationMs": 798
+      "file": "tests/companyOverviewOrder.api.test.ts",
+      "durationMs": 31794
     },
     {
-      "file": "tests/salesMasters.api.test.ts",
-      "durationMs": 32888
-    },
-    {
-      "file": "tests/salesStockDeductionBatch.test.ts",
-      "durationMs": 35847
-    },
-    {
-      "file": "tests/scale2BootstrapBudget.test.ts",
-      "durationMs": 254
-    },
-    {
-      "file": "tests/scale2ClientRegisterPaging.test.ts",
-      "durationMs": 1676
-    },
-    {
-      "file": "tests/scale2Keyset.test.ts",
-      "durationMs": 490
-    },
-    {
-      "file": "tests/scale2OperationalRegisters.api.test.ts",
-      "durationMs": 33479
-    },
-    {
-      "file": "tests/scale2RemainingRegisters.api.test.ts",
-      "durationMs": 33226
-    },
-    {
-      "file": "tests/scaleFixtureGuards.test.ts",
-      "durationMs": 645
-    },
-    {
-      "file": "tests/schema.drift.guard.test.ts",
-      "durationMs": 277
-    },
-    {
-      "file": "tests/schemaMigrations.test.ts",
-      "durationMs": 37893
-    },
-    {
-      "file": "tests/schemaReset.test.ts",
-      "durationMs": 37923
-    },
-    {
-      "file": "tests/schemaSnapshot.test.ts",
-      "durationMs": 245
-    },
-    {
-      "file": "tests/schemaSource.parity.test.ts",
-      "durationMs": 169
-    },
-    {
-      "file": "tests/screenElementMemo.test.ts",
-      "durationMs": 187
-    },
-    {
-      "file": "tests/screenPreload.test.ts",
-      "durationMs": 159
-    },
-    {
-      "file": "tests/searchPickerPanel.test.ts",
-      "durationMs": 2327
-    },
-    {
-      "file": "tests/searchPickerPortal.test.ts",
-      "durationMs": 3316
-    },
-    {
-      "file": "tests/searchSingleCommit.test.ts",
-      "durationMs": 322
-    },
-    {
-      "file": "tests/sellerWarrantyCapture.api.test.ts",
-      "durationMs": 35207
-    },
-    {
-      "file": "tests/serialEditCapture.test.ts",
-      "durationMs": 256
-    },
-    {
-      "file": "tests/serialGate.service.test.ts",
-      "durationMs": 256
-    },
-    {
-      "file": "tests/serialGateHttp.test.ts",
-      "durationMs": 34980
-    },
-    {
-      "file": "tests/serialLogEnvelopeShape.test.ts",
-      "durationMs": 303
-    },
-    {
-      "file": "tests/serialLogExport.test.ts",
-      "durationMs": 612
-    },
-    {
-      "file": "tests/serialLogPartitions.test.ts",
-      "durationMs": 1324
-    },
-    {
-      "file": "tests/serialLogsMirrorGate.test.ts",
-      "durationMs": 214
-    },
-    {
-      "file": "tests/serialOperationLifecycle.test.ts",
-      "durationMs": 235
-    },
-    {
-      "file": "tests/serialRefusal.test.ts",
+      "file": "tests/companyOverviewOrder.test.ts",
       "durationMs": 180
     },
     {
-      "file": "tests/serialRegister.service.test.ts",
-      "durationMs": 289
+      "file": "tests/comparativeStatements.test.ts",
+      "durationMs": 163
     },
     {
-      "file": "tests/serialRegisterBackfill.test.ts",
-      "durationMs": 32754
+      "file": "tests/controlAgreement.test.ts",
+      "durationMs": 4900
     },
     {
-      "file": "tests/serialRegisterCache.test.ts",
-      "durationMs": 255
+      "file": "tests/cpeAssetLifecycle.test.ts",
+      "durationMs": 1331
     },
     {
-      "file": "tests/serials.service.test.ts",
-      "durationMs": 321
+      "file": "tests/cpeMacConflict.test.ts",
+      "durationMs": 32378
     },
     {
-      "file": "tests/serverBundleBoot.guard.test.ts",
-      "durationMs": 2668
+      "file": "tests/cpeStatusAuthz.test.ts",
+      "durationMs": 32052
     },
     {
-      "file": "tests/serverPageClamp.test.ts",
-      "durationMs": 1771
+      "file": "tests/custodyAssetChain.api.test.ts",
+      "durationMs": 32904
     },
     {
-      "file": "tests/sessionScopeContexts.test.ts",
-      "durationMs": 1767
+      "file": "tests/customerDevicesOffBootstrap.test.ts",
+      "durationMs": 34871
     },
     {
-      "file": "tests/settings.repo.test.ts",
-      "durationMs": 202
+      "file": "tests/customerDirectoryFailure.test.ts",
+      "durationMs": 33515
     },
     {
-      "file": "tests/setupGuard.test.ts",
-      "durationMs": 2408
+      "file": "tests/customerLedgerCursor.api.test.ts",
+      "durationMs": 34079
     },
     {
-      "file": "tests/setupToken.test.ts",
-      "durationMs": 210
+      "file": "tests/customerLedgerExport.ui.test.ts",
+      "durationMs": 1715
     },
     {
-      "file": "tests/sharedState.test.ts",
-      "durationMs": 976
+      "file": "tests/customerPaging.api.test.ts",
+      "durationMs": 31779
     },
     {
-      "file": "tests/shellBannerLayout.test.ts",
+      "file": "tests/customerPicker.test.ts",
+      "durationMs": 1870
+    },
+    {
+      "file": "tests/customersOffBootstrap.test.ts",
+      "durationMs": 32598
+    },
+    {
+      "file": "tests/dailyCashClose.api.test.ts",
+      "durationMs": 33297
+    },
+    {
+      "file": "tests/damage.service.test.ts",
+      "durationMs": 394
+    },
+    {
+      "file": "tests/dashboardBudgetAlerts.test.ts",
+      "durationMs": 2185
+    },
+    {
+      "file": "tests/databaseSetupBanner.test.ts",
+      "durationMs": 1756
+    },
+    {
+      "file": "tests/dbAvailability.test.ts",
+      "durationMs": 33581
+    },
+    {
+      "file": "tests/defaultPartitionRepair.test.ts",
+      "durationMs": 6816
+    },
+    {
+      "file": "tests/demoFinanceLedger.test.ts",
+      "durationMs": 1399
+    },
+    {
+      "file": "tests/demoPermissionFixtures.test.ts",
+      "durationMs": 151
+    },
+    {
+      "file": "tests/demoSeedCoverage.test.ts",
+      "durationMs": 472
+    },
+    {
+      "file": "tests/demoWarrantySeed.test.ts",
+      "durationMs": 10424
+    },
+    {
+      "file": "tests/depreciation.test.ts",
+      "durationMs": 173
+    },
+    {
+      "file": "tests/df12Cleanup.test.ts",
+      "durationMs": 1319
+    },
+    {
+      "file": "tests/df13StatementsRefresh.test.ts",
+      "durationMs": 142
+    },
+    {
+      "file": "tests/df14LedgerRefresh.test.ts",
+      "durationMs": 138
+    },
+    {
+      "file": "tests/df15SerialLookupFailure.test.ts",
+      "durationMs": 2275
+    },
+    {
+      "file": "tests/df17SilentReads.test.ts",
+      "durationMs": 177
+    },
+    {
+      "file": "tests/directoryPickers.test.ts",
       "durationMs": 187
     },
     {
-      "file": "tests/shipmentAuthz.test.ts",
-      "durationMs": 32647
+      "file": "tests/disasterRecoveryRunbook.test.ts",
+      "durationMs": 185
     },
     {
-      "file": "tests/shipmentCancelReceive.test.ts",
-      "durationMs": 32593
+      "file": "tests/docnumber.concurrency.test.ts",
+      "durationMs": 1853
     },
     {
-      "file": "tests/shipmentOverviewStore.test.ts",
-      "durationMs": 229
+      "file": "tests/docsCounts.guard.test.ts",
+      "durationMs": 266
     },
     {
-      "file": "tests/shipmentPaging.test.ts",
+      "file": "tests/docsTruth.guard.test.ts",
+      "durationMs": 268
+    },
+    {
+      "file": "tests/documentNumber.service.test.ts",
+      "durationMs": 300
+    },
+    {
+      "file": "tests/draftSeeding.guard.test.ts",
+      "durationMs": 225
+    },
+    {
+      "file": "tests/dualDateReportExportGuard.test.ts",
+      "durationMs": 458
+    },
+    {
+      "file": "tests/employeeStock.api.test.ts",
+      "durationMs": 31882
+    },
+    {
+      "file": "tests/employeeStockTransfer.api.test.ts",
+      "durationMs": 32017
+    },
+    {
+      "file": "tests/envDocs.guard.test.ts",
+      "durationMs": 509
+    },
+    {
+      "file": "tests/envGuard.test.ts",
+      "durationMs": 168
+    },
+    {
+      "file": "tests/envWiring.test.ts",
+      "durationMs": 1430
+    },
+    {
+      "file": "tests/equipmentCustodyScreen.test.ts",
+      "durationMs": 1818
+    },
+    {
+      "file": "tests/excel.helper.test.ts",
+      "durationMs": 794
+    },
+    {
+      "file": "tests/exchange.concurrency.test.ts",
+      "durationMs": 31981
+    },
+    {
+      "file": "tests/exchangeDeviceLoadSchedule.test.ts",
+      "durationMs": 1770
+    },
+    {
+      "file": "tests/exchangeDevices.test.ts",
+      "durationMs": 204
+    },
+    {
+      "file": "tests/exchangeRefusalAudit.test.ts",
+      "durationMs": 31777
+    },
+    {
+      "file": "tests/exportLiveSearchDraft.test.ts",
+      "durationMs": 170
+    },
+    {
+      "file": "tests/fieldWorkOrderEvidenceScreen.test.ts",
+      "durationMs": 1754
+    },
+    {
+      "file": "tests/fieldWorkOrders.api.test.ts",
+      "durationMs": 32392
+    },
+    {
+      "file": "tests/filterCardDebounce.test.ts",
+      "durationMs": 4803
+    },
+    {
+      "file": "tests/filterCardRowHeight.test.ts",
+      "durationMs": 291
+    },
+    {
+      "file": "tests/financeBsDateReports.test.ts",
+      "durationMs": 979
+    },
+    {
+      "file": "tests/financeBsDateWriteGuard.test.ts",
+      "durationMs": 203
+    },
+    {
+      "file": "tests/financeMicroPermissions.test.ts",
+      "durationMs": 260
+    },
+    {
+      "file": "tests/financialSummary.test.ts",
+      "durationMs": 32697
+    },
+    {
+      "file": "tests/fiscalCloseRace.concurrency.test.ts",
+      "durationMs": 2852
+    },
+    {
+      "file": "tests/fiscalOpeningBranchScope.test.ts",
+      "durationMs": 3574
+    },
+    {
+      "file": "tests/fiscalYearCurrent.test.ts",
+      "durationMs": 8534
+    },
+    {
+      "file": "tests/fiscalYearFirstCreation.test.ts",
+      "durationMs": 4001
+    },
+    {
+      "file": "tests/fiscalYearWriteLock.test.ts",
+      "durationMs": 250
+    },
+    {
+      "file": "tests/fixedAssetAccounting.api.test.ts",
+      "durationMs": 33372
+    },
+    {
+      "file": "tests/fixedAssetDepreciation.api.test.ts",
+      "durationMs": 35489
+    },
+    {
+      "file": "tests/fixedAssetLifecycle.api.test.ts",
+      "durationMs": 32995
+    },
+    {
+      "file": "tests/fixedAssetSchedule.test.ts",
+      "durationMs": 175
+    },
+    {
+      "file": "tests/fixedAssetWarranty.api.test.ts",
+      "durationMs": 32319
+    },
+    {
+      "file": "tests/fixedAssetWarrantyForm.test.ts",
+      "durationMs": 2006
+    },
+    {
+      "file": "tests/fixedAssetsOffBootstrap.test.ts",
+      "durationMs": 1491
+    },
+    {
+      "file": "tests/glPeriodBalances.test.ts",
+      "durationMs": 3572
+    },
+    {
+      "file": "tests/globalSearch.api.test.ts",
+      "durationMs": 32390
+    },
+    {
+      "file": "tests/globalSearchContract.test.ts",
+      "durationMs": 170
+    },
+    {
+      "file": "tests/hrEmployeeProfile.api.test.ts",
+      "durationMs": 31845
+    },
+    {
+      "file": "tests/hrEmployeeProfile.ui.test.ts",
+      "durationMs": 2456
+    },
+    {
+      "file": "tests/hrLifecycle.api.test.ts",
+      "durationMs": 32201
+    },
+    {
+      "file": "tests/hrLifecycle.ui.test.ts",
+      "durationMs": 2216
+    },
+    {
+      "file": "tests/hrOffboardingCustody.api.test.ts",
+      "durationMs": 31958
+    },
+    {
+      "file": "tests/hrOrgBranchView.test.ts",
+      "durationMs": 168
+    },
+    {
+      "file": "tests/hrOrgCatalogue.test.ts",
+      "durationMs": 255
+    },
+    {
+      "file": "tests/hrOrgCatalogueExport.test.ts",
+      "durationMs": 198
+    },
+    {
+      "file": "tests/hrOrgChartBoard.test.ts",
+      "durationMs": 490
+    },
+    {
+      "file": "tests/hrOrgMasterRename.api.test.ts",
+      "durationMs": 31764
+    },
+    {
+      "file": "tests/hrPayrollRun.api.test.ts",
+      "durationMs": 33888
+    },
+    {
+      "file": "tests/hrPerformance.api.test.ts",
+      "durationMs": 31850
+    },
+    {
+      "file": "tests/hrPerformance.ui.test.ts",
+      "durationMs": 2015
+    },
+    {
+      "file": "tests/hrRecruitment.api.test.ts",
+      "durationMs": 31877
+    },
+    {
+      "file": "tests/hrRecruitment.ui.test.ts",
+      "durationMs": 1880
+    },
+    {
+      "file": "tests/hrReports.api.test.ts",
+      "durationMs": 32097
+    },
+    {
+      "file": "tests/hrReports.ui.test.ts",
+      "durationMs": 3570
+    },
+    {
+      "file": "tests/hrSalaryStructure.api.test.ts",
+      "durationMs": 32384
+    },
+    {
+      "file": "tests/hrSelfService.api.test.ts",
+      "durationMs": 32418
+    },
+    {
+      "file": "tests/hrSelfService.ui.test.ts",
+      "durationMs": 3130
+    },
+    {
+      "file": "tests/hrSelfServiceAttendance.api.test.ts",
+      "durationMs": 31921
+    },
+    {
+      "file": "tests/hrSelfServiceAttendance.ui.test.ts",
+      "durationMs": 3172
+    },
+    {
+      "file": "tests/hrSelfServiceDocuments.api.test.ts",
+      "durationMs": 31895
+    },
+    {
+      "file": "tests/hrSelfServiceDocuments.ui.test.ts",
+      "durationMs": 4083
+    },
+    {
+      "file": "tests/hrSelfServiceLeave.api.test.ts",
+      "durationMs": 32432
+    },
+    {
+      "file": "tests/hrSelfServiceLeave.ui.test.ts",
+      "durationMs": 3217
+    },
+    {
+      "file": "tests/hrSelfServiceLeaveWrite.api.test.ts",
+      "durationMs": 31948
+    },
+    {
+      "file": "tests/hrSelfServicePayslips.api.test.ts",
+      "durationMs": 32235
+    },
+    {
+      "file": "tests/hrSelfServicePayslips.ui.test.ts",
+      "durationMs": 3221
+    },
+    {
+      "file": "tests/hrShiftRoster.api.test.ts",
+      "durationMs": 32059
+    },
+    {
+      "file": "tests/hrStatutory.api.test.ts",
+      "durationMs": 32481
+    },
+    {
+      "file": "tests/httpHardening.test.ts",
+      "durationMs": 31800
+    },
+    {
+      "file": "tests/hydrationFlow.test.ts",
+      "durationMs": 156
+    },
+    {
+      "file": "tests/inputReadiness.test.ts",
+      "durationMs": 186
+    },
+    {
+      "file": "tests/integrationPartners.ui.test.ts",
+      "durationMs": 6378
+    },
+    {
+      "file": "tests/inventory.repo.test.ts",
+      "durationMs": 943
+    },
+    {
+      "file": "tests/inventoryCoverage.api.test.ts",
+      "durationMs": 38180
+    },
+    {
+      "file": "tests/invoiceAccounting.api.test.ts",
+      "durationMs": 33609
+    },
+    {
+      "file": "tests/journalLineCap.test.ts",
+      "durationMs": 2060
+    },
+    {
+      "file": "tests/journalPartitionKeeper.test.ts",
+      "durationMs": 816
+    },
+    {
+      "file": "tests/journalPartitions.test.ts",
+      "durationMs": 645
+    },
+    {
+      "file": "tests/keepMountedRenderCount.test.ts",
+      "durationMs": 1474
+    },
+    {
+      "file": "tests/latestOnly.test.ts",
+      "durationMs": 226
+    },
+    {
+      "file": "tests/ledgerPurgeBypass.guard.test.ts",
+      "durationMs": 183
+    },
+    {
+      "file": "tests/lenderTdsCertificate.test.ts",
+      "durationMs": 226
+    },
+    {
+      "file": "tests/lenderTdsCertificatePrint.test.ts",
+      "durationMs": 7447
+    },
+    {
+      "file": "tests/lenders.api.test.ts",
+      "durationMs": 43744
+    },
+    {
+      "file": "tests/lifecycleLiveDrain.test.ts",
+      "durationMs": 13673
+    },
+    {
+      "file": "tests/lifecycleProcess.test.ts",
+      "durationMs": 10689
+    },
+    {
+      "file": "tests/lifecycleShutdown.test.ts",
+      "durationMs": 2857
+    },
+    {
+      "file": "tests/lineQuantity.test.ts",
+      "durationMs": 157
+    },
+    {
+      "file": "tests/lineQuantityApi.test.ts",
+      "durationMs": 31858
+    },
+    {
+      "file": "tests/loadStateNotice.test.ts",
+      "durationMs": 2200
+    },
+    {
+      "file": "tests/locationDefaults.test.ts",
+      "durationMs": 450
+    },
+    {
+      "file": "tests/locationPicker.test.ts",
+      "durationMs": 2337
+    },
+    {
+      "file": "tests/logTablePartitions.test.ts",
+      "durationMs": 12105
+    },
+    {
+      "file": "tests/macAddress.test.ts",
+      "durationMs": 177
+    },
+    {
+      "file": "tests/mapWithConcurrency.test.ts",
+      "durationMs": 259
+    },
+    {
+      "file": "tests/masterdata.repo.test.ts",
+      "durationMs": 252
+    },
+    {
+      "file": "tests/migrationChecksums.test.ts",
+      "durationMs": 9007
+    },
+    {
+      "file": "tests/mirrorStep3.test.ts",
+      "durationMs": 32797
+    },
+    {
+      "file": "tests/misc.repo.test.ts",
       "durationMs": 281
     },
     {
+      "file": "tests/mobileApi.api.test.ts",
+      "durationMs": 34751
+    },
+    {
+      "file": "tests/mobileExpoTabs.render.test.ts",
+      "durationMs": 3445
+    },
+    {
+      "file": "tests/mobileRosterWindow.test.ts",
+      "durationMs": 1633
+    },
+    {
+      "file": "tests/modalPanel.test.ts",
+      "durationMs": 1687
+    },
+    {
+      "file": "tests/money.test.ts",
+      "durationMs": 172
+    },
+    {
+      "file": "tests/no_inline_sql.guard.test.ts",
+      "durationMs": 483
+    },
+    {
+      "file": "tests/openingStockDraftSeed.test.ts",
+      "durationMs": 1837
+    },
+    {
+      "file": "tests/ops4Config.test.ts",
+      "durationMs": 34322
+    },
+    {
+      "file": "tests/pageReadIndexes.test.ts",
+      "durationMs": 657
+    },
+    {
+      "file": "tests/partnerIntegration.api.test.ts",
+      "durationMs": 33352
+    },
+    {
+      "file": "tests/partyBalance.test.ts",
+      "durationMs": 220
+    },
+    {
+      "file": "tests/partyLedgerBook.service.test.ts",
+      "durationMs": 135
+    },
+    {
+      "file": "tests/paymentCashBook.api.test.ts",
+      "durationMs": 35542
+    },
+    {
+      "file": "tests/payrollAccounting.api.test.ts",
+      "durationMs": 36111
+    },
+    {
+      "file": "tests/payrollOutputs.ui.test.ts",
+      "durationMs": 3592
+    },
+    {
+      "file": "tests/pdfPrint.api.test.ts",
+      "durationMs": 38921
+    },
+    {
+      "file": "tests/performanceMetrics.test.ts",
+      "durationMs": 196
+    },
+    {
+      "file": "tests/periodCloseRace.concurrency.test.ts",
+      "durationMs": 6679
+    },
+    {
+      "file": "tests/periodRangeBsMode.test.ts",
+      "durationMs": 2015
+    },
+    {
+      "file": "tests/periodRangeQueryGate.test.ts",
+      "durationMs": 6511
+    },
+    {
+      "file": "tests/permissionEpochResync.test.ts",
+      "durationMs": 4213
+    },
+    {
+      "file": "tests/permissionGates.test.ts",
+      "durationMs": 33264
+    },
+    {
+      "file": "tests/permissionMatrixPublish.test.ts",
+      "durationMs": 271
+    },
+    {
+      "file": "tests/permissionOverrides.test.ts",
+      "durationMs": 33085
+    },
+    {
+      "file": "tests/permissionSeedMigration.test.ts",
+      "durationMs": 287
+    },
+    {
+      "file": "tests/permissionSets.test.ts",
+      "durationMs": 32483
+    },
+    {
+      "file": "tests/permissions.repo.test.ts",
+      "durationMs": 149
+    },
+    {
+      "file": "tests/pgbouncerReadiness.test.ts",
+      "durationMs": 355
+    },
+    {
+      "file": "tests/physicalAuditDirectReconcile.test.ts",
+      "durationMs": 7043
+    },
+    {
+      "file": "tests/procurement.repo.test.ts",
+      "durationMs": 215
+    },
+    {
+      "file": "tests/procurementPendingStore.test.ts",
+      "durationMs": 166
+    },
+    {
+      "file": "tests/productDepreciation.api.test.ts",
+      "durationMs": 32075
+    },
+    {
+      "file": "tests/productGroupBehaviour.test.ts",
+      "durationMs": 155
+    },
+    {
+      "file": "tests/productGroupModal.test.ts",
+      "durationMs": 2902
+    },
+    {
+      "file": "tests/productGroups.repo.test.ts",
+      "durationMs": 232
+    },
+    {
+      "file": "tests/productWarranty.api.test.ts",
+      "durationMs": 33397
+    },
+    {
+      "file": "tests/productWarrantyForm.test.ts",
+      "durationMs": 3308
+    },
+    {
+      "file": "tests/profileEditReseed.test.ts",
+      "durationMs": 5638
+    },
+    {
+      "file": "tests/profileHardening.test.ts",
+      "durationMs": 1933
+    },
+    {
+      "file": "tests/profilePhoto.test.ts",
+      "durationMs": 140
+    },
+    {
+      "file": "tests/purchaseOrderDualDate.api.test.ts",
+      "durationMs": 32222
+    },
+    {
+      "file": "tests/purchaseWarrantyCapture.api.test.ts",
+      "durationMs": 32757
+    },
+    {
+      "file": "tests/rateLimiter.test.ts",
+      "durationMs": 541
+    },
+    {
+      "file": "tests/readModels.test.ts",
+      "durationMs": 1779
+    },
+    {
+      "file": "tests/readRouting.test.ts",
+      "durationMs": 219
+    },
+    {
+      "file": "tests/receiveLane403.test.ts",
+      "durationMs": 32344
+    },
+    {
+      "file": "tests/recurringClose.api.test.ts",
+      "durationMs": 32503
+    },
+    {
+      "file": "tests/referenceCacheInvalidation.test.ts",
+      "durationMs": 742
+    },
+    {
+      "file": "tests/referenceDataHygiene.test.ts",
+      "durationMs": 7129
+    },
+    {
+      "file": "tests/registerAudienceContract.test.ts",
+      "durationMs": 204
+    },
+    {
+      "file": "tests/registerDateModeWiring.test.ts",
+      "durationMs": 254
+    },
+    {
+      "file": "tests/registerLoadError.test.ts",
+      "durationMs": 1684
+    },
+    {
+      "file": "tests/registerRefreshDomains.test.ts",
+      "durationMs": 344
+    },
+    {
+      "file": "tests/reports.repo.test.ts",
+      "durationMs": 177
+    },
+    {
+      "file": "tests/requirePostgresGate.test.ts",
+      "durationMs": 1578
+    },
+    {
+      "file": "tests/restoreDrill.test.ts",
+      "durationMs": 247904
+    },
+    {
+      "file": "tests/restoreScript.test.ts",
+      "durationMs": 91263
+    },
+    {
+      "file": "tests/returnSerials.capture.test.ts",
+      "durationMs": 2150
+    },
+    {
+      "file": "tests/returnSerials.service.test.ts",
+      "durationMs": 349
+    },
+    {
+      "file": "tests/returns.api.test.ts",
+      "durationMs": 32647
+    },
+    {
+      "file": "tests/returns.repo.test.ts",
+      "durationMs": 324
+    },
+    {
+      "file": "tests/returnsInvoicePicker.test.ts",
+      "durationMs": 32748
+    },
+    {
+      "file": "tests/returnsPaged.repo.test.ts",
+      "durationMs": 421
+    },
+    {
+      "file": "tests/returnsTransferCpeAccounting.api.test.ts",
+      "durationMs": 44756
+    },
+    {
+      "file": "tests/salesFormConsolidation.test.ts",
+      "durationMs": 2428
+    },
+    {
+      "file": "tests/salesInvoiceCancel.test.ts",
+      "durationMs": 37014
+    },
+    {
+      "file": "tests/salesInvoiceOpenFilter.test.ts",
+      "durationMs": 320
+    },
+    {
+      "file": "tests/salesInvoicePartitions.test.ts",
+      "durationMs": 1475
+    },
+    {
+      "file": "tests/salesMasters.api.test.ts",
+      "durationMs": 34768
+    },
+    {
+      "file": "tests/salesStockDeductionBatch.test.ts",
+      "durationMs": 34782
+    },
+    {
+      "file": "tests/scale2BootstrapBudget.test.ts",
+      "durationMs": 354
+    },
+    {
+      "file": "tests/scale2ClientRegisterPaging.test.ts",
+      "durationMs": 3219
+    },
+    {
+      "file": "tests/scale2Keyset.test.ts",
+      "durationMs": 710
+    },
+    {
+      "file": "tests/scale2OperationalRegisters.api.test.ts",
+      "durationMs": 33539
+    },
+    {
+      "file": "tests/scale2RemainingRegisters.api.test.ts",
+      "durationMs": 44604
+    },
+    {
+      "file": "tests/scaleFixtureGuards.test.ts",
+      "durationMs": 2704
+    },
+    {
+      "file": "tests/schema.drift.guard.test.ts",
+      "durationMs": 1535
+    },
+    {
+      "file": "tests/schemaMigrations.test.ts",
+      "durationMs": 45949
+    },
+    {
+      "file": "tests/schemaReset.test.ts",
+      "durationMs": 51441
+    },
+    {
+      "file": "tests/schemaSnapshot.test.ts",
+      "durationMs": 275
+    },
+    {
+      "file": "tests/schemaSource.parity.test.ts",
+      "durationMs": 327
+    },
+    {
+      "file": "tests/screenElementMemo.test.ts",
+      "durationMs": 301
+    },
+    {
+      "file": "tests/screenPreload.test.ts",
+      "durationMs": 257
+    },
+    {
+      "file": "tests/searchPickerPanel.test.ts",
+      "durationMs": 1769
+    },
+    {
+      "file": "tests/searchPickerPortal.test.ts",
+      "durationMs": 2185
+    },
+    {
+      "file": "tests/searchSingleCommit.test.ts",
+      "durationMs": 223
+    },
+    {
+      "file": "tests/sellerWarrantyCapture.api.test.ts",
+      "durationMs": 35147
+    },
+    {
+      "file": "tests/serialEditCapture.test.ts",
+      "durationMs": 294
+    },
+    {
+      "file": "tests/serialGate.service.test.ts",
+      "durationMs": 248
+    },
+    {
+      "file": "tests/serialGateHttp.test.ts",
+      "durationMs": 34747
+    },
+    {
+      "file": "tests/serialLogEnvelopeShape.test.ts",
+      "durationMs": 276
+    },
+    {
+      "file": "tests/serialLogExport.test.ts",
+      "durationMs": 501
+    },
+    {
+      "file": "tests/serialLogPartitions.test.ts",
+      "durationMs": 852
+    },
+    {
+      "file": "tests/serialLogsMirrorGate.test.ts",
+      "durationMs": 198
+    },
+    {
+      "file": "tests/serialOperationLifecycle.test.ts",
+      "durationMs": 193
+    },
+    {
+      "file": "tests/serialRefusal.test.ts",
+      "durationMs": 196
+    },
+    {
+      "file": "tests/serialRegister.service.test.ts",
+      "durationMs": 253
+    },
+    {
+      "file": "tests/serialRegisterBackfill.test.ts",
+      "durationMs": 32930
+    },
+    {
+      "file": "tests/serialRegisterCache.test.ts",
+      "durationMs": 323
+    },
+    {
+      "file": "tests/serials.service.test.ts",
+      "durationMs": 267
+    },
+    {
+      "file": "tests/serverBundleBoot.guard.test.ts",
+      "durationMs": 3212
+    },
+    {
+      "file": "tests/serverPageClamp.test.ts",
+      "durationMs": 2491
+    },
+    {
+      "file": "tests/sessionScopeContexts.test.ts",
+      "durationMs": 2583
+    },
+    {
+      "file": "tests/settings.repo.test.ts",
+      "durationMs": 282
+    },
+    {
+      "file": "tests/setupGuard.test.ts",
+      "durationMs": 3661
+    },
+    {
+      "file": "tests/setupToken.test.ts",
+      "durationMs": 226
+    },
+    {
+      "file": "tests/sharedState.test.ts",
+      "durationMs": 1066
+    },
+    {
+      "file": "tests/shellBannerLayout.test.ts",
+      "durationMs": 284
+    },
+    {
+      "file": "tests/shipmentAuthz.test.ts",
+      "durationMs": 34151
+    },
+    {
+      "file": "tests/shipmentCancelReceive.test.ts",
+      "durationMs": 34249
+    },
+    {
+      "file": "tests/shipmentOverviewStore.test.ts",
+      "durationMs": 267
+    },
+    {
+      "file": "tests/shipmentPaging.test.ts",
+      "durationMs": 484
+    },
+    {
       "file": "tests/shipments.paging.api.test.ts",
-      "durationMs": 32856
+      "durationMs": 33944
     },
     {
       "file": "tests/shipments.repo.test.ts",
-      "durationMs": 169
+      "durationMs": 197
     },
     {
       "file": "tests/sidebarGrouping.test.ts",
@@ -1330,127 +1334,127 @@
     },
     {
       "file": "tests/sidebarResize.test.ts",
-      "durationMs": 2438
-    },
-    {
-      "file": "tests/singleInstance.guard.test.ts",
-      "durationMs": 659
-    },
-    {
-      "file": "tests/sseAuth.guard.test.ts",
-      "durationMs": 31751
-    },
-    {
-      "file": "tests/sseRateLimit.test.ts",
-      "durationMs": 32026
-    },
-    {
-      "file": "tests/ssfReconciliation.test.ts",
-      "durationMs": 184
-    },
-    {
-      "file": "tests/startupGraphGuard.test.ts",
-      "durationMs": 162
-    },
-    {
-      "file": "tests/startupPaint.test.ts",
-      "durationMs": 155
-    },
-    {
-      "file": "tests/statementTFormat.test.ts",
-      "durationMs": 139
-    },
-    {
-      "file": "tests/statutoryAnnualisation.test.ts",
-      "durationMs": 175
-    },
-    {
-      "file": "tests/stock.concurrency.test.ts",
-      "durationMs": 392
-    },
-    {
-      "file": "tests/stockAccounting.api.test.ts",
-      "durationMs": 36101
-    },
-    {
-      "file": "tests/stockIndex.test.ts",
-      "durationMs": 198
-    },
-    {
-      "file": "tests/stockOperationCustody.api.test.ts",
-      "durationMs": 34923
-    },
-    {
-      "file": "tests/stockOperationPartitions.test.ts",
-      "durationMs": 930
-    },
-    {
-      "file": "tests/subledgerGrouping.test.ts",
-      "durationMs": 165
-    },
-    {
-      "file": "tests/subledgerGrouping.ui.test.ts",
-      "durationMs": 2027
-    },
-    {
-      "file": "tests/subledgerMaster.api.test.ts",
-      "durationMs": 34424
-    },
-    {
-      "file": "tests/syncDomains.test.ts",
-      "durationMs": 204
-    },
-    {
-      "file": "tests/syncRetryGuard.test.ts",
-      "durationMs": 216
-    },
-    {
-      "file": "tests/syncTestCounts.guard.test.ts",
-      "durationMs": 197
-    },
-    {
-      "file": "tests/tradingTotals.test.ts",
-      "durationMs": 689
-    },
-    {
-      "file": "tests/transactionLogs.api.test.ts",
-      "durationMs": 32371
-    },
-    {
-      "file": "tests/transactionRetryMetrics.test.ts",
-      "durationMs": 2032
-    },
-    {
-      "file": "tests/uiUxHighPriority.test.ts",
-      "durationMs": 2656
-    },
-    {
-      "file": "tests/uiUxLowPriority.test.ts",
-      "durationMs": 2854
-    },
-    {
-      "file": "tests/uiUxMediumPriority.test.ts",
-      "durationMs": 3219
-    },
-    {
-      "file": "tests/uiUxOverlaySweep20261031.test.ts",
       "durationMs": 2156
     },
     {
+      "file": "tests/singleInstance.guard.test.ts",
+      "durationMs": 545
+    },
+    {
+      "file": "tests/sseAuth.guard.test.ts",
+      "durationMs": 31794
+    },
+    {
+      "file": "tests/sseRateLimit.test.ts",
+      "durationMs": 33029
+    },
+    {
+      "file": "tests/ssfReconciliation.test.ts",
+      "durationMs": 326
+    },
+    {
+      "file": "tests/startupGraphGuard.test.ts",
+      "durationMs": 510
+    },
+    {
+      "file": "tests/startupPaint.test.ts",
+      "durationMs": 280
+    },
+    {
+      "file": "tests/statementTFormat.test.ts",
+      "durationMs": 264
+    },
+    {
+      "file": "tests/statutoryAnnualisation.test.ts",
+      "durationMs": 429
+    },
+    {
+      "file": "tests/stock.concurrency.test.ts",
+      "durationMs": 1142
+    },
+    {
+      "file": "tests/stockAccounting.api.test.ts",
+      "durationMs": 35597
+    },
+    {
+      "file": "tests/stockIndex.test.ts",
+      "durationMs": 441
+    },
+    {
+      "file": "tests/stockOperationCustody.api.test.ts",
+      "durationMs": 33873
+    },
+    {
+      "file": "tests/stockOperationPartitions.test.ts",
+      "durationMs": 1331
+    },
+    {
+      "file": "tests/subledgerGrouping.test.ts",
+      "durationMs": 144
+    },
+    {
+      "file": "tests/subledgerGrouping.ui.test.ts",
+      "durationMs": 2232
+    },
+    {
+      "file": "tests/subledgerMaster.api.test.ts",
+      "durationMs": 36580
+    },
+    {
+      "file": "tests/syncDomains.test.ts",
+      "durationMs": 172
+    },
+    {
+      "file": "tests/syncRetryGuard.test.ts",
+      "durationMs": 270
+    },
+    {
+      "file": "tests/syncTestCounts.guard.test.ts",
+      "durationMs": 203
+    },
+    {
+      "file": "tests/tradingTotals.test.ts",
+      "durationMs": 1281
+    },
+    {
+      "file": "tests/transactionLogs.api.test.ts",
+      "durationMs": 33446
+    },
+    {
+      "file": "tests/transactionRetryMetrics.test.ts",
+      "durationMs": 3251
+    },
+    {
+      "file": "tests/uiUxHighPriority.test.ts",
+      "durationMs": 3801
+    },
+    {
+      "file": "tests/uiUxLowPriority.test.ts",
+      "durationMs": 2944
+    },
+    {
+      "file": "tests/uiUxMediumPriority.test.ts",
+      "durationMs": 3442
+    },
+    {
+      "file": "tests/uiUxOverlaySweep20261031.test.ts",
+      "durationMs": 2177
+    },
+    {
       "file": "tests/uiUxSweep20261030.test.ts",
-      "durationMs": 2142
+      "durationMs": 1899
     },
     {
       "file": "tests/unassignRestock.service.test.ts",
-      "durationMs": 265
+      "durationMs": 251
     },
     {
       "file": "tests/userPermissions.test.ts",
-      "durationMs": 7704
+      "durationMs": 7098
     },
     {
       "file": "tests/verificationSeed.test.ts",
-      "durationMs": 402
+      "durationMs": 438
     },
     {
       "file": "tests/voucherScreens.test.ts",
@@ -1458,47 +1462,47 @@
     },
     {
       "file": "tests/walletSettlement.api.test.ts",
-      "durationMs": 33517
+      "durationMs": 33555
     },
     {
       "file": "tests/warranty.api.test.ts",
-      "durationMs": 32172
+      "durationMs": 32620
     },
     {
       "file": "tests/warranty.repo.test.ts",
-      "durationMs": 225
+      "durationMs": 176
     },
     {
       "file": "tests/warrantyCapture.test.ts",
-      "durationMs": 226
+      "durationMs": 221
     },
     {
       "file": "tests/warrantyClaims.api.test.ts",
-      "durationMs": 6131
+      "durationMs": 8238
     },
     {
       "file": "tests/warrantyClaims.ui.test.ts",
-      "durationMs": 3192
+      "durationMs": 2032
     },
     {
       "file": "tests/warrantyExport.test.ts",
-      "durationMs": 292
+      "durationMs": 1166
     },
     {
       "file": "tests/warrantyRegisters.test.ts",
-      "durationMs": 3876
+      "durationMs": 2572
     },
     {
       "file": "tests/warrantySchema.guard.test.ts",
-      "durationMs": 302
+      "durationMs": 239
     },
     {
       "file": "tests/warrantyTerm.test.ts",
-      "durationMs": 324
+      "durationMs": 289
     },
     {
       "file": "tests/workplaceDispatchEvidence.api.test.ts",
-      "durationMs": 32427
+      "durationMs": 32886
     }
   ]
 }

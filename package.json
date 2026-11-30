@@ -21,6 +21,7 @@
     "measure:bootstrap": "node scripts/measure_bootstrap_payload.mjs",
     "backup": "bash scripts/backup.sh",
     "check:restore-drill": "node scripts/check_restore_drill.mjs",
+    "check:control-agreement": "tsx scripts/check_control_agreement.ts",
     "bench:phase0a": "tsx scripts/phase0a_baseline.ts",
     "bench:phase0b": "tsx scripts/phase0b_baseline.ts",
     "setup:pg": "node scripts/setup_db.js",

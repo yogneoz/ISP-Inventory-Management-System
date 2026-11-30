@@ -236,6 +236,13 @@ jobs:
         # CI runs against a disposable database, so it explicitly bypasses
         # the BAK-4 fresh-backup proof; --force is still mandatory.
         run: npm run setup:pg -- --force --skip-backup-check
+      # R4 (docs/erp-invariant-review-2026-11-29.md): every control account
+      # must equal its party subledger. The seeded demo database posts through
+      # every document path, so a path that writes the GL line without its
+      # subledger row fails here — the per-module suites keep passing, which is
+      # why the invariant is asked once across every path instead.
+      - name: Control-account agreement — GL equals its party subledger
+        run: npm run check:control-agreement
       # 12 s is a generous CI-only wall-clock bound; locally the default is
       # 6 s. The gate itself is frame visibility, not speed: a splash that never
       # lifts ends the trace as "timeout" and fails either way.
@@ -470,6 +477,11 @@ jobs:
       - run: npm ci
       - name: Seed the demo database and apply every migration
         run: npm run setup:pg -- --force --skip-backup-check
+      # R4: the same rule the drill asserts on the restored copy, checked on
+      # the source first, so a drift is named against the database that
+      # produced the backup instead of only against the restore.
+      - name: Control-account agreement on the database being backed up
+        run: npm run check:control-agreement
       - name: Take a verified BAK-1 backup
         run: npm run backup
       - name: Restore drill — ledger invariants and a real boot
