@@ -41,6 +41,27 @@ try {
 }
 const skipNoDb = !dbReachable && 'needs a reachable PostgreSQL (requirePostgres gate)';
 
+/**
+ * node --test runs files in parallel against one database, so a fixture that
+ * writes master rows (branches, fiscal years, products) can be the victim of a
+ * deadlock with a neighbouring suite's transaction. The fixture is replayable —
+ * it starts with `cleanup()` and every row has a fixed `gsr-` id — so the whole
+ * step is retried instead of failing the file for a race it did not cause.
+ */
+const DEADLOCK = '40P01';
+
+async function retryDeadlock<T>(work: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await work();
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== DEADLOCK || attempt >= attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
+    }
+  }
+}
+
 const OWN = 'gsr-branch';
 const OTHER = 'gsr-branch-other';
 const PRODUCT = 'gsr-prod';
@@ -65,6 +86,29 @@ describe('TRIM-1 global search', () => {
 
   before(async () => {
     if (!dbReachable) return;
+    await retryDeadlock(seedFixture);
+
+    const app = createApp();
+    registerAllRoutes(app);
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as any).port;
+    close = () => new Promise<void>((done) => {
+      (server as any).closeAllConnections?.();
+      server.close(() => done());
+    });
+  });
+
+  after(async () => {
+    if (close) await close();
+    if (pool && dbReachable) {
+      await retryDeadlock(cleanup);
+      await pool.end();
+    }
+  });
+
+  /** Fixture rows; replayable from cleanup() when a neighbour deadlocks it. */
+  async function seedFixture(): Promise<void> {
     await cleanup();
 
     await pool!.query(
@@ -130,24 +174,7 @@ describe('TRIM-1 global search', () => {
       );
     }
 
-    const app = createApp();
-    registerAllRoutes(app);
-    const server = http.createServer(app);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    port = (server.address() as any).port;
-    close = () => new Promise<void>((done) => {
-      (server as any).closeAllConnections?.();
-      server.close(() => done());
-    });
-  });
-
-  after(async () => {
-    if (close) await close();
-    if (pool && dbReachable) {
-      await cleanup();
-      await pool.end();
-    }
-  });
+  }
 
   async function cleanup() {
     if (!pool) return;
