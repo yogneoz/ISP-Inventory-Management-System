@@ -34,6 +34,26 @@ The migration never updates a journal, journal line, subledger entry or
 operational document. Correction of a posted balance is still a reversal or an
 explicit reclassification journal through the normal posting path.
 
+## Databases that recorded `0011` or `0019` before this release
+
+Both files add `gl_accounts_posting_role_check` **`NOT VALID`** so that replaying
+them over a database that already holds a chart cannot refuse rows their older
+lists predate (`LOAN_PAYABLE`, `SALES_RETURNS`). The statements changed, so a
+database that recorded either migration under the old digest refuses to boot with
+`Migration 0011_… changed after it was applied` (or `0019_…`) until its ledger is
+reconciled — once per database, before the new release starts:
+
+```bash
+DATABASE_URL=postgres://… npx tsx scripts/reconcile_migration_checksums.ts
+```
+
+The script refuses unless its verifier finds that the live constraint already
+admits every current posting role, so a database still enforcing the historical
+list keeps failing instead of being waved through. It refreshes only the recorded
+checksum; it never rewrites the migration or the schema. Fresh databases, the CI
+shards and every backup restored from an already-reconciled install compute the
+new digest from the file and need nothing.
+
 ## Chart and custody end state
 
 - `1110 Trade Receivables` sits under `1000 Current Assets`; `2110 Trade
@@ -95,8 +115,11 @@ detail row, so it does not move them. A repeat run is a no-op by id.
    to `0016`.
 2. Run `npx tsc --noEmit`, `npm run check:no-inline-sql`,
    `npm run check:no-raw-dialogs` and the full `npm test`.
-3. Restore the backup into a staging database, start the current release there,
-   and confirm the migration log reports `0016` once and no checksum failure.
+3. Restore the backup into a staging database. If that database recorded `0011`
+   or `0019` before this release, reconcile its ledger first (see *Databases that
+   recorded 0011 or 0019 before this release*), then start the current release
+   there and confirm the migration log reports `0016` once and no checksum
+   failure.
 4. In staging, open **Chart & Defaults** and confirm the five tabs load, trade
    groups sit under their roots, and no operator-created group was moved.
 5. Open **Reconciliation Health**, review unlinked subledger rows and control
@@ -105,7 +128,9 @@ detail row, so it does not move them. A repeat run is a no-op by id.
    reconciliation tasks must be present and required.
 7. Re-run migrations once (restart the server) and confirm no migration is
    applied the second time and the period/checklist/book counts do not change.
-8. Only then repeat the start against production. Tell the finance team about
+8. Only then repeat the start against production — including the one-time
+   checksum reconciliation on the production database if it recorded `0011` or
+   `0019` before this release. Tell the finance team about
    the historical-online-receipt limitation above before provider
    reconciliation is used for pre-upgrade periods.
 

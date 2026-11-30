@@ -21,8 +21,51 @@ dotenv.config({ quiet: true });
 
 const MIGRATIONS_DIR = path.resolve(process.cwd(), 'scripts', 'migrations');
 
+/** The definition of the posting-role CHECK the live database enforces. */
+async function postingRoleConstraint(client: pg.PoolClient): Promise<string> {
+  const result = await client.query(`
+    SELECT pg_get_constraintdef(c.oid) AS definition
+      FROM pg_constraint c
+      JOIN pg_class t ON t.oid = c.conrelid
+     WHERE t.relname = 'gl_accounts'
+       AND c.conname = 'gl_accounts_posting_role_check'
+  `);
+  const definition = String(result.rows[0]?.definition || '');
+  if (!definition) {
+    throw new Error('gl_accounts_posting_role_check is missing from gl_accounts.');
+  }
+  return definition;
+}
+
+/**
+ * 0011 and 0019 add their posting-role CHECK NOT VALID so a replay over a
+ * populated schema.sql database cannot refuse rows their older lists predate.
+ * Refreshing either checksum is only honest when the live constraint already
+ * admits every role the current baseline allows (0028 installed and validated
+ * that list), so the verifier reads the constraint instead of trusting the file.
+ */
+async function requirePostingRoles(
+  client: pg.PoolClient,
+  version: string,
+  roles: string[]
+): Promise<void> {
+  const definition = await postingRoleConstraint(client);
+  const missing = roles.filter((role) => !definition.includes(`'${role}'`));
+  if (missing.length > 0) {
+    throw new Error(
+      `${version} cannot be reconciled: gl_accounts_posting_role_check does not admit ${missing.join(', ')}.`
+    );
+  }
+}
+
 /** Checks that the live schema already contains the migration's effects. */
 const VERIFIERS: Record<string, (client: pg.PoolClient) => Promise<void>> = {
+  '0011_wallet_receipts_and_settlements': async (client) => {
+    await requirePostingRoles(client, '0011', ['LOAN_PAYABLE', 'SALES_RETURNS']);
+  },
+  '0019_lender_subledger': async (client) => {
+    await requirePostingRoles(client, '0019', ['LOAN_PAYABLE', 'SALES_RETURNS']);
+  },
   '0030_hot_table_storage': async (client) => {
     const result = await client.query(`
       SELECT relname, reloptions

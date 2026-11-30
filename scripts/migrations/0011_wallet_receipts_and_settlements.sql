@@ -83,6 +83,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_bank_statement_lines_settlement
     WHERE matched_settlement_id IS NOT NULL;
 
 -- The settlement journal debits the provider fee to a dedicated expense ledger.
+--
+-- NOT VALID on purpose: this list is the roles that existed when 0011 was
+-- written. A database built from the current scripts/schema.sql (or restored
+-- from a backup of one, which is what CI and the restore drill do) already
+-- holds LOAN_PAYABLE and SALES_RETURNS accounts, so boot adopting that shape
+-- and replaying this file would refuse them with 23514 if the constraint were
+-- validated here. NOT VALID still enforces the rule on every INSERT and UPDATE;
+-- 0028 replaces the constraint with the full list and validates it.
 ALTER TABLE gl_accounts DROP CONSTRAINT IF EXISTS gl_accounts_posting_role_check;
 ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (posting_role IN (
     'AR_CONTROL', 'AP_CONTROL', 'CASH', 'BANK', 'INVENTORY', 'SALES', 'COGS',
@@ -92,4 +100,4 @@ ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (pos
     'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
     'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN',
     'PAYMENT_FEE_EXPENSE'
-));
+)) NOT VALID;
