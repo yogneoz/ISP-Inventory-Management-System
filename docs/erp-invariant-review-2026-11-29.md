@@ -1,6 +1,6 @@
 # ERP invariant review — what is most at risk
 
-**Date:** 2026-11-29 · **Status the same day:** R1 is implemented (commit `c74afa2`): `PERIOD_FOR_SHARE_SQL` used only by `ensureOpenPeriod`, plus `tests/periodCloseRace.concurrency.test.ts`. Deleting `FOR SHARE OF p` turns that suite red on the blocking assertion. R2–R4 are unchanged and still open. **Scope:** `docs/audit-2026-11-28.md`, `docs/accounting-module-review.md`, `docs/architecture-backlog.md` read against the actual server code. **No code changed.**
+**Date:** 2026-11-29 · **Status:** R1 is implemented (`c74afa2`): `PERIOD_FOR_SHARE_SQL` used only by `ensureOpenPeriod`, plus `tests/periodCloseRace.concurrency.test.ts`; deleting `FOR SHARE OF p` turns that suite red on the blocking assertion. R2 is implemented too (`permission_epoch` + `tests/permissionEpochResync.test.ts`); neutralising the resync fails 3 of its 4 cases. R3 and R4 are unchanged and still open. **Scope:** `docs/audit-2026-11-28.md`, `docs/accounting-module-review.md`, `docs/architecture-backlog.md` read against the actual server code. **No code changed.**
 
 ## Method and limits
 
@@ -17,7 +17,7 @@ The 2026-11-28 audit is a strong document and it closed three real criticals. Th
 | # | Invariant | State today | Why it ranks here |
 |---|---|---|---|
 | **R1** | A posting never lands inside a period reported closed | **Open when this was written, fixed the same day** — see the status note above | Runs 12× a year, not once; breaks the close's own attestation; invisible afterwards because the ledger is append-only |
-| **R2** | Every worker enforces the committed RBAC answer | **Fixed for delivery, open for loss** — pub/sub has no replay and no resync | Authorization, silent, unbounded duration; only visible if you compare two workers |
+| **R2** | Every worker enforces the committed RBAC answer | **Fixed for delivery and for loss** — the committed epoch is re-checked every second | Authorization, silent, unbounded duration; only visible if you compare two workers |
 | **R3** | A restore produces a system whose *domain* invariants hold | **Partial** — the drill compares the restore to the backup, not to the invariants | A wrong-but-consistent source passes every check |
 | **R4** | A control account always equals the sum of its subledger | **Guarded at write, unproven as a whole** | Mostly already correct; what's missing is one cross-path test and any runtime signal |
 
@@ -70,6 +70,8 @@ The 2026-11-28 audit is a strong document and it closed three real criticals. Th
 **The smallest test that exposes it.** `tests/referenceCacheInvalidation.test.ts` already wires two subscribers on one in-memory store. Add the reconnect case: start the subscriber, publish a matrix change (assert applied), then simulate a drop — clear the listener without replay — publish a second change, re-attach, and assert the local binding equals the committed state. Today it does not: the second change never arrives. That test is the negative control; the fix's own test is the same file asserting that a **fresh subscriber** reads the committed state before serving.
 
 **Fix shape (not implemented).** A DB-side monotonic `permissions_epoch` (one row, bumped in the same transaction as the write) plus a check on the enforcement path or a short poll — reload when the local epoch is behind. Cheaper variant: on subscriber `ready`, re-run `reloadPermissionCaches` once, which closes the reconnect gap without adding a per-request read. The epoch is the only version that also survives a missed message with no reconnect.
+
+**Implemented.** `permission_epoch` is one row (`scripts/schema.sql` section 30d, migration `0074_permission_epoch.sql`) that statement-level triggers on `permission_matrix`, `user_permission_overrides`, `permission_set_grants` and `permission_set_members` bump inside the writer's own transaction, so a rolled-back write cannot move it. `reconcilePermissionEpoch()` reads that epoch before the three tables and reloads when it is ahead of what this worker applied; `startReferenceCacheInvalidation` polls it once a second, deliberately without a boot-time seed read (a read there sits after the hydration and could mark a write committed in between as already applied). `tests/permissionEpochResync.test.ts` runs the real `persistPermissionMatrix` with no announcement — the lost message — asserts the worker is still enforcing the old answer, then shows the epoch check flipping it; the poll case needs no message and no reconnect. Neutralising the resync fails 3 of its 4 cases.
 
 **Cost.** Medium — one small table (or a `system_flags` row), one bump, one comparison, one test.
 

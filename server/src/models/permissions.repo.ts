@@ -14,6 +14,13 @@ export const PERMISSION_MATRIX_DELETE_ALL_SQL = 'DELETE FROM permission_matrix';
 export const PERMISSION_MATRIX_SELECT_SQL = 'SELECT operation_id, role, allowed FROM permission_matrix';
 
 /**
+ * The committed RBAC epoch. A worker compares its applied epoch against this
+ * row, so a write whose pub/sub announcement was lost is still picked up
+ * (audit follow-up R2). One primary-key read; absent only mid-upgrade.
+ */
+export const PERMISSION_EPOCH_SELECT_SQL = 'SELECT epoch FROM permission_epoch WHERE id = TRUE';
+
+/**
  * Folds the SELECT rows into the client matrix shape
  * `Record<operationId, Record<role, boolean>>` (the same fold dbBoot's
  * loadPermissionMatrixFromDb uses at startup).

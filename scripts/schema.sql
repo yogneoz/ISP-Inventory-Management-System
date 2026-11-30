@@ -1735,6 +1735,73 @@ CREATE TABLE IF NOT EXISTS permission_set_members (
 CREATE INDEX IF NOT EXISTS idx_permission_set_members_set ON permission_set_members(set_id);
 
 -- ============================================================================
+-- 30d. Permission epoch — the durable "the RBAC answer changed" fact
+--
+-- C2 made every committed RBAC write announce itself over Redis pub/sub, and a
+-- subscriber re-reads the three tables when it hears the message. Pub/sub has no
+-- replay: a message published while a worker's subscriber was reconnecting is
+-- gone, and nothing else re-read the tables, so that worker enforced the old
+-- matrix until it restarted (audit follow-up R2,
+-- docs/erp-invariant-review-2026-11-29.md).
+--
+-- This one row is the answer that survives the gap. Statement-level triggers on
+-- the four tables the reload reads bump it inside the writer's own transaction,
+-- so it can never count a rolled-back write, and every worker compares its
+-- applied epoch against this row on a short poll. A counter, not a timestamp:
+-- two writes in one millisecond must both be visible.
+--
+-- Kept identical to scripts/migrations/0074_permission_epoch.sql.
+-- ============================================================================
+-- Audit follow-up R2 (docs/erp-invariant-review-2026-11-29.md): a worker that
+-- misses one Redis message enforced the previous RBAC answer until it restarted.
+--
+-- Pub/sub replays nothing, so the invalidation published while a subscriber was
+-- reconnecting is gone. `permission_epoch` is the durable fact that survives the
+-- gap: statement-level triggers bump it inside the writer's own transaction, and
+-- every worker compares its applied epoch against it on a short poll.
+--
+-- Kept byte-identical in intent to the block in scripts/schema.sql (a fresh
+-- install takes schema.sql; an existing one takes this migration), so the two
+-- converge on the same objects.
+
+CREATE TABLE IF NOT EXISTS permission_epoch (
+    id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    epoch BIGINT NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO permission_epoch (id, epoch) VALUES (TRUE, 1) ON CONFLICT (id) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION bump_permission_epoch() RETURNS trigger AS $$
+BEGIN
+  INSERT INTO permission_epoch (id, epoch, updated_at) VALUES (TRUE, 2, CURRENT_TIMESTAMP)
+  ON CONFLICT (id) DO UPDATE
+    SET epoch = permission_epoch.epoch + 1, updated_at = CURRENT_TIMESTAMP;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_permission_epoch_matrix ON permission_matrix;
+CREATE TRIGGER trg_permission_epoch_matrix
+    AFTER INSERT OR UPDATE OR DELETE ON permission_matrix
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_permission_epoch();
+
+DROP TRIGGER IF EXISTS trg_permission_epoch_overrides ON user_permission_overrides;
+CREATE TRIGGER trg_permission_epoch_overrides
+    AFTER INSERT OR UPDATE OR DELETE ON user_permission_overrides
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_permission_epoch();
+
+DROP TRIGGER IF EXISTS trg_permission_epoch_set_grants ON permission_set_grants;
+CREATE TRIGGER trg_permission_epoch_set_grants
+    AFTER INSERT OR UPDATE OR DELETE ON permission_set_grants
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_permission_epoch();
+
+DROP TRIGGER IF EXISTS trg_permission_epoch_set_members ON permission_set_members;
+CREATE TRIGGER trg_permission_epoch_set_members
+    AFTER INSERT OR UPDATE OR DELETE ON permission_set_members
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_permission_epoch();
+
+-- ============================================================================
 -- 31. Application Settings (company-wide configuration, key/value)
 -- Server-side authority for settings that used to live ONLY in browser
 -- localStorage (e.g. the company-wide blind stock-audit toggle), so clearing

@@ -43,6 +43,7 @@ import { setReferenceCacheWriteHook, PERMISSIONS_CACHE_NAME } from './cacheWrite
 import { getSharedStore, isRedisSharedState } from './sharedStore';
 import type { SharedStore } from './sharedStore';
 import {
+  PERMISSION_EPOCH_SELECT_SQL,
   PERMISSION_MATRIX_SELECT_SQL,
   PERMISSION_SET_USER_GRANTS_SELECT_SQL,
   USER_PERMISSION_OVERRIDES_SELECT_SQL,
@@ -67,6 +68,19 @@ let origin: string | null = null;
 let query: CacheQueryFn = (sql) => pgPool.query(sql);
 /** True while a remote message is being applied, so the apply does not re-publish. */
 let applyingRemote = false;
+/**
+ * The committed epoch this worker's RBAC bindings were read at; 0 means nothing
+ * has been applied yet, so the first check reads.
+ */
+let appliedEpoch = 0;
+/** The R2 poll: re-checks the committed epoch so a lost message cannot stick. */
+let epochTimer: ReturnType<typeof setInterval> | null = null;
+/**
+ * How often a worker re-checks the committed epoch. One primary-key read per
+ * second per worker: the RBAC answer changes rarely, and this is the difference
+ * between "stale until restart" and "stale for a second".
+ */
+export const PERMISSION_EPOCH_POLL_MS = 1000;
 
 /** The cache names a write can invalidate — the load list plus the permission caches. */
 export function referenceCacheNames(): string[] {
@@ -84,6 +98,17 @@ export function isReferenceCacheName(name: string): boolean {
  */
 async function reloadPermissionCaches(runner: CacheQueryFn): Promise<boolean> {
   try {
+    // Read the epoch BEFORE the tables. If a write commits in between, the
+    // applied epoch is older than the data just read, so the next check reloads
+    // again; the other order would mark a stale read as current.
+    let epoch: number | null = null;
+    try {
+      epoch = await readPermissionEpoch(runner);
+    } catch {
+      // A database mid-upgrade has no row yet; the reload is still worth doing,
+      // it just cannot be pinned to an epoch.
+      epoch = null;
+    }
     const [matrixRes, overrideRes, grantRes] = await Promise.all([
       runner(PERMISSION_MATRIX_SELECT_SQL),
       runner(USER_PERMISSION_OVERRIDES_SELECT_SQL),
@@ -95,6 +120,7 @@ async function reloadPermissionCaches(runner: CacheQueryFn): Promise<boolean> {
       setUserPermissionOverrides(rowsToUserPermissionOverrideMap(overrideRes.rows));
       setUserPermissionSetGrants(rowsToUserPermissionSetGrantMap(grantRes.rows));
       bumpPermissionsVersion();
+      if (epoch !== null) appliedEpoch = epoch;
     } finally {
       applyingRemote = false;
     }
@@ -109,6 +135,39 @@ async function reloadPermissionCaches(runner: CacheQueryFn): Promise<boolean> {
     );
     return false;
   }
+}
+
+/** The committed epoch, or null when this database has no epoch row (mid-upgrade). */
+async function readPermissionEpoch(runner: CacheQueryFn): Promise<number | null> {
+  const row = (await runner(PERMISSION_EPOCH_SELECT_SQL)).rows[0];
+  if (!row) return null;
+  const epoch = Number(row.epoch);
+  return Number.isFinite(epoch) ? epoch : null;
+}
+
+/** The epoch this worker's bindings were read at (0 = never). */
+export function getAppliedPermissionEpoch(): number {
+  return appliedEpoch;
+}
+
+/**
+ * R2: the answer to a lost message. Pub/sub replays nothing, so a worker whose
+ * subscriber was away during a write keeps enforcing the previous grants and
+ * has no way to notice. The committed epoch is the fact that survives the gap:
+ * when it is ahead of this worker, re-read all three tables.
+ *
+ * Returns whether it reloaded. Read failures return false and change nothing —
+ * the current grants stay, exactly as a failed message apply does.
+ */
+export async function reconcilePermissionEpoch(runner: CacheQueryFn = query): Promise<boolean> {
+  let epoch: number | null;
+  try {
+    epoch = await readPermissionEpoch(runner);
+  } catch {
+    return false;
+  }
+  if (epoch === null || epoch <= appliedEpoch) return false;
+  return reloadPermissionCaches(runner);
 }
 
 /**
@@ -160,7 +219,13 @@ export async function reloadReferenceCache(name: string, runner: CacheQueryFn = 
  * A single-worker install (no Redis) skips both — there is nobody to tell.
  */
 export async function startReferenceCacheInvalidation(
-  options: { store?: SharedStore; origin?: string; query?: CacheQueryFn } = {}
+  options: {
+    store?: SharedStore;
+    origin?: string;
+    query?: CacheQueryFn;
+    /** Override the epoch poll (tests use a short one; 0 disables it). */
+    epochPollMs?: number;
+  } = {}
 ): Promise<boolean> {
   const store = options.store ?? getSharedStore();
   if (store.kind !== 'redis') return false;
@@ -176,6 +241,18 @@ export async function startReferenceCacheInvalidation(
     if (applyingRemote) return;
     void publishReferenceCacheInvalidation(name, { origin: self });
   });
+  // R2: the poll is what notices a write this worker never heard about. It is
+  // deliberately not seeded here: a read taken now would sit after the boot
+  // hydration, so a write committing between the two would be marked as already
+  // applied. The first poll is one reload later and can never do that.
+  const pollMs = options.epochPollMs ?? PERMISSION_EPOCH_POLL_MS;
+  if (pollMs > 0) {
+    if (epochTimer) clearInterval(epochTimer);
+    epochTimer = setInterval(() => {
+      void reconcilePermissionEpoch(query);
+    }, pollMs);
+    epochTimer.unref?.();
+  }
   console.log('✅ Cache invalidation connected: a master-data or permission write refreshes every worker.');
   return true;
 }
@@ -198,6 +275,11 @@ async function handleInvalidation(raw: string, self: string): Promise<void> {
  * The store owns the connection; this only clears the module's own state.
  */
 export function stopReferenceCacheInvalidation(): void {
+  if (epochTimer) {
+    clearInterval(epochTimer);
+    epochTimer = null;
+  }
+  appliedEpoch = 0;
   setReferenceCacheWriteHook(null);
   origin = null;
   applyingRemote = false;
