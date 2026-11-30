@@ -1185,10 +1185,6 @@
       "durationMs": 45949
     },
     {
-      "file": "tests/schemaReplay.test.ts",
-      "durationMs": 1804
-    },
-    {
       "file": "tests/schemaReset.test.ts",
       "durationMs": 51441
     },
