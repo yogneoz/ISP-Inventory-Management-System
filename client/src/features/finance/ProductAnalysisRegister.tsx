@@ -17,6 +17,7 @@ import { Download, Package, Printer } from 'lucide-react';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import {
   AccountingRegisterShell,
+  AnalysisPrintPage,
   RegisterEmpty,
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
@@ -212,9 +213,7 @@ export const ProductAnalysisRegister: React.FC<AccountingScreenProps> = ({
 
   return (
     <>
-      {isVisible ? (
-        <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } }'}</style>
-      ) : null}
+      <AnalysisPrintPage visible={isVisible} />
     <AccountingRegisterShell
       title="Product Analysis"
       description="Sold, returned, purchased and stocked quantity per product with the average selling rate, weighted average cost and gross margin."

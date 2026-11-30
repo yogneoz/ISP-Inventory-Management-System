@@ -24,6 +24,7 @@ import {
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import {
   AccountingRegisterShell,
+  AnalysisPrintPage,
   RegisterEmpty,
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
@@ -292,9 +293,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
 
   return (
     <>
-      {isVisible ? (
-        <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } }'}</style>
-      ) : null}
+      <AnalysisPrintPage visible={isVisible} />
     <AccountingRegisterShell
       title={copy.title}
       description={copy.description}

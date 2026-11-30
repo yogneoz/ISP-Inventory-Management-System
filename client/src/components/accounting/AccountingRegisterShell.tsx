@@ -329,3 +329,17 @@ export const AccountingRegisterShell: React.FC<{
     </div>
   );
 };
+
+/**
+ * The page the item-level analysis registers print on.
+ *
+ * Both registers share this one definition so they cannot drift apart: the
+ * pivots are too wide for a portrait sheet, and a printer's non-printable
+ * edge must not shave the outer value column.
+ */
+export const ANALYSIS_PRINT_PAGE_CSS =
+  '@media print { @page { size: A4 landscape; margin: 10mm; } }';
+
+/** Emits the shared analysis page rule only while its tab is on screen. */
+export const AnalysisPrintPage: React.FC<{ visible: boolean }> = ({ visible }) =>
+  visible ? <style>{ANALYSIS_PRINT_PAGE_CSS}</style> : null;
