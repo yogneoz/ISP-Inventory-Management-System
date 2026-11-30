@@ -116,6 +116,11 @@ button {
 	.printable-document .branch-consolidated-table { min-width: 0 !important; font-size: 9px; }
 	.printable-document .branch-consolidated-table th,
 	.printable-document .branch-consolidated-table td { min-width: 0 !important; }
+	/* The analysis pivots carry 10-16 numeric columns; the screen widths would
+	   push the right-hand value columns off the printed page. */
+	.printable-document .print-table { min-width: 0 !important; font-size: 9px; }
+	.printable-document .print-table th,
+	.printable-document .print-table td { min-width: 0 !important; white-space: normal; }
 }
 
 /* =====================================================================

@@ -296,6 +296,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
       description={copy.description}
       icon={copy.icon}
       registerName={copy.registerName}
+      printable
       scope={scope}
       dateMode={dateMode}
       loading={loading}
@@ -325,7 +326,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
     >
       <div className="space-y-3">
         {/* Pivot controls — the report shape, beside the period the shell owns. */}
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2 md:flex-row md:items-end dark:border-slate-800 dark:bg-slate-900/40">
+        <div className="print:hidden flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2 md:flex-row md:items-end dark:border-slate-800 dark:bg-slate-900/40">
           <label className="block w-full text-xs font-semibold text-slate-500 md:w-52 dark:text-slate-400">
             Group by
             <select
@@ -387,7 +388,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
         ) : (
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="print-table w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                   <tr>
                     <th className="px-2.5 py-1.5">{groupColumnLabel}</th>
