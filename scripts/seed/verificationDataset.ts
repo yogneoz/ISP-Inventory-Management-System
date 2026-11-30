@@ -1073,22 +1073,13 @@ export function buildVerificationDataset(): VerificationDataset {
       }]
     : [];
 
-  // A deliberate, balanced demo control difference: an employee advance with no
-  // party row, so chart health and the control tie-out have something real to
-  // show. It does not touch AR/AP/cash/inventory/equity/fixed assets/prepaid;
-  // the credit reclassifies a previously expensed advance and keeps the balance
-  // sheet in balance.
-  post({
-    branchId: 'BR-KTM',
-    date: '2026-10-31',
-    sourceType: 'OPENING',
-    sourceId: 'demo-health-difference',
-    memo: 'Demo control-account difference — employee advance without a party row',
-    lines: [
-      { code: '2140', debit: 100, memo: 'Employee advance (no party detail)' },
-      { code: '7300', credit: 100, memo: 'Previously expensed advance reclassified' },
-    ],
-  });
+  // This dataset used to post a balanced employee advance against control
+  // account 2140 with no party row, so chart health and the control tie-out had
+  // a difference to display. A control line without a party is a state the
+  // posting path refuses, and the restore drill now asserts that every control
+  // account equals its subledger (R3, docs/erp-invariant-review-2026-11-29.md),
+  // so the demo no longer manufactures one: the unlinked subledger row below is
+  // what exercises chart health.
 
   // One posted party row without a subledger book id, so the chart-health
   // unlinked-row report is exercised by the demo dataset itself.

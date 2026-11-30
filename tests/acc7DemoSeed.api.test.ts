@@ -123,14 +123,30 @@ describe('ACC-7 demo seed', { skip: skipNoDb }, () => {
     ).rows[0].count;
     assert.equal(Number(health), 1, 'one deliberate unlinked row makes the health report visible');
 
-    const difference = (
+    // The demo used to post a party-less employee advance so the control
+    // tie-out had a difference to show. That is a state the write path refuses
+    // and the restore drill now rejects (R3), so the seeded ledger ties out and
+    // this asserts the invariant the demo has to keep.
+    const drift = (
       await demo!.pool.query(
-        `SELECT ABS(COALESCE(SUM(l.debit - l.credit), 0))::numeric AS difference
-           FROM gl_journal_lines l JOIN gl_journals j ON j.id = l.journal_id AND j.journal_date_ad = l.journal_date_ad
-          WHERE l.account_id = 'gla-2140' AND j.status = 'POSTED'`
+        `SELECT a.code
+           FROM gl_accounts a
+           LEFT JOIN (
+             SELECT l.account_id, SUM(l.debit - l.credit) AS balance
+               FROM gl_journal_lines l JOIN gl_journals j ON j.id = l.journal_id
+              WHERE j.status = 'POSTED'
+              GROUP BY l.account_id
+           ) gl ON gl.account_id = a.id
+           LEFT JOIN (
+             SELECT account_id, SUM(debit - credit) AS balance
+               FROM gl_subledger_entries GROUP BY account_id
+           ) sl ON sl.account_id = a.id
+          WHERE a.is_control = TRUE
+            AND COALESCE(gl.balance, 0) <> COALESCE(sl.balance, 0)
+          ORDER BY a.code`
       )
-    ).rows[0].difference;
-    assert.equal(Number(difference), 100, 'the employee-advance control has a visible tie-out difference');
+    ).rows.map((row: any) => row.code);
+    assert.deepEqual(drift, [], 'every demo control account equals its party subledger');
 
     const settlement = (
       await demo!.pool.query(

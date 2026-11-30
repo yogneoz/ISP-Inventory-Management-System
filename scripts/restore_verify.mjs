@@ -4,7 +4,11 @@
  *
  * Compares the restored target with the backup manifest:
  *   - every parent-only public table is present with the recorded row count;
- *   - GL debit/credit, imbalance count, trial-balance checksum and net match.
+ *   - GL debit/credit, imbalance count, trial-balance checksum and net match;
+ *   - the restored data satisfies the ERP's own invariants: every control
+ *     account equals its party subledger and every period balance equals its
+ *     journal lines (R3). These are asserted as zero, not compared with the
+ *     manifest — comparing them with the backup would reproduce its drift.
  *
  * Reads the target connection from RESTORE_TARGET_URL (the restore script
  * builds it from DATABASE_URL + --target) or the normal PG* variables.
@@ -95,10 +99,23 @@ try {
   if (manifest.gl.checksum && glActual.checksum !== manifest.gl.checksum) {
     problems.push(`GL checksum: expected ${manifest.gl.checksum}, found ${glActual.checksum}`);
   }
+  const controlMismatches = normalize(glActual.control_mismatches);
+  const periodMismatches = normalize(glActual.period_mismatches);
+  if (controlMismatches !== 0) {
+    problems.push(
+      `${controlMismatches} control account(s) disagree with their party subledger: ${glActual.control_first_mismatch}`
+    );
+  }
+  if (periodMismatches !== 0) {
+    problems.push(
+      `${periodMismatches} period balance row(s) disagree with their journal lines: ${glActual.period_first_mismatch}`
+    );
+  }
 
   console.log(
     `[restore:verify] ${target}: ${found.size}/${expected.size} tables checked; ` +
-      `GL debit=${glActual.debit} credit=${glActual.credit} imbalances=${glActual.imbalance_journals} net=${glActual.net}`
+      `GL debit=${glActual.debit} credit=${glActual.credit} imbalances=${glActual.imbalance_journals} net=${glActual.net} ` +
+      `control-mismatches=${controlMismatches} period-mismatches=${periodMismatches}`
   );
   if (problems.length > 0) {
     for (const problem of problems.slice(0, 10)) console.error(`[restore:verify] MISMATCH: ${problem}`);

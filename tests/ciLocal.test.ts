@@ -29,6 +29,8 @@ const WORKFLOW = readFileSync('.github/workflows/ci.yml', 'utf8');
 const CI_ONLY_JOBS: Record<string, string> = {
   'docs-count-gate':
     'merges the six shard summaries; locally test-suite runs the same docs gate over one run',
+  'restore-drill':
+    'scheduled job: it seeds the demo database, takes a real backup and runs the drill with --boot; tests/restoreDrill.test.ts drives the same script locally',
 };
 
 function listOutput(): string {

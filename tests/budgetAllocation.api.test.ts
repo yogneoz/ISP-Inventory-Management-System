@@ -555,12 +555,13 @@ describe('budget allocation API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     );
     assert.equal(preview.status, 200, JSON.stringify(preview.json));
     assert.equal(preview.json.status, 'READY');
-    assert.equal(preview.json.totals.expenseActual, 559700);
-    assert.equal(preview.json.totals.taggedActual, 559700);
-    // The verification dataset includes a 100 credit reclassification (demo-health-difference),
-    // so the net expense actual is 559,700 — the branch payroll's 554,000 salary
-    // expense (six payslips, the auditor's included) plus 5,700 of operating
-    // cost — and the demo budget is 80,000 per month (30,000 + 50,000). The
+    assert.equal(preview.json.totals.expenseActual, 559800);
+    assert.equal(preview.json.totals.taggedActual, 559800);
+    // The demo no longer carries the 100 credit reclassification it used to post
+    // (a control line without a party, retired for R3), so the net expense
+    // actual is 559,800 — the branch payroll's 554,000 salary expense (six
+    // payslips, the auditor's included) plus 5,800 of operating cost — and the
+    // demo budget is 80,000 per month (30,000 + 50,000). The
     // preview counts the monthly budgets whose period BEGINS inside the
     // window, and FY 2083-84 starts on 2026-07-17 while the July period begins
     // on 2026-07-01 — so eleven periods, not twelve: 11 x 80,000.
@@ -579,7 +580,7 @@ describe('budget allocation API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
       ),
       [
         [0, 88000],
-        [1100, 176000],
+        [1200, 176000],
         [558600, 352000],
         [0, 132000],
         [0, 132000],

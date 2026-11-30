@@ -20,6 +20,14 @@ on:
       - '**'
       - '!**.md'
       - 'docs/contracts/**'
+  # R3 (docs/erp-invariant-review-2026-11-29.md): a restore that is only
+  # exercised on demand is a belief. Weekly, the restore-drill job below replays
+  # a real backup and asserts the invariants the manifest cannot see, then boots
+  # the server against the restored database. `paths` filters do not apply to
+  # schedule events, so a week without commits still runs the drill.
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
 
 # Read-only by default. No job here pushes, comments, or opens an issue, so the
 # token every step receives should not be able to.
@@ -403,3 +411,66 @@ jobs:
           # Node 24 strips the types in this gate directly; no dependency
           # install is needed for this final aggregate step.
           node scripts/docsTestCounts.ts "$TOTAL"
+
+  # R3 — the restore drill on a schedule instead of on memory.
+  #
+  # Seeds the demo database (the documented setup path), takes a real BAK-1
+  # backup, and replays it into a scratch database. The drill fails when the
+  # restored data is internally wrong even though it matches the backup — a
+  # control account that disagrees with its party subledger, a period balance
+  # that disagrees with its journal lines — and `--boot` starts the real server
+  # on the restored database and waits for /api/health, so a restored schema
+  # this code cannot serve fails here too.
+  restore-drill:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: inventory_user
+          POSTGRES_PASSWORD: securepassword
+          POSTGRES_DB: inventory_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inventory_user -d inventory_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # `--boot` runs the production entry, which requires a shared store.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: '5432'
+      POSTGRES_DB: inventory_db
+      POSTGRES_USER: inventory_user
+      POSTGRES_PASSWORD: securepassword
+      REDIS_URL: redis://127.0.0.1:6379
+      AUTH_TOKEN_SECRET: ci-test-only-secret-do-not-use-in-production
+      # Outside the checkout: backup.sh warns when the destination sits inside
+      # the repository, and nothing here is uploaded.
+      BACKUP_DIR: ${{ runner.temp }}/backups
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Seed the demo database and apply every migration
+        run: npm run setup:pg -- --force --skip-backup-check
+      - name: Take a verified BAK-1 backup
+        run: npm run backup
+      - name: Restore drill — ledger invariants and a real boot
+        run: node scripts/check_restore_drill.mjs --boot --json

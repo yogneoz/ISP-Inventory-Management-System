@@ -78,16 +78,16 @@ surface:
   for each of the four branches (`1011`–`1014`);
 - party books for the demo customers and suppliers, built from the same
   read-time attribution used by the application;
-- one deliberately unlinked subledger row and one balanced employee-advance
-  control difference so chart health and the control tie-out have a real
-  example;
+- one deliberately unlinked subledger row so chart health has a real example,
+  and no deliberate control-account difference: a control line without a party
+  is a state the write path refuses, and the restore drill now fails a restore
+  whose control accounts disagree with their subledger (R3);
 - one eSewa settlement row with a provider fee (gross 2,525, fee 25, net 2,500);
 - every demo period pre-populated with the full seven-task close checklist.
 
 The seed keeps its published ledger targets (AR 10,000 / AP 15,000 / inventory
-20,000 / cash and bank 10,000 / equity 50,000). The demonstration difference is
-posted against non-target accounts, so it does not move those figures. A repeat
-run is a no-op by id.
+20,000 / cash and bank 10,000 / equity 50,000). The unlinked row is a party
+detail row, so it does not move them. A repeat run is a no-op by id.
 
 ## Rollout checklist
 

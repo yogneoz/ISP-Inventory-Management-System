@@ -113,7 +113,9 @@ function runDrill(args: string[], env: Record<string, string> = {}) {
       ...env,
     },
     encoding: 'utf8',
-    timeout: 120_000,
+    // A --boot run adds a server startup on top of the restore; keep the
+    // kill-switch generous.
+    timeout: 240_000,
   });
   const stdout = result.stdout || '';
   const stderr = result.stderr || '';
@@ -137,6 +139,14 @@ function copyArtifact(dir: string, withManifest = true): string {
     }
   }
   return copy;
+}
+
+function restoredUrl(name: string): string | undefined {
+  const url = adminUrl();
+  if (!url) return undefined;
+  const parsed = new URL(url);
+  parsed.pathname = `/${name}`;
+  return parsed.toString();
 }
 
 async function exists(name: string): Promise<boolean> {
@@ -256,4 +266,85 @@ describe('BAK-3 restore drill', () => {
     await dropScratch(result.json.scratch);
     assert.equal(await exists(result.json.scratch), false);
   });
+  // R3 (docs/erp-invariant-review-2026-11-29.md): the drill used to prove only
+  // that the restore matched its source. A source that is wrong-but-consistent
+  // restored perfectly and passed. These two cases are the difference.
+  test('a control account that disagrees with its subledger fails and names the account', { skip: skipTools || skipNoDb }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'isp-drill-control-'));
+    let kept = '';
+    try {
+      // Build a source that matches itself exactly: restore the real backup,
+      // add ONE subledger row against a control account, then dump that
+      // database. Row counts and the GL block still agree with their own
+      // source; only the control-account invariant is broken.
+      const restored = runDrill(['--backup', artifact, '--json', '--keep-scratch']);
+      assert.equal(restored.status, 0, `${restored.stdout}\n${restored.stderr}`);
+      kept = restored.json.scratch;
+      const pool = new pg.Pool({ connectionString: restoredUrl(kept) || undefined, max: 1 });
+      let code = '';
+      try {
+        const added = await pool.query(`
+          INSERT INTO gl_subledger_entries
+            (id, journal_id, journal_line_id, account_id, subledger_id, subledger_type,
+             party_id, party_name, branch_id, entry_date_ad, entry_date_bs, debit, credit)
+          SELECT 'gls-drill-control-drift', journal_id, journal_line_id, account_id, subledger_id,
+                 subledger_type, party_id, party_name, branch_id, entry_date_ad, entry_date_bs,
+                 0, 100
+          FROM gl_subledger_entries
+          WHERE account_id IN (SELECT id FROM gl_accounts WHERE is_control = TRUE)
+          LIMIT 1
+          RETURNING account_id
+        `);
+        assert.equal(added.rowCount, 1, 'the restored backup must carry a control-account subledger row');
+        const account = await pool.query('SELECT code FROM gl_accounts WHERE id = $1', [
+          added.rows[0].account_id,
+        ]);
+        code = account.rows[0].code;
+      } finally {
+        await pool.end();
+      }
+
+      const corrupt = path.join(dir, 'control-drift.dump');
+      const dump = spawnSync(
+        PG_DUMP,
+        ['-Fc', '--no-owner', '--no-acl', '--dbname', restoredUrl(kept) || '', '--file', corrupt],
+        { encoding: 'utf8', timeout: 120_000 }
+      );
+      assert.equal(dump.status, 0, dump.stderr);
+
+      const result = runDrill(['--backup', corrupt, '--no-manifest', '--json']);
+      assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`);
+      assert.equal(result.json.status, 'fail');
+      assert.equal(Number(result.json.domain.controlMismatches), 1, JSON.stringify(result.json.domain));
+      assert.match(
+        result.json.problems.join('\n'),
+        new RegExp(`control account\\(s\\) disagree with their party subledger.*${code}`),
+        'the failure must name the account'
+      );
+      assert.equal(
+        Number(result.json.domain.periodMismatches),
+        0,
+        'a subledger-only corruption leaves the period model agreeing with its lines'
+      );
+    } finally {
+      if (kept) await dropScratch(kept).catch(() => {});
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('boots the real server against the restored database and serves health', { skip: skipTools || skipNoDb }, async () => {
+    const result = runDrill(['--backup', artifact, '--json', '--boot'], {
+      REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(result.json.boot.ok, true, JSON.stringify(result.json.boot));
+    assert.equal(result.json.boot.healthStatus, 200);
+    assert.ok(
+      Number(result.json.boot.permissionRows) > 0,
+      'the restored database must carry a populated permission matrix'
+    );
+    assert.match(String(result.json.boot.schemaVersion), /^[0-9]/, 'the migration ledger must name a version');
+    assert.equal(await exists(result.json.scratch), false, 'the scratch database must be dropped before exit');
+  });
+
 });

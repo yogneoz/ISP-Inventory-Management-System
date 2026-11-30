@@ -7,16 +7,22 @@
  * compares the manifest table counts and the posted ledger. The scratch
  * database is dropped in finally and on SIGINT/SIGTERM.
  *
+ * Since R3 (docs/erp-invariant-review-2026-11-29.md) it also asserts what the
+ * manifest cannot see — every control account equals its party subledger, and
+ * every period balance equals its journal lines — and with --boot it starts the
+ * real server against the restored database and waits for GET /api/health.
+ *
  * Exit codes: 0 pass, 1 check failure, 2 preflight/setup failure.
  *
  *   node scripts/check_restore_drill.mjs [--backup <file>] [--no-manifest]
- *        [--json] [--keep-scratch]
+ *        [--json] [--keep-scratch] [--boot]
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import dotenv from 'dotenv';
@@ -37,12 +43,13 @@ const preflight = (message) => new DrillError(message, 2);
 const check = (message) => new DrillError(message, 1);
 
 function parseArgs(argv) {
-  const out = { json: false, keepScratch: false, noManifest: false, backup: '' };
+  const out = { json: false, keepScratch: false, noManifest: false, boot: false, backup: '' };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--keep-scratch') out.keepScratch = true;
     else if (arg === '--no-manifest') out.noManifest = true;
+    else if (arg === '--boot') out.boot = true;
     else if (arg === '--backup') {
       out.backup = argv[++i];
       if (!out.backup) throw preflight('--backup requires a file path');
@@ -190,10 +197,108 @@ function parseJson(text) {
   }
 }
 
+
+function resolveTsxCli() {
+  const require = createRequire(import.meta.url);
+  try {
+    return require.resolve('tsx/cli');
+  } catch {
+    return path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  }
+}
+
+/**
+ * R3: start the real entry point against the restored database and wait for
+ * health. This is the `verify:fresh-install` shape (the same production boot,
+ * the same readiness probe) applied to a restored database instead of an empty
+ * one: the restored schema has to be a version this code can serve, the
+ * permission matrix has to be populated, and the server has to answer.
+ */
+async function bootAgainstRestored(target, scratch) {
+  const port = 3600 + Math.floor(Math.random() * 300);
+  const url = targetUrl(scratch);
+  const child = spawn(process.execPath, [resolveTsxCli(), path.join('server', 'index.ts')], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      ...(url ? { DATABASE_URL: url } : { PGDATABASE: scratch }),
+      PORT: String(port),
+      // Production skips the Vite dev branch; readiness is all that is proved.
+      NODE_ENV: 'production',
+      REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+      // The auth-secret guard refuses a production boot without one. This child
+      // is throwaway and this value never leaves it.
+      AUTH_TOKEN_SECRET: 'restore-drill-boot-only-secret-0123456789abcdef',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  child.stderr.on('data', (chunk) => (output += chunk));
+  let exited = null;
+  const exitedPromise = new Promise((resolve) => {
+    child.on('exit', (code) => {
+      exited = code;
+      resolve(code);
+    });
+  });
+  const deadline = Date.now() + 90_000;
+  let healthStatus = 0;
+  let ready = false;
+  while (Date.now() < deadline && exited === null) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/health`);
+      healthStatus = response.status;
+      if (response.status === 200) {
+        ready = true;
+        break;
+      }
+    } catch {
+      /* not listening yet */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  let schemaVersion = null;
+  let permissionRows = 0;
+  if (ready) {
+    schemaVersion =
+      (
+        await target.query(
+          'SELECT version FROM schema_migrations ORDER BY applied_at DESC, version DESC LIMIT 1'
+        )
+      ).rows[0]?.version || null;
+    permissionRows = Number(
+      (await target.query('SELECT count(*)::int AS n FROM permission_matrix')).rows[0].n
+    );
+  }
+  child.kill(ready ? 'SIGTERM' : 'SIGKILL');
+  await Promise.race([exitedPromise, new Promise((resolve) => setTimeout(resolve, 15_000))]);
+  if (exited === null) child.kill('SIGKILL');
+  const tail = output.trim().split('\n').slice(-6).join(' | ');
+  const ok = ready && permissionRows > 0 && Boolean(schemaVersion);
+  return {
+    ok,
+    port,
+    healthStatus,
+    schemaVersion,
+    permissionRows,
+    error: ok
+      ? null
+      : !ready
+        ? `GET /api/health did not return 200 within 90s (last status ${healthStatus}): ${tail}`
+        : permissionRows === 0
+          ? 'the permission matrix is empty after boot'
+          : 'the migration ledger is empty after boot',
+  };
+}
+
 async function run() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
-    console.log('Usage: node scripts/check_restore_drill.mjs [--backup <file>] [--no-manifest] [--json] [--keep-scratch]');
+    console.log(
+      'Usage: node scripts/check_restore_drill.mjs [--backup <file>] [--no-manifest] [--json] [--keep-scratch] [--boot]'
+    );
     return 0;
   }
 
@@ -366,6 +471,27 @@ async function run() {
       }
     }
 
+    // R3: correctness, not only fidelity. These are read from the restored
+    // database's own rows; nothing in the manifest can make them pass.
+    const controlMismatches = num(gl.control_mismatches);
+    const periodMismatches = num(gl.period_mismatches);
+    if (controlMismatches !== 0) {
+      problems.push(
+        `${controlMismatches} control account(s) disagree with their party subledger: ${gl.control_first_mismatch}`
+      );
+    }
+    if (periodMismatches !== 0) {
+      problems.push(
+        `${periodMismatches} period balance row(s) disagree with their journal lines: ${gl.period_first_mismatch}`
+      );
+    }
+
+    let boot = null;
+    if (args.boot) {
+      boot = await bootAgainstRestored(target, scratch);
+      if (!boot.ok) problems.push(`the restored database does not boot: ${boot.error}`);
+    }
+
     const payload = {
       status: problems.length === 0 ? 'pass' : 'fail',
       backup: artifact,
@@ -381,6 +507,13 @@ async function run() {
         postedImbalanceJournals: gl.posted_imbalance_journals,
         checksum: gl.checksum,
       },
+      domain: {
+        controlMismatches,
+        periodMismatches,
+        controlFirstMismatch: gl.control_first_mismatch || null,
+        periodFirstMismatch: gl.period_first_mismatch || null,
+      },
+      boot,
       problems: problems.slice(0, 10),
       elapsedMs: Date.now() - started,
     };
@@ -389,7 +522,9 @@ async function run() {
       console.log(
         `[drill] ${scratch}: ${tableComparison === 'matched' ? `${actualTables.size}/${manifest.table_count} tables` : 'table comparison skipped'}; ` +
           `GL debit=${gl.debit} credit=${gl.credit} net=${gl.net} ` +
-          `imbalances=${gl.imbalance_journals} posted-imbalances=${gl.posted_imbalance_journals}`
+          `imbalances=${gl.imbalance_journals} posted-imbalances=${gl.posted_imbalance_journals} ` +
+          `control-mismatches=${controlMismatches} period-mismatches=${periodMismatches}` +
+          (boot ? `; boot health=${boot.healthStatus} schema=${boot.schemaVersion || '?'}` : '')
       );
       for (const problem of payload.problems) console.error(`[drill] MISMATCH: ${problem}`);
       if (problems.length > payload.problems.length) {
