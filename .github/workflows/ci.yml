@@ -465,9 +465,6 @@ jobs:
       POSTGRES_PASSWORD: securepassword
       REDIS_URL: redis://127.0.0.1:6379
       AUTH_TOKEN_SECRET: ci-test-only-secret-do-not-use-in-production
-      # Outside the checkout: backup.sh warns when the destination sits inside
-      # the repository, and nothing here is uploaded.
-      BACKUP_DIR: ${{ runner.temp }}/backups
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -482,7 +479,17 @@ jobs:
       # produced the backup instead of only against the restore.
       - name: Control-account agreement on the database being backed up
         run: npm run check:control-agreement
+      # `runner.temp` is only in scope inside a step. In a job-level `env:`
+      # GitHub rejects the whole workflow ("Unrecognized named-value:
+      # 'runner'"), and a rejected file produces no run at all — which is
+      # what happened between R3 and this fix.
       - name: Take a verified BAK-1 backup
+        env:
+          # Outside the checkout: backup.sh warns when the destination sits
+          # inside the repository, and nothing here is uploaded.
+          BACKUP_DIR: ${{ runner.temp }}/backups
         run: npm run backup
       - name: Restore drill — ledger invariants and a real boot
+        env:
+          BACKUP_DIR: ${{ runner.temp }}/backups
         run: node scripts/check_restore_drill.mjs --boot --json
