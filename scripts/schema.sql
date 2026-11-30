@@ -4893,7 +4893,11 @@ BEGIN
   -- values, so a fresh or upgraded database rejected every deployment.
   ALTER TABLE fixed_assets DROP CONSTRAINT IF EXISTS fixed_assets_status_check;
   ALTER TABLE fixed_assets ADD CONSTRAINT fixed_assets_status_check CHECK (
-    status IN ('ACTIVE', 'DISPOSED', 'WRITTEN_OFF', 'MAINTENANCE', 'IN_USE', 'ASSIGNED_TO_CUSTOMER', 'ASSIGNED_TO_LOCATION')
+    -- VOIDED is the Phase-1 reversal a mistakenly capitalised asset takes
+    -- (migration 0066). It was added to the migrated constraint only, so a
+    -- database built from this file refused the void with 23514
+    -- (fixed_assets_status_check) while a migrated one accepted it.
+    status IN ('ACTIVE', 'DISPOSED', 'WRITTEN_OFF', 'MAINTENANCE', 'IN_USE', 'ASSIGNED_TO_CUSTOMER', 'ASSIGNED_TO_LOCATION', 'VOIDED')
   );
   IF NOT EXISTS (SELECT 1 FROM customer_device_records WHERE issued_date_ad IS NOT NULL AND (issued_date_bs IS NULL OR issued_date_bs = '')) THEN
     ALTER TABLE customer_device_records DROP CONSTRAINT IF EXISTS cdr_issued_bs_required;
