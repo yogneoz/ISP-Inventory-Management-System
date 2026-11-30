@@ -291,6 +291,10 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
   const showProductColumn = groupBy !== 'PRODUCT' && includeProducts;
 
   return (
+    <>
+      {isVisible ? (
+        <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } }'}</style>
+      ) : null}
     <AccountingRegisterShell
       title={copy.title}
       description={copy.description}
@@ -496,5 +500,6 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
         )}
       </div>
     </AccountingRegisterShell>
+    </>
   );
 };

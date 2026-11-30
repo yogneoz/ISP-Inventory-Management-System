@@ -211,6 +211,10 @@ export const ProductAnalysisRegister: React.FC<AccountingScreenProps> = ({
   const cellClass = 'px-2.5 py-1.5 text-right font-mono';
 
   return (
+    <>
+      {isVisible ? (
+        <style>{'@media print { @page { size: A4 landscape; margin: 10mm; } }'}</style>
+      ) : null}
     <AccountingRegisterShell
       title="Product Analysis"
       description="Sold, returned, purchased and stocked quantity per product with the average selling rate, weighted average cost and gross margin."
@@ -378,5 +382,6 @@ export const ProductAnalysisRegister: React.FC<AccountingScreenProps> = ({
         )}
       </div>
     </AccountingRegisterShell>
+    </>
   );
 };
