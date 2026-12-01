@@ -9,6 +9,10 @@ import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { getPgConnected, pgPool, uomList, setUomList, withReplaced, withAppended, logAuditEvent, locationRecords, setLocationRecords, withPrepended, suppliers, setSuppliers, products, setProducts, branches, setInventoryStock, inventoryStock, categories, setCategories, productGroups, setProductGroups, broadcastChange, customerMasterRecords, customerDeviceRecords, setCustomerMasterRecords, withTransaction, companyProfile } from '../app';
 import { readCatalog, invalidateCatalog } from '../state/catalogCache';
+import {
+  PRODUCT_PRICE_HISTORY_INSERT_SQL,
+  PRODUCT_PRICE_HISTORY_SELECT_SQL,
+} from '../models/masterdata.repo';
 import { defaultVatRateFor } from '../utils/money';
 import { warrantyTermError } from '../../../shared/warrantyTerm';
 import { findAreaById, findSalesAgentById } from './salesMasters.controller';
@@ -628,6 +632,30 @@ try {
 }
 
 /** Forwarded from masterdata.routes.ts (put_Id4). */
+/** One history row per price field the operator actually changed. */
+async function recordProductPriceChanges(req: any, previous: any, next: any): Promise<void> {
+  const actor = String(req.user?.email || req.user?.name || 'system').slice(0, 150);
+  const changes: Array<{ field: string; oldValue: number; newValue: number }> = [];
+  for (const [field, key] of [
+    ['COST_PRICE', 'costPrice'],
+    ['SELLING_PRICE', 'sellingPrice'],
+  ] as const) {
+    const before = Number(previous?.[key] ?? 0);
+    const after = Number(next?.[key] ?? 0);
+    if (before !== after) changes.push({ field, oldValue: before, newValue: after });
+  }
+  for (const change of changes) {
+    await pgPool.query(PRODUCT_PRICE_HISTORY_INSERT_SQL, [
+      `pph-${randomUUID()}`,
+      next.id,
+      change.field,
+      change.oldValue,
+      change.newValue,
+      actor,
+    ]);
+  }
+}
+
 export async function put_Id4(req: any, res: Response): Promise<any> {
 try {
     const { id } = req.params;
@@ -701,6 +729,7 @@ try {
 
     if (getPgConnected()) {
       await pgPool.query(PRODUCT_UPDATE_SQL, productUpdateParams(updated, id, defaultVatRateFor(companyProfile)));
+      await recordProductPriceChanges(req, oldProd, updated);
     }
     const changeMsg = oldProd.sku !== updated.sku
       ? `SKU updated from ${oldProd.sku} to ${updated.sku}`
@@ -1511,3 +1540,15 @@ try {
 
 }
 
+
+
+/** GET /api/products/:id/price-history */
+export async function get_productPriceHistory(req: any, res: Response): Promise<any> {
+  const { id } = req.params;
+  if (!products.some((product) => product.id === id)) {
+    return res.status(404).json({ message: 'Product not found' });
+  }
+  if (!getPgConnected()) return res.json([]);
+  const { rows } = await pgPool.query(PRODUCT_PRICE_HISTORY_SELECT_SQL, [id]);
+  return res.json(rows);
+}

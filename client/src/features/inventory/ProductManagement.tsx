@@ -19,6 +19,10 @@ import { useActivationKey } from '../../components/common/KeepMounted';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { api } from '../../services/api';
 import {
+  getProductPriceHistory,
+  type ProductPriceHistoryEntry,
+} from '../../services/api/inventory';
+import {
   Package,
   Plus,
   Search,
@@ -38,6 +42,7 @@ import {
   AlertTriangle,
   RefreshCw,
   ShieldCheck,
+  History,
 } from 'lucide-react';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
@@ -132,6 +137,10 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
   // Barcode Printing State
   const [printingProduct, setPrintingProduct] = useState<Product | null>(null);
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
+  const [priceHistory, setPriceHistory] = useState<ProductPriceHistoryEntry[]>([]);
+  const [priceHistoryLoading, setPriceHistoryLoading] = useState(false);
+  const [priceHistoryError, setPriceHistoryError] = useState('');
   const [labelCopies, setLabelCopies] = useState<number>(1);
   const [showPriceOnLabel, setShowPriceOnLabel] = useState<boolean>(true);
   const [showConsumablesBanner, setShowConsumablesBanner] = useState<boolean>(true);
@@ -349,6 +358,17 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
     setSellerWarrantyMonths(12);
     setWarrantyError('');
     setIsModalOpen(true);
+  };
+
+  const openPriceHistory = (p: Product) => {
+    setHistoryProduct(p);
+    setPriceHistory([]);
+    setPriceHistoryError('');
+    setPriceHistoryLoading(true);
+    void getProductPriceHistory(p.id)
+      .then((rows) => setPriceHistory(rows))
+      .catch((err: any) => setPriceHistoryError(err?.message || 'Failed to load the price history.'))
+      .finally(() => setPriceHistoryLoading(false));
   };
 
   const openEditModal = (p: Product) => {
@@ -828,6 +848,13 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                           >
                             <Printer className="h-3.5 w-3.5" />
                           </button>
+                          <button
+                            onClick={() => openPriceHistory(p)}
+                            title="Price history"
+                            className="p-1.5 text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/30 rounded transition-colors cursor-pointer"
+                          >
+                            <History className="h-3.5 w-3.5" />
+                          </button>
                           {canEditProduct && (
                             <>
                               <button
@@ -970,6 +997,68 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                   <span>Print Barcode Label{labelCopies > 1 ? 's' : ''}</span>
                 </button>
               </div>
+            </div>
+          </ModalPanel>
+        </div>
+      )}
+
+      {historyProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <ModalPanel
+            label={`Price history — ${historyProduct.name}`}
+            onClose={() => setHistoryProduct(null)}
+            className="w-full max-w-2xl rounded-2xl shadow-2xl border overflow-hidden my-8 bg-white border-slate-200 text-slate-700 dark:bg-[#0f1218] dark:border-slate-800 dark:text-slate-300"
+          >
+            <div className="flex items-center justify-between border-b p-4 border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/50">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Price history</h3>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  {historyProduct.sku} · {historyProduct.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryProduct(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-[60vh] overflow-y-auto p-4">
+              {priceHistoryLoading ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">Loading price history…</p>
+              ) : priceHistoryError ? (
+                <p className="text-xs text-rose-600 dark:text-rose-400">{priceHistoryError}</p>
+              ) : priceHistory.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  No price change has been recorded for this product yet.
+                </p>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-2 py-1.5 text-left">Changed at</th>
+                      <th className="px-2 py-1.5 text-left">Field</th>
+                      <th className="px-2 py-1.5 text-right">From</th>
+                      <th className="px-2 py-1.5 text-right">To</th>
+                      <th className="px-2 py-1.5 text-left">By</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {priceHistory.map((entry) => (
+                      <tr key={entry.id} className="border-t border-slate-100 dark:border-slate-800">
+                        <td className="px-2 py-1.5 font-mono">{entry.changedAt.slice(0, 19).replace('T', ' ')}</td>
+                        <td className="px-2 py-1.5">
+                          {entry.field === 'COST_PRICE' ? 'Cost price' : 'Selling price'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono">{formatNPR(entry.oldValue)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{formatNPR(entry.newValue)}</td>
+                        <td className="px-2 py-1.5">{entry.changedBy || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </ModalPanel>
         </div>

@@ -1026,3 +1026,18 @@ export async function getAssetCustody(assetId: string): Promise<AssetCustody> {
 export async function getAssetCustodyBySerial(serial: string): Promise<AssetCustody> {
   return fetchJson(`/api/assets/custody-by-serial/${encodeURIComponent(serial)}`);
 }
+
+
+/** One recorded price change, newest first. */
+export interface ProductPriceHistoryEntry {
+  id: string;
+  field: 'COST_PRICE' | 'SELLING_PRICE';
+  oldValue: number;
+  newValue: number;
+  changedBy: string | null;
+  changedAt: string;
+}
+
+export async function getProductPriceHistory(productId: string): Promise<ProductPriceHistoryEntry[]> {
+  return fetchJson(`/api/products/${encodeURIComponent(productId)}/price-history`);
+}

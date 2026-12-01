@@ -569,3 +569,22 @@ export const CUSTOMER_DELETE_BY_ID_OR_CODE_SQL =
 
 
 
+
+
+/** One row per price field that actually changed; written by the update path. */
+export const PRODUCT_PRICE_HISTORY_INSERT_SQL = `INSERT INTO product_price_history
+   (id, product_id, field, old_value, new_value, changed_by)
+ VALUES ($1, $2, $3, $4, $5, $6)`;
+
+/** Newest first, bounded: a long-lived SKU can accumulate many changes. */
+export const PRODUCT_PRICE_HISTORY_SELECT_SQL = `SELECT
+   id,
+   field,
+   old_value::float8 AS "oldValue",
+   new_value::float8 AS "newValue",
+   changed_by AS "changedBy",
+   changed_at AS "changedAt"
+ FROM product_price_history
+ WHERE product_id = $1
+ ORDER BY changed_at DESC, id DESC
+ LIMIT 200`;

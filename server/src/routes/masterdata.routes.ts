@@ -5,7 +5,9 @@
  * position of this domain's first route.
  */
 import type { Express } from 'express';
-import { get_uom, post_uom, put_Id, delete_Id, get_locations, post_locations, delete_Id2, get_suppliers, post_suppliers, put_Id3, delete_Id3, get_products, post_products, put_Id4, delete_Id4, get_categories, post_categories, put_Id5, delete_Id5, get_product_groups, post_product_groups, put_product_groups, delete_product_groups, get_customers, post_customers, post_bulk, put_Id6, delete_Id6 } from '../controllers/masterdata.controller';
+import { get_uom, post_uom, put_Id, delete_Id, get_locations, post_locations, delete_Id2, get_suppliers, post_suppliers, put_Id3, delete_Id3, get_products, post_products, put_Id4, delete_Id4, get_categories, post_categories, put_Id5, delete_Id5, get_product_groups, post_product_groups, put_product_groups, delete_product_groups, get_customers, post_customers, post_bulk, put_Id6, delete_Id6,
+  get_productPriceHistory,
+} from '../controllers/masterdata.controller';
 import { requirePermission, requireRole } from '../app';
 import type { Category, CustomerRecord, LocationRecord, Supplier, UnitOfMeasure } from '../../../client/src/types';
 
@@ -35,6 +37,8 @@ app.delete('/api/suppliers/:id', async (req, res, next) => { delete_Id3(req as a
 app.get('/api/products', async (req, res, next) => { get_products(req as any, res as any).catch(next); });
 
 app.post('/api/products', requirePermission('prod-edit'), async (req, res, next) => { post_products(req as any, res as any).catch(next); });
+
+app.get('/api/products/:id/price-history', async (req, res, next) => { get_productPriceHistory(req as any, res as any).catch(next); });
 
 app.put('/api/products/:id', requirePermission('prod-edit'), async (req, res, next) => { put_Id4(req as any, res as any).catch(next); });
 
