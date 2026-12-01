@@ -1040,8 +1040,12 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'type DayBookResponse',
     ],
     'finance/ChequeRegister.tsx': [
+      'createCheque',
       'getCheques',
+      'setChequeStatus',
+      'type ChequeInstrumentInput',
       'type ChequeRegisterResponse',
+      'type ChequeRow',
       'type ChequeStatus',
     ],
     'finance/PartyReconciliationRegister.tsx': [

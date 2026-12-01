@@ -1,13 +1,23 @@
 /**
- * Cheque register read API.
+ * Cheque register API.
+ *
+ * The read returns two kinds of row: a voucher cheque derived from a posted
+ * journal, and a manual instrument the office recorded by hand. A manual
+ * instrument can be marked cleared (the bank advice arrived) or back to
+ * uncleared; a voucher cheque is cleared through bank reconciliation.
  */
 import { fetchJson } from './http';
 
 export type ChequeStatus = 'CLEARED' | 'UNCLEARED' | 'PENDING';
 export type ChequeDirection = 'RECEIVED' | 'ISSUED' | 'VOUCHER';
+export type ChequeSource = 'VOUCHER' | 'MANUAL';
+export type ChequeInstrumentStatus = 'UNCLEARED' | 'CLEARED';
 
 export interface ChequeRow {
+  /** Journal id for a voucher cheque, instrument id for a manual one. */
   journalId: string;
+  source: ChequeSource;
+  instrumentId: string | null;
   journalNo: string;
   voucherType: string;
   direction: ChequeDirection;
@@ -16,6 +26,7 @@ export interface ChequeRow {
   chequeDateBS: string | null;
   journalDateAD: string;
   party: string | null;
+  bankName: string | null;
   branchId: string;
   branchName: string | null;
   amount: number;
@@ -48,9 +59,53 @@ export interface ChequeQuery {
   status?: ChequeStatus;
 }
 
+export interface ChequeInstrumentInput {
+  branchId?: string;
+  chequeNo: string;
+  chequeDateAD: string;
+  direction: 'ISSUED' | 'RECEIVED';
+  party: string;
+  bankName?: string;
+  amount: number;
+  memo?: string;
+}
+
+export interface ChequeInstrument {
+  id: string;
+  branchId: string;
+  chequeNo: string;
+  chequeDateAD: string;
+  chequeDateBS: string;
+  direction: 'ISSUED' | 'RECEIVED';
+  party: string;
+  bankName: string | null;
+  amount: number;
+  status: ChequeInstrumentStatus;
+  memo: string | null;
+}
+
 export async function getCheques(query: ChequeQuery): Promise<ChequeRegisterResponse> {
   const params = new URLSearchParams({ from: query.from, to: query.to });
   if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
   if (query.status) params.set('status', query.status);
   return fetchJson<ChequeRegisterResponse>(`/api/accounting/cheques?${params.toString()}`);
+}
+
+/** Record a cheque that has no voucher (and so no invoice) behind it. */
+export async function createCheque(input: ChequeInstrumentInput): Promise<ChequeInstrument> {
+  return fetchJson<ChequeInstrument>('/api/accounting/cheques', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** Record the bank advice for a manual cheque, or undo it. */
+export async function setChequeStatus(
+  id: string,
+  status: ChequeInstrumentStatus
+): Promise<{ id: string; status: ChequeInstrumentStatus }> {
+  return fetchJson(`/api/accounting/cheques/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
 }

@@ -83,6 +83,10 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   // Forecast adjustments are branch-owned; the list filters by the caller's
   // scope and the by-id guard refuses an edit/delete from another branch.
   { prefix: '/accounting/cash-flow/manual-inputs', table: 'gl_cash_flow_manual_inputs', columns: ['branch_id'] },
+  // Manual cheque instruments are branch custody: the create path refuses a
+  // branch the account does not hold, and this by-id entry closes the direct
+  // status PATCH on another branch's cheque.
+  { prefix: '/accounting/cheques', table: 'cheque_instruments', columns: ['branch_id'] },
   // Sales territories are branch custody when they name a branch; global areas
   // (NULL branch_id) are limited to global accounts by the controller.
   { prefix: '/sales/areas', table: 'areas', columns: ['branch_id'] },

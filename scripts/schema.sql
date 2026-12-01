@@ -6425,6 +6425,37 @@ CREATE TABLE IF NOT EXISTS party_reconciliation_lines (
 CREATE INDEX IF NOT EXISTS idx_party_reconciliation_lines_session
   ON party_reconciliation_lines (session_id, sort_order);
 
+-- A cheque the office records by hand: the instrument is written and handed
+-- over before anything is posted, and it may never belong to an invoice at all.
+-- The voucher is therefore optional by design (journal-bearing cheques are
+-- derived from gl_journals, not stored here), and the row owns only what the
+-- cheque book knows: number, date, payee, bank, amount and whether the bank has
+-- since cleared it.
+CREATE TABLE IF NOT EXISTS cheque_instruments (
+    id VARCHAR(60) PRIMARY KEY,
+    branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+    cheque_no VARCHAR(100) NOT NULL,
+    cheque_date_ad DATE NOT NULL,
+    cheque_date_bs VARCHAR(20) NOT NULL,
+    direction VARCHAR(10) NOT NULL DEFAULT 'ISSUED'
+        CHECK (direction IN ('ISSUED', 'RECEIVED')),
+    party VARCHAR(200) NOT NULL,
+    bank_name VARCHAR(120),
+    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    -- CLEARED is the operator's record of the bank advice; PENDING is never
+    -- stored, it is derived from a cheque date that is still in the future.
+    status VARCHAR(10) NOT NULL DEFAULT 'UNCLEARED'
+        CHECK (status IN ('UNCLEARED', 'CLEARED')),
+    memo VARCHAR(500),
+    created_by VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT cheque_instruments_number_unique UNIQUE (branch_id, cheque_no)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cheque_instruments_date
+  ON cheque_instruments (cheque_date_ad, cheque_no);
+
 -- ==========================================
 -- 31. Accounting read models (period and party balances)
 -- ==========================================

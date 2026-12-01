@@ -50,7 +50,11 @@ import {
   get_salesAnalysis,
 } from '../controllers/analysis.controller';
 import { get_dayBook } from '../controllers/dayBook.controller';
-import { get_cheques } from '../controllers/chequeRegister.controller';
+import {
+  get_cheques,
+  patch_chequeStatus,
+  post_cheque,
+} from '../controllers/chequeRegister.controller';
 import {
   get_partyReconciliations,
   post_partyReconciliation,
@@ -558,6 +562,14 @@ export function registerAccountingRoutes(app: Express) {
   // Cheque register: cheques on posted vouchers with a derived lifecycle.
   app.get('/api/accounting/cheques', requirePermission('gl-view'), async (req, res, next) => {
     get_cheques(req as any, res as any).catch(next);
+  });
+  // Recording a cheque by hand is a posting-side act: the instrument is the
+  // office's record of money it wrote or took, even when no voucher exists yet.
+  app.post('/api/accounting/cheques', requirePermission('gl-post'), async (req, res, next) => {
+    post_cheque(req as any, res as any).catch(next);
+  });
+  app.patch('/api/accounting/cheques/:id', requirePermission('gl-post'), async (req, res, next) => {
+    patch_chequeStatus(req as any, res as any).catch(next);
   });
 
   // Item-level analysis. The pivot (group by product group / product /

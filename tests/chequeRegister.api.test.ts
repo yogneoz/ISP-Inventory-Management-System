@@ -54,15 +54,23 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
   let port = 0;
   let closeServer: (() => Promise<void>) | null = null;
   let tokens = {} as Record<keyof typeof USERS, string>;
+  // Loaded after the throwaway URL is installed: the fixture module reaches
+  // the server's calendar config, and importing it before the environment
+  // switch would bind the app's pool to the application database.
+  let ensureBs: (db: any, dates: string[]) => Promise<Map<string, string>>;
 
-  async function request(pathName: string, token?: string) {
-    const res = await fetch('http://127.0.0.1:' + port + pathName, {
-      headers: token ? { authorization: 'Bearer ' + token } : {},
-    });
+  async function request(pathName: string, token?: string, init?: RequestInit) {
+    const headers: Record<string, string> = token ? { authorization: 'Bearer ' + token } : {};
+    if (init?.body) headers['content-type'] = 'application/json';
+    const res = await fetch('http://127.0.0.1:' + port + pathName, { ...(init || {}), headers });
     let json: any = null;
     try { json = await res.json(); } catch { /* a non-JSON body is itself a finding */ }
     return { status: res.status, json };
   }
+
+  /** A write: the register's manual-cheque POST/PATCH surface. */
+  const mutate = (pathName: string, method: string, body: unknown, token?: string) =>
+    request(pathName, token, { method, body: JSON.stringify(body) });
 
   const cheques = (query: string, token?: string) =>
     request(`/api/accounting/cheques?${query}`, token);
@@ -146,6 +154,7 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     if (!base) return;
     throwaway = await createThrowawayDatabase(base, TEST_DB);
     process.env.DATABASE_URL = throwaway.url;
+    ensureBs = (await import('./fixtures/referenceData')).ensureBsDayRecords;
     const { createApp, registerAllRoutes } = await import('../server/src/app');
     const { realPoolInstance, ensurePostgresConnection } = await import('../server/db');
     realPoolInstance?.on?.('error', () => undefined);
@@ -248,5 +257,191 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
   test('gl-view gates the read and a signed-out request is refused', async () => {
     assert.equal((await cheques(`from=${FROM}&to=${TO}`, tokens.frontdesk)).status, 403);
     assert.equal((await cheques(`from=${FROM}&to=${TO}`)).status, 401);
+  });
+
+  test('records a manual cheque and lists it beside the voucher cheques', async () => {
+    await ensureBs(throwaway!.pool, ['2026-08-15']);
+
+    const created = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        chequeNo: 'CH-M-1',
+        chequeDateAD: '2026-08-15',
+        direction: 'ISSUED',
+        party: 'Nepal Telecom',
+        bankName: 'NIC Asia',
+        amount: 750,
+        memo: 'monthly link',
+      },
+      tokens.accountantA
+    );
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.equal(created.json.branchId, BR_A, 'the cheque is filed under the writer\'s branch');
+    assert.equal(created.json.status, 'UNCLEARED');
+    assert.ok(created.json.chequeDateBS && created.json.chequeDateBS !== 'BS not seeded',
+      'the BS date is derived from the calendar, never invented');
+
+    const res = await cheques(`from=${FROM}&to=${TO}`, tokens.super);
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const row = res.json.rows.find((entry: any) => entry.chequeNo === 'CH-M-1');
+    assert.ok(row, 'the recorded cheque must appear in the register');
+    assert.equal(row.source, 'MANUAL');
+    assert.equal(row.voucherType, 'MANUAL');
+    assert.equal(row.journalNo, '');
+    assert.equal(row.instrumentId, row.journalId);
+    assert.equal(row.direction, 'ISSUED');
+    assert.equal(row.party, 'Nepal Telecom');
+    assert.equal(row.bankName, 'NIC Asia');
+    assert.equal(row.amount, 750);
+    assert.equal(row.status, 'UNCLEARED');
+    assert.equal(row.memo, 'monthly link');
+    assert.equal(row.branchId, BR_A);
+
+    assert.equal(res.json.totals.cheques, 6, 'five voucher cheques plus the recorded one');
+    assert.equal(res.json.totals.unclearedAmount, 1000 + 3000 + 500 + 4000 + 750);
+  });
+
+  test('a post-dated manual cheque is PENDING like a post-dated voucher', async () => {
+    await ensureBs(throwaway!.pool, ['2027-01-20']);
+
+    const created = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        chequeNo: 'CH-M-2',
+        chequeDateAD: '2027-01-20',
+        direction: 'RECEIVED',
+        party: 'Ramesh Shrestha',
+        amount: 1250,
+      },
+      tokens.accountantA
+    );
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+
+    const pending = await cheques(`from=${FROM}&to=${TO}&status=PENDING`, tokens.super);
+    assert.equal(pending.status, 200, JSON.stringify(pending.json));
+    assert.deepEqual(
+      pending.json.rows.map((entry: any) => entry.chequeNo),
+      ['CH-2001', 'CH-M-2'],
+      'the stored status is not what decides: the cheque date is'
+    );
+    assert.equal(pending.json.rows[1].source, 'MANUAL');
+    assert.equal(pending.json.rows[1].ageDays < 0, true);
+
+    const all = await cheques(`from=${FROM}&to=${TO}`, tokens.super);
+    assert.equal(all.json.totals.cheques, 7);
+  });
+
+  test('refuses a manual cheque without the details it needs', async () => {
+    const base = {
+      chequeNo: 'CH-M-9',
+      chequeDateAD: '2026-08-15',
+      direction: 'ISSUED',
+      party: 'Someone',
+      amount: 10,
+    };
+    const cases: Array<[string, any]> = [
+      ['no cheque number', { ...base, chequeNo: '   ' }],
+      ['an unparseable date', { ...base, chequeDateAD: '15/08/2026' }],
+      ['no payee', { ...base, party: '' }],
+      ['a zero amount', { ...base, amount: 0 }],
+      ['a negative amount', { ...base, amount: -5 }],
+      ['an unknown direction', { ...base, direction: 'FORGED' }],
+    ];
+    for (const [label, body] of cases) {
+      const res = await mutate('/api/accounting/cheques', 'POST', body, tokens.accountantA);
+      assert.equal(res.status, 400, `${label}: ${JSON.stringify(res.json)}`);
+    }
+  });
+
+  test('refuses a duplicate cheque number and toggles a manual cheque cleared', async () => {
+    const duplicate = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        chequeNo: 'CH-M-1',
+        chequeDateAD: '2026-08-15',
+        direction: 'ISSUED',
+        party: 'Nepal Telecom',
+        amount: 750,
+      },
+      tokens.accountantA
+    );
+    assert.equal(duplicate.status, 409, JSON.stringify(duplicate.json));
+
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.super);
+    const row = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-M-1');
+    assert.ok(row);
+
+    const cleared = await mutate(
+      `/api/accounting/cheques/${row.journalId}`,
+      'PATCH',
+      { status: 'CLEARED' },
+      tokens.accountantA
+    );
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.json));
+    assert.equal(cleared.json.status, 'CLEARED');
+
+    const afterClear = await cheques(`from=${FROM}&to=${TO}&status=CLEARED`, tokens.super);
+    assert.deepEqual(afterClear.json.rows.map((entry: any) => entry.chequeNo), ['CH-1002', 'CH-M-1']);
+
+    const back = await mutate(
+      `/api/accounting/cheques/${row.journalId}`,
+      'PATCH',
+      { status: 'UNCLEARED' },
+      tokens.accountantA
+    );
+    assert.equal(back.status, 200, JSON.stringify(back.json));
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${row.journalId}`, 'PATCH', { status: 'CANCELLED' }, tokens.accountantA)).status,
+      400,
+      'a manual cheque is cleared or uncleared; post-dated is derived from its date'
+    );
+    assert.equal(
+      (await mutate('/api/accounting/cheques/chq-missing', 'PATCH', { status: 'CLEARED' }, tokens.accountantA)).status,
+      404,
+      'a voucher cheque is cleared in reconciliation, so this id does not exist here'
+    );
+  });
+
+  test('a manual cheque is branch custody and needs gl-post', async () => {
+    const elsewhere = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        branchId: BR_B,
+        chequeNo: 'CH-M-3',
+        chequeDateAD: '2026-08-15',
+        direction: 'ISSUED',
+        party: 'Nepal Telecom',
+        amount: 10,
+      },
+      tokens.accountantA
+    );
+    assert.equal(elsewhere.status, 403, JSON.stringify(elsewhere.json));
+
+    assert.equal(
+      (await mutate(
+        '/api/accounting/cheques',
+        'POST',
+        { chequeNo: 'CH-M-4', chequeDateAD: '2026-08-15', party: 'Someone', amount: 10 },
+        tokens.frontdesk
+      )).status,
+      403,
+      'a front-desk account has gl-view but not gl-post'
+    );
+
+    assert.equal(
+      (await mutate('/api/accounting/cheques', 'POST', {
+        chequeNo: 'CH-M-5',
+        chequeDateAD: '2026-08-15',
+        party: 'Someone',
+        amount: 10,
+      })).status,
+      401,
+      'recording a cheque is a signed-in act'
+    );
   });
 });
