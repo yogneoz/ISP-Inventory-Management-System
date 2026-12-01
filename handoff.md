@@ -1226,6 +1226,36 @@ comes back). Optional guarded knobs not shown above: `PG_POOL_MAX`
 on) and `RETURNS_APPROVAL_THRESHOLD_NPR` (default 200000 — returns at or
 above it wait for approval).
 
+### 13.1a Reaching this database from Windows (pgAdmin / psql)
+
+The development login is the pair above, and it is the one to hand out:
+user `inventory_user`, password `securepassword`, database `inventory_db`,
+port `5432`. It is written in three places already — `.env`, `.env.example`,
+and the README setup step (`POSTGRES_PASSWORD`) — and CI uses the same value.
+`inventory_user` is a **superuser** on this development cluster, so pgAdmin sees
+every schema and table with it. The `postgres` role is deliberately not this
+project's login and does not share that password; do not reset it to match.
+
+PostgreSQL runs **inside WSL**, so a Windows client cannot use `localhost`:
+nothing forwards `127.0.0.1:5432` from Windows to the distro. Connect to the
+distro's current address instead —
+
+```bash
+wsl.exe -d Ubuntu-24.04 -u root -- hostname -I     # e.g. 172.31.210.209
+```
+
+— on port 5432, with SSL mode **prefer** (the cluster has `ssl = on` and a
+self-signed certificate, so pgAdmin's default succeeds; tick "trust server
+certificate" to skip the hostname warning). That address is a NAT address and
+**changes when WSL restarts**, so re-read it rather than reusing an old one.
+`pg_hba.conf` admits `host all all 0.0.0.0/0 scram-sha-256`, which is what lets
+the Windows host's adapter address (e.g. `172.31.208.1`) log in at all;
+`listen_addresses = '*'` is already set.
+
+Proved from Windows on 2026-12-01: a client on the host adapter logged in to the
+distro address over TLS with SCRAM-SHA-256 (`AuthenticationOk`), then read
+`cheque_instruments` from `inventory_db` (the table existed, zero rows).
+
 **Capacity profile (2026-11-13).** The directory is sized beyond the 100k
 baseline and recorded at 1,000,000 customers across 50 branches, 1,000 product
 types, 500 concurrent readers and five years of history; the harness takes any
