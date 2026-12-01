@@ -188,13 +188,19 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
           </select>
         </label>
         <span className="text-xs text-slate-500 dark:text-slate-400">
-          <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
-            {data?.totals.documents || 0}
-          </span>{' '}
-          documents ·{' '}
-          <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
-            {formatNPR(data?.totals.amount || 0)}
-          </span>
+          {data ? (
+            <>
+              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                {data.totals.documents}
+              </span>{' '}
+              {data.totals.documents === 1 ? 'document' : 'documents'} ·{' '}
+              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                {formatNPR(data.totals.amount)}
+              </span>
+            </>
+          ) : (
+            <span className="text-slate-400 dark:text-slate-500">Loading totals…</span>
+          )}
         </span>
         {visibleKinds.length > 0 && (
           <span className="flex flex-wrap gap-1">

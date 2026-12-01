@@ -105,6 +105,18 @@ button {
 		background: white !important;
 		color: black !important;
 	}
+	/* Printing must not depend on the on-screen theme. In dark mode the page
+	   title inherited white-on-white, the table header kept its dark background
+	   under forced black text, and visibility-hidden chrome (the app header)
+	   still painted its background as a dark band across the printed page. */
+	html.dark body { background: #fff !important; }
+	header, aside { background: #fff !important; }
+	html.dark .printable-document,
+	html.dark .printable-document * { color: #000 !important; }
+	/* Dark-mode chips and badges keep a dark fill that forced black text lands on. */
+	html.dark .printable-document * { background-color: transparent !important; }
+	html.dark .printable-document thead,
+	html.dark .printable-document thead * { background: #fff !important; }
 	.printable-document .print\:hidden,
 	.printable-document .print-hidden { display: none !important; }
 	.printable-document button,

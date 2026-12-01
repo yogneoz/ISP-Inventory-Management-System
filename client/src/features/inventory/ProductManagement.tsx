@@ -825,10 +825,10 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                         </span>
                       </td>
                       <td className={`px-2.5 py-1.5 font-medium text-slate-600 dark:text-slate-400`}>{p.unit}</td>
-                      <td className={`px-2.5 py-1.5 text-right font-mono font-medium text-slate-700 dark:text-slate-300`}>
+                      <td className={`px-2.5 py-1.5 text-right font-mono font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap`}>
                         {formatNPR(p.costPrice)}
                       </td>
-                      <td className={`px-2.5 py-1.5 text-right font-mono font-bold text-slate-900 dark:text-white`}>
+                      <td className={`px-2.5 py-1.5 text-right font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap`}>
                         {formatNPR(p.sellingPrice)}
                       </td>
                       <td className="px-2.5 py-1.5 text-center">

@@ -287,7 +287,9 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
           </div>
-          {rows.length === 0 ? (
+          {loading && rows.length === 0 ? (
+            <p className="p-3 text-xs text-slate-500 dark:text-slate-400">Loading sessions…</p>
+          ) : rows.length === 0 ? (
             <p className="p-3 text-xs text-slate-500 dark:text-slate-400">
               No reconciliation sessions for this branch yet.
             </p>
@@ -404,7 +406,9 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
               </div>
               <div>
                 <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Debit / Credit</div>
-                <div className="font-mono">{formatNPR(selected.totals.debit)} / {formatNPR(selected.totals.credit)}</div>
+                <div className="whitespace-nowrap font-mono">
+                  {formatNPR(selected.totals.debit)} / {formatNPR(selected.totals.credit)}
+                </div>
               </div>
             </div>
 
@@ -443,10 +447,10 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
                         <td className="px-2 py-1.5 font-mono whitespace-nowrap">{line.entryDateBS}</td>
                         <td className="px-2 py-1.5 font-mono whitespace-nowrap">{line.reference || '—'}</td>
                         <td className="px-2 py-1.5">{line.particulars || '—'}</td>
-                        <td className="px-2 py-1.5 text-right font-mono">
+                        <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
                           {line.debit ? formatNPR(line.debit) : '—'}
                         </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
+                        <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
                           {line.credit ? formatNPR(line.credit) : '—'}
                         </td>
                       </tr>

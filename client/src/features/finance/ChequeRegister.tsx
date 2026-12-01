@@ -165,13 +165,19 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
           </select>
         </label>
         <span className="text-xs text-slate-500 dark:text-slate-400">
-          <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
-            {data?.totals.cheques || 0}
-          </span>{' '}
-          cheques · uncleared value{' '}
-          <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
-            {formatNPR(data?.totals.unclearedAmount || 0)}
-          </span>
+          {data ? (
+            <>
+              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                {data.totals.cheques}
+              </span>{' '}
+              {data.totals.cheques === 1 ? 'cheque' : 'cheques'} · uncleared value{' '}
+              <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+                {formatNPR(data.totals.unclearedAmount)}
+              </span>
+            </>
+          ) : (
+            <span className="text-slate-400 dark:text-slate-500">Loading totals…</span>
+          )}
         </span>
       </div>
 
