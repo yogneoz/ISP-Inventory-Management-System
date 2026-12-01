@@ -79,6 +79,7 @@ import {
   validateReturnSerialsAgainstRegister,
   type SerialLogRow,
 } from '../services/returnSerials.service';
+import { recordChequeInstrument } from '../services/chequePosting.service';
 /** Forwarded from procurement.routes.ts (get_purchaseOrders). */
 export async function get_purchaseOrders(req: any, res: Response): Promise<any> {
 const { branchId, status, supplier, query, dateFromAD, dateToAD, page, pageSize, all, cursor, limit } = req.query;
@@ -749,6 +750,33 @@ try {
     if (getPgConnected()) {
       // All-or-nothing: invoice upsert + per-item stock receive + txn log + PO
       // status flip must commit together or not at all.
+      // A cheque handed over with a credit bill is captured as an instrument,
+      // not as a vendor payment: the bill stays unpaid until the cheque clears.
+      const chequeBody = req.body.cheque && typeof req.body.cheque === 'object' ? req.body.cheque : null;
+      let chequeCapture: any = null;
+      if (chequeBody) {
+        const chequeNo = String(chequeBody.chequeNo || '').trim();
+        if (!chequeNo) return res.status(400).json({ message: 'Enter the cheque number issued.' });
+        const chequeDateAD = String(chequeBody.chequeDateAD || invDate).slice(0, 10);
+        const chequeDateBS = await bsDateOr400(res, chequeDateAD);
+        if (!chequeDateBS) return;
+        const chequeAmount = Number(chequeBody.amount || piTotals.grandTotal);
+        if (!Number.isFinite(chequeAmount) || chequeAmount <= 0) {
+          return res.status(400).json({ message: 'A cheque amount must be greater than zero.' });
+        }
+        chequeCapture = {
+          chequeNo,
+          chequeDateAD,
+          chequeDateBS,
+          bankName: String(chequeBody.bankName || '').trim() || null,
+          amount: Math.round(chequeAmount * 100) / 100,
+          memo: String(chequeBody.memo || '').trim() || null,
+        };
+        (newInv as any).paymentStatus = 'UNPAID';
+        (newInv as any).paymentMethod = 'CHEQUE';
+        (newInv as any).amountPaid = 0;
+      }
+
       await withTransaction(async (client) => {
         await client.query(PI_UPSERT_SQL, piUpsertParams({
           ...newInv,
@@ -801,6 +829,24 @@ try {
               supplierId: resolvedSupplierId,
             },
             actor: actorOf(req),
+          });
+        }
+
+        if (!invoiceAlreadyExists && chequeCapture) {
+          await recordChequeInstrument(client, {
+            branchId: targetBranchId,
+            chequeNo: chequeCapture.chequeNo,
+            chequeDateAD: chequeCapture.chequeDateAD,
+            chequeDateBS: chequeCapture.chequeDateBS,
+            direction: 'ISSUED',
+            party: String(newInv.supplierName || 'Vendor'),
+            bankName: chequeCapture.bankName,
+            amount: chequeCapture.amount,
+            memo: chequeCapture.memo || `Purchase invoice ${newInv.invoiceNumber}`,
+            actor: actorOf(req),
+            sourceDocType: 'PURCHASE_INVOICE',
+            sourceDocId: newInv.id,
+            sourceDocNo: newInv.invoiceNumber,
           });
         }
 

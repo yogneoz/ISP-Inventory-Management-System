@@ -83,6 +83,7 @@ import {
   reverseReturnJournal,
   type ReturnCogsEntry,
 } from '../services/returnPosting.service';
+import { recordChequeInstrument } from '../services/chequePosting.service';
 
 /** Audit actor for document postings (email, falling back to the display name). */
 function actorOf(req: any): string | null {
@@ -470,6 +471,34 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
     });
     if (sellerWarrantyPlan.error) return res.status(400).json({ message: sellerWarrantyPlan.error });
 
+    // A cheque that arrived with a credit sale is captured as an instrument,
+    // never as a payment: the paper does not move money, so the invoice posts
+    // unpaid and the register waits for the bank advice.
+    const chequeBody = req.body.cheque && typeof req.body.cheque === 'object' ? req.body.cheque : null;
+    let chequeCapture: any = null;
+    if (chequeBody) {
+      const chequeNo = String(chequeBody.chequeNo || '').trim();
+      if (!chequeNo) return res.status(400).json({ message: 'Enter the cheque number received.' });
+      const chequeDateAD = String(chequeBody.chequeDateAD || invDate).slice(0, 10);
+      const chequeDateBS = await bsDateOr400(res, chequeDateAD);
+      if (!chequeDateBS) return;
+      const chequeAmount = Number(chequeBody.amount || totals.grandTotal);
+      if (!Number.isFinite(chequeAmount) || chequeAmount <= 0) {
+        return res.status(400).json({ message: 'A cheque amount must be greater than zero.' });
+      }
+      chequeCapture = {
+        chequeNo,
+        chequeDateAD,
+        chequeDateBS,
+        bankName: String(chequeBody.bankName || '').trim() || null,
+        amount: Math.round(chequeAmount * 100) / 100,
+        memo: String(chequeBody.memo || '').trim() || null,
+      };
+      newInv.paymentStatus = 'UNPAID';
+      newInv.paymentMethod = 'CHEQUE';
+      newInv.amountPaid = 0;
+    }
+
     if (getPgConnected()) {
       // All-or-nothing: invoice insert + per-item guarded stock deduction +
       // movement ledger + accounting journal + audit row. A missing posting
@@ -541,6 +570,23 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
           await client.query(SI_TXN_LOG_SQL, siTxnLogParams(newInv, item, targetBranchId, itemIdx, stockBefore, issueCost));
         }
         await postSalesInvoiceLedger(client, { invoice: newInv, cogs, actor: actorOf(req) });
+        if (chequeCapture) {
+          await recordChequeInstrument(client, {
+            branchId: targetBranchId,
+            chequeNo: chequeCapture.chequeNo,
+            chequeDateAD: chequeCapture.chequeDateAD,
+            chequeDateBS: chequeCapture.chequeDateBS,
+            direction: 'RECEIVED',
+            party: newInv.customerName,
+            bankName: chequeCapture.bankName,
+            amount: chequeCapture.amount,
+            memo: chequeCapture.memo || `Sales invoice ${newInv.invoiceNumber}`,
+            actor: actorOf(req),
+            sourceDocType: 'SALES_INVOICE',
+            sourceDocId: newInv.id,
+            sourceDocNo: newInv.invoiceNumber,
+          });
+        }
         await logAuditEvent(
           req,
           'CREATE_SALES_INVOICE',

@@ -51,10 +51,12 @@ import {
 } from '../controllers/analysis.controller';
 import { get_dayBook } from '../controllers/dayBook.controller';
 import {
+  cancel_cheque,
   delete_cheque,
   get_cheques,
   patch_cheque,
   post_cheque,
+  post_cheque_journal,
 } from '../controllers/chequeRegister.controller';
 import {
   get_partyReconciliations,
@@ -577,6 +579,16 @@ export function registerAccountingRoutes(app: Express) {
   // deleted rather than left to distort the register.
   app.delete('/api/accounting/cheques/:id', requirePermission('gl-post'), async (req, res, next) => {
     delete_cheque(req as any, res as any).catch(next);
+  });
+  // A cleared cheque is the money movement for its credit invoice: posting it
+  // writes the party ledger/subledger entry and settles the invoice.
+  app.post('/api/accounting/cheques/:id/post', requirePermission('gl-post'), async (req, res, next) => {
+    post_cheque_journal(req as any, res as any).catch(next);
+  });
+  // The settlement was cash after all: the cheque keeps its number on file and
+  // stops counting as money, and the invoice stays unpaid.
+  app.post('/api/accounting/cheques/:id/cancel', requirePermission('gl-post'), async (req, res, next) => {
+    cancel_cheque(req as any, res as any).catch(next);
   });
 
   // Item-level analysis. The pivot (group by product group / product /

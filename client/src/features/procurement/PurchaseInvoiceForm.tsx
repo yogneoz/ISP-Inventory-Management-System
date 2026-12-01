@@ -124,6 +124,12 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const [billDiscountType] = useState<'AMOUNT' | 'PERCENT'>('AMOUNT');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
 
+  // A cheque handed over with the bill is an instrument, not a payment: the
+  // bill stays unpaid and the Cheque Register holds it until it clears.
+  const [chequeNo, setChequeNo] = useState('');
+  const [chequeDateAD, setChequeDateAD] = useState('');
+  const [chequeBank, setChequeBank] = useState('');
+
   // Form State
   // UIX-6: a posting document must never start with a supplier the operator
   // did not choose, or with a fabricated supplier bill number. Both begin
@@ -666,7 +672,16 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       paymentStatus: 'UNPAID',
       amountPaid: 0,
       notes: `Purchase Date: ${purchaseDateAD} (${invBs}). Vendor Bill Date: ${vendorBillDateAD} (${vendorBillBs}). ${notes}`,
-    });
+      ...(chequeNo.trim()
+        ? {
+            cheque: {
+              chequeNo: chequeNo.trim(),
+              chequeDateAD: chequeDateAD || purchaseDateAD,
+              bankName: chequeBank.trim() || undefined,
+            },
+          }
+        : {}),
+    } as any);
 
     setSaveMessage('Vendor bill saved successfully and purchase quantities were posted.');
     window.setTimeout(() => setSaveMessage(''), 3000);
@@ -1368,6 +1383,41 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Cheque issued with this bill (optional) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:max-w-3xl">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Cheque No. (optional)</label>
+                <input
+                  value={chequeNo}
+                  onChange={(e) => setChequeNo(e.target.value)}
+                  placeholder="012345"
+                  className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Cheque Date (AD)</label>
+                <input
+                  type="date"
+                  value={chequeDateAD || purchaseDateAD}
+                  onChange={(e) => setChequeDateAD(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Bank</label>
+                <input
+                  value={chequeBank}
+                  onChange={(e) => setChequeBank(e.target.value)}
+                  placeholder="NIC Asia"
+                  className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 sm:col-span-3">
+                A cheque is not money yet: the bill posts unpaid and the cheque waits in the Cheque
+                Register. Post it there once the bank clears it, and the bill settles.
+              </p>
             </div>
 
             {/* Bottom Actions */}

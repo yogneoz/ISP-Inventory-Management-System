@@ -8,22 +8,35 @@
  *            statement line is CLEARED, a cheque date in the future is PENDING,
  *            anything else is UNCLEARED — so the register cannot drift from the
  *            vouchers it lists.
- *   MANUAL   a cheque the office wrote down by hand (cheque_instruments). It has
- *            no voucher and no invoice behind it by design. It is UNCLEARED
- *            until an operator records the bank advice, or PENDING while its
- *            cheque date is still in the future.
+ *   MANUAL   a cheque the office recorded as a document (cheque_instruments):
+ *            captured by hand, or captured from the credit sale / credit purchase
+ *            it arrived with. It is UNCLEARED until the operator records the bank
+ *            advice, PENDING while its cheque date is still in the future, and
+ *            CANCELLED when the settlement turned out to be cash instead.
+ *
+ * A manual cheque is deliberately NOT a posting. A credit sale or purchase does
+ * not touch the ledger when the paper changes hands; the money moves only when
+ * the operator posts the cleared cheque, which writes the journal and links it
+ * back through `posted_journal_id`.
  *
  * Direction follows the voucher type for a voucher (a receipt is money received,
  * a payment is money issued) and the stored direction for a manual instrument.
  */
-export type ChequeStatus = 'CLEARED' | 'UNCLEARED' | 'PENDING';
+export type ChequeStatus = 'CLEARED' | 'UNCLEARED' | 'PENDING' | 'CANCELLED';
 export type ChequeDirection = 'RECEIVED' | 'ISSUED' | 'VOUCHER';
 export type ChequeSource = 'VOUCHER' | 'MANUAL';
+export type ChequeInstrumentStoredStatus = 'UNCLEARED' | 'CLEARED' | 'CANCELLED';
+export type ChequeSourceDocType = 'SALES_INVOICE' | 'PURCHASE_INVOICE';
 
-export const CHEQUE_STATUSES: ChequeStatus[] = ['CLEARED', 'UNCLEARED', 'PENDING'];
+export const CHEQUE_STATUSES: ChequeStatus[] = ['CLEARED', 'UNCLEARED', 'PENDING', 'CANCELLED'];
 /** What a manual instrument may be stored as; PENDING is derived, never stored. */
-export const CHEQUE_INSTRUMENT_STATUSES: Array<'UNCLEARED' | 'CLEARED'> = ['UNCLEARED', 'CLEARED'];
+export const CHEQUE_INSTRUMENT_STATUSES: ChequeInstrumentStoredStatus[] = [
+  'UNCLEARED',
+  'CLEARED',
+  'CANCELLED',
+];
 export const CHEQUE_DIRECTIONS: Array<'ISSUED' | 'RECEIVED'> = ['ISSUED', 'RECEIVED'];
+export const CHEQUE_SOURCE_DOC_TYPES: ChequeSourceDocType[] = ['SALES_INVOICE', 'PURCHASE_INVOICE'];
 
 export interface ChequeQuery {
   fromDateAD: string;
@@ -53,6 +66,18 @@ export interface ChequeRow {
   status: ChequeStatus;
   /** Days since the cheque date; negative for a post-dated instrument. */
   ageDays: number;
+  /** The day the bank cleared it, as recorded by the operator. */
+  clearedOn: string | null;
+  cancelledOn: string | null;
+  cancelReason: string | null;
+  sourceDocType: ChequeSourceDocType | null;
+  sourceDocId: string | null;
+  sourceDocNo: string | null;
+  /** The journal that settled the invoice when the cleared cheque was posted. */
+  postedJournalId: string | null;
+  postedJournalNo: string | null;
+  postedJournalDateAD: string | null;
+  settlementAccountId: string | null;
 }
 
 /**
@@ -95,7 +120,18 @@ WITH voucher_cheques AS (
       FROM bank_statement_lines bsl
       JOIN gl_journal_line_registry r ON r.id = bsl.matched_journal_line_id
       WHERE r.journal_id = j.id
-    ) AS cleared
+    ) AS cleared,
+    'UNCLEARED'::text AS stored_status,
+    NULL::date AS cleared_on,
+    NULL::date AS cancelled_on,
+    NULL::text AS cancel_reason,
+    NULL::varchar AS source_doc_type,
+    NULL::varchar AS source_doc_id,
+    NULL::varchar AS source_doc_no,
+    NULL::varchar AS posted_journal_id,
+    NULL::text AS posted_journal_no,
+    NULL::date AS posted_journal_date_ad,
+    NULL::varchar AS settlement_account_id
   FROM gl_journals j
   JOIN branches b ON b.id = j.branch_id
   LEFT JOIN gl_journal_lines l
@@ -125,9 +161,21 @@ manual_cheques AS (
     c.amount,
     c.bank_name,
     c.party AS party,
-    (c.status = 'CLEARED') AS cleared
+    (c.status = 'CLEARED') AS cleared,
+    c.status AS stored_status,
+    c.cleared_on,
+    c.cancelled_on,
+    c.cancel_reason,
+    c.source_doc_type::varchar AS source_doc_type,
+    c.source_doc_id::varchar AS source_doc_id,
+    c.source_doc_no::varchar AS source_doc_no,
+    c.posted_journal_id::varchar AS posted_journal_id,
+    pj.journal_no AS posted_journal_no,
+    pj.journal_date_ad AS posted_journal_date_ad,
+    c.settlement_account_id::varchar AS settlement_account_id
   FROM cheque_instruments c
   JOIN branches b ON b.id = c.branch_id
+  LEFT JOIN gl_journals pj ON pj.id = c.posted_journal_id
   WHERE c.cheque_date_ad BETWEEN $1::date AND $2::date
     AND ($3::varchar IS NULL OR c.branch_id = $3::varchar)
 ),
@@ -140,6 +188,7 @@ flagged AS (
   SELECT
     combined.*,
     CASE
+      WHEN stored_status = 'CANCELLED' THEN 'CANCELLED'
       WHEN cleared THEN 'CLEARED'
       WHEN cheque_date_ad > CURRENT_DATE THEN 'PENDING'
       ELSE 'UNCLEARED'
@@ -165,7 +214,17 @@ SELECT
   amount::float8 AS "amount",
   memo AS "memo",
   status AS "status",
-  age_days::int AS "ageDays"
+  age_days::int AS "ageDays",
+  cleared_on::text AS "clearedOn",
+  cancelled_on::text AS "cancelledOn",
+  cancel_reason AS "cancelReason",
+  source_doc_type AS "sourceDocType",
+  source_doc_id AS "sourceDocId",
+  source_doc_no AS "sourceDocNo",
+  posted_journal_id AS "postedJournalId",
+  posted_journal_no AS "postedJournalNo",
+  posted_journal_date_ad::text AS "postedJournalDateAD",
+  settlement_account_id AS "settlementAccountId"
 FROM flagged
 WHERE ($4::varchar IS NULL OR status = $4::varchar)
 ORDER BY cheque_date_ad ASC, cheque_no ASC
@@ -175,8 +234,8 @@ LIMIT 2000
 export const CHEQUE_INSTRUMENT_INSERT_SQL = `
 INSERT INTO cheque_instruments
   (id, branch_id, cheque_no, cheque_date_ad, cheque_date_bs, direction, party,
-   bank_name, amount, memo, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+   bank_name, amount, memo, created_by, source_doc_type, source_doc_id, source_doc_no)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING id, status, cheque_date_bs AS "chequeDateBS"
 `;
 
@@ -195,7 +254,15 @@ SELECT id,
        bank_name AS "bankName",
        amount::float8 AS "amount",
        status,
-       memo
+       memo,
+       cleared_on::text AS "clearedOn",
+       cancelled_on::text AS "cancelledOn",
+       cancel_reason AS "cancelReason",
+       source_doc_type AS "sourceDocType",
+       source_doc_id AS "sourceDocId",
+       source_doc_no AS "sourceDocNo",
+       posted_journal_id AS "postedJournalId",
+       settlement_account_id AS "settlementAccountId"
 FROM cheque_instruments
 WHERE id = $1
 `;
@@ -218,9 +285,61 @@ UPDATE cheque_instruments
        amount = $8,
        memo = $9,
        status = $10,
+       cleared_on = $11,
        updated_at = CURRENT_TIMESTAMP
  WHERE id = $1
 RETURNING id, status, cheque_date_bs AS "chequeDateBS"
+`;
+
+/** Cancel keeps the instrument on file; a cheque number never leaves the book. */
+export const CHEQUE_INSTRUMENT_CANCEL_SQL = `
+UPDATE cheque_instruments
+   SET status = 'CANCELLED',
+       cancel_reason = $2,
+       cancelled_on = $3,
+       updated_at = CURRENT_TIMESTAMP
+ WHERE id = $1
+   AND status <> 'CANCELLED'
+RETURNING id, status, cancel_reason AS "cancelReason", cancelled_on::text AS "cancelledOn"
+`;
+
+/** Link the settlement journal back to the instrument; only ever set once. */
+export const CHEQUE_INSTRUMENT_POSTED_SQL = `
+UPDATE cheque_instruments
+   SET posted_journal_id = $2,
+       settlement_account_id = $3,
+       updated_at = CURRENT_TIMESTAMP
+ WHERE id = $1
+   AND posted_journal_id IS NULL
+RETURNING id, posted_journal_id AS "postedJournalId"
+`;
+
+/** The credit invoice a received cheque settles, once the cheque has cleared. */
+export const SETTLE_SALES_INVOICE_SQL = `
+UPDATE sales_invoices
+   SET amount_paid = LEAST(grand_total, COALESCE(amount_paid, 0) + $2::numeric),
+       payment_status = CASE
+         WHEN COALESCE(amount_paid, 0) + $2::numeric >= grand_total THEN 'PAID'
+         ELSE 'PARTIAL'
+       END,
+       payment_method = 'CHEQUE',
+       updated_at = CURRENT_TIMESTAMP
+ WHERE id = $1
+RETURNING id, amount_paid::float8 AS "amountPaid", payment_status AS "paymentStatus"
+`;
+
+/** The credit bill an issued cheque settles, once the cheque has cleared. */
+export const SETTLE_PURCHASE_INVOICE_SQL = `
+UPDATE purchase_invoices
+   SET amount_paid = LEAST(grand_total, COALESCE(amount_paid, 0) + $2::numeric),
+       payment_status = CASE
+         WHEN COALESCE(amount_paid, 0) + $2::numeric >= grand_total THEN 'PAID'
+         ELSE 'PARTIAL'
+       END,
+       payment_method = 'CHEQUE',
+       updated_at = CURRENT_TIMESTAMP
+ WHERE id = $1
+RETURNING id, amount_paid::float8 AS "amountPaid", payment_status AS "paymentStatus"
 `;
 
 export const CHEQUE_INSTRUMENT_DELETE_SQL = `

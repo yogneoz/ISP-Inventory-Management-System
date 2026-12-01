@@ -6444,9 +6444,23 @@ CREATE TABLE IF NOT EXISTS cheque_instruments (
     amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
     -- CLEARED is the operator's record of the bank advice; PENDING is never
     -- stored, it is derived from a cheque date that is still in the future.
+    -- CANCELLED keeps a cheque whose settlement turned out to be cash: the
+    -- number never disappears from the book, it stops counting as money.
     status VARCHAR(10) NOT NULL DEFAULT 'UNCLEARED'
-        CHECK (status IN ('UNCLEARED', 'CLEARED')),
+        CHECK (status IN ('UNCLEARED', 'CLEARED', 'CANCELLED')),
     memo VARCHAR(500),
+    -- The credit invoice/bill this instrument arrived with, if any.
+    source_doc_type VARCHAR(20)
+        CHECK (source_doc_type IS NULL OR source_doc_type IN ('SALES_INVOICE', 'PURCHASE_INVOICE')),
+    source_doc_id VARCHAR(50),
+    source_doc_no VARCHAR(100),
+    -- The day the bank cleared it, and the day an operator cancelled it.
+    cleared_on DATE,
+    cancel_reason VARCHAR(500),
+    cancelled_on DATE,
+    -- The journal that settled the invoice when the cleared cheque was posted.
+    posted_journal_id VARCHAR(50),
+    settlement_account_id VARCHAR(50),
     created_by VARCHAR(150),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -6455,6 +6469,10 @@ CREATE TABLE IF NOT EXISTS cheque_instruments (
 
 CREATE INDEX IF NOT EXISTS idx_cheque_instruments_date
   ON cheque_instruments (cheque_date_ad, cheque_no);
+CREATE INDEX IF NOT EXISTS idx_cheque_instruments_source_doc
+  ON cheque_instruments (source_doc_type, source_doc_id);
+CREATE INDEX IF NOT EXISTS idx_cheque_instruments_status
+  ON cheque_instruments (branch_id, status, cheque_date_ad);
 
 -- ==========================================
 -- 31. Accounting read models (period and party balances)

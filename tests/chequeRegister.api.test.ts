@@ -101,6 +101,19 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
        VALUES ('cq-acc-cash', 'CQ-1000', 'CQ Cash', 'cq-grp-asset'),
               ('cq-acc-rev', 'CQ-4000', 'CQ Revenue', 'cq-grp-rev')`
     );
+    // Posting defaults the clearance posting resolves: a bank ledger to receive
+    // or pay the money, and an AR control account carrying the customer
+    // subledger the credit invoice left open.
+    await db.query(
+      `INSERT INTO gl_accounts
+         (id, code, name, group_id, posting_role, account_kind, subledger_type, is_control, is_active)
+       VALUES ('cq-acc-bank', 'CQ-1010', 'CQ Bank', 'cq-grp-asset', 'BANK', 'BANK', 'NONE', FALSE, TRUE),
+              ('cq-acc-ar', 'CQ-1200', 'CQ Receivables', 'cq-grp-asset', 'AR_CONTROL', 'OTHER', 'CUSTOMER', TRUE, TRUE)`
+    );
+    await db.query(
+      `INSERT INTO gl_subledgers (id, code, name, subledger_type, main_account_id, party_id, is_active)
+       VALUES ('cq-book-ar', 'CQ-AR-BOOK', 'CQ AR Book', 'CUSTOMER', 'cq-acc-ar', NULL, TRUE)`
+    );
 
     const voucher = async (
       id: string,
@@ -607,5 +620,261 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     const kept = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-P-1');
     assert.ok(kept);
     assert.equal(kept.party, 'Own Branch');
+  });
+
+  test('posts a cleared cheque to the ledger exactly once', async () => {
+    await ensureBs(throwaway!.pool, ['2026-08-20', '2026-08-22', '2026-09-01', '2026-09-05', '2026-09-30']);
+
+    const created = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        chequeNo: 'CH-POST-1',
+        chequeDateAD: '2026-08-20',
+        direction: 'RECEIVED',
+        party: 'Settle Traders',
+        bankName: 'NIC Asia',
+        amount: 1500,
+      },
+      tokens.accountantA
+    );
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const id = created.json.id;
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}/post`, 'POST', { postingDateAD: '2026-09-05' }, tokens.accountantA)).status,
+      400,
+      'an uncleared cheque cannot be posted'
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}`, 'PATCH', { status: 'CLEARED', clearedOn: '2026-08-18' }, tokens.accountantA)).status,
+      400,
+      'a cheque cannot clear before its own cheque date'
+    );
+
+    const cleared = await mutate(
+      `/api/accounting/cheques/${id}`,
+      'PATCH',
+      { status: 'CLEARED', clearedOn: '2026-08-22' },
+      tokens.accountantA
+    );
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.json));
+    assert.equal(cleared.json.clearedOn, '2026-08-22');
+
+    const posted = await mutate(
+      `/api/accounting/cheques/${id}/post`,
+      'POST',
+      { postingDateAD: '2026-09-05' },
+      tokens.accountantA
+    );
+    assert.equal(posted.status, 200, JSON.stringify(posted.json));
+    assert.ok(posted.json.postedJournalNo, 'the posting names its journal');
+    assert.equal(posted.json.settlementAccountId, 'cq-acc-bank');
+    assert.equal(posted.json.settledInvoice, null, 'a hand-recorded cheque settles no invoice');
+
+    const db = throwaway!.pool;
+    const journal = (
+      await db.query(
+        `SELECT id, memo, source_type, cheque_no, journal_date_ad::text AS date
+           FROM gl_journals WHERE id = $1`,
+        [posted.json.postedJournalId]
+      )
+    ).rows[0];
+    assert.ok(journal, 'the journal exists');
+    assert.equal(journal.source_type, 'CHEQUE_INSTRUMENT');
+    assert.equal(journal.date, '2026-09-05');
+    assert.match(journal.memo, /CH-POST-1/, 'the narration carries the cheque number');
+    assert.equal(journal.cheque_no, null, 'the header stays clear so the register lists it once');
+
+    const lines = (
+      await db.query(
+        `SELECT account_id, debit::float8 AS debit, credit::float8 AS credit
+           FROM gl_journal_lines WHERE journal_id = $1 ORDER BY line_no`,
+        [journal.id]
+      )
+    ).rows;
+    assert.deepEqual(
+      lines.map((line: any) => [line.account_id, line.debit, line.credit]),
+      [
+        ['cq-acc-bank', 1500, 0],
+        ['cq-acc-ar', 0, 1500],
+      ],
+      'a received cheque debits the bank and credits the receivable'
+    );
+    const subledger = (
+      await db.query(`SELECT party_name FROM gl_subledger_entries WHERE journal_id = $1`, [journal.id])
+    ).rows;
+    assert.ok(
+      subledger.some((entry: any) => entry.party_name === 'Settle Traders'),
+      'the party subledger receives the entry'
+    );
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}/post`, 'POST', { postingDateAD: '2026-09-05' }, tokens.accountantA)).status,
+      409,
+      'a cheque is posted once'
+    );
+
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.accountantA);
+    const row = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-POST-1');
+    assert.equal(row.status, 'CLEARED');
+    assert.equal(row.clearedOn, '2026-08-22');
+    assert.equal(row.postedJournalId, posted.json.postedJournalId);
+    assert.ok(row.postedJournalNo);
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}`, 'PATCH', { amount: 2000 }, tokens.accountantA)).status,
+      400,
+      'the money of a posted cheque is fixed'
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}`, 'PATCH', { memo: 'bank advice filed' }, tokens.accountantA)).status,
+      200,
+      'the notes still change'
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}`, 'DELETE', undefined, tokens.accountantA)).status,
+      400,
+      'a posted cheque is never deleted'
+    );
+  });
+
+  test('settles the credit invoice the cheque was captured with', async () => {
+    const db = throwaway!.pool;
+    await db.query(
+      `INSERT INTO sales_invoices
+         (id, invoice_number, customer_name, branch_id, invoice_date_ad, invoice_date_bs,
+          taxable_amount, vat_amount, non_taxable_amount, grand_total, payment_status,
+          payment_method, amount_paid, items)
+       VALUES ('cq-si-1', 'CQ-INV-1', 'Credit Customer', $1, '2026-08-20', '2083-05-04',
+               900, 0, 0, 900, 'UNPAID', 'CREDIT', 0, '[]')`,
+      [BR_A]
+    );
+
+    // The invoice POST path calls this exact function inside its transaction:
+    // the cheque is captured as an instrument, never as a payment.
+    const { recordChequeInstrument } = await import('../server/src/services/chequePosting.service');
+    const { pgPool } = await import('../server/src/app');
+    const captured = await recordChequeInstrument(pgPool as any, {
+      branchId: BR_A,
+      chequeNo: 'CH-INV-1',
+      chequeDateAD: '2026-08-20',
+      chequeDateBS: '2083-05-04',
+      direction: 'RECEIVED',
+      party: 'Credit Customer',
+      bankName: 'Nabil',
+      amount: 900,
+      sourceDocType: 'SALES_INVOICE',
+      sourceDocId: 'cq-si-1',
+      sourceDocNo: 'CQ-INV-1',
+    });
+
+    await assert.rejects(
+      () =>
+        recordChequeInstrument(pgPool as any, {
+          branchId: BR_A,
+          chequeNo: 'CH-INV-1',
+          chequeDateAD: '2026-08-20',
+          chequeDateBS: '2083-05-04',
+          direction: 'RECEIVED',
+          party: 'Credit Customer',
+          amount: 900,
+          sourceDocType: 'SALES_INVOICE',
+          sourceDocId: 'cq-si-1',
+        }),
+      /already recorded/,
+      'the same number cannot be captured twice'
+    );
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${captured.id}`, 'PATCH', { status: 'CLEARED', clearedOn: '2026-08-22' }, tokens.accountantA)).status,
+      200
+    );
+    const posted = await mutate(
+      `/api/accounting/cheques/${captured.id}/post`,
+      'POST',
+      { postingDateAD: '2026-09-05', settlementAccountId: 'cq-acc-bank' },
+      tokens.accountantA
+    );
+    assert.equal(posted.status, 200, JSON.stringify(posted.json));
+    assert.equal(posted.json.settledInvoice.paymentStatus, 'PAID');
+    assert.equal(posted.json.settledInvoice.amountPaid, 900);
+
+    const invoice = (
+      await db.query(
+        `SELECT amount_paid::float8 AS paid, payment_status, payment_method
+           FROM sales_invoices WHERE id = 'cq-si-1'`
+      )
+    ).rows[0];
+    assert.equal(invoice.paid, 900);
+    assert.equal(invoice.payment_status, 'PAID');
+    assert.equal(invoice.payment_method, 'CHEQUE');
+
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.accountantA);
+    const row = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-INV-1');
+    assert.equal(row.sourceDocType, 'SALES_INVOICE');
+    assert.equal(row.sourceDocNo, 'CQ-INV-1');
+    assert.equal(row.status, 'CLEARED');
+  });
+
+  test('cancels a cheque whose settlement turned out to be cash', async () => {
+    const created = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        chequeNo: 'CH-CAN-1',
+        chequeDateAD: '2026-08-20',
+        direction: 'ISSUED',
+        party: 'Cash Supplier',
+        amount: 250,
+      },
+      tokens.accountantA
+    );
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const id = created.json.id;
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}/cancel`, 'POST', { reason: '' }, tokens.accountantA)).status,
+      400,
+      'a cancellation needs a reason'
+    );
+
+    const cancelled = await mutate(
+      `/api/accounting/cheques/${id}/cancel`,
+      'POST',
+      { reason: 'Paid in cash at the counter' },
+      tokens.accountantA
+    );
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+    assert.equal(cancelled.json.status, 'CANCELLED');
+
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.accountantA);
+    const row = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-CAN-1');
+    assert.equal(row.status, 'CANCELLED');
+    assert.equal(row.cancelReason, 'Paid in cash at the counter');
+    assert.ok(row.cancelledOn);
+    assert.ok(listed.json.totals.cancelled >= 1, 'the header counts it separately');
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}`, 'PATCH', { party: 'Someone else' }, tokens.accountantA)).status,
+      400,
+      'a cancelled cheque is closed for editing'
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}/post`, 'POST', { postingDateAD: '2026-09-05' }, tokens.accountantA)).status,
+      400,
+      'a cancelled cheque has nothing to post'
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}/cancel`, 'POST', { reason: 'again' }, tokens.accountantA)).status,
+      409,
+      'cancelling twice is not a silent success'
+    );
+
+    // Never posted, so a mis-entry can still be removed outright.
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}`, 'DELETE', undefined, tokens.accountantA)).status,
+      200
+    );
   });
 });

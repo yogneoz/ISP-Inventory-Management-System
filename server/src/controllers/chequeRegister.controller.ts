@@ -1,33 +1,41 @@
 /**
  * Cheque register HTTP surface.
  *
- *   GET   /api/accounting/cheques          the register (vouchers + manual)
- *   POST  /api/accounting/cheques          record a cheque by hand
- *   PATCH /api/accounting/cheques/:id      correct a cheque, or record that
- *                                          the bank cleared it
- *   DELETE /api/accounting/cheques/:id     remove a cheque recorded by mistake
+ *   GET    /api/accounting/cheques            the register (vouchers + instruments)
+ *   POST   /api/accounting/cheques            record a cheque by hand
+ *   PATCH  /api/accounting/cheques/:id        correct any field, or record the
+ *                                             bank advice (status + clearedOn)
+ *   POST   /api/accounting/cheques/:id/post   post the cleared cheque to the
+ *                                             ledger, settling its credit invoice
+ *   POST   /api/accounting/cheques/:id/cancel cancel it: the settlement was cash
+ *   DELETE /api/accounting/cheques/:id        remove an unposted row entirely
  *
- * The read is `gl-view` gated like the other ledger registers. The two writes
- * are `gl-post` gated and only ever touch `cheque_instruments`: a posted
- * voucher's lifecycle still comes from the reconciliation matches, so nothing
- * here can mark a ledger cheque cleared without a statement line behind it.
+ * The read is `gl-view` gated like the other ledger registers. Every write is
+ * `gl-post` gated and only ever touches `cheque_instruments` (plus the journal
+ * the posting action creates): a posted voucher's lifecycle still comes from the
+ * reconciliation matches, so nothing here can mark a ledger cheque cleared
+ * without a statement line behind it.
  */
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
-import { getPgConnected, pgPool } from '../app';
+import { businessDateAD } from '../../../shared/businessDate';
+import { getPgConnected, pgPool, withTransaction } from '../app';
 import { withReadReplay } from '../db/transactions';
 import { ApiError } from '../errors/ApiError';
 import { logAuditEvent } from '../services/audit.service';
+import { postChequeClearance } from '../services/chequePosting.service';
 import { bsDateOrThrow } from '../utils/bsDate';
 import { getUserFromReq } from '../middleware/auth';
 import { resolveBranchScope } from './accounting.controller';
 import {
   CHEQUE_DIRECTIONS,
   CHEQUE_INSTRUMENT_BY_ID_SQL,
+  CHEQUE_INSTRUMENT_CANCEL_SQL,
+  CHEQUE_INSTRUMENT_DELETE_SQL,
   CHEQUE_INSTRUMENT_EXISTS_SQL,
   CHEQUE_INSTRUMENT_INSERT_SQL,
+  CHEQUE_INSTRUMENT_POSTED_SQL,
   CHEQUE_INSTRUMENT_STATUSES,
-  CHEQUE_INSTRUMENT_DELETE_SQL,
   CHEQUE_INSTRUMENT_UPDATE_SQL,
   CHEQUE_REGISTER_SQL,
   CHEQUE_STATUSES,
@@ -65,7 +73,8 @@ export interface ChequeRegisterResponse {
     cleared: number;
     uncleared: number;
     pending: number;
-    /** Value of everything not yet cleared, the cash-flow figure. */
+    cancelled: number;
+    /** Value of everything still on its way to the bank, the cash-flow figure. */
     unclearedAmount: number;
   };
   generatedAt: string;
@@ -103,6 +112,7 @@ export async function get_cheques(req: any, res: Response): Promise<any> {
     cleared: 0,
     uncleared: 0,
     pending: 0,
+    cancelled: 0,
     unclearedAmount: 0,
   };
   for (const row of rows) {
@@ -111,7 +121,12 @@ export async function get_cheques(req: any, res: Response): Promise<any> {
     if (row.status === 'CLEARED') totals.cleared += 1;
     if (row.status === 'UNCLEARED') totals.uncleared += 1;
     if (row.status === 'PENDING') totals.pending += 1;
-    if (row.status !== 'CLEARED') totals.unclearedAmount += value;
+    if (row.status === 'CANCELLED') totals.cancelled += 1;
+    // A cleared cheque is money in the bank and a cancelled one never arrives;
+    // the figure reads as the pipeline, not as a book of history.
+    if (row.status === 'UNCLEARED' || row.status === 'PENDING') {
+      totals.unclearedAmount += value;
+    }
   }
   totals.amount = Math.round(totals.amount * 100) / 100;
   totals.unclearedAmount = Math.round(totals.unclearedAmount * 100) / 100;
@@ -126,6 +141,34 @@ export async function get_cheques(req: any, res: Response): Promise<any> {
     generatedAt: new Date().toISOString(),
   };
   return res.json(body);
+}
+
+/**
+ * Refuse a write outside the operator's branch. Shared by every instrument
+ * action, so no path can forget the custody rule.
+ */
+function assertBranch(req: any, res: Response, branchId: string): boolean {
+  const scope = resolveBranchScope(req, res, branchId);
+  if (!scope) return false;
+  if (scope.empty || (scope.allowed && !scope.allowed.has(branchId))) {
+    throw new ApiError(403, 'Forbidden: that cheque belongs to another branch.');
+  }
+  return true;
+}
+
+/**
+ * The instrument a write is aimed at, or a 404 that explains where a voucher
+ * cheque is corrected instead. Every action needs the stored row first.
+ */
+async function loadInstrument(id: string): Promise<any> {
+  const existing = (await pgPool.query(CHEQUE_INSTRUMENT_BY_ID_SQL, [id])).rows[0];
+  if (!existing) {
+    throw new ApiError(
+      404,
+      'No manual cheque with that id. A cheque on a posted voucher is corrected in Cash & Bank Book, not here.'
+    );
+  }
+  return existing;
 }
 
 /** POST /api/accounting/cheques — record a cheque that has no voucher behind it. */
@@ -188,13 +231,13 @@ export async function post_cheque(req: any, res: Response): Promise<any> {
       Math.round(amount * 100) / 100,
       memo,
       getUserFromReq(req)?.email || null,
+      null,
+      null,
+      null,
     ]);
   } catch (err: any) {
     if (err?.code === '23505') {
-      throw new ApiError(
-        409,
-        `Cheque ${chequeNo} is already recorded for this branch.`
-      );
+      throw new ApiError(409, `Cheque ${chequeNo} is already recorded for this branch.`);
     }
     throw err;
   }
@@ -221,29 +264,35 @@ export async function post_cheque(req: any, res: Response): Promise<any> {
   });
 }
 
-/** PATCH /api/accounting/cheques/:id — correct a manual cheque, or mark it cleared. */
+/** PATCH /api/accounting/cheques/:id — correct any field, or record the bank advice. */
 export async function patch_cheque(req: any, res: Response): Promise<any> {
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
 
   const id = String(req.params?.id || '').trim();
   if (!id) throw new ApiError(400, 'A cheque id is required.');
 
-  const existing = (await pgPool.query(CHEQUE_INSTRUMENT_BY_ID_SQL, [id])).rows[0];
-  if (!existing) {
-    throw new ApiError(
-      404,
-      'No manual cheque with that id. A cheque on a posted voucher is corrected in Cash & Bank Book, not here.'
-    );
-  }
+  const existing = await loadInstrument(id);
+  if (!assertBranch(req, res, existing.branchId)) return;
 
-  const scope = resolveBranchScope(req, res, existing.branchId);
-  if (!scope) return;
-  if (scope.empty || (scope.allowed && !scope.allowed.has(existing.branchId))) {
-    throw new ApiError(403, 'Forbidden: that cheque belongs to another branch.');
+  if (existing.status === 'CANCELLED') {
+    throw new ApiError(
+      400,
+      `Cheque ${existing.chequeNo} was cancelled (${existing.cancelReason || 'no reason given'}); a cancelled cheque is closed. Record a new instrument instead.`
+    );
   }
 
   const body = req.body || {};
   const given = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+  const posted = Boolean(existing.postedJournalId);
+  if (posted) {
+    const locked = ['chequeNo', 'chequeDateAD', 'direction', 'party', 'amount', 'status'].filter(given);
+    if (locked.length > 0) {
+      throw new ApiError(
+        400,
+        `Cheque ${existing.chequeNo} is already posted to the ledger; only its notes, bank and clearance date can still change. Reverse the journal in Voucher Entries to change the money.`
+      );
+    }
+  }
 
   const chequeNo = given('chequeNo') ? readText(body.chequeNo, 100) : existing.chequeNo;
   if (!chequeNo) throw new ApiError(400, 'A cheque needs a cheque number.');
@@ -276,10 +325,16 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
   const status = given('status')
     ? String(body.status ?? '').trim().toUpperCase()
     : existing.status;
+  if (status === 'CANCELLED') {
+    throw new ApiError(
+      400,
+      'Cancelling a cheque needs a reason; use the cancel action rather than editing the status.'
+    );
+  }
   if (!(CHEQUE_INSTRUMENT_STATUSES as string[]).includes(status)) {
     throw new ApiError(
       400,
-      `A cheque is either ${CHEQUE_INSTRUMENT_STATUSES.join(' or ')}. Post-dated is derived from its date.`
+      `A cheque is either UNCLEARED or CLEARED. Post-dated is derived from its date; cancellation is its own action.`
     );
   }
 
@@ -290,6 +345,24 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
     chequeDateAD === existing.chequeDateAD
       ? existing.chequeDateBS
       : await bsDateOrThrow(chequeDateAD);
+
+  // The clearance date is evidence, so it is only kept beside a CLEARED status:
+  // marking a cheque uncleared again clears the day the bank reported.
+  const clearedOn: string | null =
+    status === 'CLEARED'
+      ? given('clearedOn')
+        ? readDate(body.clearedOn)
+        : String(existing.clearedOn || businessDateAD())
+      : null;
+  if (status === 'CLEARED' && !clearedOn) {
+    throw new ApiError(400, 'The clearance date must be a valid date (YYYY-MM-DD).');
+  }
+  if (clearedOn && clearedOn < chequeDateAD) {
+    throw new ApiError(400, 'A cheque cannot clear before its own cheque date.');
+  }
+  if (status !== 'CLEARED' && given('clearedOn') && body.clearedOn) {
+    throw new ApiError(400, 'Only a cleared cheque carries a clearance date.');
+  }
 
   if (chequeNo !== existing.chequeNo) {
     const duplicate = await pgPool.query(CHEQUE_INSTRUMENT_EXISTS_SQL, [
@@ -315,6 +388,7 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
       rounded,
       memo,
       status,
+      clearedOn,
     ]);
   } catch (err: any) {
     if (err?.code === '23505') {
@@ -331,7 +405,13 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
   if (direction !== existing.direction) changed.push(`direction ${direction.toLowerCase()}`);
   if (party !== existing.party) changed.push(`payee → ${party}`);
   if (rounded !== Number(existing.amount)) changed.push(`amount NPR ${existing.amount} → ${rounded}`);
-  if (status !== existing.status) changed.push(`status ${status.toLowerCase()}`);
+  if (status !== existing.status) {
+    changed.push(
+      status === 'CLEARED' ? `cleared on ${clearedOn}` : 'marked uncleared'
+    );
+  } else if (clearedOn && clearedOn !== existing.clearedOn) {
+    changed.push(`clearance date ${existing.clearedOn || 'unset'} → ${clearedOn}`);
+  }
   await logAuditEvent(
     req,
     'UPDATE_CHEQUE_INSTRUMENT',
@@ -352,7 +432,146 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
     bankName,
     amount: rounded,
     status: updated?.rows?.[0]?.status || status,
+    clearedOn,
     memo,
+    sourceDocType: existing.sourceDocType || null,
+    sourceDocId: existing.sourceDocId || null,
+    sourceDocNo: existing.sourceDocNo || null,
+    postedJournalId: existing.postedJournalId || null,
+  });
+}
+
+/**
+ * POST /api/accounting/cheques/:id/post — the cheque cleared, so settle it.
+ *
+ * Refused until the bank advice is recorded (CLEARED), refused twice, and
+ * refused for an instrument that was cancelled. The journal, the invoice's paid
+ * amount and the link back to the instrument commit together.
+ */
+export async function post_cheque_journal(req: any, res: Response): Promise<any> {
+  if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
+
+  const id = String(req.params?.id || '').trim();
+  if (!id) throw new ApiError(400, 'A cheque id is required.');
+
+  const existing = await loadInstrument(id);
+  if (!assertBranch(req, res, existing.branchId)) return;
+
+  if (existing.status === 'CANCELLED') {
+    throw new ApiError(400, `Cheque ${existing.chequeNo} was cancelled; there is nothing to post.`);
+  }
+  if (existing.status !== 'CLEARED') {
+    throw new ApiError(
+      400,
+      `Cheque ${existing.chequeNo} has not cleared yet. Record the bank advice first, then post the clearance.`
+    );
+  }
+  if (existing.postedJournalId) {
+    throw new ApiError(409, `Cheque ${existing.chequeNo} is already posted to the ledger.`);
+  }
+
+  const body = req.body || {};
+  const postingDateAD =
+    readDate(body.postingDateAD) || readDate(existing.clearedOn) || businessDateAD();
+  const settlementAccountId = readText(body.settlementAccountId, 50) || null;
+  const actor = getUserFromReq(req)?.email || null;
+
+  const result = await withTransaction(async (client: any) => {
+    const journal = await postChequeClearance(client, {
+      instrument: {
+        id: existing.id,
+        branchId: existing.branchId,
+        chequeNo: existing.chequeNo,
+        direction: existing.direction,
+        party: existing.party,
+        amount: existing.amount,
+        sourceDocType: existing.sourceDocType,
+        sourceDocId: existing.sourceDocId,
+        sourceDocNo: existing.sourceDocNo,
+      },
+      postingDateAD,
+      settlementAccountId,
+      actor,
+    });
+    const linked = await client.query(CHEQUE_INSTRUMENT_POSTED_SQL, [
+      id,
+      journal.journalId,
+      journal.settlementAccountId,
+    ]);
+    if (!linked.rows[0]) {
+      throw new ApiError(409, `Cheque ${existing.chequeNo} is already posted to the ledger.`);
+    }
+    await logAuditEvent(
+      req,
+      'POST_CLEARED_CHEQUE',
+      'ACCOUNTING',
+      `Posted cleared cheque ${existing.chequeNo} (NPR ${existing.amount}) as journal ${journal.journalNo}`,
+      existing.branchId,
+      client
+    );
+    return journal;
+  });
+
+  return res.json({
+    id,
+    postedJournalId: result.journalId,
+    postedJournalNo: result.journalNo,
+    postingDateAD,
+    settlementAccountId: result.settlementAccountId,
+    settledInvoice: result.settledInvoice,
+  });
+}
+
+/**
+ * POST /api/accounting/cheques/:id/cancel — the customer paid cash after all.
+ *
+ * The instrument stays on file with its number and reason, stops counting as
+ * money on its way to the bank, and the invoice stays unpaid: the cash receipt
+ * is a separate document in Cash & Bank Entry, so one action never writes two
+ * postings. A posted cheque must be reversed in Voucher Entries first.
+ */
+export async function cancel_cheque(req: any, res: Response): Promise<any> {
+  if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
+
+  const id = String(req.params?.id || '').trim();
+  if (!id) throw new ApiError(400, 'A cheque id is required.');
+
+  const existing = await loadInstrument(id);
+  if (!assertBranch(req, res, existing.branchId)) return;
+
+  if (existing.postedJournalId) {
+    throw new ApiError(
+      400,
+      `Cheque ${existing.chequeNo} is already posted to the ledger. Reverse that journal in Voucher Entries before cancelling it.`
+    );
+  }
+  if (existing.status === 'CANCELLED') {
+    throw new ApiError(409, `Cheque ${existing.chequeNo} is already cancelled.`);
+  }
+
+  const reason = readText(req.body?.reason, 500);
+  if (reason.length < 3) {
+    throw new ApiError(400, 'Cancelling a cheque needs a reason of at least 3 characters.');
+  }
+  const cancelledOn = readDate(req.body?.cancelledOn) || businessDateAD();
+
+  const updated = await pgPool.query(CHEQUE_INSTRUMENT_CANCEL_SQL, [id, reason, cancelledOn]);
+  if (!updated.rows[0]) {
+    throw new ApiError(409, `Cheque ${existing.chequeNo} is already cancelled.`);
+  }
+
+  await logAuditEvent(
+    req,
+    'CANCEL_CHEQUE_INSTRUMENT',
+    'ACCOUNTING',
+    `Cancelled cheque ${existing.chequeNo} (${String(existing.direction).toLowerCase()}, NPR ${existing.amount}): ${reason}`
+  );
+
+  return res.json({
+    id,
+    status: 'CANCELLED',
+    cancelReason: reason,
+    cancelledOn,
   });
 }
 
@@ -363,18 +582,14 @@ export async function delete_cheque(req: any, res: Response): Promise<any> {
   const id = String(req.params?.id || '').trim();
   if (!id) throw new ApiError(400, 'A cheque id is required.');
 
-  const existing = (await pgPool.query(CHEQUE_INSTRUMENT_BY_ID_SQL, [id])).rows[0];
-  if (!existing) {
-    throw new ApiError(
-      404,
-      'No manual cheque with that id. A cheque on a posted voucher is reversed in Cash & Bank Book, not deleted here.'
-    );
-  }
+  const existing = await loadInstrument(id);
+  if (!assertBranch(req, res, existing.branchId)) return;
 
-  const scope = resolveBranchScope(req, res, existing.branchId);
-  if (!scope) return;
-  if (scope.empty || (scope.allowed && !scope.allowed.has(existing.branchId))) {
-    throw new ApiError(403, 'Forbidden: that cheque belongs to another branch.');
+  if (existing.postedJournalId) {
+    throw new ApiError(
+      400,
+      `Cheque ${existing.chequeNo} is posted to the ledger; reverse its journal first, then cancel it rather than delete it.`
+    );
   }
 
   await pgPool.query(CHEQUE_INSTRUMENT_DELETE_SQL, [id]);

@@ -343,6 +343,11 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
   const [billTermsId, setBillTermsId] = useState('');
   const [dueDateAD, setDueDateAD] = useState('');
   const [amountPaid, setAmountPaid] = useState('0');
+  // A cheque received with the sale is an instrument, not a payment: the
+  // invoice posts unpaid and the Cheque Register holds it until it clears.
+  const [chequeNo, setChequeNo] = useState('');
+  const [chequeDateAD, setChequeDateAD] = useState('');
+  const [chequeBank, setChequeBank] = useState('');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<FormLine[]>([
     { productId: '', productName: '', sku: '', unit: '', quantity: 1, unitPrice: 0, discount: 0, isTaxExempt: false },
@@ -885,11 +890,27 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
         vatAmount: lineTotals.vat,
         nonTaxableAmount: lineTotals.nonTaxable,
         grandTotal: lineTotals.grand,
-        paymentStatus: Number(amountPaid) >= lineTotals.grand ? 'PAID' : Number(amountPaid) > 0 ? 'PARTIAL' : 'UNPAID',
+        paymentStatus:
+          paymentMethod === 'CHEQUE'
+            ? 'UNPAID'
+            : Number(amountPaid) >= lineTotals.grand
+              ? 'PAID'
+              : Number(amountPaid) > 0
+                ? 'PARTIAL'
+                : 'UNPAID',
         paymentMethod,
-        amountPaid: Number(amountPaid) || 0,
+        amountPaid: paymentMethod === 'CHEQUE' ? 0 : Number(amountPaid) || 0,
         notes,
-      } as Omit<SalesInvoice, 'id' | 'invoiceNumber'>);
+        ...(paymentMethod === 'CHEQUE' && chequeNo.trim()
+          ? {
+              cheque: {
+                chequeNo: chequeNo.trim(),
+                chequeDateAD: chequeDateAD || invDateAD,
+                bankName: chequeBank.trim() || undefined,
+              },
+            }
+          : {}),
+      } as any);
       resetForm();
       if (activeTab === 'create-sale' && onNavigateTab) {
         onNavigateTab('sales-list');
@@ -1556,6 +1577,27 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
               <input type="number" min="0" className={inputClass} value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} />
             </div>
           </div>
+
+          {paymentMethod === 'CHEQUE' && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 md:max-w-xl">
+              <div>
+                <label className={labelClass}>Cheque No.</label>
+                <input className={inputClass} value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="012345" />
+              </div>
+              <div>
+                <label className={labelClass}>Cheque Date (AD)</label>
+                <input type="date" className={inputClass} value={chequeDateAD || invDateAD} onChange={(e) => setChequeDateAD(e.target.value)} />
+              </div>
+              <div>
+                <label className={labelClass}>Bank</label>
+                <input className={inputClass} value={chequeBank} onChange={(e) => setChequeBank(e.target.value)} placeholder="NIC Asia" />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 sm:col-span-3">
+                A cheque is not money yet: the invoice posts unpaid and the cheque waits in the Cheque
+                Register. Post it there once the bank clears it, and the invoice settles.
+              </p>
+            </div>
+          )}
 
           {formError && (
             <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-400">
