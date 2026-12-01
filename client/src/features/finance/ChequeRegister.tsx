@@ -4,20 +4,25 @@
  *
  * A cheque book is issued before anything is posted, and an instrument may never
  * belong to an invoice at all, so the register accepts a manual cheque: number,
- * date, payee, bank, amount. It is listed beside the voucher cheques and marked
- * cleared here when the bank advice arrives.
+ * date, payee, bank, amount. A wrong detail is corrected in place and a row
+ * entered by mistake is deleted — neither is a posted document, so neither
+ * leaves a bad line behind. It is marked cleared here when the bank advice
+ * arrives.
  *
- * A voucher cheque is different: clearing it happens in Cash & Bank Book's
- * reconciliation view, not here, so the ledger cannot be told a cheque cleared
- * without a statement line behind it.
+ * A voucher cheque is different: it is corrected by correcting the voucher, and
+ * cleared in Cash & Bank Book's reconciliation view, so the ledger cannot be
+ * told a cheque cleared without a statement line behind it.
  */
 import React, { useEffect, useState } from 'react';
-import { Download, Loader2, Plus, Printer, Wallet, X } from 'lucide-react';
+import { Download, Loader2, Pencil, Plus, Printer, Trash2, Wallet, X } from 'lucide-react';
 import {
   createCheque,
+  deleteCheque,
   getCheques,
   setChequeStatus,
+  updateCheque,
   type ChequeInstrumentInput,
+  type ChequeInstrumentPatch,
   type ChequeRegisterResponse,
   type ChequeRow,
   type ChequeStatus,
@@ -29,6 +34,7 @@ import {
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
+import { useDialog } from '../../components/common/DialogProvider';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { useBootstrapData } from '../../contexts/AppProviders';
 import { exportToCSV } from '../../utils/exportUtils';
@@ -50,6 +56,8 @@ const DIRECTION_LABEL: Record<string, string> = {
 const labelClass = 'text-[11px] font-semibold text-slate-500 dark:text-slate-400';
 const fieldClass =
   'mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white';
+const iconButtonClass =
+  'rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white';
 
 interface ChequeFormState {
   branchId: string;
@@ -79,6 +87,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
   fiscalYearStartAD,
 }) => {
   const { branches, companyProfile } = useBootstrapData();
+  const { confirm: confirmDialog } = useDialog();
   const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
   const [status, setStatus] = useState<'ALL' | ChequeStatus>('ALL');
   const [data, setData] = useState<ChequeRegisterResponse | null>(null);
@@ -86,6 +95,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [form, setForm] = useState<ChequeFormState>(EMPTY_FORM);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -160,24 +170,45 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
     );
   };
 
-  const openForm = () => {
-    setForm({
-      ...EMPTY_FORM,
-      branchId:
-        scope.branchId && scope.branchId !== 'ALL'
-          ? scope.branchId
-          : branchOptions[0]?.id || '',
-      chequeDateAD: scope.asOfDate || '',
-    });
+  const openForm = (row?: ChequeRow) => {
+    if (row) {
+      setEditingId(row.journalId);
+      setForm({
+        branchId: row.branchId,
+        chequeNo: row.chequeNo,
+        chequeDateAD: row.chequeDateAD,
+        direction: row.direction === 'RECEIVED' ? 'RECEIVED' : 'ISSUED',
+        party: row.party || '',
+        bankName: row.bankName || '',
+        amount: String(row.amount),
+        memo: row.memo || '',
+      });
+    } else {
+      setEditingId(null);
+      setForm({
+        ...EMPTY_FORM,
+        branchId:
+          scope.branchId && scope.branchId !== 'ALL'
+            ? scope.branchId
+            : branchOptions[0]?.id || '',
+        chequeDateAD: scope.asOfDate || '',
+      });
+    }
     setFormError('');
     setShowForm(true);
+  };
+
+  const closeForm = () => {
+    if (saving) return;
+    setShowForm(false);
+    setEditingId(null);
   };
 
   const submitForm = async (event: React.FormEvent) => {
     event.preventDefault();
     if (saving) return;
     const amount = Number(form.amount);
-    if (!form.branchId) return setFormError('Choose the branch the cheque belongs to.');
+    if (!editingId && !form.branchId) return setFormError('Choose the branch the cheque belongs to.');
     if (!form.chequeNo.trim()) return setFormError('Enter the cheque number.');
     if (!form.chequeDateAD) return setFormError('Enter the cheque date.');
     if (!form.party.trim()) return setFormError('Enter the payee or drawer.');
@@ -199,11 +230,25 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
     setSaving(true);
     setFormError('');
     try {
-      await createCheque(payload);
+      if (editingId) {
+        const patch: ChequeInstrumentPatch = {
+          chequeNo: payload.chequeNo,
+          chequeDateAD: payload.chequeDateAD,
+          direction: payload.direction,
+          party: payload.party,
+          bankName: payload.bankName ?? '',
+          amount: payload.amount,
+          memo: payload.memo ?? '',
+        };
+        await updateCheque(editingId, patch);
+      } else {
+        await createCheque(payload);
+      }
       setShowForm(false);
+      setEditingId(null);
       setReloadKey((key) => key + 1);
     } catch (err: any) {
-      setFormError(err?.message || 'Could not record the cheque.');
+      setFormError(err?.message || 'Could not save the cheque.');
     } finally {
       setSaving(false);
     }
@@ -219,6 +264,25 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
       setReloadKey((key) => key + 1);
     } catch (err: any) {
       setError(err?.message || 'Could not update the cheque.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const removeRow = async (row: ChequeRow) => {
+    if (busyId) return;
+    const confirmed = await confirmDialog(
+      `Delete cheque ${row.chequeNo} (${formatNPR(row.amount)}) for ${row.party || 'no party'}? ` +
+        'It is removed from the register; a voucher cheque is reversed instead.'
+    );
+    if (!confirmed) return;
+    setBusyId(row.journalId);
+    setError('');
+    try {
+      await deleteCheque(row.journalId);
+      setReloadKey((key) => key + 1);
+    } catch (err: any) {
+      setError(err?.message || 'Could not delete the cheque.');
     } finally {
       setBusyId(null);
     }
@@ -242,7 +306,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
           {canRecord && (
             <button
               type="button"
-              onClick={openForm}
+              onClick={() => openForm()}
               className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 print:hidden"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -317,6 +381,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
                 <th className="px-2.5 py-1.5 text-right">Amount</th>
                 <th className="px-2.5 py-1.5 text-left">Status</th>
                 <th className="px-2.5 py-1.5 text-right">Age (days)</th>
+                <th className="px-2.5 py-1.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -373,6 +438,34 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
                     )}
                   </td>
                   <td className="px-2.5 py-1.5 text-right font-mono">{row.ageDays}</td>
+                  <td className="px-2.5 py-1.5">
+                    {row.source === 'MANUAL' && canRecord ? (
+                      <span className="flex items-center justify-end gap-0.5 print:hidden">
+                        <button
+                          type="button"
+                          onClick={() => openForm(row)}
+                          disabled={busyId === row.journalId}
+                          title={`Edit cheque ${row.chequeNo}`}
+                          aria-label={`Edit cheque ${row.chequeNo}`}
+                          className={iconButtonClass}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeRow(row)}
+                          disabled={busyId === row.journalId}
+                          title={`Delete cheque ${row.chequeNo}`}
+                          aria-label={`Delete cheque ${row.chequeNo}`}
+                          className={`${iconButtonClass} hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    ) : (
+                      <span className="block text-right text-slate-300 dark:text-slate-600">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -385,20 +478,22 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs print:hidden">
           <ModalPanel
-            label="Add cheque"
-            onClose={() => (saving ? undefined : setShowForm(false))}
+            label={editingId ? 'Edit cheque' : 'Add cheque'}
+            onClose={closeForm}
             className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#0f1218] dark:text-white"
           >
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold">Add cheque</h3>
+                <h3 className="text-base font-bold">{editingId ? 'Edit cheque' : 'Add cheque'}</h3>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Record the instrument itself — no voucher or invoice is needed.
+                  {editingId
+                    ? 'Correct the details of this recorded cheque. No voucher is affected.'
+                    : 'Record the instrument itself — no voucher or invoice is needed.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={closeForm}
                 className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close"
               >
@@ -444,8 +539,10 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
                   <label className={labelClass}>Branch *</label>
                   <select
                     value={form.branchId}
+                    disabled={Boolean(editingId)}
                     onChange={(event) => setForm({ ...form, branchId: event.target.value })}
-                    className={fieldClass}
+                    className={`${fieldClass} disabled:opacity-60`}
+                    title={editingId ? 'A cheque stays in the branch it was filed under' : undefined}
                   >
                     <option value="">Choose a branch…</option>
                     {branchOptions.map((branch) => (
@@ -505,7 +602,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
+                  onClick={closeForm}
                   disabled={saving}
                   className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
@@ -517,7 +614,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
                   className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
                 >
                   {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                  Record cheque
+                  {editingId ? 'Save changes' : 'Record cheque'}
                 </button>
               </div>
             </form>

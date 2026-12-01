@@ -185,15 +185,44 @@ SELECT id FROM cheque_instruments WHERE branch_id = $1 AND cheque_no = $2
 `;
 
 export const CHEQUE_INSTRUMENT_BY_ID_SQL = `
-SELECT id, branch_id AS "branchId", status, cheque_no AS "chequeNo"
+SELECT id,
+       branch_id AS "branchId",
+       cheque_no AS "chequeNo",
+       cheque_date_ad::text AS "chequeDateAD",
+       cheque_date_bs AS "chequeDateBS",
+       direction,
+       party,
+       bank_name AS "bankName",
+       amount::float8 AS "amount",
+       status,
+       memo
 FROM cheque_instruments
 WHERE id = $1
 `;
 
-export const CHEQUE_INSTRUMENT_STATUS_SQL = `
+/**
+ * A correction writes every editable column, because the controller merges the
+ * request onto the stored row first: a partial PATCH cannot leave a field
+ * behind, and the BS date always belongs to the AD date it was derived from.
+ * The branch is deliberately absent — moving a cheque between branches is a
+ * delete and a re-record, not an edit.
+ */
+export const CHEQUE_INSTRUMENT_UPDATE_SQL = `
 UPDATE cheque_instruments
-   SET status = $2,
+   SET cheque_no = $2,
+       cheque_date_ad = $3,
+       cheque_date_bs = $4,
+       direction = $5,
+       party = $6,
+       bank_name = $7,
+       amount = $8,
+       memo = $9,
+       status = $10,
        updated_at = CURRENT_TIMESTAMP
  WHERE id = $1
-RETURNING id, status
+RETURNING id, status, cheque_date_bs AS "chequeDateBS"
+`;
+
+export const CHEQUE_INSTRUMENT_DELETE_SQL = `
+DELETE FROM cheque_instruments WHERE id = $1 RETURNING id
 `;

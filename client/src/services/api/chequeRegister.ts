@@ -3,8 +3,9 @@
  *
  * The read returns two kinds of row: a voucher cheque derived from a posted
  * journal, and a manual instrument the office recorded by hand. A manual
- * instrument can be marked cleared (the bank advice arrived) or back to
- * uncleared; a voucher cheque is cleared through bank reconciliation.
+ * instrument can be corrected or deleted (it is not a posted document), and
+ * marked cleared or uncleared; a voucher cheque is corrected and cleared
+ * through the voucher and bank reconciliation.
  */
 import { fetchJson } from './http';
 
@@ -70,6 +71,11 @@ export interface ChequeInstrumentInput {
   memo?: string;
 }
 
+/** A correction is a partial write: only the fields the operator changed. */
+export type ChequeInstrumentPatch = Partial<
+  Pick<ChequeInstrumentInput, 'chequeNo' | 'chequeDateAD' | 'direction' | 'party' | 'bankName' | 'amount' | 'memo'>
+> & { status?: ChequeInstrumentStatus };
+
 export interface ChequeInstrument {
   id: string;
   branchId: string;
@@ -97,6 +103,22 @@ export async function createCheque(input: ChequeInstrumentInput): Promise<Cheque
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+/** Correct a hand-recorded cheque in place. */
+export async function updateCheque(
+  id: string,
+  patch: ChequeInstrumentPatch
+): Promise<ChequeInstrument> {
+  return fetchJson<ChequeInstrument>(`/api/accounting/cheques/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+/** Delete a hand-recorded cheque that was entered by mistake. */
+export async function deleteCheque(id: string): Promise<{ id: string; deleted: boolean }> {
+  return fetchJson(`/api/accounting/cheques/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /** Record the bank advice for a manual cheque, or undo it. */

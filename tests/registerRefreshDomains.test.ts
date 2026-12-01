@@ -1041,12 +1041,15 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     'finance/ChequeRegister.tsx': [
       'createCheque',
+      'deleteCheque',
       'getCheques',
       'setChequeStatus',
       'type ChequeInstrumentInput',
+      'type ChequeInstrumentPatch',
       'type ChequeRegisterResponse',
       'type ChequeRow',
       'type ChequeStatus',
+      'updateCheque',
     ],
     'finance/PartyReconciliationRegister.tsx': [
       'createPartyReconciliation',

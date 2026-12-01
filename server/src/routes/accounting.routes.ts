@@ -51,8 +51,9 @@ import {
 } from '../controllers/analysis.controller';
 import { get_dayBook } from '../controllers/dayBook.controller';
 import {
+  delete_cheque,
   get_cheques,
-  patch_chequeStatus,
+  patch_cheque,
   post_cheque,
 } from '../controllers/chequeRegister.controller';
 import {
@@ -569,7 +570,13 @@ export function registerAccountingRoutes(app: Express) {
     post_cheque(req as any, res as any).catch(next);
   });
   app.patch('/api/accounting/cheques/:id', requirePermission('gl-post'), async (req, res, next) => {
-    patch_chequeStatus(req as any, res as any).catch(next);
+    patch_cheque(req as any, res as any).catch(next);
+  });
+  // A hand-recorded cheque is not a posted document: a wrong number, date,
+  // payee or amount is corrected in place, and a row entered by mistake is
+  // deleted rather than left to distort the register.
+  app.delete('/api/accounting/cheques/:id', requirePermission('gl-post'), async (req, res, next) => {
+    delete_cheque(req as any, res as any).catch(next);
   });
 
   // Item-level analysis. The pivot (group by product group / product /

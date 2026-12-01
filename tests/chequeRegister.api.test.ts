@@ -444,4 +444,168 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
       'recording a cheque is a signed-in act'
     );
   });
+
+  test('corrects a recorded cheque in place', async () => {
+    await ensureBs(throwaway!.pool, ['2026-08-15', '2026-09-01']);
+
+    const created = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        chequeNo: 'CH-E-1',
+        chequeDateAD: '2026-08-15',
+        direction: 'ISSUED',
+        party: 'Old Payee',
+        bankName: 'Old Bank',
+        amount: 500,
+      },
+      tokens.accountantA
+    );
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const id = created.json.id;
+    const originalBs = created.json.chequeDateBS;
+    assert.ok(originalBs && originalBs !== 'BS not seeded');
+
+    const corrected = await mutate(
+      `/api/accounting/cheques/${id}`,
+      'PATCH',
+      {
+        chequeNo: 'CH-E-1A',
+        chequeDateAD: '2026-09-01',
+        direction: 'RECEIVED',
+        party: 'New Payee',
+        bankName: 'New Bank',
+        amount: 640.5,
+        memo: 'typo corrected',
+      },
+      tokens.accountantA
+    );
+    assert.equal(corrected.status, 200, JSON.stringify(corrected.json));
+    assert.equal(corrected.json.chequeNo, 'CH-E-1A');
+    assert.equal(corrected.json.party, 'New Payee');
+    assert.equal(corrected.json.bankName, 'New Bank');
+    assert.equal(corrected.json.amount, 640.5);
+    assert.equal(corrected.json.direction, 'RECEIVED');
+    assert.notEqual(corrected.json.chequeDateBS, originalBs, 'the BS date follows the corrected AD date');
+    assert.ok(corrected.json.chequeDateBS !== 'BS not seeded');
+
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.super);
+    const row = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-E-1A');
+    assert.ok(row, 'the corrected cheque is listed under its new number');
+    assert.ok(!listed.json.rows.some((entry: any) => entry.chequeNo === 'CH-E-1'), 'the old number is gone');
+    assert.equal(row.source, 'MANUAL');
+    assert.equal(row.chequeDateAD, '2026-09-01');
+    assert.equal(row.chequeDateBS, corrected.json.chequeDateBS);
+    assert.equal(row.memo, 'typo corrected');
+
+    // The number still has to be unique inside the branch.
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${id}`, 'PATCH', { chequeNo: 'CH-M-1' }, tokens.accountantA)).status,
+      409,
+      'another cheque already holds that number'
+    );
+
+    for (const [label, patch] of [
+      ['an empty number', { chequeNo: '  ' }],
+      ['an unparseable date', { chequeDateAD: '2026-13-40' }],
+      ['an unknown direction', { direction: 'FORGED' }],
+      ['a zero amount', { amount: 0 }],
+      ['a negative amount', { amount: -1 }],
+      ['a status the register does not store', { status: 'CANCELLED' }],
+    ] as Array<[string, any]>) {
+      const res = await mutate(`/api/accounting/cheques/${id}`, 'PATCH', patch, tokens.accountantA);
+      assert.equal(res.status, 400, `${label}: ${JSON.stringify(res.json)}`);
+    }
+
+    // A status-only PATCH still behaves as before.
+    const cleared = await mutate(`/api/accounting/cheques/${id}`, 'PATCH', { status: 'CLEARED' }, tokens.accountantA);
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.json));
+    assert.equal(cleared.json.status, 'CLEARED');
+    assert.equal(cleared.json.chequeNo, 'CH-E-1A', 'a status change does not disturb the details');
+    assert.equal(cleared.json.amount, 640.5);
+  });
+
+  test('deletes a recorded cheque and refuses to delete a voucher cheque', async () => {
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.super);
+    const row = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-E-1A');
+    assert.ok(row, 'the row to delete is listed');
+
+    const removed = await mutate(`/api/accounting/cheques/${row.journalId}`, 'DELETE', undefined, tokens.accountantA);
+    assert.equal(removed.status, 200, JSON.stringify(removed.json));
+    assert.equal(removed.json.deleted, true);
+
+    const after = await cheques(`from=${FROM}&to=${TO}`, tokens.super);
+    assert.ok(!after.json.rows.some((entry: any) => entry.chequeNo === 'CH-E-1A'), 'a deleted cheque leaves the register');
+    assert.ok(!after.json.rows.some((entry: any) => entry.journalId === row.journalId));
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${row.journalId}`, 'DELETE', undefined, tokens.accountantA)).status,
+      404,
+      'deleting it twice is not a silent success'
+    );
+    assert.equal(
+      (await mutate('/api/accounting/cheques/cq-u', 'DELETE', undefined, tokens.super)).status,
+      404,
+      'a cheque on a posted voucher is reversed in Cash & Bank Book, never deleted here'
+    );
+  });
+
+  test('editing and deleting a cheque stay inside the branch and need gl-post', async () => {
+    await ensureBs(throwaway!.pool, ['2026-08-15']);
+
+    const inBranchB = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      {
+        branchId: BR_B,
+        chequeNo: 'CH-B-1',
+        chequeDateAD: '2026-08-15',
+        direction: 'ISSUED',
+        party: 'Other Branch Payee',
+        amount: 90,
+      },
+      tokens.super
+    );
+    assert.equal(inBranchB.status, 201, JSON.stringify(inBranchB.json));
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${inBranchB.json.id}`, 'PATCH', { party: 'Hijacked' }, tokens.accountantA)).status,
+      403,
+      'a branch-bound account cannot edit another branch\'s cheque'
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${inBranchB.json.id}`, 'DELETE', undefined, tokens.accountantA)).status,
+      403,
+      'nor delete it'
+    );
+
+    const own = await mutate(
+      '/api/accounting/cheques',
+      'POST',
+      { chequeNo: 'CH-P-1', chequeDateAD: '2026-08-15', party: 'Own Branch', amount: 12 },
+      tokens.accountantA
+    );
+    assert.equal(own.status, 201, JSON.stringify(own.json));
+
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${own.json.id}`, 'PATCH', { party: 'Front desk edit' }, tokens.frontdesk)).status,
+      403,
+      'a front-desk account has gl-view but not gl-post'
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${own.json.id}`, 'DELETE', undefined, tokens.frontdesk)).status,
+      403
+    );
+    assert.equal(
+      (await mutate(`/api/accounting/cheques/${own.json.id}`, 'PATCH', { party: 'Anonymous' })).status,
+      401,
+      'correcting a cheque is a signed-in act'
+    );
+
+    // The row is untouched by the refused attempts.
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.accountantA);
+    const kept = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-P-1');
+    assert.ok(kept);
+    assert.equal(kept.party, 'Own Branch');
+  });
 });
