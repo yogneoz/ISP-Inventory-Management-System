@@ -282,6 +282,15 @@ npm run setup:pg -- --force
 4. Seeds the linked demo dataset (products, stock, serial log, fixed assets, purchase orders/invoices, vendor payments) with `is_demo = TRUE`.
 5. Backfills `fiscal_year_id` on transactional rows from their AD dates.
 
+> **Table count, precisely:** the README's "160 tables" is the **top-level**
+> table count declared by `scripts/schema.sql` — the number
+> `tests/docsTruth.guard.test.ts` pins. The same file also declares eight
+> `_default` partition children (168 `CREATE TABLE` blocks in all, which
+> `tests/schema.drift.guard.test.ts` pins), and a running installation creates
+> monthly partitions on demand, so `information_schema` reports still more base
+> tables. The three numbers are different definitions, not a contradiction;
+> `PROJECT_MAP.md` §11 records the reconciliation.
+
 > **Config source:** the script reads `POSTGRES_HOST/PORT/DB/USER/PASSWORD`
 > from your `.env` (the same file the server uses at runtime), so the
 > credentials you set in Step 2 are exactly the ones it applies. Explicit

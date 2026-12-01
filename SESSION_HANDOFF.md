@@ -5,6 +5,10 @@ source of truth: where it disagrees with the code, the code wins. Detail lives i
 [SESSION_NOTES.md](SESSION_NOTES.md), [handoff.md](handoff.md) and
 [docs/session-notes/2026.md](docs/session-notes/2026.md).
 
+A durable map of the codebase — layout, request pipeline, layering rules,
+data model, gates, counts and the live dev state — is
+[PROJECT_MAP.md](PROJECT_MAP.md). Read it first after a chat or model change.
+
 > **Where the code lives (2026-11-27).** `/root/isp-live` in WSL (`Ubuntu-24.04`)
 > is the canonical working copy — the dev server, PostgreSQL, the suite and every
 > commit run there. `D:\inventory-dev\ISP-Inventory-Management-System` is a
