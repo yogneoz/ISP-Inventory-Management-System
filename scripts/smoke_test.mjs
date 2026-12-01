@@ -152,37 +152,64 @@ check('auth: login issues a token for a super admin', async () => {
 });
 
 // --- 2. Read endpoints ------------------------------------------------------
-check('read: /api/bootstrap returns every expected payload section', async () => {
+check('read: /api/bootstrap ships the shell; every deferred slice answers separately', async () => {
   const r = await authedGet('/api/bootstrap');
   ok(r.status === 200, `expected 200, got ${r.status}: ${JSON.stringify(r.data).slice(0, 160)}`);
-  const expected = [
-    // Registers that grew into their own paged endpoints (customers, POs,
-    // purchase/sales invoices, shipments, stock operations, serials, payment
-    // and transaction logs) are fetched per screen and are no longer part of
-    // the bootstrap payload.
-    'branches', 'products', 'stock', 'fiscalYears', 'financialSummary',
-    'suppliers', 'users', 'approvalRequests', 'categories', 'uom', 'locations',
-    'companyProfile', 'damageRecords', 'productGroups', 'serverTime',
-    // serialLogs was dropped from bootstrap (paged /api/serial-log instead);
-    // server-side settings & the caller's preferences replaced the old
-    // browser-localStorage copies and ship with every bootstrap now.
+
+  // SCALE-2: the login payload is the shell only. Every snapshot that grows
+  // with the installation (masters, stock, the ledgers) hydrates after first
+  // paint from GET /api/bootstrap/local?key=…, which is what App's
+  // applyBootstrapData() applies. This is the shell it reads.
+  const shell = [
+    'branches', 'fiscalYears', 'financialSummary', 'users', 'companyProfile',
     'permissionsMatrix', 'appSettings', 'userPreferences',
-    'postgresDatabaseStatus', 'dataVersion',
+    'postgresDatabaseStatus', 'dataVersion', 'serverTime',
   ];
-  const missing = expected.filter((k) => !(k in r.data));
+  const missing = shell.filter((k) => !(k in r.data));
   ok(missing.length === 0, `missing bootstrap keys: ${missing.join(', ')}`);
-  ok(Array.isArray(r.data.products) && r.data.products.length > 0, 'bootstrap products empty');
-  ok(Array.isArray(r.data.stock), 'stock not an array');
+
+  // The deferred families must stay OUT of the payload: re-growing it is the
+  // regression SCALE-2 exists to prevent (and it would put the first paint
+  // back on the table).
+  const deferred = [
+    'products', 'stock', 'suppliers', 'categories', 'productGroups', 'uom',
+    'locations', 'approvalRequests', 'damageRecords',
+    'stockOperations', 'purchaseOrders', 'purchaseInvoices',
+    'purchaseReturns', 'salesReturns', 'auditLogs',
+  ];
+  const regrown = deferred.filter((k) => k in r.data);
+  ok(regrown.length === 0, `bootstrap payload grew back: ${regrown.join(', ')}`);
+
+  // The types the shell's consumers read.
+  ok(Array.isArray(r.data.branches) && r.data.branches.length > 0, 'bootstrap branches empty');
+  ok(Array.isArray(r.data.fiscalYears), 'fiscalYears not an array');
+  ok(Array.isArray(r.data.users), 'users not an array');
+  ok(r.data.companyProfile && typeof r.data.companyProfile === 'object', 'companyProfile slice missing');
   ok(r.data.appSettings && typeof r.data.appSettings === 'object', 'appSettings slice missing');
   ok(r.data.userPreferences && typeof r.data.userPreferences === 'object', 'userPreferences slice missing');
+  ok(r.data.permissionsMatrix && typeof r.data.permissionsMatrix === 'object', 'permissionsMatrix slice missing');
+  ok(typeof r.data.dataVersion === 'number', 'dataVersion missing');
+  ok(typeof r.data.serverTime === 'string', 'serverTime missing');
   ok(r.data.financialSummary && Number.isFinite(Number(r.data.financialSummary.totalInventoryAssetValue)), 'financialSummary.totalInventoryAssetValue missing');
-  // OPS-3: these four left the full payload; each must still be available
-  // through the same live slice endpoint the deferred hydration calls.
-  for (const key of ['purchaseReturns', 'salesReturns', 'auditLogs']) {
+
+  // Every deferred key answers through the slice endpoint under its own name —
+  // the shape App applies — and never as a 4xx/5xx the client would have to
+  // treat as a failed read.
+  for (const key of deferred) {
     const slice = await authedGet(`/api/bootstrap/local?key=${key}`);
-    ok(slice.status === 200, `/api/bootstrap/local?key=${key} expected 200, got ${slice.status}`);
-    ok(Array.isArray(slice.data?.[key]), `/api/bootstrap/local?key=${key} did not return an array`);
+    ok(slice.status === 200, `/api/bootstrap/local?key=${key} expected 200, got ${slice.status}: ${JSON.stringify(slice.data).slice(0, 140)}`);
+    ok(
+      Array.isArray(slice.data && slice.data[key]),
+      `/api/bootstrap/local?key=${key} did not return ${key}: [], got keys ${JSON.stringify(Object.keys(slice.data || {}))}`
+    );
   }
+
+  // The seeded installation must actually deliver the masters through those
+  // slices: an empty products/stock slice is a broken hydration, not a shape.
+  const products = await authedGet('/api/bootstrap/local?key=products');
+  ok(products.data.products.length > 0, 'deferred products slice is empty (demo data missing?)');
+  const stock = await authedGet('/api/bootstrap/local?key=stock');
+  ok(Array.isArray(stock.data.stock), 'deferred stock slice is not an array');
 });
 
 check('read: /api/health and /api/db/status are healthy', async () => {
@@ -305,12 +332,29 @@ check('write: DISPOSAL + DAMAGE stock operations (stock_operations.type enum)', 
   const branches = await authedGet('/api/branches');
   const branch = (branches.data || [])[0];
   if (!branch) throw new Skip('no branches exist; cannot probe stock operations');
-  const stock = await authedGet(`/api/stock?branchId=${encodeURIComponent(branch.id)}`);
   const products = await authedGet('/api/products');
-  const row = (stock.data || []).find((s) => Number(s.quantityOnHand) >= 1);
-  if (!row) throw new Skip(`no stock row with quantity >= 1 at ${branch.id}`);
-  const product = (products.data || []).find((p) => p.id === row.productId) || { name: 'Product' };
-  const nonSerialized = product.trackingType === 'QUANTITY_ONLY' || product.requiresSerialTracking === false;
+  const productById = new Map((products.data || []).map((p) => [p.id, p]));
+  const isNonSerialized = (product) =>
+    product && (product.trackingType === 'QUANTITY_ONLY' || product.requiresSerialTracking === false);
+
+  // Scan the caller's branches for something on hand: the first branch in the
+  // list may be a warehouse with an empty shelf, and skipping there would leave
+  // the stock_operations enum write path (the whole point of this check)
+  // unexercised. Prefer a quantity-only product, since DAMAGE on a serialized
+  // unit needs a customer-device match; fall back to the first available row.
+  let row = null;
+  let scanned = 0;
+  for (const branch of branches.data || []) {
+    const stock = await authedGet(`/api/stock?branchId=${encodeURIComponent(branch.id)}`);
+    const rows = (stock.data || []).filter((s) => Number(s.quantityOnHand) >= 1);
+    scanned += rows.length;
+    const preferred = rows.find((s) => isNonSerialized(productById.get(s.productId)));
+    if (preferred) { row = preferred; break; }
+    if (!row && rows.length > 0) row = rows[0];
+  }
+  if (!row) throw new Skip(`no branch holds stock (${scanned} usable rows across ${(branches.data || []).length} branches); cannot probe stock operations`);
+  const product = productById.get(row.productId) || { name: 'Product' };
+  const nonSerialized = isNonSerialized(product);
   const dateAD = new Date().toISOString().split('T')[0];
   const items = [{ productId: row.productId, productName: product.name, quantity: 1, unitCost: 0 }];
 
