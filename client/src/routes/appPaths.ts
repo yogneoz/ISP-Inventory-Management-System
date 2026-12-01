@@ -103,6 +103,8 @@ export const APP_PATHS: Record<NavTab, string> = {
   'sales-analysis': '/finance/analysis/sales',
   'purchase-analysis': '/finance/analysis/purchase',
   'product-analysis': '/finance/analysis/products',
+  'day-book': '/finance/day-book',
+  'cheque-register': '/finance/cheques',
   'journal-entry': '/finance/accounting/journal-entry',
   'cash-bank-entry': '/finance/accounting/cash-bank-entry',
   'posted-vouchers': '/finance/accounting/posted-vouchers',

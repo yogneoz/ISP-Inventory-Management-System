@@ -154,6 +154,8 @@ export type NavTab =
   | 'sales-analysis'
   | 'purchase-analysis'
   | 'product-analysis'
+  | 'day-book'
+  | 'cheque-register'
   | 'journal-entry'
   | 'cash-bank-entry'
   | 'posted-vouchers'
@@ -276,6 +278,8 @@ export const NAV_TABS: NavTab[] = [
   'sales-analysis',
   'purchase-analysis',
   'product-analysis',
+  'day-book',
+  'cheque-register',
   'journal-entry',
   'cash-bank-entry',
   'posted-vouchers',
@@ -833,6 +837,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   if (isOperationAllowed('gl-view', currentUser?.role)) {
     financeChildren.push(
       { id: 'posted-vouchers' as NavTab, label: 'Posted Vouchers', icon: ClipboardList, section: 'Entries' },
+      { id: 'day-book' as NavTab, label: 'Day Book', icon: BookOpen, section: 'Statements & ledgers' },
+      { id: 'cheque-register' as NavTab, label: 'Cheque Register', icon: Wallet, section: 'Statements & ledgers' },
       { id: 'finance-payroll-postings' as NavTab, label: 'Payroll Postings', icon: Wallet, section: 'Statements & ledgers' },
       { id: 'accounting' as NavTab, label: 'Trial Balance', icon: Scale, section: 'Statements & ledgers' },
       { id: 'accounting-bs-summary' as NavTab, label: 'BS Ledger Summary', icon: CalendarDays, section: 'Statements & ledgers' },

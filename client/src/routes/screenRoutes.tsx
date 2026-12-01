@@ -36,7 +36,7 @@ import {
   EmployeeSelfService, MyStock, EmployeePayslips, EmployeeLeave, EmployeeAttendance, EmployeeDocuments, Recruitment,
   Performance, Lifecycle, HrReports, AttendanceLeave, OrgMasters, OrgChart, Payroll,
   NarrationTemplatesManagement, DailyCashClose, FinanceDashboard, CompanyOverview, VatRegister,
-  DepreciationRegister, AuditTrailReports, DocumentNumbering, InvoiceAnalysisRegister, ProductAnalysisRegister, OpeningStockManager, VendorOpeningBalances,
+  DepreciationRegister, AuditTrailReports, DocumentNumbering, InvoiceAnalysisRegister, ProductAnalysisRegister, DayBookRegister, ChequeRegister, OpeningStockManager, VendorOpeningBalances,
   VendorLedger, CustomerLedger, EmployeeLedger, FiscalYearClosingWizard, LocationsManagement,
   ImportCustomers, ClearDemoDataView, DataRecalculationMaintenance, BsCalendarUtility,
   NepaliFiscalManagement, PermissionManagementLazy, ApiKeysLazy, IntegrationPartnersLazy,
@@ -1114,6 +1114,20 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     )),
     screenRoute('product-analysis', (
         <ProductAnalysisRegister
+          dateMode={dateMode}
+          currentUser={currentUser}
+          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
+        />
+    )),
+    screenRoute('cheque-register', (
+        <ChequeRegister
+          dateMode={dateMode}
+          currentUser={currentUser}
+          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
+        />
+    )),
+    screenRoute('day-book', (
+        <DayBookRegister
           dateMode={dateMode}
           currentUser={currentUser}
           fiscalYearStartAD={selectedFiscalYear?.startDateAD}
