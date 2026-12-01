@@ -27,6 +27,7 @@ import type { AccountingScreenProps } from '../../components/accounting/Accounti
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { useBootstrapData } from '../../contexts/AppProviders';
 import { formatNPR } from '../../utils/nprFormat';
+import { isOperationAllowed } from '../../utils/permissions';
 import { inputClass, labelClass, btnPrimary } from '../../components/common/styleConstants';
 
 export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
@@ -36,6 +37,8 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   const { branches, suppliers } = useBootstrapData();
   const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
+  // Reconciliation writes are ledger-posting work: gl-view alone is read-only.
+  const canWrite = isOperationAllowed('gl-post', currentUser?.role);
   const [partyType, setPartyType] = useState<PartyReconciliationType>('CUSTOMER');
   const [partyId, setPartyId] = useState('');
   const [partyName, setPartyName] = useState('');
@@ -177,6 +180,11 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
         </button>
       }
     >
+      {!canWrite ? (
+        <p className="print:hidden rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-300">
+          Read-only: starting, matching or locking a reconciliation needs the Post journals (gl-post) permission.
+        </p>
+      ) : (
       <form
         onSubmit={handleCreate}
         className="print:hidden space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/40"
@@ -264,6 +272,7 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
         </div>
         {notice && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{notice}</p>}
       </form>
+      )}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
@@ -344,7 +353,11 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Matched {selected.totals.matchedCount}/{selected.totals.lineCount}
                 </span>
-                {selected.session.status === 'OPEN' ? (
+                {selected.session.status === 'OPEN' && !canWrite ? (
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                    OPEN · read-only
+                  </span>
+                ) : selected.session.status === 'OPEN' ? (
                   <button
                     type="button"
                     onClick={handleLock}
@@ -421,7 +434,7 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
                             type="checkbox"
                             aria-label={`Party agrees with ${line.reference || line.entryDateAD}`}
                             checked={line.matched}
-                            disabled={selected.session.status === 'LOCKED' || saving}
+                            disabled={selected.session.status === 'LOCKED' || saving || !canWrite}
                             onChange={(event) => void toggleMatch(line.id, event.target.checked)}
                             className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
                           />

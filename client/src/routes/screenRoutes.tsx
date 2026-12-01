@@ -1138,6 +1138,10 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           dateMode={dateMode}
           currentUser={currentUser}
           fiscalYearStartAD={selectedFiscalYear?.startDateAD}
+          onOpenRecord={(tab, documentNo) => {
+            handleSelectTab(tab);
+            handleRecordRouteChange({ kind: 'detail', id: documentNo });
+          }}
         />
     )),
     screenRoute('journal-entry', (

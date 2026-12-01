@@ -127,6 +127,11 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
   const [reloadKey, setReloadKey] = useState(0);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [compare, setCompare] = useState(false);
+  const [compareFrom, setCompareFrom] = useState('');
+  const [compareTo, setCompareTo] = useState('');
+  const [compareDraftFrom, setCompareDraftFrom] = useState('');
+  const [compareDraftTo, setCompareDraftTo] = useState('');
+  const [compareError, setCompareError] = useState('');
 
   // Two tabs share this screen, so the activation counter is keyed on the tab
   // that rendered it — the same shape ProductManagement uses for its two tabs.
@@ -163,10 +168,42 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
     return { from: iso(prevStart), to: iso(prevEnd) };
   }, [scope.fromDate, scope.asOfDate]);
 
-  const comparisonQuery =
-    compare && comparisonRange
-      ? { compareFrom: comparisonRange.from, compareTo: comparisonRange.to }
-      : {};
+  // Manual dates win once both are applied; until then the comparison keeps
+  // following the selected period's immediately preceding window.
+  const comparisonQuery = compare
+    ? compareFrom && compareTo
+      ? { compareFrom, compareTo }
+      : comparisonRange
+        ? { compareFrom: comparisonRange.from, compareTo: comparisonRange.to }
+        : {}
+    : {};
+
+  const toggleCompare = (next: boolean) => {
+    setCompare(next);
+    setCompareError('');
+    if (next && !compareDraftFrom && !compareDraftTo && comparisonRange) {
+      setCompareDraftFrom(comparisonRange.from);
+      setCompareDraftTo(comparisonRange.to);
+      setCompareFrom(comparisonRange.from);
+      setCompareTo(comparisonRange.to);
+    }
+  };
+
+  const applyComparisonDates = () => {
+    const from = compareDraftFrom.trim();
+    const to = compareDraftTo.trim();
+    if (!from || !to) {
+      setCompareError('Enter both a comparison start and end date.');
+      return;
+    }
+    if (from > to) {
+      setCompareError('The comparison start date must be on or before the end date.');
+      return;
+    }
+    setCompareError('');
+    setCompareFrom(from);
+    setCompareTo(to);
+  };
 
   useEffect(() => {
     if (!isVisible) return;
@@ -221,6 +258,8 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
     productGroup,
     includeProducts,
     compare,
+    compareFrom,
+    compareTo,
     comparisonRange,
     activationKey,
     reloadKey,
@@ -400,8 +439,8 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
             <input
               type="checkbox"
               checked={compare}
-              onChange={(event) => setCompare(event.target.checked)}
-              disabled={!comparisonRange}
+              onChange={(event) => toggleCompare(event.target.checked)}
+              disabled={!comparisonRange && !compareDraftFrom}
               className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 disabled:opacity-40"
             />
             Compare previous period
@@ -418,6 +457,54 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
             />
           </label>
         </div>
+
+        {compare && (
+          <div className="print:hidden flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Compare from
+              <input
+                type="date"
+                aria-label="Comparison from date"
+                value={compareDraftFrom}
+                onChange={(event) => setCompareDraftFrom(event.target.value)}
+                className="mt-1 block h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+              />
+            </label>
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Compare to
+              <input
+                type="date"
+                aria-label="Comparison to date"
+                value={compareDraftTo}
+                onChange={(event) => setCompareDraftTo(event.target.value)}
+                className="mt-1 block h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={applyComparisonDates}
+              className="h-8 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              Apply
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCompareDraftFrom('');
+                setCompareDraftTo('');
+                setCompareFrom('');
+                setCompareTo('');
+                setCompareError('');
+              }}
+              className="h-8 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Use previous period
+            </button>
+            {compareError && (
+              <p className="w-full text-xs font-semibold text-rose-600 dark:text-rose-400">{compareError}</p>
+            )}
+          </div>
+        )}
 
         {data?.comparison ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">

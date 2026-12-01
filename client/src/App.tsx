@@ -962,9 +962,12 @@ export default function App() {
   } = useWorkflowActions({ refreshAllData, currentUser, financialSummary });
 
   // Fetch data on initial mount and whenever branch/fiscal view changes.
+  // A signed-out mount must not call bootstrap: it has no token, and a branch
+  // account's 'ALL' default is refused until the session supplies its branch.
   useEffect(() => {
+    if (!currentUser) return;
     refreshAllData();
-  }, [selectedBranchId, selectedFiscalYearId]);
+  }, [currentUser, selectedBranchId, selectedFiscalYearId]);
 
   // Bootstrap the client-side BS calendar from the server so every AD -> BS
   // conversion in the UI is driven by the authoritative bs_calendar_years /

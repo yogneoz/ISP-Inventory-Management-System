@@ -69,6 +69,7 @@ interface PaymentDocument {
   providerCode?: string | null;
   bankName?: string | null;
   chequeNumber?: string | null;
+  chequeDateAD?: string | null;
 }
 
 export interface CustomerReceiptDocument extends PaymentDocument {
@@ -255,6 +256,15 @@ export async function postCustomerReceiptLedger(
     memo,
     sourceType: 'CUSTOMER_PAYMENT',
     sourceId: input.receipt.id,
+    // The cheque register reads the voucher header, not the payment row, so a
+    // cheque receipt must carry its instrument onto the journal it posts.
+    voucherType: text(input.receipt.chequeNumber)
+      ? settlementRole === 'CASH'
+        ? 'CASH_RECEIPT'
+        : 'BANK_RECEIPT'
+      : undefined,
+    chequeNo: text(input.receipt.chequeNumber) || null,
+    chequeDateAD: text(input.receipt.chequeDateAD) || null,
     actor: input.actor || null,
     legs: [
       ordinaryLeg(settlementAccount, true, amount, memo),
@@ -382,6 +392,15 @@ export async function postVendorPaymentLedger(
     memo,
     sourceType: 'VENDOR_PAYMENT',
     sourceId: input.payment.id,
+    // Same as a customer receipt: the issued cheque belongs on the journal so
+    // the cheque register and bank reconciliation both see the instrument.
+    voucherType: text(input.payment.chequeNumber)
+      ? settlementRole === 'CASH'
+        ? 'CASH_PAYMENT'
+        : 'BANK_PAYMENT'
+      : undefined,
+    chequeNo: text(input.payment.chequeNumber) || null,
+    chequeDateAD: text(input.payment.chequeDateAD) || null,
     actor: input.actor || null,
     legs: [
       controlLeg(defaults.AP_CONTROL, false, amount, input.payment.supplierId, partyName, memo),

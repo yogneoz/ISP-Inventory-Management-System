@@ -104,7 +104,9 @@ SELECT
   voucher_type AS "voucherType",
   CASE voucher_type
     WHEN 'CASH_RECEIPT' THEN 'RECEIVED'
+    WHEN 'BANK_RECEIPT' THEN 'RECEIVED'
     WHEN 'CASH_PAYMENT' THEN 'ISSUED'
+    WHEN 'BANK_PAYMENT' THEN 'ISSUED'
     ELSE 'VOUCHER'
   END AS "direction",
   cheque_no AS "chequeNo",

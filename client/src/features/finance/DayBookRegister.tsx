@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Download, Printer } from 'lucide-react';
 import { getDayBook, type DayBookKind, type DayBookResponse } from '../../services/api/dayBook';
+import { JournalLink, VoucherDetailDialog } from '../../components/accounting/VoucherDetailDialog';
 import {
   AccountingRegisterShell,
   RegisterEmpty,
@@ -44,10 +45,25 @@ const KIND_ORDER: DayBookKind[] = [
   'JOURNAL',
 ];
 
-export const DayBookRegister: React.FC<AccountingScreenProps> = ({
+type DayBookTargetTab = 'sales-list' | 'purchase-list' | 'sales-returns' | 'purchase-returns';
+
+interface DayBookRegisterProps extends AccountingScreenProps {
+  /** Open a source document in its own register, addressed by document number. */
+  onOpenRecord?: (tab: DayBookTargetTab, documentNo: string) => void;
+}
+
+const TARGET_TAB: Record<Exclude<DayBookKind, 'JOURNAL'>, DayBookTargetTab> = {
+  SALES_INVOICE: 'sales-list',
+  PURCHASE_INVOICE: 'purchase-list',
+  SALES_RETURN: 'sales-returns',
+  PURCHASE_RETURN: 'purchase-returns',
+};
+
+export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   dateMode,
   currentUser,
   fiscalYearStartAD,
+  onOpenRecord,
 }) => {
   const { branches, companyProfile } = useBootstrapData();
   const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
@@ -56,6 +72,7 @@ export const DayBookRegister: React.FC<AccountingScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [journalDetailId, setJournalDetailId] = useState<string | null>(null);
   const activationKey = useActivationKey('day-book');
   const isVisible = useTabActive('day-book') && scope.allowed;
 
@@ -198,8 +215,8 @@ export const DayBookRegister: React.FC<AccountingScreenProps> = ({
           <table className="print-table w-full text-xs">
             <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900 dark:text-slate-400">
               <tr>
-                <th className="px-2.5 py-1.5 text-left">Date (AD)</th>
-                <th className="px-2.5 py-1.5 text-left">Date (BS)</th>
+                <th className="px-2.5 py-1.5 text-left whitespace-nowrap">Date (AD)</th>
+                <th className="px-2.5 py-1.5 text-left whitespace-nowrap">Date (BS)</th>
                 <th className="px-2.5 py-1.5 text-left">Type</th>
                 <th className="px-2.5 py-1.5 text-left">Document</th>
                 <th className="px-2.5 py-1.5 text-left">Party</th>
@@ -214,8 +231,8 @@ export const DayBookRegister: React.FC<AccountingScreenProps> = ({
                   key={`${row.kind}:${row.sourceId}:${row.dateAD}`}
                   className="border-t border-slate-100 dark:border-slate-800"
                 >
-                  <td className="px-2.5 py-1.5 font-mono">{row.dateAD}</td>
-                  <td className="px-2.5 py-1.5 font-mono text-slate-500 dark:text-slate-400">
+                  <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">{row.dateAD}</td>
+                  <td className="px-2.5 py-1.5 font-mono whitespace-nowrap text-slate-500 dark:text-slate-400">
                     {row.dateBS || '—'}
                   </td>
                   <td className="px-2.5 py-1.5">
@@ -223,7 +240,26 @@ export const DayBookRegister: React.FC<AccountingScreenProps> = ({
                       {KIND_LABEL[row.kind]}
                     </span>
                   </td>
-                  <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">{row.documentNo}</td>
+                  <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                    {row.kind === 'JOURNAL' ? (
+                      <JournalLink
+                        journalId={row.sourceId}
+                        journalNo={row.documentNo}
+                        onOpen={setJournalDetailId}
+                      />
+                    ) : onOpenRecord ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRecord(TARGET_TAB[row.kind as Exclude<DayBookKind, "JOURNAL">], row.documentNo)}
+                        title={`Open ${row.documentNo}`}
+                        className="rounded font-mono text-[11px] font-bold text-indigo-600 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400"
+                      >
+                        {row.documentNo}
+                      </button>
+                    ) : (
+                      row.documentNo
+                    )}
+                  </td>
                   <td className="px-2.5 py-1.5">{row.party || '—'}</td>
                   <td className="px-2.5 py-1.5">{row.branchName || row.branchId || '—'}</td>
                   <td className="px-2.5 py-1.5 text-right font-mono">{formatNPR(row.amount)}</td>
@@ -245,6 +281,9 @@ export const DayBookRegister: React.FC<AccountingScreenProps> = ({
         </div>
       ) : (
         !loading && !error && <RegisterEmpty message="No documents were entered in this period." />
+      )}
+      {journalDetailId && (
+        <VoucherDetailDialog journalId={journalDetailId} onClose={() => setJournalDetailId(null)} />
       )}
     </AccountingRegisterShell>
   );

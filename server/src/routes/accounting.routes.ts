@@ -537,16 +537,16 @@ export function registerAccountingRoutes(app: Express) {
   app.get('/api/accounting/party-reconciliation', requirePermission('gl-view'), async (req, res, next) => {
     get_partyReconciliations(req as any, res as any).catch(next);
   });
-  app.post('/api/accounting/party-reconciliation', requirePermission('gl-view'), async (req, res, next) => {
+  app.post('/api/accounting/party-reconciliation', requirePermission('gl-post'), async (req, res, next) => {
     post_partyReconciliation(req as any, res as any).catch(next);
   });
   app.get('/api/accounting/party-reconciliation/:id', requirePermission('gl-view'), async (req, res, next) => {
     get_partyReconciliation(req as any, res as any).catch(next);
   });
-  app.patch('/api/accounting/party-reconciliation/:id/lines/:lineId', requirePermission('gl-view'), async (req, res, next) => {
+  app.patch('/api/accounting/party-reconciliation/:id/lines/:lineId', requirePermission('gl-post'), async (req, res, next) => {
     patch_partyReconciliationLine(req as any, res as any).catch(next);
   });
-  app.post('/api/accounting/party-reconciliation/:id/lock', requirePermission('gl-view'), async (req, res, next) => {
+  app.post('/api/accounting/party-reconciliation/:id/lock', requirePermission('gl-post'), async (req, res, next) => {
     post_partyReconciliationLock(req as any, res as any).catch(next);
   });
 
