@@ -91,6 +91,7 @@ export const SCREEN_PRELOADERS: Readonly<Record<string, ScreenModuleLoader>> = {
   'accounting-aging': () => import('./features/finance/AgingRegister'),
   'day-book': () => import('./features/finance/DayBookRegister'),
   'cheque-register': () => import('./features/finance/ChequeRegister'),
+  'party-reconciliation': () => import('./features/finance/PartyReconciliationRegister'),
   'sales-analysis': () => import('./features/finance/InvoiceAnalysisRegister'),
   'purchase-analysis': () => import('./features/finance/InvoiceAnalysisRegister'),
   'product-analysis': () => import('./features/finance/ProductAnalysisRegister'),

@@ -134,6 +134,11 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   // filters by the caller scope and POST validates its branch, while this by-id
   // entry closes a direct PATCH from another branch.
   { prefix: '/accounting/loans', table: 'loans', columns: ['branch_id'] },
+  // A reconciliation working paper is branch custody: the session stores the
+  // branch its snapshot was taken from, lists filter by the caller scope and
+  // the controller scopes detail and matches. This by-id entry closes a direct
+  // read or match from another branch as well.
+  { prefix: '/accounting/party-reconciliation', table: 'party_reconciliation_sessions', columns: ['branch_id'] },
   // Bank statement lines and reconciliation sessions are branch custody. The
   // Bank reconciliation is deliberately absent: a bank statement and its
   // period session belong to the bank account, not a branch. The controller

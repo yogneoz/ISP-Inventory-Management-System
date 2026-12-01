@@ -107,7 +107,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
         { key: 'Branch', label: 'Branch' },
         { key: 'Amount', label: 'Amount' },
         { key: 'Status', label: 'Status' },
-        { key: 'AgeDays', label: 'Days since cheque date' },
+        { key: 'AgeDays', label: 'Age in days' },
       ],
       companyProfile
     );

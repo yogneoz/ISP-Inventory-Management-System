@@ -156,6 +156,7 @@ export type NavTab =
   | 'product-analysis'
   | 'day-book'
   | 'cheque-register'
+  | 'party-reconciliation'
   | 'journal-entry'
   | 'cash-bank-entry'
   | 'posted-vouchers'
@@ -280,6 +281,7 @@ export const NAV_TABS: NavTab[] = [
   'product-analysis',
   'day-book',
   'cheque-register',
+  'party-reconciliation',
   'journal-entry',
   'cash-bank-entry',
   'posted-vouchers',
@@ -839,6 +841,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { id: 'posted-vouchers' as NavTab, label: 'Posted Vouchers', icon: ClipboardList, section: 'Entries' },
       { id: 'day-book' as NavTab, label: 'Day Book', icon: BookOpen, section: 'Statements & ledgers' },
       { id: 'cheque-register' as NavTab, label: 'Cheque Register', icon: Wallet, section: 'Statements & ledgers' },
+      { id: 'party-reconciliation' as NavTab, label: 'Party Reconciliation', icon: ClipboardList, section: 'Statements & ledgers' },
       { id: 'finance-payroll-postings' as NavTab, label: 'Payroll Postings', icon: Wallet, section: 'Statements & ledgers' },
       { id: 'accounting' as NavTab, label: 'Trial Balance', icon: Scale, section: 'Statements & ledgers' },
       { id: 'accounting-bs-summary' as NavTab, label: 'BS Ledger Summary', icon: CalendarDays, section: 'Statements & ledgers' },

@@ -52,6 +52,13 @@ import {
 import { get_dayBook } from '../controllers/dayBook.controller';
 import { get_cheques } from '../controllers/chequeRegister.controller';
 import {
+  get_partyReconciliations,
+  post_partyReconciliation,
+  get_partyReconciliation,
+  patch_partyReconciliationLine,
+  post_partyReconciliationLock,
+} from '../controllers/partyReconciliation.controller';
+import {
   delete_cashFlowManualInput,
   get_cashFlowManualInputs,
   patch_cashFlowManualInput,
@@ -525,6 +532,24 @@ export function registerAccountingRoutes(app: Express) {
   app.get('/api/accounting/statements/branch-balance-sheet', requirePermission('gl-view'), async (req, res, next) => {
     get_branchBalanceSheet(req as any, res as any).catch(next);
   });
+  // Party reconciliation: statement-vs-ledger working papers with a
+  // line-level match and a lock.
+  app.get('/api/accounting/party-reconciliation', requirePermission('gl-view'), async (req, res, next) => {
+    get_partyReconciliations(req as any, res as any).catch(next);
+  });
+  app.post('/api/accounting/party-reconciliation', requirePermission('gl-view'), async (req, res, next) => {
+    post_partyReconciliation(req as any, res as any).catch(next);
+  });
+  app.get('/api/accounting/party-reconciliation/:id', requirePermission('gl-view'), async (req, res, next) => {
+    get_partyReconciliation(req as any, res as any).catch(next);
+  });
+  app.patch('/api/accounting/party-reconciliation/:id/lines/:lineId', requirePermission('gl-view'), async (req, res, next) => {
+    patch_partyReconciliationLine(req as any, res as any).catch(next);
+  });
+  app.post('/api/accounting/party-reconciliation/:id/lock', requirePermission('gl-view'), async (req, res, next) => {
+    post_partyReconciliationLock(req as any, res as any).catch(next);
+  });
+
   // Day Book: every posted financial document of a period in one stream.
   app.get('/api/accounting/day-book', requirePermission('gl-view'), async (req, res, next) => {
     get_dayBook(req as any, res as any).catch(next);

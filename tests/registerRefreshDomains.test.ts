@@ -1034,6 +1034,26 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'finance/AgingRegister.tsx': ['getAging'],
     'finance/InvoiceAnalysisRegister.tsx': ['getPurchaseAnalysis', 'getSalesAnalysis'],
     'finance/ProductAnalysisRegister.tsx': ['getProductAnalysis'],
+    'finance/DayBookRegister.tsx': [
+      'getDayBook',
+      'type DayBookKind',
+      'type DayBookResponse',
+    ],
+    'finance/ChequeRegister.tsx': [
+      'getCheques',
+      'type ChequeRegisterResponse',
+      'type ChequeStatus',
+    ],
+    'finance/PartyReconciliationRegister.tsx': [
+      'createPartyReconciliation',
+      'getPartyReconciliation',
+      'listPartyReconciliations',
+      'lockPartyReconciliation',
+      'setPartyReconciliationLine',
+      'type PartyReconciliationDetail',
+      'type PartyReconciliationSession',
+      'type PartyReconciliationType',
+    ],
     'finance/ChartOfAccountsRegister.tsx': [
       'getAccountingAccounts',
       'getAccountingGroups',
@@ -1465,7 +1485,14 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // row error instead of a new phantom category or a hard-coded unit.
     'inventory/ImportStock.tsx': ['getCategories', 'getUoms'],
     'inventory/PhysicalStockAudit.tsx': [],
-    'inventory/ProductManagement.tsx': ['getCategories', 'getProductGroups', 'getProducts', 'getUoms'],
+    'inventory/ProductManagement.tsx': [
+      'getCategories',
+      'getProductGroups',
+      'getProductPriceHistory',
+      'getProducts',
+      'getUoms',
+      'type ProductPriceHistoryEntry',
+    ],
     'inventory/ProductGroupManagement.tsx': ['createProductGroup', 'deleteProductGroup', 'getProductGroups', 'updateProductGroup'],
     'inventory/ProductSearchBar.tsx': [],
     'inventory/ReorderStockTracking.tsx': [],

@@ -274,6 +274,9 @@ export const HelpDocumentationLazy = React.lazy(() =>
 export const InvoiceAnalysisRegister = React.lazy(() =>
   import('../features/finance/InvoiceAnalysisRegister').then((m) => ({ default: m.InvoiceAnalysisRegister }))
 );
+export const PartyReconciliationRegister = React.lazy(() =>
+  import('../features/finance/PartyReconciliationRegister').then((m) => ({ default: m.PartyReconciliationRegister }))
+);
 export const ChequeRegister = React.lazy(() =>
   import('../features/finance/ChequeRegister').then((m) => ({ default: m.ChequeRegister }))
 );

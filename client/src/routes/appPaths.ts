@@ -105,6 +105,7 @@ export const APP_PATHS: Record<NavTab, string> = {
   'product-analysis': '/finance/analysis/products',
   'day-book': '/finance/day-book',
   'cheque-register': '/finance/cheques',
+  'party-reconciliation': '/finance/party-reconciliation',
   'journal-entry': '/finance/accounting/journal-entry',
   'cash-bank-entry': '/finance/accounting/cash-bank-entry',
   'posted-vouchers': '/finance/accounting/posted-vouchers',
