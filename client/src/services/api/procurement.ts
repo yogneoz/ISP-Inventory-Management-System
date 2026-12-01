@@ -7,7 +7,7 @@ import type {
   VendorPayment,
   User,
 } from '../../types';
-import { fetchJson } from './http';
+import { fetchJson, getActiveBranchId } from './http';
 
 // Branches
 export async function createBranch(branch: Omit<import('../../types').Branch, 'id'>): Promise<import('../../types').Branch> {
@@ -449,7 +449,13 @@ export interface ShipmentOverview {
 }
 
 export async function getShipmentOverview(branchId?: string): Promise<ShipmentOverview> {
-  return fetchJson(`/api/shipments/overview${shipmentQueryString({ branchId })}`);
+  // The server refuses an unscoped branch read from a branch account (403)
+  // instead of treating it as "all my branches", so a shell still on 'ALL' has
+  // to resolve through the shared fallback: the shell's branch, or the
+  // account's own. A global account resolves to nothing, which is the
+  // consolidated read it asked for.
+  const scopedBranchId = branchId && branchId !== 'ALL' ? branchId : getActiveBranchId();
+  return fetchJson(`/api/shipments/overview${shipmentQueryString({ branchId: scopedBranchId || undefined })}`);
 }
 
 export async function createShipment(shipment: Partial<Shipment>): Promise<Shipment> {

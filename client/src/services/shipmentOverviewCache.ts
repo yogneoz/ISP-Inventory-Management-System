@@ -10,6 +10,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Shipment } from '../types';
 import { api } from './api';
+import { getAuthToken } from './api/http';
 import {
   createShipmentOverviewStore,
   mergeShipmentWindow,
@@ -53,6 +54,10 @@ export function useShipmentOverview(scope: string): ShipmentOverviewSnapshot & {
     shipmentOverviewStore.getSnapshot
   );
   useEffect(() => {
+    // Without a token there is nothing to scope: a signed-out shell mounting a
+    // consumer would otherwise ask for the overview and bank a 401. The login
+    // that follows changes the scope or remounts, which runs this again.
+    if (!scope || !getAuthToken()) return;
     shipmentOverviewStore.setScope(scope);
     shipmentOverviewStore.ensureLoaded();
   }, [scope]);

@@ -108,6 +108,10 @@ export function useSyncStream(options: SyncStreamOptions): {
   const { branchId, currentUser } = options;
 
   React.useEffect(() => {
+    // Nothing to subscribe to before a session exists: the stream endpoint
+    // requires a token, so a signed-out mount would open (and keep reopening)
+    // a connection that can only 401.
+    if (!currentUser) return;
     let debounceTimer: any = null;
     let versionPollTimer: any = null;
     // Coalesces the burst's domains across the debounce window and resolves it

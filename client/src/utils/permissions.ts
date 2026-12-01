@@ -67,6 +67,29 @@ export const getAllowedBranches = (user: User | null | undefined, branches: Bran
   return branches.filter((b) => allowedIds.includes(b.id));
 };
 
+/** Roles the server lets read the serial register (GET /api/serial-log). */
+export const SERIAL_REGISTER_ROLES = new Set<string>([
+  'SUPER_ADMIN',
+  'HEAD_OFFICE_ADMIN',
+  'INVENTORY_MANAGER',
+  'BRANCH_MANAGER',
+  'FRONT_DESK',
+  'AUDITOR',
+  'PROCUREMENT_OFFICER',
+  'FIELD_TECHNICIAN',
+]);
+
+/**
+ * Whether this role may read the serial register.
+ *
+ * GET /api/serial-log is gated by `requireRole`, not by a matrix operation, so
+ * this mirrors that list rather than the operation matrix: the Sell-to-Customer
+ * serial gate App loads for every session must not ask for a list the server
+ * refuses, which only costs a 403 and a Retry the operator cannot act on.
+ */
+export const canReadSerialRegister = (role?: string | null): boolean =>
+  typeof role === 'string' && SERIAL_REGISTER_ROLES.has(role);
+
 /**
  * The view scope a branch selection may switch to.
  *

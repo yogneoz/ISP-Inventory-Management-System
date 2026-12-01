@@ -6,7 +6,7 @@ import { NAVIGATE_TAB_EVENT } from './services/api/http';
 import { saveUserSession, clearUserSession, saveRecentBootstrapCache, loadRecentBootstrapCache, clearRecentBootstrapCache, BOOTSTRAP_CACHE_MAX_AGE_MS } from './utils/sessionCache';
 import { AppShell } from './components/layout/AppShell';
 import { NavTab, NAV_TABS } from './components/layout/Sidebar';
-import { resolveBranchSelection } from './utils/permissions';
+import { canReadSerialRegister, resolveBranchSelection } from './utils/permissions';
 import { useSyncStream } from './hooks/useSyncStream';
 import { useAppRouting } from './hooks/useAppRouting';
 import { useInventoryActions } from './hooks/useInventoryActions';
@@ -420,6 +420,14 @@ export default function App() {
   const sellableSerialsSeqRef = useRef(0);
   const sellableSerialsScopeRef = useRef<string | null>(null);
   const loadSellableSerials = async (branchId?: string) => {
+    // The serial register is role-gated server-side; a role it refuses must not
+    // trigger the read (and must not be offered a Retry it can never satisfy).
+    if (!canReadSerialRegister(currentUser?.role)) {
+      setInventorySerials([]);
+      setSellableSerialsError('');
+      setSellableSerialsLoading(false);
+      return;
+    }
     const scope = branchId && branchId !== 'ALL' ? branchId : 'ALL';
     const seq = ++sellableSerialsSeqRef.current;
     if (sellableSerialsScopeRef.current !== scope) {
@@ -966,6 +974,10 @@ export default function App() {
   // account's 'ALL' default is refused until the session supplies its branch.
   useEffect(() => {
     if (!currentUser) return;
+    // A scope this account cannot read is repaired by the branch effect below,
+    // which changes selectedBranchId and re-runs this one. Asking first only
+    // earns the 403 the repair avoids — a branch account starts on 'ALL'.
+    if (resolveBranchSelection(currentUser, branches, selectedBranchId) !== selectedBranchId) return;
     refreshAllData();
   }, [currentUser, selectedBranchId, selectedFiscalYearId]);
 
@@ -1000,8 +1012,11 @@ export default function App() {
   };
 
   useEffect(() => {
+    // The years read needs a session: a signed-out mount has no token, so the
+    // only thing a pre-login attempt can add is a 401 over the login form.
+    if (!currentUser) return;
     syncBsCalendarMirrorRef.current();
-  }, []);
+  }, [currentUser]);
 
   // Always-fresh scope for the SSE listener below (it must not re-subscribe
   // — and capture stale values — when only the fiscal year changes).
