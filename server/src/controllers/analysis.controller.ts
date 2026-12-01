@@ -58,6 +58,8 @@ export interface InvoiceAnalysisResponse {
   includeProducts: boolean;
   rows: AnalysisRow[];
   totals: AnalysisRow;
+  /** Present only when the caller asked for a comparison window. */
+  comparison: { from: string; to: string; totals: AnalysisRow } | null;
   generatedAt: string;
 }
 
@@ -132,6 +134,12 @@ function optionalDay(value: unknown, label: string): string | undefined {
   const raw = typeof value === 'string' ? value.trim() : '';
   if (!raw) return undefined;
   if (!ISO_DAY.test(raw)) throw new ApiError(400, `${label} must be a YYYY-MM-DD date.`);
+  // A syntactically valid but impossible day (2026-13-01) would otherwise reach
+  // the DATE cast and surface as a 500 from PostgreSQL.
+  const parsed = new Date(`${raw}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) {
+    throw new ApiError(400, `${label} must be a real calendar date.`);
+  }
   return raw;
 }
 
@@ -142,6 +150,24 @@ function analysisWindow(req: any): { from?: string; to?: string } {
   if (!to) throw new ApiError(400, 'A to date is required for the analysis registers.');
   if (from && from > to) throw new ApiError(400, 'The from date must not be after the to date.');
   return { from, to };
+}
+
+/**
+ * The optional comparison window. Either both bounds are supplied or
+ * neither: a half-specified window would silently compare against a range
+ * the operator never asked for.
+ */
+function comparisonWindow(req: any): { from: string; to: string } | null {
+  const rawFrom = optionalDay(req.query?.compareFrom, 'Comparison from date');
+  const rawTo = optionalDay(req.query?.compareTo, 'Comparison to date');
+  if (!rawFrom && !rawTo) return null;
+  if (!rawFrom || !rawTo) {
+    throw new ApiError(400, 'A comparison needs both compareFrom and compareTo.');
+  }
+  if (rawFrom > rawTo) {
+    throw new ApiError(400, 'The comparison from date must not be after its to date.');
+  }
+  return { from: rawFrom, to: rawTo };
 }
 
 function resolveGroupBy(side: AnalysisSide, value: unknown): AnalysisGroupBy {
@@ -318,6 +344,31 @@ async function respondInvoiceAnalysis(req: any, res: Response, side: AnalysisSid
 
   const rows = assembleInvoiceAnalysis(result.rows as InvoiceAnalysisSqlRow[], includeProducts, groupBy);
 
+  const compare = comparisonWindow(req);
+  let comparison: InvoiceAnalysisResponse['comparison'] = null;
+  if (compare) {
+    const compareQuery = buildInvoiceAnalysisQuery({
+      side,
+      groupBy,
+      fromDateAD: compare.from,
+      toDateAD: compare.to,
+      branchId: branchId || undefined,
+      productGroup,
+    });
+    const compareRows = emptyScope
+      ? ([] as InvoiceAnalysisSqlRow[])
+      : ((
+          await withReadReplay(() =>
+            pgPool.query(compareQuery.sql, compareQuery.params as any[])
+          )
+        ).rows as InvoiceAnalysisSqlRow[]);
+    comparison = {
+      from: compare.from,
+      to: compare.to,
+      totals: totalOfRows(assembleInvoiceAnalysis(compareRows, includeProducts, groupBy)),
+    };
+  }
+
   const body: InvoiceAnalysisResponse = {
     side,
     groupBy,
@@ -327,6 +378,7 @@ async function respondInvoiceAnalysis(req: any, res: Response, side: AnalysisSid
     includeProducts,
     rows,
     totals: totalOfRows(rows),
+    comparison,
     generatedAt: new Date().toISOString(),
   };
   return res.json(body);

@@ -656,6 +656,58 @@ describe('item-level analysis API (real HTTP + throwaway PostgreSQL)', { skip: s
     assert.equal(emptyProducts.json.totals.grossMargin, 0);
   });
 
+  test('a comparison window reports the previous period without changing the current rows', async () => {
+    // September holds one 50-router sale (50,000). Comparing August with it must
+    // leave August's own rows untouched and report September separately.
+    const res = await analysis(
+      'sales',
+      `from=${FROM}&to=${TO}&compareFrom=2026-09-01&compareTo=2026-09-30`,
+      tokens.super
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.from, FROM);
+    assert.equal(res.json.to, TO);
+    assert.equal(res.json.totals.qty, 24, 'the current window is unchanged by the comparison');
+    assert.equal(res.json.totals.netValue, 23000);
+    assert.ok(res.json.comparison, 'a comparison window is reported');
+    assert.equal(res.json.comparison.from, '2026-09-01');
+    assert.equal(res.json.comparison.to, '2026-09-30');
+    assert.equal(res.json.comparison.totals.qty, 50);
+    assert.equal(res.json.comparison.totals.value, 50000);
+    assert.equal(res.json.comparison.totals.returnQty, 0);
+    assert.equal(res.json.comparison.totals.netValue, 50000);
+
+    // July holds a 100-router purchase at 600 (60,000); the August purchase
+    // figures stay as they were.
+    const purchase = await analysis(
+      'purchase',
+      `from=${FROM}&to=${TO}&compareFrom=2026-07-01&compareTo=2026-07-31`,
+      tokens.super
+    );
+    assert.equal(purchase.status, 200, JSON.stringify(purchase.json));
+    assert.equal(purchase.json.totals.netValue, 14400);
+    assert.equal(purchase.json.comparison.totals.qty, 100);
+    assert.equal(purchase.json.comparison.totals.value, 60000);
+
+    // No comparison requested: the field is explicitly null, not absent.
+    const plain = await analysis('sales', `from=${FROM}&to=${TO}`, tokens.super);
+    assert.equal(plain.json.comparison, null);
+
+    // Half a window, an inverted window and a malformed bound are all 400s.
+    assert.equal(
+      (await analysis('sales', `from=${FROM}&to=${TO}&compareFrom=2026-07-01`, tokens.super)).status,
+      400
+    );
+    assert.equal(
+      (await analysis('sales', `from=${FROM}&to=${TO}&compareFrom=2026-08-01&compareTo=2026-07-01`, tokens.super)).status,
+      400
+    );
+    assert.equal(
+      (await analysis('sales', `from=${FROM}&to=${TO}&compareFrom=2026-07-01&compareTo=2026-13-01`, tokens.super)).status,
+      400
+    );
+  });
+
   test('all three registers require authentication and gl-view', async () => {
     for (const register of ['sales', 'purchase', 'products'] as const) {
       assert.equal((await analysis(register, `from=${FROM}&to=${TO}`)).status, 401, register);

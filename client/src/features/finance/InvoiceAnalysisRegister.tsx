@@ -126,6 +126,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [compare, setCompare] = useState(false);
 
   // Two tabs share this screen, so the activation counter is keyed on the tab
   // that rendered it — the same shape ProductManagement uses for its two tabs.
@@ -147,6 +148,26 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
     [products]
   );
 
+  // The comparison window is the same number of days immediately before the
+  // selected range, so a month compares with the month before it without a
+  // second date field to keep in step.
+  const comparisonRange = useMemo(() => {
+    if (!scope.fromDate) return null;
+    const start = new Date(`${scope.fromDate}T00:00:00Z`);
+    const end = new Date(`${scope.asOfDate}T00:00:00Z`);
+    const days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+    if (days <= 0) return null;
+    const prevEnd = new Date(start.getTime() - 86400000);
+    const prevStart = new Date(prevEnd.getTime() - (days - 1) * 86400000);
+    const iso = (value: Date) => value.toISOString().slice(0, 10);
+    return { from: iso(prevStart), to: iso(prevEnd) };
+  }, [scope.fromDate, scope.asOfDate]);
+
+  const comparisonQuery =
+    compare && comparisonRange
+      ? { compareFrom: comparisonRange.from, compareTo: comparisonRange.to }
+      : {};
+
   useEffect(() => {
     if (!isVisible) return;
     let live = true;
@@ -161,6 +182,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
             groupBy,
             productGroup,
             includeProducts,
+            ...comparisonQuery,
           })
         : api.getPurchaseAnalysis({
             from: scope.fromDate || undefined,
@@ -169,6 +191,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
             groupBy,
             productGroup,
             includeProducts,
+            ...comparisonQuery,
           });
     void request
       .then((next) => {
@@ -197,6 +220,8 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
     groupBy,
     productGroup,
     includeProducts,
+    compare,
+    comparisonRange,
     activationKey,
     reloadKey,
   ]);
@@ -371,6 +396,16 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
             />
             Include product detail
           </label>
+          <label className="flex h-8 items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={compare}
+              onChange={(event) => setCompare(event.target.checked)}
+              disabled={!comparisonRange}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 disabled:opacity-40"
+            />
+            Compare previous period
+          </label>
           <label className="block w-full text-xs font-semibold text-slate-500 md:ml-auto md:w-56 dark:text-slate-400">
             Search
             <input
@@ -383,6 +418,46 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
             />
           </label>
         </div>
+
+        {data?.comparison ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
+            <span>
+              Previous period{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-100">
+                {data.comparison.from} → {data.comparison.to}
+              </span>
+            </span>
+            <span>
+              Previous net value{' '}
+              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                {money(data.comparison.totals.netValue)}
+              </span>
+            </span>
+            <span>
+              This period{' '}
+              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                {money(totals.netValue)}
+              </span>
+            </span>
+            {(() => {
+              const previous = data.comparison.totals.netValue;
+              const delta = totals.netValue - previous;
+              const pct = previous === 0 ? null : (delta / previous) * 100;
+              return (
+                <span
+                  className={
+                    delta >= 0
+                      ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                      : 'font-semibold text-rose-600 dark:text-rose-400'
+                  }
+                >
+                  Change {money(delta)}
+                  {pct === null ? '' : ` (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`}
+                </span>
+              );
+            })()}
+          </div>
+        ) : null}
 
         {!loading && rows.length === 0 ? (
           <RegisterEmpty

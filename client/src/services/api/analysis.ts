@@ -48,6 +48,8 @@ export interface InvoiceAnalysisResponse {
   includeProducts: boolean;
   rows: AnalysisRow[];
   totals: AnalysisRow;
+  /** The previous period, when one was requested. */
+  comparison?: { from: string; to: string; totals: AnalysisRow } | null;
   generatedAt: string;
 }
 
@@ -105,6 +107,9 @@ export interface AnalysisQuery {
   groupBy?: AnalysisGroupBy;
   /** Product-group NAME; products.product_group stores the name. */
   productGroup?: string;
+  /** Compare against this window; both bounds travel together. */
+  compareFrom?: string;
+  compareTo?: string;
   includeProducts?: boolean;
 }
 
@@ -118,6 +123,8 @@ function analysisQuery(query: AnalysisQuery): string {
     params.set('productGroup', query.productGroup);
   }
   if (query.includeProducts) params.set('includeProducts', '1');
+  if (query.compareFrom) params.set('compareFrom', query.compareFrom);
+  if (query.compareTo) params.set('compareTo', query.compareTo);
   const encoded = params.toString();
   return encoded ? `?${encoded}` : '';
 }
