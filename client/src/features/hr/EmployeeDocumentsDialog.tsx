@@ -178,7 +178,7 @@ export const EmployeeDocumentsDialog: React.FC<EmployeeDocumentsDialogProps> = (
           </p>
         ) : null}
 
-        <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="bg-white dark:bg-[#0f1218] max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>

@@ -172,7 +172,7 @@ const VoucherDetailPanel: React.FC<{
         </p>
       )}
 
-      <div className="overflow-x-auto border-t border-slate-200 dark:border-slate-700">
+      <div className="bg-white dark:bg-[#0f1218] overflow-x-auto border-t border-slate-200 dark:border-slate-700">
         <table className="w-full min-w-[430px] text-left text-[11px]">
           <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-400 dark:bg-slate-800/60">
             <tr>

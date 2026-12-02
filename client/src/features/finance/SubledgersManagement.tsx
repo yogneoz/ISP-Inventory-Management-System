@@ -638,7 +638,7 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
-        <div className="overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
               <tr>
@@ -913,7 +913,7 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
                   </p>
                 )}
 
-                <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+                <div className="bg-white dark:bg-[#0f1218] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-left text-[11px]">
                     <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase text-slate-600 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-300">
                       <tr>
@@ -938,7 +938,7 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
                   </table>
                 </div>
 
-                <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <div className="bg-white dark:bg-[#0f1218] max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-left text-[11px]">
                     <thead className="sticky top-0 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase text-slate-600 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">
                       <tr>

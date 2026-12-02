@@ -499,7 +499,7 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
           </div>
           <span className="text-[10px] text-slate-400">{checklists.length} total</span>
         </div>
-        <div className="mt-3 overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
           <table className="w-full min-w-[900px] text-left text-xs">
             <thead>
               <tr className={tableHead}>
@@ -692,7 +692,7 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
                   {detail.doneCount}/{detail.itemCount} done
                 </span>
               </div>
-              <div className="mt-2 overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-xs">
                   <thead>
                     <tr className={tableHead}>

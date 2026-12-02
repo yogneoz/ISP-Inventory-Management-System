@@ -1545,7 +1545,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                   <span className="text-sky-600">Updated: {importResult.updated}</span>
                   <span className="text-rose-600">Skipped: {importResult.skipped}</span>
                 </div>
-                <div className="max-h-48 overflow-auto">
+                <div className="bg-white dark:bg-[#0f1218] max-h-48 overflow-auto">
                   <table className="w-full text-left text-[10px]">
                     <thead className="bg-slate-100 dark:bg-slate-800">
                       <tr>

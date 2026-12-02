@@ -1188,7 +1188,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
             <div><div className={labelClass}>VAT</div><div className="font-medium">{formatMoney(viewing.vatAmount)}</div></div>
             <div><div className={labelClass}>Grand Total</div><div className="font-semibold">{formatMoney(viewing.grandTotal)}</div></div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className={`border-b ${isDarkMode ? 'border-slate-700' : 'border-slate-200'} text-left text-xs uppercase text-slate-500`}>
@@ -1357,7 +1357,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 bg-slate-100 text-[10px] tracking-wider text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
                     <tr>

@@ -393,7 +393,7 @@ export const ImportCustomers: React.FC<ImportCustomersProps> = ({
             </span>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="bg-white dark:bg-[#0f1218] flex-1 min-h-0 overflow-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className={`sticky top-0 z-20 font-bold text-[10px] tracking-wider border-b bg-slate-100 text-slate-700 border-slate-200 dark:bg-[#12161f] dark:text-slate-400 dark:border-slate-800`}>
                 <tr>

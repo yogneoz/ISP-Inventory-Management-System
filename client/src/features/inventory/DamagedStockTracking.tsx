@@ -765,7 +765,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
 
       {/* MATRIX TABLE */}
       <div className={`rounded-2xl border shadow-xs overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
-        <div className="overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 text-slate-500 border-b border-slate-200 dark:bg-slate-900/60 dark:text-slate-400 dark:border-b dark:border-slate-800">

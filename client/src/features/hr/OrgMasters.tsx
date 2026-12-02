@@ -483,7 +483,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
         <div className="border-b border-slate-200 px-3 py-2 dark:border-slate-800">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">{activeMeta.description}</p>
         </div>
-        <div className="relative min-h-0 flex-1 overflow-auto">
+        <div className="bg-white dark:bg-[#0f1218] relative min-h-0 flex-1 overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-20 border-b border-slate-200 bg-slate-100 text-[10px] font-bold tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -882,7 +882,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
               </div>
             )}
 
-            <div className="max-h-[50vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <div className="bg-white dark:bg-[#0f1218] max-h-[50vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
                   <tr>
@@ -1031,7 +1031,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                   The catalogue could not be read. Refresh the screen to try again.
                 </p>
               ) : catalogueTab === 'DESIGNATIONS' ? (
-                <div className="max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <div className="bg-white dark:bg-[#0f1218] max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full border-collapse text-left text-[11px]">
                     <thead className="sticky top-0 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-[#161b25] dark:text-slate-400">
                       <tr>
@@ -1068,7 +1068,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                   </table>
                 </div>
               ) : catalogueTab === 'GRADES' ? (
-                <div className="max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <div className="bg-white dark:bg-[#0f1218] max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
                   <table className="w-full border-collapse text-left text-[11px]">
                     <thead className="sticky top-0 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-[#161b25] dark:text-slate-400">
                       <tr>
@@ -1101,7 +1101,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                   </table>
                 </div>
               ) : (
-                <div className="max-h-80 space-y-3 overflow-auto">
+                <div className="bg-white dark:bg-[#0f1218] max-h-80 space-y-3 overflow-auto">
                   <table className="w-full border-collapse text-left text-[11px]">
                     <thead className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:text-slate-400">
                       <tr>
@@ -1188,7 +1188,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
               </button>
             </div>
 
-            <div className="max-h-[55vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <div className="bg-white dark:bg-[#0f1218] max-h-[55vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
                   <tr>

@@ -192,7 +192,7 @@ export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUse
             <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading cleanup worklist…
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table className="w-full min-w-[1000px] border-collapse text-left text-[11px]">
               <thead className="bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-[#12161f] dark:text-slate-400">
                 <tr>

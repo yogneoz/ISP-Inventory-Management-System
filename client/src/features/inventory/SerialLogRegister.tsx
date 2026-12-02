@@ -619,7 +619,7 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
       />
 
       <div className="flex-1 min-h-0 rounded-xl border shadow-md overflow-hidden bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-800">
-        <div className="h-full overflow-auto">
+        <div className="bg-white dark:bg-[#0f1218] h-full overflow-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="sticky top-0 z-20 font-bold text-[10px] tracking-wider border-b bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
               <tr>

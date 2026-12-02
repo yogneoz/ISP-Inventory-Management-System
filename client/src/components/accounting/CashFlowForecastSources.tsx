@@ -339,7 +339,7 @@ export const CashFlowForecastSources: React.FC<CashFlowForecastSourcesProps> = (
             No manual forecast inputs in this scope.
           </p>
         ) : (
-          <div className="mt-2 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-[11px]">
               <thead className="text-[10px] uppercase tracking-wider text-slate-400">
                 <tr>

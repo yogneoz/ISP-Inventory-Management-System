@@ -304,7 +304,7 @@ export const PostedVouchers: React.FC<PostedVouchersProps> = ({
               : 'No vouchers posted in this branch yet.'}
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full min-w-[860px] text-left text-xs">
               <thead className="text-[10px] uppercase tracking-wide text-slate-400">
                 <tr>

@@ -430,7 +430,7 @@ export const PayrollOutputsModal: React.FC<PayrollOutputsModalProps> = ({
                 </div>
               ))}
             </div>
-            <div className="mt-2 max-h-[52vh] overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+            <div className="bg-white dark:bg-[#0f1218] mt-2 max-h-[52vh] overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
               <table className="w-full min-w-[1180px] text-left text-[11px]">
                 <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/80">
                   <tr>

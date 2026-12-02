@@ -169,7 +169,7 @@ export const DamageTrackingPanel: React.FC = () => {
               </h3>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className={`font-bold text-[10px] tracking-wider border-b bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-900/80 dark:text-slate-400 dark:border-slate-800`}>
                   <tr>

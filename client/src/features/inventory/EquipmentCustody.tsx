@@ -277,7 +277,7 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
                 : `Drift of ${tieOut.totals.drift} unit(s) between the log and the holdings — investigate.`}
             </p>
           </div>
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="text-[10px] uppercase tracking-wider text-slate-400">
                 <tr>
@@ -363,7 +363,7 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
             <PackageSearch size={14} /> Nobody in this branch holds stock right now.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="text-[10px] uppercase tracking-wider text-slate-400">
                 <tr>

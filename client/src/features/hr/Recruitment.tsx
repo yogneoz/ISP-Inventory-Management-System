@@ -702,7 +702,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
           <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Requisitions</h3>
           <span className="text-[10px] text-slate-400">{requisitions.length} total</span>
         </div>
-        <div className="mt-2 overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-xs">
             <thead>
               <tr className={tableHead}>
@@ -774,7 +774,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
           </h3>
           <span className="text-[10px] text-slate-400">{candidates.length} total</span>
         </div>
-        <div className="mt-2 overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-xs">
             <thead>
               <tr className={tableHead}>
@@ -840,7 +840,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
             <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Interviews</h3>
             <span className="text-[10px] text-slate-400">{interviews.length} total</span>
           </div>
-          <div className="mt-2 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
             <table className="w-full min-w-[520px] text-left text-xs">
               <thead>
                 <tr className={tableHead}>
@@ -887,7 +887,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
             <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Offers</h3>
             <span className="text-[10px] text-slate-400">{offers.length} total</span>
           </div>
-          <div className="mt-2 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
             <table className="w-full min-w-[520px] text-left text-xs">
               <thead>
                 <tr className={tableHead}>

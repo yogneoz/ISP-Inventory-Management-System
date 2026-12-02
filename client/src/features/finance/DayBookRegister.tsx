@@ -5,10 +5,16 @@
  * their own question; this screen answers the daily one: what was entered on
  * this day, across all of them. Rows are read from the server union, so a
  * document appears here exactly as its own register stores it.
+ *
+ * The screen prints the way the office cash/bank book does: the voucher once,
+ * then its ledger lines under it (account and, where the line is controlled,
+ * the subledger party), with the money on the side it was posted to. The
+ * document's own figure stays in the voucher cell, so the header totals and the
+ * lines cannot drift apart.
  */
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Download, Printer } from 'lucide-react';
-import { getDayBook, type DayBookKind, type DayBookResponse } from '../../services/api/dayBook';
+import { getDayBook, type DayBookKind, type DayBookLine, type DayBookResponse } from '../../services/api/dayBook';
 import { JournalLink, VoucherDetailDialog } from '../../components/accounting/VoucherDetailDialog';
 import {
   AccountingRegisterShell,
@@ -19,7 +25,7 @@ import type { AccountingScreenProps } from '../../components/accounting/Accounti
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { useBootstrapData } from '../../contexts/AppProviders';
 import { exportToCSV } from '../../utils/exportUtils';
-import { formatNPR } from '../../utils/nprFormat';
+import { formatMoney, formatNPR } from '../../utils/nprFormat';
 
 const KIND_LABEL: Record<DayBookKind, string> = {
   SALES_INVOICE: 'Sales invoice',
@@ -57,6 +63,38 @@ const TARGET_TAB: Record<Exclude<DayBookKind, 'JOURNAL'>, DayBookTargetTab> = {
   PURCHASE_INVOICE: 'purchase-list',
   SALES_RETURN: 'sales-returns',
   PURCHASE_RETURN: 'purchase-returns',
+};
+
+/** The stored BS date already carries its "BS" suffix on some rows. */
+const bsLabel = (value: string | null): string => {
+  if (!value) return '—';
+  return /bs$/i.test(value.trim()) ? value.trim() : `${value} BS`;
+};
+
+const EMPTY_LINE: DayBookLine = {
+  lineNo: 0,
+  accountCode: '',
+  accountName: '',
+  subledgerType: null,
+  subledgerName: null,
+  debit: 0,
+  credit: 0,
+};
+
+/** The line's account, with the subledger party the office knows it by. */
+const LineName: React.FC<{ line: DayBookLine }> = ({ line }) => {
+  if (!line.accountName) {
+    return <span className="text-[11px] italic text-slate-400 dark:text-slate-500">No ledger lines posted</span>;
+  }
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+      <span className="font-medium text-slate-700 dark:text-slate-200">{line.accountName}</span>
+      <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">{line.accountCode}</span>
+      {line.subledgerName ? (
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">· {line.subledgerName}</span>
+      ) : null}
+    </span>
+  );
 };
 
 export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
@@ -108,26 +146,38 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   const visibleKinds = KIND_ORDER.filter((entry) => (data?.totals.byKind[entry] || 0) > 0);
 
   const handleExport = () => {
+    // One row per ledger line, the shape the office's cash/bank book prints.
     exportToCSV(
       'Day_Book',
-      rows.map((row) => ({
-        DateAD: row.dateAD,
-        DateBS: row.dateBS || '',
-        Type: KIND_LABEL[row.kind],
-        Document: row.documentNo,
-        Party: row.party || '',
-        Branch: row.branchName || '',
-        Amount: row.amount,
-        Status: row.status,
-      })),
+      rows.flatMap((row) => {
+        const lines = row.lines.length > 0 ? row.lines : [EMPTY_LINE];
+        return lines.map((line) => ({
+          DateAD: row.dateAD,
+          DateBS: row.dateBS || '',
+          Type: KIND_LABEL[row.kind],
+          Voucher: row.documentNo,
+          Party: row.party || '',
+          Ledger: line.accountName,
+          AccountCode: line.accountCode,
+          Subledger: line.subledgerName || '',
+          Debit: line.debit,
+          Credit: line.credit,
+          Branch: row.branchName || '',
+          Status: row.status,
+        }));
+      }),
       [
         { key: 'DateAD', label: 'Date (AD)' },
         { key: 'DateBS', label: 'Date (BS)' },
         { key: 'Type', label: 'Type' },
-        { key: 'Document', label: 'Document' },
+        { key: 'Voucher', label: 'Voucher' },
         { key: 'Party', label: 'Party' },
+        { key: 'Ledger', label: 'Ledger' },
+        { key: 'AccountCode', label: 'Account code' },
+        { key: 'Subledger', label: 'Subledger' },
+        { key: 'Debit', label: 'Debit' },
+        { key: 'Credit', label: 'Credit' },
         { key: 'Branch', label: 'Branch' },
-        { key: 'Amount', label: 'Amount' },
         { key: 'Status', label: 'Status' },
       ],
       companyProfile
@@ -137,7 +187,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   return (
     <AccountingRegisterShell
       title="Day Book"
-      description="Every sales invoice, credit note, purchase bill, debit note and posted voucher of the period, in the order it was entered."
+      description="Every sales invoice, credit note, purchase bill, debit note and posted voucher of the period with its ledger lines, in the order it was entered."
       icon={<BookOpen className="h-5 w-5 text-indigo-500" />}
       registerName="day book"
       scope={scope}
@@ -217,71 +267,114 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
       </div>
 
       {rows.length > 0 ? (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="print-table w-full text-xs">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0f1218]">
+          <table className="print-table w-full min-w-[920px] text-xs">
             <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900 dark:text-slate-400">
               <tr>
-                <th className="px-2.5 py-1.5 text-left whitespace-nowrap">Date (AD)</th>
-                <th className="px-2.5 py-1.5 text-left whitespace-nowrap">Date (BS)</th>
+                <th className="px-2.5 py-1.5 text-left whitespace-nowrap">Date</th>
                 <th className="px-2.5 py-1.5 text-left">Type</th>
-                <th className="px-2.5 py-1.5 text-left">Document</th>
-                <th className="px-2.5 py-1.5 text-left">Party</th>
+                <th className="px-2.5 py-1.5 text-left">Voucher / party</th>
+                <th className="px-2.5 py-1.5 text-left">Ledger / subledger</th>
+                <th className="px-2.5 py-1.5 text-right">Debit</th>
+                <th className="px-2.5 py-1.5 text-right">Credit</th>
                 <th className="px-2.5 py-1.5 text-left">Branch</th>
-                <th className="px-2.5 py-1.5 text-right">Amount</th>
                 <th className="px-2.5 py-1.5 text-left">Status</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr
-                  key={`${row.kind}:${row.sourceId}:${row.dateAD}`}
-                  className="border-t border-slate-100 dark:border-slate-800"
-                >
-                  <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">{row.dateAD}</td>
-                  <td className="px-2.5 py-1.5 font-mono whitespace-nowrap text-slate-500 dark:text-slate-400">
-                    {row.dateBS || '—'}
-                  </td>
-                  <td className="px-2.5 py-1.5">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${KIND_CLASS[row.kind]}`}>
-                      {KIND_LABEL[row.kind]}
-                    </span>
-                  </td>
-                  <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
-                    {row.kind === 'JOURNAL' ? (
-                      <JournalLink
-                        journalId={row.sourceId}
-                        journalNo={row.documentNo}
-                        onOpen={setJournalDetailId}
-                      />
-                    ) : onOpenRecord ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenRecord(TARGET_TAB[row.kind as Exclude<DayBookKind, "JOURNAL">], row.documentNo)}
-                        title={`Open ${row.documentNo}`}
-                        className="rounded font-mono text-[11px] font-bold text-indigo-600 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400"
-                      >
-                        {row.documentNo}
-                      </button>
-                    ) : (
-                      row.documentNo
-                    )}
-                  </td>
-                  <td className="px-2.5 py-1.5">{row.party || '—'}</td>
-                  <td className="px-2.5 py-1.5">{row.branchName || row.branchId || '—'}</td>
-                  <td className="px-2.5 py-1.5 text-right font-mono">{formatNPR(row.amount)}</td>
-                  <td className="px-2.5 py-1.5">
-                    <span
-                      className={
-                        row.status === 'POSTED'
-                          ? 'font-semibold text-emerald-600 dark:text-emerald-400'
-                          : 'font-semibold text-amber-600 dark:text-amber-400'
-                      }
+              {rows.map((row) => {
+                const lines = row.lines.length > 0 ? row.lines : [EMPTY_LINE];
+                return lines.map((line, index) => {
+                  const first = index === 0;
+                  const span = lines.length;
+                  return (
+                    <tr
+                      key={`${row.kind}:${row.sourceId}:${line.lineNo}`}
+                      className={`align-top ${
+                        first
+                          ? 'border-t border-slate-200 dark:border-slate-700'
+                          : 'border-t border-slate-100 dark:border-slate-800/70'
+                      } hover:bg-indigo-50/40 dark:hover:bg-slate-800/40`}
                     >
-                      {row.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+                      {first ? (
+                        <>
+                          <td rowSpan={span} className="whitespace-nowrap px-2.5 py-1.5 font-mono">
+                            {row.dateAD}
+                            <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                              {row.dateBS ? `(${bsLabel(row.dateBS)})` : '—'}
+                            </span>
+                          </td>
+                          <td rowSpan={span} className="px-2.5 py-1.5">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${KIND_CLASS[row.kind]}`}>
+                              {KIND_LABEL[row.kind]}
+                            </span>
+                          </td>
+                          <td rowSpan={span} className="px-2.5 py-1.5">
+                            {row.kind === 'JOURNAL' ? (
+                              <JournalLink
+                                journalId={row.sourceId}
+                                journalNo={row.documentNo}
+                                onOpen={setJournalDetailId}
+                              />
+                            ) : onOpenRecord ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenRecord(
+                                    TARGET_TAB[row.kind as Exclude<DayBookKind, 'JOURNAL'>],
+                                    row.documentNo
+                                  )
+                                }
+                                title={`Open ${row.documentNo}`}
+                                className="rounded font-mono text-[11px] font-bold text-indigo-600 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400"
+                              >
+                                {row.documentNo}
+                              </button>
+                            ) : (
+                              <span className="font-mono font-semibold">{row.documentNo}</span>
+                            )}
+                            <span className="block max-w-[18rem] truncate text-[11px] text-slate-500 dark:text-slate-400" title={row.party || ''}>
+                              {row.party || '—'}
+                            </span>
+                            <span className="block font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                              {formatNPR(row.amount)}
+                            </span>
+                          </td>
+                        </>
+                      ) : null}
+
+                      <td className="px-2.5 py-1.5">
+                        <LineName line={line} />
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">
+                        {line.debit ? formatMoney(line.debit) : ''}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">
+                        {line.credit ? formatMoney(line.credit) : ''}
+                      </td>
+
+                      {first ? (
+                        <>
+                          <td rowSpan={span} className="px-2.5 py-1.5">
+                            {row.branchName || row.branchId || '—'}
+                          </td>
+                          <td rowSpan={span} className="px-2.5 py-1.5">
+                            <span
+                              className={
+                                row.status === 'POSTED'
+                                  ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                                  : 'font-semibold text-amber-600 dark:text-amber-400'
+                              }
+                            >
+                              {row.status}
+                            </span>
+                          </td>
+                        </>
+                      ) : null}
+                    </tr>
+                  );
+                });
+              })}
             </tbody>
           </table>
         </div>

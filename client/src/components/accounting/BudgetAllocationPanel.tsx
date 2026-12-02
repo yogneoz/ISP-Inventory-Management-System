@@ -537,7 +537,7 @@ export const BudgetAllocationPanel: React.FC<BudgetAllocationPanelProps> = ({
             </p>
           ) : (
             <>
-              <div className="mt-3 overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
                 <table className="min-w-full border-collapse text-left text-[11px]">
                   <thead>
                     <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400 dark:border-slate-700 dark:text-slate-500">
@@ -773,7 +773,7 @@ export const BudgetAllocationPanel: React.FC<BudgetAllocationPanelProps> = ({
             </p>
           ) : null}
 
-          <div className="mt-2 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
             <table className="min-w-full border-collapse text-left text-[11px]">
               <thead>
                 <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400 dark:border-slate-700 dark:text-slate-500">

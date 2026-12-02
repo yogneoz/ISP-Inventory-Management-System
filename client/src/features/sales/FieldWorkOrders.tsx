@@ -368,7 +368,7 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
 
       {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200">
+      <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-xl border border-slate-200">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>

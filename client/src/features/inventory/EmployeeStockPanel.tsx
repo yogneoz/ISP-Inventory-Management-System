@@ -302,7 +302,7 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
       )}
       {notice && <div className={`mt-3 ${okBox}`}>{notice}</div>}
 
-      <div className="mt-3 overflow-x-auto">
+      <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
         <table className="w-full min-w-[420px] border-collapse text-xs">
           <thead>
             <tr className="border-b border-slate-200 text-left dark:border-slate-800">
@@ -351,7 +351,7 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
             Whole units issued against a visit. Installing one issues it to that visit’s customer and starts
             the customer’s warranty on the installation date.
           </p>
-          <div className="mt-1 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-1 overflow-x-auto">
             <table className="w-full min-w-[560px] border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-left dark:border-slate-800">

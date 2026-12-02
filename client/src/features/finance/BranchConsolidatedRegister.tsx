@@ -275,7 +275,7 @@ export const BranchConsolidatedRegister: React.FC<AccountingScreenProps> = ({
           </div>
 
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white print:overflow-visible dark:border-slate-800 dark:bg-slate-900/40">
-            <div className="overflow-x-auto print:overflow-visible">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto print:overflow-visible">
               <table
                 className="branch-consolidated-table w-full text-left text-xs"
                 style={{ minWidth: tableWidth }}

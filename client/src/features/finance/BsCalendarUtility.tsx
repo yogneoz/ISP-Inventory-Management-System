@@ -689,7 +689,7 @@ export const BsCalendarUtility: React.FC<BsCalendarUtilityProps> = ({ currentUse
                   Preview: {textPreviewYears.length} BS year(s) detected — will be seeded
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
                 <table className="w-full text-left text-[11px] font-mono">
                   <thead className={`text-slate-500 border-b border-slate-200 dark:text-slate-400 dark:border-slate-800`}>
                     <tr>
@@ -762,7 +762,7 @@ export const BsCalendarUtility: React.FC<BsCalendarUtilityProps> = ({ currentUse
 
             {excelPreviewYears.length > 0 && (
               <div className="mt-2">
-                <div className="overflow-x-auto rounded-lg border border-blue-200 dark:border-blue-800/60">
+                <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-lg border border-blue-200 dark:border-blue-800/60">
                   <table className="w-full text-left text-[11px] font-mono">
                     <thead className={`text-slate-500 border-b bg-blue-100/50 border-blue-200 dark:text-slate-400 dark:bg-blue-950/30 dark:border-blue-800/60`}>
                       <tr>

@@ -488,7 +488,7 @@ export const RecurringCloseRegister: React.FC<RecurringCloseRegisterProps> = ({
             ) : templates.length === 0 ? (
               <p className="py-6 text-xs text-slate-500 dark:text-slate-400">No recurring templates yet. Create one for rent, salaries, depreciation or amortisation.</p>
             ) : (
-              <div className="mt-4 overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] mt-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                     <tr>
@@ -613,7 +613,7 @@ export const RecurringCloseRegister: React.FC<RecurringCloseRegisterProps> = ({
                 </label>
               </div>
 
-              <div className="mt-4 overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] mt-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                     <tr>
@@ -771,7 +771,7 @@ export const RecurringCloseRegister: React.FC<RecurringCloseRegisterProps> = ({
             <div className="flex items-center gap-2 text-xs text-slate-500"><Loader2 className="animate-spin" size={15} /> Loading checklist…</div>
           ) : checklist ? (
             <div className={panel}>
-              <div className="overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                     <tr>

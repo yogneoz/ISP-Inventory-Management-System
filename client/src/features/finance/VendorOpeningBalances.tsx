@@ -1508,7 +1508,7 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
               )}
             </div>
           ) : (
-            <div className="overflow-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-auto">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-slate-50 text-slate-500 dark:bg-slate-900 dark:text-slate-400">
@@ -1744,7 +1744,7 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
             </div>
           </div>
 
-          <div className="mt-3 rounded-xl border overflow-hidden border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-[#0f1218] mt-3 rounded-xl border overflow-hidden border-slate-200 dark:border-slate-800">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 dark:bg-slate-900 dark:text-slate-400">
@@ -2087,7 +2087,7 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="overflow-auto">
+              <div className="bg-white dark:bg-[#0f1218] overflow-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 text-slate-500 dark:bg-slate-900 dark:text-slate-400">
@@ -2312,7 +2312,7 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
             </div>
           )}
 
-          <div className="mt-4 rounded-xl border overflow-hidden border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-[#0f1218] mt-4 rounded-xl border overflow-hidden border-slate-200 dark:border-slate-800">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 dark:bg-slate-900 dark:text-slate-400">

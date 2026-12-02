@@ -606,7 +606,7 @@ export const ChartView: React.FC<{
             </div>
           )}
         </div>
-        <div className="overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
               <tr>
@@ -660,7 +660,7 @@ export const ChartView: React.FC<{
               </button>
             )}
           </div>
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                 <tr>
@@ -698,7 +698,7 @@ export const ChartView: React.FC<{
               Each control ledger holds no party detail itself; the tied-out book does. Branch scope: {branchId === 'ALL' ? 'all branches' : branchId}.
             </p>
           </div>
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                 <tr>
@@ -766,7 +766,7 @@ export const ChartView: React.FC<{
               The account each posting role resolves to. A missing role makes the posting service refuse the document.
             </p>
           </div>
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                 <tr>
@@ -892,7 +892,7 @@ export const ChartView: React.FC<{
                   Posted party rows with no book id. Their control balance still ties; only book-level attribution is missing.
                 </p>
               </div>
-              <div className="overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                     <tr>
@@ -946,7 +946,7 @@ export const ChartView: React.FC<{
               </div>
               {loading && <RefreshCw className="h-3.5 w-3.5 animate-spin text-slate-400" />}
             </div>
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                   <tr>

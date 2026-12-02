@@ -406,7 +406,7 @@ export const IntegrationPartners: React.FC<IntegrationPartnersProps> = ({ curren
         )}
 
         {partners.length > 0 && (
-          <div className="mt-3 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
             <table className="w-full min-w-[980px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
@@ -547,7 +547,7 @@ export const IntegrationPartners: React.FC<IntegrationPartnersProps> = ({ curren
           )}
 
           {partnerOutbox.length > 0 && (
-            <div className="mt-3 overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">

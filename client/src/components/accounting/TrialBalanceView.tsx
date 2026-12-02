@@ -153,7 +153,7 @@ export const TrialBalanceView: React.FC<{
       </div>
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
-        <div className="overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
               <tr>
@@ -212,7 +212,7 @@ const ControlAgreementTable: React.FC<{ controls: ControlAgreement[]; reconciled
       </div>
       <StatusPill ok={reconciled} okLabel="All reconciled" badLabel="Difference found" />
     </div>
-    <div className="overflow-x-auto">
+    <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
       <table className="w-full text-left text-xs">
         <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
           <tr>

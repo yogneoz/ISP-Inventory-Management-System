@@ -307,7 +307,7 @@ export const SalesAgentsAreasManagement: React.FC<SalesAgentsAreasManagementProp
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
-        <div className="relative min-h-0 flex-1 overflow-auto">
+        <div className="bg-white dark:bg-[#0f1218] relative min-h-0 flex-1 overflow-auto">
           {tab === 'AREAS' ? (
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 z-20 border-b border-slate-200 bg-slate-100 text-[10px] font-bold tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">

@@ -122,7 +122,7 @@ export const PartyStatementDialog: React.FC<{
               />
             </div>
 
-            <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                   <tr>

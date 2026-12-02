@@ -8,6 +8,10 @@
  * Both ends of the range are required. A day book without a start would scan
  * every partition of every document table; the screen always sends the period
  * it shows, so a missing bound is a client bug and is answered with a 400.
+ *
+ * The list and its ledger lines are read together: the screen prints one line
+ * per ledger entry under its voucher, which only works if the lines belong to
+ * exactly the documents the list returned.
  */
 import type { Response } from 'express';
 import { getPgConnected, pgPool } from '../app';
@@ -16,8 +20,10 @@ import { ApiError } from '../errors/ApiError';
 import { resolveBranchScope } from './accounting.controller';
 import {
   DAY_BOOK_KINDS,
+  DAY_BOOK_LINES_SQL,
   DAY_BOOK_SQL,
   type DayBookKind,
+  type DayBookLine,
   type DayBookRow,
 } from '../models/dayBook.repo';
 
@@ -67,17 +73,32 @@ export async function get_dayBook(req: any, res: Response): Promise<any> {
   const scope = resolveBranchScope(req, res);
   if (!scope) return;
 
-  const rows: DayBookRow[] = scope.empty
-    ? []
-    : (
-        await withReadReplay(() =>
-          pgPool.query(DAY_BOOK_SQL, [from, to, scope.branchId || null, kind || null])
-        )
-      ).rows;
+  const params = [from, to, scope.branchId || null, kind || null];
+  const [rows, lineRows] = scope.empty
+    ? [[], []]
+    : await withReadReplay(async () => {
+        const documents = (await pgPool.query(DAY_BOOK_SQL, params)).rows as DayBookRow[];
+        if (documents.length === 0) return [documents, []];
+        const lines = (await pgPool.query(DAY_BOOK_LINES_SQL, params)).rows as Array<
+          DayBookLine & { kind: DayBookKind; sourceId: string }
+        >;
+        return [documents, lines];
+      });
+
+  // One document can post several lines; the key is the document's own identity
+  // (kind + source id), not its number, which two branches may both use.
+  const linesByDocument = new Map<string, DayBookLine[]>();
+  for (const { kind: lineKind, sourceId, ...line } of lineRows) {
+    const key = `${lineKind}\u0000${sourceId}`;
+    const bucket = linesByDocument.get(key);
+    if (bucket) bucket.push(line);
+    else linesByDocument.set(key, [line]);
+  }
 
   const byKind: Record<string, number> = {};
   let amount = 0;
-  for (const row of rows) {
+  for (const row of rows as DayBookRow[]) {
+    row.lines = linesByDocument.get(`${row.kind}\u0000${row.sourceId}`) || [];
     byKind[row.kind] = (byKind[row.kind] || 0) + 1;
     amount += Number(row.amount) || 0;
   }

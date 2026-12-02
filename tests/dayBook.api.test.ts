@@ -256,6 +256,16 @@ describe('day book API (real HTTP + throwaway PostgreSQL)', { skip: skipNoDb }, 
     assert.equal(byNumber['DB-PR-1'].amount, 400);
     assert.equal(byNumber['DB-JV-1'].kind, 'JOURNAL');
     assert.equal(byNumber['DB-JV-1'].amount, 500, 'a voucher is its debit total, not a doubled sum');
+
+    // Each document carries the ledger lines it posted, with account names.
+    assert.deepEqual(
+      byNumber['DB-JV-1'].lines.map((line: any) => [line.accountName, line.debit, line.credit]),
+      [
+        ['DB Cash', 500, 0],
+        ['DB Revenue', 0, 500],
+      ]
+    );
+    assert.equal(byNumber['DB-SI-1'].lines.length, 0, 'an unposted invoice has no ledger lines');
     assert.equal(byNumber['DB-SR-D'].status, 'DRAFT', 'a draft return is visible with its status');
 
     assert.equal(body.totals.documents, 7);

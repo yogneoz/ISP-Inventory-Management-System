@@ -496,7 +496,7 @@ export const PermissionManagement: React.FC<PermissionManagementProps> = ({
 
                 {/* Operations Table under Group */}
                 {!isCollapsed && (
-                  <div className="overflow-x-auto">
+                  <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                         <tr>

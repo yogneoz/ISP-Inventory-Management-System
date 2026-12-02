@@ -20,6 +20,11 @@
  * The amount is the document total as stored. A credit/debit note is shown as a
  * positive amount with its kind, because the day book is a listing, not a
  * balance: netting the kinds would hide the documents a reviewer came to see.
+ *
+ * Each document also carries the ledger lines it posted, with the account and
+ * its subledger party, so the screen can print the day the way the office's
+ * cash/bank book does: one voucher number, then the ledger names under it.
+ * A document that has not posted (a draft return) has no lines.
  */
 export type DayBookKind =
   | 'SALES_INVOICE'
@@ -46,6 +51,18 @@ export interface DayBookQuery {
   kind?: DayBookKind;
 }
 
+/** One posted ledger line of a day-book document. */
+export interface DayBookLine {
+  lineNo: number;
+  accountCode: string;
+  accountName: string;
+  subledgerType: string | null;
+  /** The party (customer, supplier, bank, branch…) the line was booked against. */
+  subledgerName: string | null;
+  debit: number;
+  credit: number;
+}
+
 export interface DayBookRow {
   dateAD: string;
   dateBS: string | null;
@@ -57,13 +74,14 @@ export interface DayBookRow {
   amount: number;
   status: string;
   sourceId: string;
+  lines: DayBookLine[];
 }
 
 /**
- * One statement, one scan of each document table. `$4` filters the union after
- * it is built so the kind filter cannot change the per-table branch predicates.
+ * One documents scan of each document table. `$4` filters the union after it is
+ * built so the kind filter cannot change the per-table branch predicates.
  */
-export const DAY_BOOK_SQL = `
+const DOCUMENTS_CTE = `
 WITH documents AS (
   SELECT
     si.invoice_date_ad AS date_ad,
@@ -134,8 +152,7 @@ WITH documents AS (
     pr.id
   FROM purchase_returns pr
   LEFT JOIN branches b ON b.id = pr.branch_id
-  WHERE pr.status <> 'CANCELLED'
-    AND pr.return_date_ad BETWEEN $1::date AND $2::date
+  WHERE pr.return_date_ad BETWEEN $1::date AND $2::date
     AND ($3::varchar IS NULL OR pr.branch_id = $3::varchar)
 
   UNION ALL
@@ -160,7 +177,9 @@ WITH documents AS (
     AND ($3::varchar IS NULL OR j.branch_id = $3::varchar)
   GROUP BY j.id, j.journal_date_ad, j.journal_date_bs, j.journal_no, j.memo,
            j.voucher_type, j.branch_id, b.name, j.status
-)
+)`;
+
+export const DAY_BOOK_SQL = `${DOCUMENTS_CTE}
 SELECT
   date_ad::text AS "dateAD",
   date_bs AS "dateBS",
@@ -176,4 +195,49 @@ FROM documents
 WHERE ($4::varchar IS NULL OR kind = $4::varchar)
 ORDER BY date_ad DESC, document_no DESC
 LIMIT 2000
+`;
+
+/**
+ * The ledger lines of exactly the documents the list returned.
+ *
+ * A document reaches its journal through `gl_journals` — the voucher by id, an
+ * invoice or return by its source id — so nothing is guessed from dates or
+ * amounts. The subledger party is read from the line's own entry, which is what
+ * makes "CASHA/C · Bhupal Thapa" printable instead of just the control account.
+ */
+export const DAY_BOOK_LINES_SQL = `${DOCUMENTS_CTE},
+scoped AS (
+  SELECT kind, source_id, date_ad
+  FROM documents
+  WHERE ($4::varchar IS NULL OR kind = $4::varchar)
+  ORDER BY date_ad DESC, document_no DESC
+  LIMIT 2000
+),
+linked AS (
+  SELECT s.kind, s.source_id, s.date_ad, j.id AS journal_id, j.journal_date_ad
+  FROM scoped s
+  JOIN gl_journals j
+    ON j.journal_date_ad = s.date_ad
+   AND (
+     (s.kind = 'JOURNAL' AND j.id = s.source_id)
+     OR (s.kind <> 'JOURNAL' AND j.source_id = s.source_id AND j.source_type = s.kind)
+   )
+)
+SELECT
+  l.kind AS "kind",
+  l.source_id AS "sourceId",
+  ln.line_no AS "lineNo",
+  a.code AS "accountCode",
+  a.name AS "accountName",
+  a.subledger_type AS "subledgerType",
+  sl.party_name AS "subledgerName",
+  ln.debit::float8 AS "debit",
+  ln.credit::float8 AS "credit"
+FROM linked l
+JOIN gl_journal_lines ln
+  ON ln.journal_id = l.journal_id AND ln.journal_date_ad = l.journal_date_ad
+JOIN gl_accounts a ON a.id = ln.account_id
+LEFT JOIN gl_subledger_entries sl
+  ON sl.journal_line_id = ln.id AND sl.entry_date_ad = ln.journal_date_ad
+ORDER BY l.date_ad DESC, l.source_id, ln.line_no ASC
 `;

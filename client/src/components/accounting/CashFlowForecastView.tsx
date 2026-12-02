@@ -205,7 +205,7 @@ export const CashFlowForecastView: React.FC<CashFlowForecastViewProps> = ({
             ]}
           />
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full min-w-[680px] text-left text-xs">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 dark:bg-slate-900/80 dark:text-slate-400">
                 <tr>
@@ -336,7 +336,7 @@ export const CashFlowForecastView: React.FC<CashFlowForecastViewProps> = ({
             <summary className="cursor-pointer text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               Open items behind the forecast ({data.items.length})
             </summary>
-            <div className="mt-2 max-h-64 overflow-auto">
+            <div className="bg-white dark:bg-[#0f1218] mt-2 max-h-64 overflow-auto">
               <table className="w-full min-w-[640px] text-left text-[11px]">
                 <thead className="text-[10px] uppercase tracking-wider text-slate-400">
                   <tr>

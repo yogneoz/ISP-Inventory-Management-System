@@ -2,8 +2,9 @@
  * Day Book read API.
  *
  * The register sends the period and branch it shows; the server returns one row
- * per document with the document's own total. Nothing is summed here beyond the
- * count strip, so the list cannot disagree with the registers it links to.
+ * per document with the document's own total, and the ledger lines each document
+ * posted. Nothing is summed here beyond the count strip, so the list cannot
+ * disagree with the registers it links to.
  */
 import { fetchJson } from './http';
 
@@ -13,6 +14,17 @@ export type DayBookKind =
   | 'PURCHASE_INVOICE'
   | 'PURCHASE_RETURN'
   | 'JOURNAL';
+
+/** One posted ledger line of a document: the account and its subledger party. */
+export interface DayBookLine {
+  lineNo: number;
+  accountCode: string;
+  accountName: string;
+  subledgerType: string | null;
+  subledgerName: string | null;
+  debit: number;
+  credit: number;
+}
 
 export interface DayBookRow {
   dateAD: string;
@@ -25,6 +37,8 @@ export interface DayBookRow {
   amount: number;
   status: string;
   sourceId: string;
+  /** Empty for a document that has not posted (a draft return). */
+  lines: DayBookLine[];
 }
 
 export interface DayBookResponse {

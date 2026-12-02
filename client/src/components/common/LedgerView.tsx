@@ -454,7 +454,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 </span>
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wide">

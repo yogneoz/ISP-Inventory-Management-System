@@ -1037,6 +1037,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'finance/DayBookRegister.tsx': [
       'getDayBook',
       'type DayBookKind',
+      'type DayBookLine',
       'type DayBookResponse',
     ],
     'finance/ChequeRegister.tsx': [

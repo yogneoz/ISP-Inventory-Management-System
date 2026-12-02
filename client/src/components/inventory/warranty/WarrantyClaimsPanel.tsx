@@ -414,7 +414,7 @@ export const WarrantyClaimsPanel: React.FC<WarrantyClaimsPanelProps> = ({
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)]">
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-100/90 text-[10px] font-bold tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
                 <tr>

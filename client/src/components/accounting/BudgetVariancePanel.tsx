@@ -593,7 +593,7 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
                 <RegisterEmpty message="No budget lines or posted income/expense lines for this fiscal year and branch." />
               </div>
             ) : (
-              <div className="mt-4 overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] mt-4 overflow-x-auto">
                 <table className="min-w-full border-collapse text-left text-[11px]">
                   <thead>
                     <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400 dark:border-slate-700 dark:text-slate-500">
@@ -895,7 +895,7 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
               <RegisterEmpty message="No budget lines yet. Choose an account, period and amount, then add the line." />
             </div>
           ) : (
-            <div className="mt-3 overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
               <table className="min-w-full border-collapse text-left text-[11px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400 dark:border-slate-700 dark:text-slate-500">

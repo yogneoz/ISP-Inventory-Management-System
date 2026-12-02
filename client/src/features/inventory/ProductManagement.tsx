@@ -720,7 +720,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
       {/* Products Table */}
       <div className={`flex-1 min-h-0 flex flex-col rounded-xl border shadow-md overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
-        <div className="flex-1 min-h-0 overflow-auto relative">
+        <div className="bg-white dark:bg-[#0f1218] flex-1 min-h-0 overflow-auto relative">
           <table className="w-full text-left text-xs border-collapse">
             <thead className={`sticky top-0 z-20 font-bold text-[10px] tracking-wider border-b shadow-2xs bg-slate-100 text-slate-700 border-slate-200 dark:bg-[#12161f] dark:text-slate-400 dark:border-slate-800`}>
               <tr>
@@ -1024,7 +1024,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="max-h-[60vh] overflow-y-auto p-4">
+            <div className="bg-white dark:bg-[#0f1218] max-h-[60vh] overflow-y-auto p-4">
               {priceHistoryLoading ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400">Loading price history…</p>
               ) : priceHistoryError ? (

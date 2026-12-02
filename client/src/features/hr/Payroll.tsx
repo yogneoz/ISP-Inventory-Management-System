@@ -823,7 +823,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
           </div>
         )}
 
-        <div className="max-h-44 overflow-auto">
+        <div className="bg-white dark:bg-[#0f1218] max-h-44 overflow-auto">
           <table className="w-full min-w-[860px] text-left text-[11px]">
             <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/80">
               <tr>
@@ -1038,7 +1038,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 </div>
               ))}
             </div>
-            <div className="max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+            <div className="bg-white dark:bg-[#0f1218] max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
               <table className="w-full min-w-[1180px] text-left text-[11px]">
                 <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/80">
                   <tr>
@@ -1188,7 +1188,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 ))}
               </div>
               <div className="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="bg-white dark:bg-[#0f1218] overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
                   <table className="w-full text-left text-[11px]">
                     <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60">
                       <tr>

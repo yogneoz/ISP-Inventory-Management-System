@@ -43,7 +43,7 @@ export const ComparativePanel: React.FC<{
       </div>
     )}
 
-    <div className="overflow-x-auto">
+    <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
       <table className="w-full text-left text-xs">
         <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
           <tr>

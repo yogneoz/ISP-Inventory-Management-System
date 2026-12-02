@@ -163,7 +163,7 @@ export const BudgetHistoryPanel: React.FC<BudgetHistoryPanelProps> = ({
               version.
             </p>
           ) : history ? (
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="min-w-full border-collapse text-left text-[11px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400 dark:border-slate-700 dark:text-slate-500">
@@ -292,7 +292,7 @@ export const BudgetHistoryPanel: React.FC<BudgetHistoryPanelProps> = ({
                   This version has no budget lines (the initial empty baseline).
                 </p>
               ) : (
-                <div className="mt-2 overflow-x-auto">
+                <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
                   <table className="min-w-full border-collapse text-left text-[11px]">
                     <thead>
                       <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400 dark:border-slate-700 dark:text-slate-500">

@@ -417,7 +417,7 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
                 This party has no posted subledger entries in the period.
               </p>
             ) : (
-              <div className="max-h-[26rem] overflow-auto">
+              <div className="bg-white dark:bg-[#0f1218] max-h-[26rem] overflow-auto">
                 <table className="print-table w-full text-xs">
                   <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase tracking-wide text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     <tr>

@@ -204,7 +204,7 @@ export const EmployeeAttendance: React.FC<EmployeeAttendanceProps> = ({ currentU
               </span>
             </div>
             {records.length ? (
-              <div className="mt-3 overflow-x-auto">
+              <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
                 <table className="w-full min-w-[760px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">

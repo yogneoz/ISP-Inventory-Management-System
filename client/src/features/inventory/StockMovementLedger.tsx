@@ -674,7 +674,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
       {/* VIEW 1: Summary Matrix Table - Maximize height */}
       {viewTab === 'SUMMARY_MATRIX' && (
         <div className={`rounded-xl border shadow-md overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
-          <div className="overflow-x-auto max-h-[calc(100vh-16rem)] overflow-y-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto max-h-[calc(100vh-16rem)] overflow-y-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className={`sticky top-0 z-20 font-bold text-[10px] tracking-wider border-b bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800`}>
                 <tr>
@@ -805,7 +805,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
       {/* VIEW 2: Detailed Transaction Logs Table - Maximize height */}
       {viewTab === 'TRANSACTION_LOGS' && (
         <div className={`rounded-xl border shadow-md overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
-          <div className="overflow-x-auto max-h-[calc(100vh-16rem)] overflow-y-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto max-h-[calc(100vh-16rem)] overflow-y-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className={`sticky top-0 z-20 font-bold text-[10px] tracking-wider border-b bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800`}>
                 <tr>

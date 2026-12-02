@@ -214,7 +214,7 @@ export const BranchStockTracking: React.FC<BranchStockTrackingProps> = ({
 
       {/* Stock Matrix Table with Sticky Frozen Headers and Column */}
       <div className={`rounded-2xl border shadow-lg overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
-        <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-15rem)] relative">
+        <div className="bg-white dark:bg-[#0f1218] overflow-x-auto overflow-y-auto max-h-[calc(100vh-15rem)] relative">
           {/* border-separate (not border-collapse) so sticky cells keep their
               grid borders while scrolling; each cell draws border-b + border-r
               for a clean matrix lining. */}

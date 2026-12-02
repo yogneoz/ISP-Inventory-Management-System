@@ -1543,7 +1543,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
       <div
         className={`rounded-3xl border overflow-hidden bg-white border-slate-200 shadow-sm dark:bg-slate-900/60 dark:border-slate-800`}
       >
-        <div className="overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead
               className={`font-bold uppercase text-[10px] tracking-wider border-b bg-slate-100 border-slate-200 text-slate-700 dark:bg-slate-800/80 dark:border-slate-700 dark:text-slate-300`}
@@ -1900,7 +1900,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
 
           {/* Consolidated Matrix Table */}
           <div className={`rounded-3xl border overflow-hidden bg-white border-slate-200 shadow-sm dark:bg-slate-900/60 dark:border-slate-800`}>
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className={`font-bold text-[10px] tracking-wider border-b bg-slate-100 border-slate-200 text-slate-700 dark:bg-slate-800/90 dark:border-slate-700 dark:text-slate-300`}>
                   <tr>
@@ -2425,7 +2425,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
             </div>
 
             {/* Consolidated Matrix Table */}
-            <div className="flex-1 overflow-auto p-4">
+            <div className="bg-white dark:bg-[#0f1218] flex-1 overflow-auto p-4">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className={`sticky top-0 text-[10px] font-bold border-b z-10 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300`}>
                   <tr>

@@ -929,7 +929,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
               {filtered.length} of {lenders.length}
             </span>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className="bg-white dark:bg-[#0f1218] min-h-0 flex-1 overflow-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
                 <tr>
@@ -1111,7 +1111,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-1.5 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="bg-white dark:bg-[#0f1218] mt-1.5 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                   <table className="w-full min-w-[1080px] border-collapse text-left text-[11px]">
                     <thead className="bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-[#12161f] dark:text-slate-400">
                       <tr>
@@ -1337,7 +1337,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                       </span>
                     </div>
 
-                    <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                    <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                       <table className="w-full border-collapse text-left text-[11px]">
                         <thead className="bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-[#12161f] dark:text-slate-400">
                           <tr>
@@ -1435,7 +1435,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                               statement.tdsTotals.cashDifference
                             )}`}
                       </div>
-                      <div className="mt-2 overflow-x-auto">
+                      <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
                         <table className="w-full min-w-[900px] border-collapse text-left text-[11px]">
                           <thead className="bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-[#12161f] dark:text-slate-400">
                             <tr>
@@ -2053,7 +2053,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                         : ''}
                     </span>
                   </div>
-                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                     <table className="w-full min-w-[760px] text-left text-[11px]">
                       <thead className="bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-[#12161f] dark:text-slate-400">
                         <tr>
@@ -2121,7 +2121,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                       Accrued {money(historyLoan.interestAccrued)} · paid {money(historyLoan.interestPaid)}
                     </span>
                   </div>
-                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                     <table className="w-full min-w-[760px] text-left text-[11px]">
                       <thead className="bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-[#12161f] dark:text-slate-400">
                         <tr>
@@ -2191,7 +2191,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                   <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
                     Receipts and repayments
                   </h4>
-                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                     <table className="w-full min-w-[760px] text-left text-[11px]">
                       <thead className="bg-slate-100 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-[#12161f] dark:text-slate-400">
                         <tr>

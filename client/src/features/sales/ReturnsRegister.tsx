@@ -631,7 +631,7 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
               <div><div className={labelClass}>Restocked</div><div className="font-medium">{(viewing as SalesReturn).restockable !== false ? 'Yes' : 'No (damaged)'}</div></div>
             )}
           </div>
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className={`border-b ${isDarkMode ? 'border-slate-700' : 'border-slate-200'} text-left text-xs uppercase text-slate-500`}>

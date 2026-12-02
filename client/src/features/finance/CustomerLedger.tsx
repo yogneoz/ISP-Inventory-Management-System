@@ -429,7 +429,7 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
               </div>
             </div>
 
-            <div className="max-h-72 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">
+            <div className="bg-white dark:bg-[#0f1218] max-h-72 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                   <tr>

@@ -520,7 +520,7 @@ export const ApprovalWorkflowCenter: React.FC<ApprovalWorkflowCenterProps> = ({
       </div>
 
       {/* Request Table List */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+      <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-100/80 text-slate-700 dark:bg-slate-800/80 dark:text-slate-300">

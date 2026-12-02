@@ -353,7 +353,7 @@ export const Shipments: React.FC<ShipmentsProps> = ({
                 </div>
               </div>
 
-              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+              <div className="bg-white dark:bg-[#0f1218] overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 dark:bg-slate-900 text-slate-500 font-bold text-[10px]">
                     <tr>

@@ -178,7 +178,7 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
                     })()}
                   </span>
                 </div>
-                <div className="overflow-x-auto">
+                <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
                   <table className="w-full min-w-[840px] text-left text-xs">
                     <thead className="border-b border-slate-200 bg-white text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800 dark:bg-[#0f1218] dark:text-slate-500">
                       <tr>

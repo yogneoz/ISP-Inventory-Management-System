@@ -330,7 +330,7 @@ export const LedgerDrilldownDialog: React.FC<{
 
           {!loading && !error && (
             <>
-              <div className="max-h-[65vh] overflow-auto">
+              <div className="bg-white dark:bg-[#0f1218] max-h-[65vh] overflow-auto">
                 <table className="w-full min-w-[980px] text-left text-xs">
                   <thead className="sticky top-0 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                     <tr>

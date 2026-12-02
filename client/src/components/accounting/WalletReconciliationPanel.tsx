@@ -339,7 +339,7 @@ export const WalletReconciliationPanel: React.FC<WalletReconciliationPanelProps>
               <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Receipts awaiting settlement</h3>
               <span className="text-[11px] text-slate-500">{data.pending.length} receipt(s)</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                   <tr>
@@ -427,7 +427,7 @@ export const WalletReconciliationPanel: React.FC<WalletReconciliationPanelProps>
               <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Provider settlements in this period</h3>
               <span className="text-[11px] text-slate-500">{data.settlements.length} settlement(s)</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                   <tr>
@@ -478,7 +478,7 @@ export const WalletReconciliationPanel: React.FC<WalletReconciliationPanelProps>
                 </div>
               </div>
             )}
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
                   <tr>

@@ -541,7 +541,7 @@ export const Performance: React.FC<PerformanceProps> = ({
           </div>
           <span className="text-[10px] text-slate-400">{cycles.length} total</span>
         </div>
-        <div className="mt-3 overflow-x-auto">
+        <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
           <table className="w-full min-w-[780px] text-left text-xs">
             <thead>
               <tr className={tableHead}>
@@ -672,7 +672,7 @@ export const Performance: React.FC<PerformanceProps> = ({
               </button>
             )}
           </div>
-          <div className="mt-2 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-xs">
               <thead>
                 <tr className={tableHead}>
@@ -745,7 +745,7 @@ export const Performance: React.FC<PerformanceProps> = ({
               </button>
             )}
           </div>
-          <div className="mt-2 overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-xs">
               <thead>
                 <tr className={tableHead}>

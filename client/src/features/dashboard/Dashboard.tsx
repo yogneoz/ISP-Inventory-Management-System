@@ -544,7 +544,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <span>All stock levels across all branches are optimal above reorder thresholds!</span>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead
                 className={`font-bold uppercase text-[10px] tracking-wider border-b bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900/50 dark:text-slate-400 dark:border-slate-800`}
@@ -826,7 +826,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             No special type hardware items found matching your current filter.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead
                 className={`font-bold uppercase text-[10px] tracking-wider border-b bg-slate-100/70 text-slate-600 border-slate-200 dark:bg-slate-900/60 dark:text-slate-400 dark:border-slate-800`}

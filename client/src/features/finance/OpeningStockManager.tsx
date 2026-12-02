@@ -646,7 +646,7 @@ export const OpeningStockManager: React.FC<OpeningStockManagerProps> = ({
               )}
             </div>
           ) : (
-            <div className="overflow-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-auto">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-slate-50 text-slate-500 dark:bg-slate-900 dark:text-slate-400">

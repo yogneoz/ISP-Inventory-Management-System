@@ -1569,7 +1569,7 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
             </Section>
 
             <Section title="Family details">
-              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full min-w-[620px] text-left text-xs">
                   <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-400 dark:bg-slate-900/40">
                     <tr>

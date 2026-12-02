@@ -882,7 +882,7 @@ export const ExportStock: React.FC<ExportStockProps> = ({
         )}
 
         {/* Scrollable Table Viewport */}
-        <div className="flex-1 min-h-0 overflow-auto relative">
+        <div className="bg-white dark:bg-[#0f1218] flex-1 min-h-0 overflow-auto relative">
           {/* VIEW 1: SERIALIZED DEVICES */}
           {viewMode === 'SERIALIZED_DEVICES' && (
             <>

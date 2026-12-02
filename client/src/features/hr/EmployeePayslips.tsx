@@ -168,7 +168,7 @@ export const EmployeePayslips: React.FC<EmployeePayslipsProps> = ({ currentUser 
       ) : (
         <>
           <section className={panel}>
-            <div className="overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
