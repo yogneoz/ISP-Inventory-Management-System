@@ -51,6 +51,7 @@ import {
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
 import { ChequeInstrumentFields } from '../../components/accounting/ChequeInstrumentFields';
+import { DateField } from '../../components/DateField';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { useDialog } from '../../components/common/DialogProvider';
 import { ModalPanel } from '../../components/common/ModalPanel';
@@ -744,12 +745,13 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
                       </div>
                       <div>
                         <label className={labelClass}>Cleared on</label>
-                        <input
-                          type="date"
+                        <DateField
                           value={form.clearedOn}
+                          onChange={(ad) => setForm({ ...form, clearedOn: ad })}
+                          mode={dateMode}
+                          ariaLabel="Cleared on"
+                          compact
                           disabled={form.status !== 'CLEARED'}
-                          onChange={(event) => setForm({ ...form, clearedOn: event.target.value })}
-                          className={`${fieldClass} disabled:opacity-60`}
                         />
                       </div>
                     </div>
