@@ -97,6 +97,13 @@ describe('invoice ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
   async function cleanup() {
     // Journals first: their branch FK blocks deleting the test branch.
     await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE 'ia-%'");
+    await pool!.query(
+      `DELETE FROM gl_journals
+        WHERE source_type = 'VENDOR_PAYMENT'
+          AND source_id IN (SELECT id FROM vendor_payments WHERE branch_id = $1)`,
+      [BR]
+    );
+    await pool!.query('DELETE FROM vendor_payments WHERE branch_id = $1', [BR]);
     await pool!.query("DELETE FROM sales_invoices WHERE id LIKE 'ia-%'");
     await pool!.query("DELETE FROM purchase_invoices WHERE id LIKE 'ia-%'");
     await pool!.query("DELETE FROM customer_records WHERE id LIKE 'ia-%'");
@@ -578,4 +585,70 @@ describe('invoice ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
     const audit = await pool!.query("SELECT count(*)::int AS n FROM audit_logs WHERE details LIKE '%IA-SI-FAIL%'");
     assert.equal(Number(audit.rows[0].n), 0, 'no audit row may claim the refused invoice was created');
   });
+  test('a cash purchase settles the bill with a vendor payment in the same transaction', async () => {
+    const res = await post('/api/purchase-invoices', {
+      id: 'ia-pi-cash',
+      invoiceNumber: 'PI-2083-IA-CASH',
+      branchId: BR,
+      invoiceDateAD: today,
+      supplierName: 'IA Supplier',
+      paymentMethod: 'CASH',
+      amountPaid: 226,
+      items: [invoiceLine({ quantity: 2, unitPrice: 100 })],
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.json));
+    assert.equal(res.json.paymentStatus, 'PAID', 'the response carries the settled state');
+    assert.equal(Number(res.json.amountPaid), 226);
+
+    const inv = (
+      await pool!.query(
+        `SELECT amount_paid::numeric AS paid, payment_status, payment_method
+           FROM purchase_invoices WHERE id = 'ia-pi-cash'`
+      )
+    ).rows[0];
+    assert.equal(Number(inv.paid), 226);
+    assert.equal(inv.payment_status, 'PAID');
+    assert.equal(inv.payment_method, 'CASH');
+
+    const payment = (
+      await pool!.query(
+        `SELECT id, amount::numeric AS amount, payment_method
+           FROM vendor_payments WHERE invoice_id = 'ia-pi-cash'`
+      )
+    ).rows[0];
+    assert.ok(payment, 'the counter payment is its own document, not a hidden flag');
+    assert.equal(Number(payment.amount), 226);
+    assert.equal(payment.payment_method, 'CASH');
+
+    const [paymentJournal] = await journalFor('VENDOR_PAYMENT', payment.id);
+    assert.ok(paymentJournal, 'the payment posts AP / cash');
+    const lines = await journalLines(paymentJournal.id);
+    const payable = lines.find((line) => line.code === '5010');
+    const cash = lines.find((line) => line.credit === 226 && line.debit === 0);
+    assert.equal(payable?.debit, 226, 'AP is debited by the settled amount');
+    assert.ok(cash, 'cash is credited for the same amount');
+    const totals = await journalTotals(paymentJournal.id);
+    assert.equal(totals.debit, 226);
+    assert.equal(totals.credit, 226);
+  });
+
+  test('refuses to settle a cash purchase for more than the bill total', async () => {
+    const res = await post('/api/purchase-invoices', {
+      id: 'ia-pi-cash-over',
+      invoiceNumber: 'PI-2083-IA-CASH-OVER',
+      branchId: BR,
+      invoiceDateAD: today,
+      supplierName: 'IA Supplier',
+      paymentMethod: 'CASH',
+      amountPaid: 9999,
+      items: [invoiceLine({ quantity: 2, unitPrice: 100 })],
+    });
+    assert.equal(res.status, 400, JSON.stringify(res.json));
+    assert.match(res.json.message, /cannot be more than the bill total/);
+    const rows = await pool!.query(
+      "SELECT count(*)::int AS n FROM purchase_invoices WHERE id = 'ia-pi-cash-over'"
+    );
+    assert.equal(Number(rows.rows[0].n), 0, 'a refused overpayment writes nothing');
+  });
+
 });

@@ -227,6 +227,16 @@ UNCLEARED ──PATCH status=CLEARED (+ clearedOn)──▶ CLEARED ──POST /
   (`amount_paid`, `PAID`/`PARTIAL`, method `CHEQUE`) in the same transaction.
 - Posting defaults come from posting roles; a missing role, inactive or
   non-bank/cash settlement ledger refuses with a named reason.
+- The invoice forms capture the same instrument fields as the register's
+  "Add cheque" dialog through the shared `ChequeInstrumentFields` component:
+  number, date, direction (shown but locked to the document), branch,
+  payee/drawer, bank, amount and notes. The drawer defaults to the customer or
+  supplier, but the name written on the paper is what is stored.
+- A vendor bill may be settled at the counter: **Credit**, **Cash**, **Bank
+  transfer** or **Cheque**. Cash and bank post a vendor payment (CP/BP number)
+  in the same transaction as the bill, so AP nets to zero but the vendor ledger
+  keeps the payable and its settlement; a cheque keeps the bill unpaid until
+  the register posts its clearance.
 - Every write is `gl-post` gated and branch-scoped. A posted cheque's money
   fields are fixed (reverse the journal first); a cancelled cheque is closed; a
   posted cheque cannot be deleted.
@@ -300,7 +310,7 @@ client, server, seeder and DB), `businessDate.ts`, `billTerms.ts`,
   must control its own database.
 - `DATABASE_URL` for the full suite needs
   `?options=-c%20inventory.allow_ledger_purge%3Don`; a full run is ~25 min.
-- Suite total is pinned: currently **3,071** tests.
+- Suite total is pinned: currently **3,073** tests.
 
 ---
 
@@ -311,7 +321,7 @@ client, server, seeder and DB), `businessDate.ts`, `billTerms.ts`,
 | README table-count claims | `tests/docsTruth.guard.test.ts` | **160** top-level tables |
 | Schema declarations incl. partition children | `tests/schema.drift.guard.test.ts` | 168 |
 | Live-DB parity | `tests/schemaSource.parity.test.ts` | same 168 definitions |
-| Current-state test count | README, `handoff.md`, `SESSION_NOTES.md` | **3,071** |
+| Current-state test count | README, `handoff.md`, `SESSION_NOTES.md` | **3,073** |
 | Permission operations | `tests/financeMicroPermissions.test.ts` | 72 |
 | Feature screens | `tests/registerRefreshDomains.test.ts` | 124 (113 in table, 11 pinned) |
 

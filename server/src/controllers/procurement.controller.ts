@@ -747,6 +747,81 @@ try {
       return;
     }
 
+    // How the bill is settled at the counter. The bill always posts through AP
+    // (so the vendor ledger keeps the payable and its payment history); CASH
+    // and BANK_TRANSFER settle it with a vendor payment in the same
+    // transaction, and CHEQUE waits for the bank in the register.
+    const paymentMethod = String(req.body.paymentMethod || 'CREDIT').toUpperCase();
+    if (!['CREDIT', 'CASH', 'BANK_TRANSFER', 'CHEQUE'].includes(paymentMethod)) {
+      return res.status(400).json({ message: 'Choose Credit, Cash, Bank transfer or Cheque as the payment method.' });
+    }
+    // A cheque method without the instrument would leave the bill unpaid with
+    // no register row to clear — refuse it instead of writing half a document.
+    if (paymentMethod === 'CHEQUE' && !(req.body.cheque && typeof req.body.cheque === 'object')) {
+      return res.status(400).json({ message: 'Enter the cheque details issued with this bill.' });
+    }
+    let settleNow = 0;
+    if (paymentMethod === 'CASH' || paymentMethod === 'BANK_TRANSFER') {
+      settleNow = Math.round((Number(req.body.amountPaid) || 0) * 100) / 100;
+      if (settleNow <= 0) {
+        return res.status(400).json({ message: 'Enter the amount paid now (it cannot be zero).' });
+      }
+      if (settleNow > piTotals.grandTotal + 0.005) {
+        return res.status(400).json({ message: 'The amount paid now cannot be more than the bill total.' });
+      }
+      if (invoiceAlreadyExists) {
+        return res.status(409).json({
+          message: `Purchase invoice ${invoiceNumber} already exists; record any further payment from Vendor Payments.`,
+        });
+      }
+    }
+    // The row is inserted unpaid; the payment document writes amount_paid and
+    // status once, so a cash bill can never be paid twice.
+    newInv.paymentMethod = paymentMethod;
+    newInv.paymentStatus = 'UNPAID';
+    newInv.amountPaid = 0;
+
+    let counterPayment: VendorPayment | null = null;
+    if (!invoiceAlreadyExists && settleNow > 0) {
+      const paymentDateAD = String(req.body.paymentDateAD || invDate).slice(0, 10);
+      const paymentDateBS = await bsDateOr400(res, paymentDateAD);
+      if (!paymentDateBS) return;
+      const paymentNumber = await issueNextDocNumber(
+        targetBranchId,
+        paymentMethod === 'CASH' ? 'CP' : 'BP',
+        paymentDateAD
+      );
+      counterPayment = {
+        id: `vp-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        paymentNumber,
+        supplierId: resolvedSupplierId || '',
+        supplierName: newInv.supplierName || 'Vendor',
+        branchId: targetBranchId,
+        invoiceId: newInv.id,
+        invoiceNumber: newInv.invoiceNumber,
+        paymentDateAD,
+        paymentDateBS,
+        amount: settleNow,
+        paymentMethod: paymentMethod as VendorPaymentMethod,
+        bankName: paymentMethod === 'BANK_TRANSFER' ? String(req.body.bankName || '').trim() || null : null,
+        bankBranch: null,
+        accountNumber: null,
+        chequeNumber: null,
+        chequeDateAD: null,
+        chequeDateBS: null,
+        transactionReference: String(req.body.paymentReference || '').trim() || null,
+        settlementAccountId: req.body.settlementAccountId || null,
+        notes: `Settled with purchase invoice ${newInv.invoiceNumber}`,
+        status: 'POSTED',
+        reversalReason: null,
+        reversedBy: null,
+        reversedAtAD: null,
+        originalPaymentId: null,
+        isDemo: false,
+        createdBy: getUserFromReq(req).email || 'system',
+      };
+    }
+
     if (getPgConnected()) {
       // All-or-nothing: invoice upsert + per-item stock receive + txn log + PO
       // status flip must commit together or not at all.
@@ -764,6 +839,9 @@ try {
         if (!Number.isFinite(chequeAmount) || chequeAmount <= 0) {
           return res.status(400).json({ message: 'A cheque amount must be greater than zero.' });
         }
+        if (chequeAmount > piTotals.grandTotal + 0.005) {
+          return res.status(400).json({ message: 'A cheque cannot be more than the bill total.' });
+        }
         chequeCapture = {
           chequeNo,
           chequeDateAD,
@@ -771,6 +849,9 @@ try {
           bankName: String(chequeBody.bankName || '').trim() || null,
           amount: Math.round(chequeAmount * 100) / 100,
           memo: String(chequeBody.memo || '').trim() || null,
+          // The payee defaults to the supplier, but the paper wins: a cheque
+          // may be drawn in favour of an affiliate or another payee.
+          party: String(chequeBody.party || '').trim().slice(0, 200) || String(newInv.supplierName || 'Vendor'),
         };
         (newInv as any).paymentStatus = 'UNPAID';
         (newInv as any).paymentMethod = 'CHEQUE';
@@ -839,7 +920,7 @@ try {
             chequeDateAD: chequeCapture.chequeDateAD,
             chequeDateBS: chequeCapture.chequeDateBS,
             direction: 'ISSUED',
-            party: String(newInv.supplierName || 'Vendor'),
+            party: chequeCapture.party,
             bankName: chequeCapture.bankName,
             amount: chequeCapture.amount,
             memo: chequeCapture.memo || `Purchase invoice ${newInv.invoiceNumber}`,
@@ -848,6 +929,16 @@ try {
             sourceDocId: newInv.id,
             sourceDocNo: newInv.invoiceNumber,
           });
+        }
+
+        if (!invoiceAlreadyExists && counterPayment) {
+          await client.query(VP_INSERT_SQL, vpInsertParams(counterPayment));
+          const paidInvoice = await client.query(PI_LOCK_FOR_UPDATE_SQL, [newInv.id]);
+          if (!paidInvoice.rows[0]) {
+            throw new ApiError(404, 'Purchase invoice not found after insert.');
+          }
+          await client.query(PI_RECORD_PAYMENT_SQL, [counterPayment.amount, newInv.id]);
+          await postVendorPaymentLedger(client, { payment: counterPayment, actor: actorOf(req) });
         }
 
         // The audit row commits with the bill it records; a rolled-back bill
@@ -873,6 +964,12 @@ try {
     // phantom invoice behind. PostgreSQL is the single source of truth when
     // connected, so the mirror is demo-mode only (bootstrap-trim step 5).
     if (!getPgConnected()) {
+      if (counterPayment) {
+        newInv.amountPaid = counterPayment.amount;
+        newInv.paymentStatus =
+          counterPayment.amount >= piTotals.grandTotal ? 'PAID' : 'PARTIAL';
+        setVendorPayments(withPrepended(vendorPayments, counterPayment));
+      }
       const idx = purchaseInvoices.findIndex((i) => i.id === newInv.id);
       setPurchaseInvoices(idx >= 0 ? withReplaced(purchaseInvoices, idx, newInv) : withPrepended(purchaseInvoices, newInv));
     }
@@ -942,6 +1039,12 @@ try {
     // Demo mode has no transaction to join, so the audit row is written here.
     if (!getPgConnected()) {
       await logAuditEvent(req, 'CREATE_PURCHASE_INVOICE', 'PROCUREMENT', `Created Purchase Invoice #${newInv.invoiceNumber}`);
+    }
+    // The response carries the settled state the caller just wrote: the
+    // invoice row was inserted unpaid and the payment document moved it.
+    if (counterPayment) {
+      newInv.amountPaid = counterPayment.amount;
+      newInv.paymentStatus = counterPayment.amount >= piTotals.grandTotal ? 'PAID' : 'PARTIAL';
     }
     res.status(201).json(newInv);
   } catch (err: any) {

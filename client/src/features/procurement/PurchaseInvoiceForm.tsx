@@ -47,6 +47,7 @@ import type {
   PurchaseInvoice, PurchaseInvoiceItem, PurchaseOrder, Product, Branch, Supplier, DeviceSerialPair, User, BillTerm,
 } from '../../types';
 import { computeDueDateAD } from '../../../../shared/billTerms';
+import { ChequeInstrumentFields, emptyChequeDraft, type ChequeInstrumentDraft } from '../../components/accounting/ChequeInstrumentFields';
 
 interface InvoiceFormLine {
   productId: string;
@@ -124,11 +125,14 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
   const [billDiscountType] = useState<'AMOUNT' | 'PERCENT'>('AMOUNT');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
 
-  // A cheque handed over with the bill is an instrument, not a payment: the
-  // bill stays unpaid and the Cheque Register holds it until it clears.
-  const [chequeNo, setChequeNo] = useState('');
-  const [chequeDateAD, setChequeDateAD] = useState('');
-  const [chequeBank, setChequeBank] = useState('');
+  // How the bill is settled at the counter. CREDIT leaves the payable open;
+  // CASH/BANK_TRANSFER post a vendor payment with the bill (AP is still the
+  // document, so the vendor ledger stays complete); CHEQUE captures an
+  // instrument the register posts once the bank clears it.
+  const [paymentMethod, setPaymentMethod] = useState<'CREDIT' | 'CASH' | 'BANK_TRANSFER' | 'CHEQUE'>('CREDIT');
+  const [amountPaidNow, setAmountPaidNow] = useState('');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [cheque, setCheque] = useState<ChequeInstrumentDraft>(() => emptyChequeDraft('ISSUED'));
 
   // Form State
   // UIX-6: a posting document must never start with a supplier the operator
@@ -292,6 +296,10 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
     setVendorBillNumber('');
     setVendorBillDateAD(new Date().toISOString().split('T')[0]);
     setPurchaseDateAD('');
+    setPaymentMethod('CREDIT');
+    setAmountPaidNow('');
+    setPaymentReference('');
+    setCheque(emptyChequeDraft('ISSUED'));
   };
 
 
@@ -646,7 +654,6 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       warrantyCovered: l.warrantyCovered,
     }));
 
-    // Default to CREDIT mode transaction as requested
     await onCreateInvoice({
       supplierId,
       supplierName,
@@ -661,7 +668,16 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       dueDateAD: dueDateAD || undefined,
       // The server derives the authoritative BS spelling from the AD due date.
       dueDateBS: dueDateAD ? ensureBSDayForAD(dueDateAD) || '' : '',
-      paymentMethod: 'CREDIT',
+      paymentMethod,
+      paymentStatus:
+        paymentMethod === 'CHEQUE'
+          ? 'UNPAID'
+          : Number(amountPaidNow) >= grandTotalCalculated
+            ? 'PAID'
+            : Number(amountPaidNow) > 0
+              ? 'PARTIAL'
+              : 'UNPAID',
+      amountPaid: paymentMethod === 'CHEQUE' ? 0 : Number(amountPaidNow) || 0,
       items,
       subtotalAmount: grossSubtotal,
       totalDiscount,
@@ -669,15 +685,19 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       vatAmount: billVatAmount,
       nonTaxableAmount: billExemptAmount,
       grandTotal: grandTotalCalculated,
-      paymentStatus: 'UNPAID',
-      amountPaid: 0,
       notes: `Purchase Date: ${purchaseDateAD} (${invBs}). Vendor Bill Date: ${vendorBillDateAD} (${vendorBillBs}). ${notes}`,
-      ...(chequeNo.trim()
+      ...(paymentMethod === 'BANK_TRANSFER' && paymentReference.trim()
+        ? { paymentReference: paymentReference.trim() }
+        : {}),
+      ...(paymentMethod === 'CHEQUE' && cheque.chequeNo.trim()
         ? {
             cheque: {
-              chequeNo: chequeNo.trim(),
-              chequeDateAD: chequeDateAD || purchaseDateAD,
-              bankName: chequeBank.trim() || undefined,
+              chequeNo: cheque.chequeNo.trim(),
+              chequeDateAD: cheque.chequeDateAD || purchaseDateAD,
+              bankName: cheque.bankName.trim() || undefined,
+              party: cheque.party.trim() || supplierName,
+              amount: Number(cheque.amount) || grandTotalCalculated,
+              memo: cheque.memo.trim() || undefined,
             },
           }
         : {}),
@@ -1038,7 +1058,14 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                   <span>Bill Items Table ({lines.length} items)</span>
                 </h4>
                 <span className={`text-[11px] text-slate-500 dark:text-slate-400`}>
-                  Transaction Mode: <strong className="text-amber-600 dark:text-amber-400">CREDIT</strong>
+                  Transaction Mode:{' '}
+                  <strong className="text-amber-600 dark:text-amber-400">
+                    {paymentMethod === 'CREDIT'
+                      ? 'CREDIT'
+                      : paymentMethod === 'BANK_TRANSFER'
+                        ? 'BANK TRANSFER'
+                        : paymentMethod}
+                  </strong>
                 </span>
               </div>
 
@@ -1367,7 +1394,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 </div>
 
                 <div className="flex justify-between text-base font-extrabold text-slate-900 dark:text-white pt-2 border-t border-slate-300 dark:border-slate-700">
-                  <span>Grand Total (Credit Mode):</span>
+                  <span>Grand Total:</span>
                   <span className={`font-mono text-blue-600 dark:text-blue-400 text-lg`}>
                     {formatNPRPrecise(grandTotalCalculated)}
                   </span>
@@ -1385,39 +1412,92 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
               </div>
             </div>
 
-            {/* Cheque issued with this bill (optional) */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:max-w-3xl">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Cheque No. (optional)</label>
-                <input
-                  value={chequeNo}
-                  onChange={(e) => setChequeNo(e.target.value)}
-                  placeholder="012345"
-                  className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
+            {/* How the bill is settled at the counter. The bill stays the AP
+                document in every mode; cash/bank post their payment with it. */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 dark:border-slate-800 dark:bg-slate-900/60">
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="w-full sm:w-56">
+                  <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Payment Method</label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => {
+                      const method = e.target.value as typeof paymentMethod;
+                      setPaymentMethod(method);
+                      if (method === 'CASH' || method === 'BANK_TRANSFER') {
+                        setAmountPaidNow((current) =>
+                          current || (grandTotalCalculated > 0 ? String(grandTotalCalculated) : ''),
+                        );
+                      }
+                      if (method === 'CHEQUE') {
+                        setCheque((current) => ({
+                          ...current,
+                          chequeDateAD: current.chequeDateAD || purchaseDateAD,
+                          party: current.party || supplierName,
+                          amount:
+                            current.amount ||
+                            (grandTotalCalculated > 0 ? String(grandTotalCalculated) : ''),
+                        }));
+                      }
+                    }}
+                    className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    <option value="CREDIT">Credit — pay later</option>
+                    <option value="CASH">Cash — paid now</option>
+                    <option value="BANK_TRANSFER">Bank transfer — paid now</option>
+                    <option value="CHEQUE">Cheque — clears later</option>
+                  </select>
+                </div>
+                {(paymentMethod === 'CASH' || paymentMethod === 'BANK_TRANSFER') && (
+                  <div className="w-full sm:w-52">
+                    <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      Amount paid now (NPR)
+                    </label>
+                    <input
+                      type="number"
+                      min={0.01}
+                      step="0.01"
+                      value={amountPaidNow}
+                      onChange={(e) => setAmountPaidNow(e.target.value)}
+                      placeholder={grandTotalCalculated > 0 ? String(grandTotalCalculated) : '0.00'}
+                      className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 font-mono dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                )}
+                {paymentMethod === 'BANK_TRANSFER' && (
+                  <div className="w-full sm:w-64">
+                    <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      Transaction reference
+                    </label>
+                    <input
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                      placeholder="UTR / voucher no."
+                      className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                )}
               </div>
-              <div>
-                <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Cheque Date (AD)</label>
-                <input
-                  type="date"
-                  value={chequeDateAD || purchaseDateAD}
-                  onChange={(e) => setChequeDateAD(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Bank</label>
-                <input
-                  value={chequeBank}
-                  onChange={(e) => setChequeBank(e.target.value)}
-                  placeholder="NIC Asia"
-                  className="mt-1 h-9 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 sm:col-span-3">
-                A cheque is not money yet: the bill posts unpaid and the cheque waits in the Cheque
-                Register. Post it there once the bank clears it, and the bill settles.
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {paymentMethod === 'CREDIT'
+                  ? 'The bill posts to the supplier payable; settle it later from Vendor Payments.'
+                  : paymentMethod === 'CASH'
+                    ? 'Debits the supplier payable and credits cash in the same transaction. The bill is the AP document; cash is the settlement.'
+                    : paymentMethod === 'BANK_TRANSFER'
+                      ? 'Debits the supplier payable and credits the bank ledger in the same transaction, with the reference kept on the payment.'
+                      : 'A cheque is not money yet: the bill posts unpaid and the cheque waits in the Cheque Register until the bank clears it.'}
               </p>
+              {paymentMethod === 'CHEQUE' && (
+                <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+                  <ChequeInstrumentFields
+                    value={cheque}
+                    onChange={(patch) => setCheque((current) => ({ ...current, ...patch }))}
+                    branchName={branches.find((b) => b.id === branchId)?.name}
+                    directionLocked
+                dateMode={dateMode}
+                    amountHint={`Bill total ${formatNPRPrecise(grandTotalCalculated)} — a cheque for less leaves the balance payable.`}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Bottom Actions */}
@@ -1449,7 +1529,14 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                   disabled={lines.length === 0 || !poValidation.valid}
                   className="rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-slate-400 disabled:shadow-none disabled:cursor-not-allowed px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-blue-600/30 cursor-pointer transition-all"
                 >
-                  Save Vendor Bill (Credit Mode)
+                  Save Vendor Bill (
+                  {paymentMethod === 'CREDIT'
+                    ? 'Credit Mode'
+                    : paymentMethod === 'CASH'
+                      ? 'Cash'
+                      : paymentMethod === 'BANK_TRANSFER'
+                        ? 'Bank Transfer'
+                        : 'Cheque'})
                 </button>
               </div>
             </div>

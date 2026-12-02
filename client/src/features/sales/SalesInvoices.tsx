@@ -64,6 +64,8 @@ const WALLET_PROVIDERS = [
   { value: 'NEPAL_PAY', label: 'Nepal Pay' },
 ] as const;
 
+import { ChequeInstrumentFields, emptyChequeDraft, type ChequeInstrumentDraft } from '../../components/accounting/ChequeInstrumentFields';
+
 const SALES_PAYMENT_METHODS: Array<{ value: NonNullable<SalesInvoice['paymentMethod']>; label: string }> = [
   { value: 'CASH', label: 'Cash' },
   { value: 'BANK_TRANSFER', label: 'Bank transfer / Fonepay' },
@@ -344,10 +346,9 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
   const [dueDateAD, setDueDateAD] = useState('');
   const [amountPaid, setAmountPaid] = useState('0');
   // A cheque received with the sale is an instrument, not a payment: the
-  // invoice posts unpaid and the Cheque Register holds it until it clears.
-  const [chequeNo, setChequeNo] = useState('');
-  const [chequeDateAD, setChequeDateAD] = useState('');
-  const [chequeBank, setChequeBank] = useState('');
+  // invoice posts unpaid and the Cheque Register holds it until it clears. The
+  // draft carries every detail the register's "Add cheque" dialog captures.
+  const [cheque, setCheque] = useState<ChequeInstrumentDraft>(() => emptyChequeDraft('RECEIVED'));
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<FormLine[]>([
     { productId: '', productName: '', sku: '', unit: '', quantity: 1, unitPrice: 0, discount: 0, isTaxExempt: false },
@@ -695,6 +696,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
   const resetForm = () => {
     setCustomerId(''); setCustomerName(''); setCustomerQuery(''); setAreaId(''); setAgentId('');
     setNotes(''); setAmountPaid('0');
+    setCheque(emptyChequeDraft('RECEIVED'));
     setPaymentMethod('CASH'); setBillTermsId(''); setDueDateAD('');
     setLines([emptyLine()]);
     setFormError('');
@@ -901,12 +903,15 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
         paymentMethod,
         amountPaid: paymentMethod === 'CHEQUE' ? 0 : Number(amountPaid) || 0,
         notes,
-        ...(paymentMethod === 'CHEQUE' && chequeNo.trim()
+        ...(paymentMethod === 'CHEQUE' && cheque.chequeNo.trim()
           ? {
               cheque: {
-                chequeNo: chequeNo.trim(),
-                chequeDateAD: chequeDateAD || invDateAD,
-                bankName: chequeBank.trim() || undefined,
+                chequeNo: cheque.chequeNo.trim(),
+                chequeDateAD: cheque.chequeDateAD || invDateAD,
+                bankName: cheque.bankName.trim() || undefined,
+                party: cheque.party.trim() || customerName,
+                amount: Number(cheque.amount) || lineTotals.grand,
+                memo: cheque.memo.trim() || undefined,
               },
             }
           : {}),
@@ -1568,7 +1573,24 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:max-w-xl">
             <div>
               <label className={labelClass}>Payment Method</label>
-              <select className={inputClass} value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as any)}>
+              <select
+                className={inputClass}
+                value={paymentMethod}
+                onChange={(e) => {
+                  const method = e.target.value as typeof paymentMethod;
+                  setPaymentMethod(method);
+                  // Prefill the instrument from the document it arrived with;
+                  // every value stays editable because the paper is the truth.
+                  if (method === 'CHEQUE') {
+                    setCheque((current) => ({
+                      ...current,
+                      chequeDateAD: current.chequeDateAD || invDateAD,
+                      party: current.party || customerName,
+                      amount: current.amount || (lineTotals.grand > 0 ? String(lineTotals.grand) : ''),
+                    }));
+                  }
+                }}
+              >
                 {SALES_PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
               </select>
             </div>
@@ -1579,23 +1601,24 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
           </div>
 
           {paymentMethod === 'CHEQUE' && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 md:max-w-xl">
-              <div>
-                <label className={labelClass}>Cheque No.</label>
-                <input className={inputClass} value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="012345" />
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 md:max-w-3xl dark:border-slate-700 dark:bg-slate-800/60">
+              <div className="mb-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Cheque received
+                </h4>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Captured exactly as the paper reads. A cheque is not money yet: the invoice posts
+                  unpaid and the cheque waits in the Cheque Register until the bank clears it.
+                </p>
               </div>
-              <div>
-                <label className={labelClass}>Cheque Date (AD)</label>
-                <input type="date" className={inputClass} value={chequeDateAD || invDateAD} onChange={(e) => setChequeDateAD(e.target.value)} />
-              </div>
-              <div>
-                <label className={labelClass}>Bank</label>
-                <input className={inputClass} value={chequeBank} onChange={(e) => setChequeBank(e.target.value)} placeholder="NIC Asia" />
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 sm:col-span-3">
-                A cheque is not money yet: the invoice posts unpaid and the cheque waits in the Cheque
-                Register. Post it there once the bank clears it, and the invoice settles.
-              </p>
+              <ChequeInstrumentFields
+                value={cheque}
+                onChange={(patch) => setCheque((current) => ({ ...current, ...patch }))}
+                branchName={branches.find((b) => b.id === branchId)?.name}
+                directionLocked
+                dateMode={dateMode}
+                amountHint={`Invoice total ${formatMoney(lineTotals.grand)} — a cheque for less leaves the balance on the customer account.`}
+              />
             </div>
           )}
 

@@ -486,6 +486,9 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
       if (!Number.isFinite(chequeAmount) || chequeAmount <= 0) {
         return res.status(400).json({ message: 'A cheque amount must be greater than zero.' });
       }
+      if (chequeAmount > totals.grandTotal + 0.005) {
+        return res.status(400).json({ message: 'A cheque cannot be more than the invoice total.' });
+      }
       chequeCapture = {
         chequeNo,
         chequeDateAD,
@@ -493,6 +496,10 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
         bankName: String(chequeBody.bankName || '').trim() || null,
         amount: Math.round(chequeAmount * 100) / 100,
         memo: String(chequeBody.memo || '').trim() || null,
+        // The drawer defaults to the customer, but the paper wins: a relative,
+        // an agent or a third-party cheque is a real instrument and must keep
+        // the name written on it.
+        party: String(chequeBody.party || '').trim().slice(0, 200) || newInv.customerName,
       };
       newInv.paymentStatus = 'UNPAID';
       newInv.paymentMethod = 'CHEQUE';
@@ -577,7 +584,7 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
             chequeDateAD: chequeCapture.chequeDateAD,
             chequeDateBS: chequeCapture.chequeDateBS,
             direction: 'RECEIVED',
-            party: newInv.customerName,
+            party: chequeCapture.party,
             bankName: chequeCapture.bankName,
             amount: chequeCapture.amount,
             memo: chequeCapture.memo || `Sales invoice ${newInv.invoiceNumber}`,
