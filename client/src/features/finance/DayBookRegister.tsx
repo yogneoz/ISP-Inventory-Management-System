@@ -17,6 +17,7 @@
  * reversing the document that created it.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FilterCard } from '../../components/common/FilterCard';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import {
   AlertCircle,
@@ -26,7 +27,6 @@ import {
   Loader2,
   Printer,
   RefreshCw,
-  Search,
   Undo2,
   X,
 } from 'lucide-react';
@@ -39,7 +39,7 @@ import {
   sourceLabel,
   statusBadgeClass,
 } from '../../components/accounting/VoucherDetailDialog';
-import { btnGhost, btnPrimary, inputClass, labelClass } from '../../components/common/styleConstants';
+import { btnGhost, btnPrimary, inputClass, labelClass, filterLabelClass } from '../../components/common/styleConstants';
 import { api } from '../../services/api';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
@@ -48,6 +48,11 @@ import type { User } from '../../types';
 import { localTodayAD } from '../../utils/localDate';
 import { formatMoney } from '../../utils/nprFormat';
 import { exportToCSV } from '../../utils/exportUtils';
+import {
+  readReportFilterUrl,
+  resolveBranchParam,
+  syncReportFilterUrl,
+} from '../../utils/reportFilterUrl';
 import {
   getScopedBranches,
   hasGlobalBranchScope,
@@ -70,6 +75,14 @@ const panel =
 const errorBox =
   'flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300';
 
+/** Rows per page while an export walks the register (not the grid's 25). */
+const EXPORT_PAGE_SIZE = 500;
+/** A whole-ledger file belongs in a report; stop and say so past this. */
+const EXPORT_ROW_CAP = 5000;
+
+/** The scope a shared link arrived with (empty on a fresh visit). */
+const urlScope = () =>
+  readReportFilterUrl(typeof window === 'undefined' ? '' : window.location.search);
 export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   currentUser,
   sseRefreshKey = 0,
@@ -111,24 +124,45 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
     return scopedBranches[0]?.id || '';
   };
 
-  const [branchId, setBranchId] = useState(initialBranch);
-  const [searchInput, setSearchInput] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [sourceType, setSourceType] = useState('');
+  /**
+   * A link written by hand usually names the branch the way the operator says
+   * it ("KTM"), while the register keys on the id. Accept either, and ignore an
+   * unknown one so the screen keeps its own default instead of an empty read.
+   */
+  const branchFromUrl = (value: string) => {
+    if (!value) return '';
+    if (canSeeAll && value.trim().toUpperCase() === 'ALL') return 'ALL';
+    return resolveBranchParam(value, scopedBranches);
+  };
+
+  // A shared link reopens on the scope it was read for; a fresh visit keeps the
+  // screen's own defaults. Draft edits (a date being picked, text being typed)
+  // never reach the URL — only what this register actually applied.
+  const [branchId, setBranchId] = useState(() => branchFromUrl(urlScope().branchId) || initialBranch());
+  const [searchTerm, setSearchTerm] = useState(() => urlScope().query);
+  const [fromDate, setFromDate] = useState(() => urlScope().fromDate);
+  const [toDate, setToDate] = useState(() => urlScope().toDate);
+  const [sourceType, setSourceType] = useState(() => urlScope().sourceType);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [reversalTarget, setReversalTarget] = useState<AccountingJournal | null>(null);
   const [reversalDate, setReversalDate] = useState(localTodayAD());
   const [reversalReason, setReversalReason] = useState('');
   const [reversalError, setReversalError] = useState('');
   const [reversing, setReversing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportNote, setExportNote] = useState('');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (branchId && branchOptions.some((option) => option.value === branchId)) return;
     setBranchId(branchOptions[0]?.value || '');
   }, [branchId, branchOptions]);
+
+  // The applied scope is the link: branch, period, voucher family and the
+  // committed search. `replaceState`, so filtering never fills the Back stack.
+  useEffect(() => {
+    syncReportFilterUrl({ branchId, fromDate, toDate, sourceType, query: searchTerm });
+  }, [branchId, fromDate, toDate, sourceType, searchTerm]);
 
   const fetchJournalsPage = useCallback(async (cursor: string | null) => {
     const result = await api.getAccountingJournals({
@@ -156,15 +190,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   const loading = journalPager.loading;
   const error = journalPager.error;
 
-  const submitSearch = (event: React.FormEvent) => {
-    event.preventDefault();
-    const term = searchInput.trim();
-    setSearchTerm(term);
-    if (term === searchTerm) journalPager.reload();
-  };
-
   const clearFilters = () => {
-    setSearchInput('');
     setSearchTerm('');
     setFromDate('');
     setToDate('');
@@ -210,35 +236,82 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
     }
   };
 
-  const handleExport = () => {
-    exportToCSV(
-      'Day_Book',
-      rows.map((journal) => ({
-        DateAD: journal.journalDateAD,
-        DateBS: journal.journalDateBS || '',
-        Voucher: journal.journalNo,
-        Type: sourceLabel(journal.sourceType),
-        Party: journal.party || '',
-        SourceDocument: journal.memo || '',
-        Debit: journal.totalDebit,
-        Credit: journal.totalCredit,
-        Branch: journal.branchName || journal.branchId || '',
-        Status: journalStatus(journal),
-      })),
-      [
-        { key: 'DateAD', label: 'Date (AD)' },
-        { key: 'DateBS', label: 'Date (BS)' },
-        { key: 'Voucher', label: 'Voucher' },
-        { key: 'Type', label: 'Type' },
-        { key: 'Party', label: 'Party' },
-        { key: 'SourceDocument', label: 'Source document' },
-        { key: 'Debit', label: 'Debit' },
-        { key: 'Credit', label: 'Credit' },
-        { key: 'Branch', label: 'Branch' },
-        { key: 'Status', label: 'Status' },
-      ],
-      companyProfile
-    );
+  /**
+   * Export every voucher the filters match — not just the pages on screen.
+   *
+   * The grid reads 25 rows at a time, so exporting `rows` silently produced a
+   * file of the first page that looked like the whole day. This walks the same
+   * keyset read with a large page size (so the file cannot disagree with the
+   * grid's filter) and stops at a hard cap: a whole-ledger export belongs in a
+   * report, and an unbounded walk would hold the browser. The card's footnote
+   * says which of the two happened.
+   */
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportNote('');
+    try {
+      const collected: AccountingJournal[] = [];
+      let cursor: string | null = null;
+      let capped = false;
+      for (;;) {
+        const page = await api.getAccountingJournals({
+          branchId: branchId === 'ALL' ? undefined : branchId,
+          from: fromDate || undefined,
+          to: toDate || undefined,
+          query: searchTerm || undefined,
+          sourceType: sourceType || undefined,
+          cursor,
+          limit: EXPORT_PAGE_SIZE,
+        });
+        const items = page.items || page.data || [];
+        collected.push(...items);
+        cursor = page.nextCursor ?? null;
+        if (!cursor || !page.hasMore) break;
+        if (collected.length >= EXPORT_ROW_CAP) {
+          capped = true;
+          break;
+        }
+      }
+      const exported = collected.slice(0, EXPORT_ROW_CAP);
+      exportToCSV(
+        'Day_Book',
+        exported.map((journal) => ({
+          DateAD: journal.journalDateAD,
+          DateBS: journal.journalDateBS || '',
+          Voucher: journal.journalNo,
+          Type: sourceLabel(journal.sourceType),
+          Party: journal.party || '',
+          SourceDocument: journal.memo || '',
+          Debit: journal.totalDebit,
+          Credit: journal.totalCredit,
+          Branch: journal.branchName || journal.branchId || '',
+          Status: journalStatus(journal),
+        })),
+        [
+          { key: 'DateAD', label: 'Date (AD)' },
+          { key: 'DateBS', label: 'Date (BS)' },
+          { key: 'Voucher', label: 'Voucher' },
+          { key: 'Type', label: 'Type' },
+          { key: 'Party', label: 'Party' },
+          { key: 'SourceDocument', label: 'Source document' },
+          { key: 'Debit', label: 'Debit' },
+          { key: 'Credit', label: 'Credit' },
+          { key: 'Branch', label: 'Branch' },
+          { key: 'Status', label: 'Status' },
+        ],
+        companyProfile
+      );
+      setExportNote(
+        capped
+          ? `export stopped at ${EXPORT_ROW_CAP} vouchers — narrow the period or search to export the rest`
+          : `exported ${exported.length} voucher${exported.length === 1 ? '' : 's'}`
+      );
+    } catch (err: any) {
+      setExportNote(err?.message ? `export failed — ${err.message}` : 'export failed');
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (!allowed) {
@@ -257,7 +330,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
     );
   }
 
-  const filterActive = Boolean(searchTerm || searchInput || fromDate || toDate || sourceType);
+  const filterActive = Boolean(searchTerm || fromDate || toDate || sourceType);
 
   return (
     <div className="printable-document space-y-4">
@@ -269,11 +342,19 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
           <>
             <button
               type="button"
-              onClick={handleExport}
-              disabled={rows.length === 0}
+              onClick={() => {
+                void handleExport();
+              }}
+              disabled={rows.length === 0 || exporting}
+              title="Export every voucher matching these filters — the whole register, not just the rows on screen"
               className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <Download className="h-3.5 w-3.5 text-slate-400" /> CSV
+              {exporting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />
+              ) : (
+                <Download className="h-3.5 w-3.5 text-slate-400" />
+              )}
+              {exporting ? 'Exporting…' : 'CSV'}
             </button>
             <button
               type="button"
@@ -305,11 +386,17 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
         </div>
       )}
 
-      <section className={`${panel} print:hidden`}>
-        <form onSubmit={submitSearch} className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div>
-              <label className={labelClass}>Branch</label>
+      <FilterCard
+        className="print:hidden"
+        searchPlaceholder="Voucher no., party or source reference"
+        searchValue={searchTerm}
+        onSearchApply={setSearchTerm}
+        onClearAll={clearFilters}
+        hasActiveFilters={filterActive}
+        filterChildren={
+          <>
+            <div className="w-full sm:w-56">
+              <span className={filterLabelClass}>Branch</span>
               <SearchSelect
                 value={branchId}
                 options={branchOptions}
@@ -321,25 +408,24 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
                 placeholder="Search branches…"
                 ariaLabel="Day Book branch"
                 emptyLabel="No branch matches this search."
+                inputClassName="h-8 text-xs font-semibold"
               />
             </div>
-            <div>
-              <PeriodRangeField
-                from={fromDate}
-                to={toDate}
-                onChange={(range) => {
-                  setFromDate(range.from);
-                  setToDate(range.to);
-                }}
-                label="Period (AD)"
-                startAriaLabel="Day book from"
-                endAriaLabel="Day book to"
-                requireEnd={false}
-                mode={dateMode}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Document type</label>
+            <PeriodRangeField
+              from={fromDate}
+              to={toDate}
+              onChange={(range) => {
+                setFromDate(range.from);
+                setToDate(range.to);
+              }}
+              label="Period"
+              startAriaLabel="Day book from"
+              endAriaLabel="Day book to"
+              requireEnd={false}
+              mode={dateMode}
+            />
+            <div className="w-full sm:w-52">
+              <span className={filterLabelClass}>Document type</span>
               <SearchSelect
                 value={sourceType || 'ALL'}
                 options={sourceTypeOptions}
@@ -351,40 +437,20 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
                 placeholder="Search voucher types…"
                 ariaLabel="Day Book document type"
                 emptyLabel="No voucher type matches this search."
+                inputClassName="h-8 text-xs font-semibold"
               />
             </div>
-            <div>
-              <label className={labelClass} htmlFor="day-book-search">Search</label>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="day-book-search"
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Voucher no., party or source reference"
-                  className={`${inputClass} pl-8`}
-                />
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-slate-400">
-              {rows.length} voucher{rows.length === 1 ? '' : 's'} loaded
-              {sourceType ? ` · ${sourceLabel(sourceType)}` : ''}
-            </span>
-            <div className="flex gap-2">
-              {filterActive && (
-                <button type="button" className={btnGhost} onClick={clearFilters} disabled={loading}>
-                  <X className="h-4 w-4" /> Clear filters
-                </button>
-              )}
-              <button type="submit" className={btnPrimary} disabled={loading}>
-                <Search className="h-4 w-4" /> Search
-              </button>
-            </div>
-          </div>
-        </form>
-      </section>
+          </>
+        }
+        footnote={
+          <span>
+            {rows.length} voucher{rows.length === 1 ? '' : 's'} loaded
+            {loading ? ' · loading…' : ''}
+            {sourceType ? ` · ${sourceLabel(sourceType)}` : ''}
+            {exportNote ? ` · ${exportNote}` : ''}
+          </span>
+        }
+      />
 
       <section className={panel}>
         {loading && rows.length === 0 ? (

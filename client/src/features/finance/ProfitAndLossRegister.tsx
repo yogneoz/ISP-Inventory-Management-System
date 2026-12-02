@@ -32,7 +32,7 @@ export const ProfitAndLossRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser);
+  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-profit-loss' });
   const [data, setData] = useState<ProfitAndLossResponse | null>(null);
   const [openGroup, setOpenGroup] = useState<StatementGroupBlock | null>(null);
   const [view, setView] = useState<ProfitAndLossReportView>('PROFIT_AND_LOSS');

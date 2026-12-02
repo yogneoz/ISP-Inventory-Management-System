@@ -27,7 +27,7 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser);
+  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-cash-flow' });
   const [data, setData] = useState<CashFlowResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

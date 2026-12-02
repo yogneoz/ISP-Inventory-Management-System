@@ -120,6 +120,10 @@ const EXEMPT = new Map<string, string>([
     'finance/LendersManagement.tsx',
     'exports the selected lender statement over its date range; the master search narrows only the on-screen lender list and never the ledger rows in that statement',
   ],
+  [
+    'finance/DayBookRegister.tsx',
+    'exports the voucher rows the keyset read already returned; the search is committed to that read, so there is no client-side filter an earlier draft could disagree with',
+  ],
 ]);
 
 const readFeature = (rel: string) => fs.readFileSync(path.join(FEATURES, rel), 'utf8');

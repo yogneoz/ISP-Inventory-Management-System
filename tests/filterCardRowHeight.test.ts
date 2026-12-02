@@ -27,6 +27,18 @@ import path from 'node:path';
 
 const CLIENT = path.resolve('client/src');
 
+/**
+ * Screens whose two cards belong to MUTUALLY EXCLUSIVE views (a count sheet and
+ * a consolidated matrix): only one of them is ever on screen, so neither view
+ * spends a second card. Anything else must fit its filters into one card.
+ */
+const MULTI_VIEW_CARDS = new Map<string, string>([
+  [
+    'features/inventory/PhysicalStockAudit.tsx',
+    'count sheet and consolidated matrix are separate views, each with its own filter card',
+  ],
+]);
+
 /** Components whose own control is already h-8 by contract. */
 const FIXED_HEIGHT_COMPONENTS = new Set(['PeriodRangeField']);
 
@@ -248,5 +260,81 @@ describe('FilterCard filter rows keep one h-8 height', () => {
       controls.length >= 60,
       `only ${controls.length} controls were found across those rows — the tag scan went blind`
     );
+  });
+});
+
+
+/**
+ * The card is ONE surface, and its caption has ONE definition.
+ *
+ * These are source pins, like the height scan above, and they exist because
+ * both rules were broken by hand once: six screens each declared their own
+ * caption constant and drifted, and a screen supplied a party control through
+ * a prop that rendered 35 px against its neighbours' 30 — visible only by
+ * measuring the DOM on Customer Ledger, because the tag scan cannot see inside
+ * a value the screen passes in.
+ */
+describe('the filter card stays one card with one caption', () => {
+  test('no screen declares its own filter caption', () => {
+    const offenders: string[] = [];
+    for (const abs of tsxFiles(CLIENT)) {
+      const src = fs.readFileSync(abs, 'utf8');
+      if (/const\s+(?:filterLabel|FILTER_LABEL)\s*=/.test(src)) {
+        offenders.push(path.relative(CLIENT, abs).split(path.sep).join('/'));
+      }
+    }
+    assert.deepEqual(
+      offenders,
+      [],
+      `import the shared caption (styleConstants.filterLabelClass) instead:\n${offenders.join('\n')}`
+    );
+  });
+
+  test('the shared caption is the recipe the cards are laid out for', () => {
+    const src = fs.readFileSync(
+      path.join(CLIENT, 'components/common/styleConstants.ts'),
+      'utf8'
+    );
+    assert.match(
+      src,
+      /export const filterLabelClass\s*=\s*'mb-1 block text-\[10px\] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400';/,
+      'the shared caption must keep the 10 px uppercase recipe every card row is measured for'
+    );
+  });
+
+  test('a screen renders one filter card, not a stack', () => {
+    const offenders: string[] = [];
+    for (const abs of tsxFiles(CLIENT)) {
+      const rel = path.relative(CLIENT, abs).split(path.sep).join('/');
+      const src = fs.readFileSync(abs, 'utf8');
+      const cards = (src.match(/<FilterCard\b/g) || []).length;
+      if (cards > 1 && !MULTI_VIEW_CARDS.has(rel)) {
+        offenders.push(`${rel} renders ${cards} cards`);
+      }
+    }
+    assert.deepEqual(offenders, [], `keep one card above the data:\n${offenders.join('\n')}`);
+
+    // An exemption is a decision, not an oversight: it must still describe the
+    // file it was written for.
+    for (const [rel, reason] of MULTI_VIEW_CARDS) {
+      const src = fs.readFileSync(path.join(CLIENT, rel), 'utf8');
+      const cards = (src.match(/<FilterCard\b/g) || []).length;
+      assert.equal(cards, 2, `${rel} exemption is stale (${reason}) — it no longer renders two view cards`);
+    }
+  });
+
+  test('a filter control supplied through a prop is pinned to the row height', () => {
+    const offenders: string[] = [];
+    for (const block of collectBlocks()) {
+      if (block.slot !== 'filterChildren') continue;
+      // `{partySelector ?? <select …/>}` — the screen decides that control, so
+      // the card cannot measure it. The wrapper has to pin the height.
+      if (!block.body.includes('??')) continue;
+      if (block.body.includes('[&_input]:h-8')) continue;
+      offenders.push(
+        `${block.file}:${block.line} supplies a control this scan cannot measure — pin it with [&_input]:h-8`
+      );
+    }
+    assert.deepEqual(offenders, [], `a supplied filter control can outgrow the row:\n${offenders.join('\n')}`);
   });
 });

@@ -80,7 +80,7 @@ export const BranchConsolidatedRegister: React.FC<AccountingScreenProps> = ({
   const { branches } = useBootstrapData();
   // The consolidated statements open at the fiscal-year start; the shared
   // period field carries it and Query applies any change.
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
+  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'accounting-branch-consolidated' });
   const [data, setData] = useState<ConsolidatedMatrix | null>(null);
   const [view, setView] = useState<BranchConsolidatedReportView>('PROFIT_AND_LOSS');
   const [balanceView, setBalanceView] = useState<BalanceSheetReportView>('CLOSING');

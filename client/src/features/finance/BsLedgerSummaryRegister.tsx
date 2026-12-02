@@ -50,7 +50,7 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser);
+  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-bs-summary' });
   const [data, setData] = useState<BsLedgerSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

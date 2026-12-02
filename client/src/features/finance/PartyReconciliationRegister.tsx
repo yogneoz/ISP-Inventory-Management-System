@@ -36,7 +36,7 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
   fiscalYearStartAD,
 }) => {
   const { branches, suppliers } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
+  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'party-reconciliation' });
   // Reconciliation writes are ledger-posting work: gl-view alone is read-only.
   const canWrite = isOperationAllowed('gl-post', currentUser?.role);
   const [partyType, setPartyType] = useState<PartyReconciliationType>('CUSTOMER');

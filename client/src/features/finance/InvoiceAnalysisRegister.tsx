@@ -115,7 +115,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, products, companyProfile } = useBootstrapData();
   const copy = COPY[side];
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
+  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'purchase-analysis' });
 
   const [groupBy, setGroupBy] = useState<AnalysisGroupBy>('PRODUCT_GROUP');
   const [includeProducts, setIncludeProducts] = useState(true);

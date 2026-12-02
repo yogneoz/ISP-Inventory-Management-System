@@ -69,7 +69,7 @@ export const ProductAnalysisRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, products, companyProfile } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
+  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'product-analysis' });
 
   const [productGroup, setProductGroup] = useState('ALL');
   const [search, setSearch] = useState('');

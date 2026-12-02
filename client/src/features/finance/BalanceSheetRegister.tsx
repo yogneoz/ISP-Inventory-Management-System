@@ -44,7 +44,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
   // The fiscal-year start is the natural opening point for the movement view,
   // so the shared period field starts there; the operator can change it and
   // must press Query before the figures move.
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD });
+  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'accounting-balance-sheet' });
   const [data, setData] = useState<BalanceSheetResponse | null>(null);
   const [movement, setMovement] = useState<BalanceSheetMovementResponse | null>(null);
   const [openGroup, setOpenGroup] = useState<StatementGroupBlock | null>(null);

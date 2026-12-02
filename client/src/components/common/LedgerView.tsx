@@ -22,6 +22,7 @@
  */
 import React from 'react';
 import { Search, Download, RefreshCw, Wallet, Loader2 } from 'lucide-react';
+import { FilterCard } from './FilterCard';
 import { PeriodRangeField } from './PeriodRangeField';
 import { StatCardTone } from './StatCard';
 import { StatementLoadingPlaceholder } from './StatementLoadingPlaceholder';
@@ -29,6 +30,7 @@ import { KpiStrip, KPI_TONE_TEXT } from './KpiStrip';
 import { formatNumber } from '../../utils/nprFormat';
 import { exportToCSV, CSVColumn } from '../../utils/exportUtils';
 import type { Branch } from '../../types';
+import { filterLabelClass } from './styleConstants';
 
 /** One posted line of a party sub-ledger. */
 export interface SubLedgerLine {
@@ -342,62 +344,69 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         </div>
       )}
 
-      {/* Filters */}
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60">
-        <div className="lg:col-span-2">
-          <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">{partyLabel}</label>
-          {partySelector ?? (
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+      {/* Filters — the shared compact card: party, period, branch and the
+          single Load action on one baseline, so the ledger table gets the
+          height a second card (or a two-row filter) used to take. */}
+      <FilterCard
+        filterChildren={
+          <>
+            {/* The party control is supplied by the screen (CustomerPicker,
+                VendorPicker…), so its input height is pinned here: a picker
+                that renders taller than h-8 would lift its caption off the
+                row and break the one-line filter card. */}
+            <div className="w-full sm:w-64 [&_input]:h-8">
+              <span className={filterLabelClass}>{partyLabel}</span>
+              {partySelector ?? (
+                <select
+                  aria-label={partyLabel}
+                  value={selectedPartyId}
+                  onChange={(e) => onSelectParty(e.target.value)}
+                  className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="">Select {partyLabel.toLowerCase()}...</option>
+                  {parties.map((p) => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <PeriodRangeField
+              from={filters.fromAd}
+              to={filters.toAd}
+              onChange={(range) => onFilterChange({ fromAd: range.from, toAd: range.to })}
+              label="Period"
+              startAriaLabel="Ledger from"
+              endAriaLabel="Ledger to"
+              requireEnd={false}
+              mode={dateMode}
+            />
+            <div className="w-full sm:w-48">
+              <label htmlFor="ledger-branch-filter" className={filterLabelClass}>Branch</label>
               <select
-                value={selectedPartyId}
-                onChange={(e) => onSelectParty(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                id="ledger-branch-filter"
+                aria-label="Ledger branch"
+                value={filters.branchId}
+                onChange={(e) => onFilterChange({ branchId: e.target.value })}
+                className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
-                <option value="">Select {partyLabel.toLowerCase()}...</option>
-                {parties.map((p) => (
-                  <option key={p.id} value={p.id}>{p.label}</option>
+                <option value="ALL">All Branches</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
                 ))}
               </select>
             </div>
-          )}
-        </div>
-        <div className="md:col-span-2">
-          <PeriodRangeField
-            from={filters.fromAd}
-            to={filters.toAd}
-            onChange={(range) => onFilterChange({ fromAd: range.from, toAd: range.to })}
-            label="Period (AD)"
-            startAriaLabel="Ledger from"
-            endAriaLabel="Ledger to"
-            requireEnd={false}
-            mode={dateMode}
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Branch</label>
-          <select
-            value={filters.branchId}
-            onChange={(e) => onFilterChange({ branchId: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm dark:text-white"
-          >
-            <option value="ALL">All Branches</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="md:col-span-1 lg:col-span-5 flex items-end">
-          <button
-            onClick={onLoad}
-            disabled={loadDisabled}
-            className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-80 disabled:opacity-40 text-sm font-medium transition"
-          >
-            <Search className="h-4 w-4" />
-            Load Ledger
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={onLoad}
+              disabled={loadDisabled}
+              className="flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:opacity-80 disabled:opacity-40 dark:bg-white dark:text-slate-900"
+            >
+              <Search className="h-3.5 w-3.5" />
+              Load Ledger
+            </button>
+          </>
+        }
+      />
 
       {error && (
         <div className="p-4 rounded-lg border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm">

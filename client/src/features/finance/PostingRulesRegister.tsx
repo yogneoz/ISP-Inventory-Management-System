@@ -615,7 +615,7 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser);
+  const scope = useAccountingScope(branches, currentUser, { tab: 'posting-rules' });
   const activationKey = useActivationKey('posting-rules');
   const isVisible = useTabActive('posting-rules') && scope.allowed;
   const [state, setState] = useState<RulesState>(EMPTY_STATE);

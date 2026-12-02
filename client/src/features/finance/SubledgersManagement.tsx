@@ -13,6 +13,7 @@
  * repair — it never rewrites an existing account.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import { FilterCard } from '../../components/common/FilterCard';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import {
   AlertTriangle,
@@ -47,6 +48,7 @@ import type {
 } from '../../services/api/accounting';
 import { money } from '../../components/accounting/statementFormat';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { filterLabelClass } from '../../components/common/styleConstants';
 
 interface SubledgersManagementProps {
   currentUser?: User | null;
@@ -94,6 +96,7 @@ const errorClass =
 const inputClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white';
 const labelClass = 'block text-xs font-semibold text-slate-500 dark:text-slate-400';
+
 const rowAction =
   'inline-flex min-h-[24px] items-center gap-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800';
 
@@ -470,25 +473,28 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/40 md:grid-cols-3">
-        <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-          Branch
-          <select
-            aria-label="Subledger branch"
-            value={branchId}
-            onChange={(event) => setBranchId(event.target.value)}
-            className={inputClass}
-          >
-            {canSeeAllBranches && <option value="ALL">All Branches (company level)</option>}
-            {scopedBranches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.code} · {branch.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flex items-end md:col-span-2">
-          <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
+      <FilterCard
+        filterChildren={
+          <div className="w-full sm:w-64">
+            <label htmlFor="subledger-branch" className={filterLabelClass}>Branch</label>
+            <select
+              id="subledger-branch"
+              aria-label="Subledger branch"
+              value={branchId}
+              onChange={(event) => setBranchId(event.target.value)}
+              className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              {canSeeAllBranches && <option value="ALL">All Branches (company level)</option>}
+              {scopedBranches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.code} · {branch.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        }
+        footnote={
+          <>
             Balances, row counts and unlinked rows are filtered to{' '}
             <span className="font-semibold text-slate-700 dark:text-slate-200">
               {branchId === 'ALL'
@@ -496,9 +502,9 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
                 : scopedBranches.find((branch) => branch.id === branchId)?.name || branchId || 'no branch'}
             </span>
             . Books stay global masters; the figures follow the branch.
-          </p>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       <KpiStrip
         items={[

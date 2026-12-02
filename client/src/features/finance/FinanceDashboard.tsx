@@ -394,7 +394,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser);
+  const scope = useAccountingScope(branches, currentUser, { tab: 'financial-statements' });
   const activationKey = useActivationKey('financial-statements');
   const isActive = useTabActive('financial-statements') && scope.allowed;
   const [data, setData] = useState<DashboardData | null>(null);

@@ -19,6 +19,16 @@ export const inputClass =
 export const filterControlClass =
   'h-8 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-[#0f1218] dark:text-white';
 
+/**
+ * Caption above a filter field in the shared FilterCard row.
+ *
+ * One recipe for the card's own search box and every register's inline fields
+ * (Branch, Document type, Period…), so the labels keep the same size, weight
+ * and 4 px offset and the row's controls share one baseline.
+ */
+export const filterLabelClass =
+  'mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400';
+
 /** Standard form label styling (light + dark). */
 export const labelClass = 'mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400';
 

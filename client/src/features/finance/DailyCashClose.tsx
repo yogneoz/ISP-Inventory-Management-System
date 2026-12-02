@@ -15,6 +15,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
+import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { api } from '../../services/api';
@@ -41,6 +42,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { filterLabelClass } from '../../components/common/styleConstants';
 
 interface DailyCashCloseProps {
   dateMode: 'BS' | 'AD';
@@ -261,55 +263,61 @@ export const DailyCashClose: React.FC<DailyCashCloseProps> = ({
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/40 md:grid-cols-3">
-        <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-          Branch
-          <select
-            aria-label="Cash close branch"
-            value={branchId}
-            onChange={(event) => {
-              setBranchId(event.target.value);
-              setActionError('');
-              setActionMessage('');
-              setCountedInput('');
-            }}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
-          >
-            {canSeeAllBranches && (
-              <option value="ALL">All Branches (company total)</option>
-            )}
-            {scopedBranches.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.code} · {entry.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-          Business date (AD)
-          <input
-            aria-label="Cash close business date"
-            type="date"
-            value={dateAD}
-            onChange={(event) => {
-              setDateAD(event.target.value);
-              setActionError('');
-              setActionMessage('');
-              setCountedInput('');
-            }}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
-          />
-        </label>
-        <div className="flex items-end">
-          <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
+      <FilterCard
+        filterChildren={
+          <>
+            <div className="w-full sm:w-64">
+              <label htmlFor="cash-close-branch" className={filterLabelClass}>Branch</label>
+              <select
+                id="cash-close-branch"
+                aria-label="Cash close branch"
+                value={branchId}
+                onChange={(event) => {
+                  setBranchId(event.target.value);
+                  setActionError('');
+                  setActionMessage('');
+                  setCountedInput('');
+                }}
+                className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                {canSeeAllBranches && (
+                  <option value="ALL">All Branches (company total)</option>
+                )}
+                {scopedBranches.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.code} · {entry.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="w-full sm:w-48">
+              <label htmlFor="cash-close-date" className={filterLabelClass}>Business date (AD)</label>
+              <input
+                id="cash-close-date"
+                aria-label="Cash close business date"
+                type="date"
+                value={dateAD}
+                onChange={(event) => {
+                  setDateAD(event.target.value);
+                  setActionError('');
+                  setActionMessage('');
+                  setCountedInput('');
+                }}
+                className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs tabular-nums text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+          </>
+        }
+        footnote={
+          <>
             {branchId === 'ALL'
               ? 'Company roll-up of every branch this account may see'
               : selectedBranch?.name || branchId}{' '}
             on <span className="font-semibold text-slate-700 dark:text-slate-200">{formatDualDate(dateAD, dateMode)}</span>.
             Closing cash ties to the branch cash book. Bank and wallet balances are not part of this till count.
-          </p>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300">

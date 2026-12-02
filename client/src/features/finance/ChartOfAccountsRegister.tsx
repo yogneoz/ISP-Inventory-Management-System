@@ -36,7 +36,7 @@ export const ChartOfAccountsRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser);
+  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-chart' });
   const [chart, setChart] = useState<ChartState>(EMPTY_CHART);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
