@@ -12,17 +12,64 @@ import { api } from '../../services/api';
 import type { AccountingJournal } from '../../services/api/accounting';
 import { formatMoney } from '../../utils/nprFormat';
 
+/**
+ * The voucher families the books hold, in register order. The Day Book's
+ * document-type filter is built from this list, so a family can never be
+ * filterable without a label or labelled without being filterable.
+ */
+export const JOURNAL_SOURCE_TYPES = [
+  'MANUAL',
+  'CASH_RECEIPT',
+  'CASH_PAYMENT',
+  'CASH_BANK',
+  'CUSTOMER_RECEIPT',
+  'CUSTOMER_PAYMENT',
+  'SALES_INVOICE',
+  'SALES_RETURN',
+  'COGS',
+  'PURCHASE_INVOICE',
+  'PURCHASE_RETURN',
+  'VENDOR_PAYMENT',
+  'EXPENSE',
+  'PAYROLL',
+  'STOCK_OPERATION',
+  'STOCK_OPERATION_REVERSAL',
+  'TRANSFER_IN',
+  'TRANSFER_OUT',
+  'OPENING',
+  'OPENING_BALANCE',
+] as const;
+
+const SOURCE_LABELS: Record<string, string> = {
+  MANUAL: 'Manual journal',
+  CASH_RECEIPT: 'Cash receipt',
+  CASH_PAYMENT: 'Cash payment',
+  CASH_BANK: 'Cash / bank',
+  CUSTOMER_RECEIPT: 'Customer receipt',
+  CUSTOMER_PAYMENT: 'Customer payment',
+  SALES_INVOICE: 'Sales invoice',
+  SALES_RETURN: 'Sales return / credit note',
+  COGS: 'Cost of sales',
+  PURCHASE_INVOICE: 'Purchase bill',
+  PURCHASE_RETURN: 'Purchase return / debit note',
+  VENDOR_PAYMENT: 'Vendor payment',
+  EXPENSE: 'Expense',
+  PAYROLL: 'Payroll',
+  STOCK_OPERATION: 'Stock operation',
+  STOCK_OPERATION_REVERSAL: 'Stock operation reversal',
+  TRANSFER_IN: 'Inter-branch transfer in',
+  TRANSFER_OUT: 'Inter-branch transfer out',
+  OPENING: 'Opening balance',
+  OPENING_BALANCE: 'Opening balance',
+};
+
+/** The readable name of a voucher family; an unknown one is humanised. */
 export function sourceLabel(sourceType: string): string {
-  switch (sourceType) {
-    case 'CASH_RECEIPT':
-      return 'Cash receipt';
-    case 'CASH_PAYMENT':
-      return 'Cash payment';
-    case 'CASH_BANK':
-      return 'Cash / bank';
-    default:
-      return sourceType.endsWith('_REVERSAL') ? 'Reversal' : 'Journal';
-  }
+  const known = SOURCE_LABELS[sourceType];
+  if (known) return known;
+  if (!sourceType) return 'Journal';
+  const words = sourceType.toLowerCase().replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function journalStatus(journal: AccountingJournal): 'Posted' | 'Reversed' | 'Reversal' {

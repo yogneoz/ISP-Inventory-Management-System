@@ -454,7 +454,7 @@ test('every converted register uses the shared cursor pager and a cursor footer'
     'client/src/features/sales/SalesInvoices.tsx',
     'client/src/features/inventory/stockops/ConsumablesRegisterPanel.tsx',
     'client/src/features/inventory/SerialLogRegister.tsx',
-    'client/src/features/finance/PostedVouchers.tsx',
+    'client/src/features/finance/DayBookRegister.tsx',
     'client/src/features/finance/SubledgersManagement.tsx',
     'client/src/features/finance/AuditTrailReports.tsx',
     'client/src/features/sales/ReturnsRegister.tsx',

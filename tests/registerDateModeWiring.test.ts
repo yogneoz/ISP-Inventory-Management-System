@@ -315,10 +315,10 @@ describe('finance date filters follow the session BS/AD choice', () => {
       end: 'Lender statement to',
     },
     {
-      file: 'finance/PostedVouchers.tsx',
-      component: 'PostedVouchers',
-      start: 'Posted vouchers from',
-      end: 'Posted vouchers to',
+      file: 'finance/DayBookRegister.tsx',
+      component: 'DayBookRegister',
+      start: 'Day book from',
+      end: 'Day book to',
     },
     {
       file: 'finance/PayrollPostingsRegister.tsx',

@@ -22,14 +22,14 @@ const root = process.cwd();
 const source = (path: string) => readFileSync(join(root, path), 'utf8');
 
 const ENTRY_PATH = 'client/src/features/finance/VoucherEntries.tsx';
-const REGISTER_PATH = 'client/src/features/finance/PostedVouchers.tsx';
+const REGISTER_PATH = 'client/src/features/finance/DayBookRegister.tsx';
 
 describe('voucher entry and posted-voucher screens', () => {
   test('entry screens require the posting operation; the register requires ledger read', () => {
     const tabs = source('client/src/routes/tabPermissions.ts');
     assert.ok(tabs.includes("'journal-entry': 'gl-post'"), 'Journal Entry must require gl-post');
     assert.ok(tabs.includes("'cash-bank-entry': 'gl-post'"), 'Cash & Bank Entry must require gl-post');
-    assert.ok(tabs.includes("'posted-vouchers': 'gl-view'"), 'Posted Vouchers must require gl-view');
+    assert.ok(tabs.includes("'day-book': 'gl-view'"), 'Day Book must require gl-view');
     for (const [tab, operation] of [
       ['accounting-chart', 'gl-chart-manage'],
       ['subledgers', 'gl-subledger-manage'],
@@ -44,17 +44,17 @@ describe('voucher entry and posted-voucher screens', () => {
     }
 
     // The guard is behaviour, not just a table: an auditor can read the ledger
-    // and open Posted Vouchers, but cannot open the posting form or the chart
+    // and open the Day Book, but cannot open the posting form or the chart
     // maintenance screen. An accountant can do all three.
     const auditor = { role: 'AUDITOR' } as any;
     const accountant = { role: 'ACCOUNTANT' } as any;
     assert.equal(isTabAccessible('journal-entry', auditor), false);
     assert.equal(isTabAccessible('cash-bank-entry', auditor), false);
-    assert.equal(isTabAccessible('posted-vouchers', auditor), true);
+    assert.equal(isTabAccessible('day-book', auditor), true);
     assert.equal(isTabAccessible('accounting-chart', auditor), false);
     assert.equal(isTabAccessible('journal-entry', accountant), true);
     assert.equal(isTabAccessible('cash-bank-entry', accountant), true);
-    assert.equal(isTabAccessible('posted-vouchers', accountant), true);
+    assert.equal(isTabAccessible('day-book', accountant), true);
     assert.equal(isTabAccessible('accounting-chart', accountant), true);
   });
 
@@ -67,8 +67,8 @@ describe('voucher entry and posted-voucher screens', () => {
     );
     assert.match(
       sidebar,
-      /isOperationAllowed\('gl-view'[\s\S]{0,400}'posted-vouchers'/,
-      'Posted Vouchers must appear under gl-view'
+      /isOperationAllowed\('gl-view'[\s\S]{0,400}'day-book'/,
+      'Day Book must appear under gl-view'
     );
     for (const operation of [
       'gl-chart-manage',
@@ -83,7 +83,7 @@ describe('voucher entry and posted-voucher screens', () => {
     }
   });
 
-  test('the posted-voucher list lives only on its own routed screen', () => {
+  test('the day book list lives only on its own routed screen', () => {
     const entry = source(ENTRY_PATH);
     assert.doesNotMatch(entry, /Posted vouchers/i, 'the entry form still embeds the register');
     assert.doesNotMatch(entry, /getAccountingJournals/, 'the entry form still reads the register');
@@ -97,18 +97,18 @@ describe('voucher entry and posted-voucher screens', () => {
     assert.match(register, /isOperationAllowed\('gl-reverse'/);
 
     // A4 moved the entries into the route table module.
-    assert.match(readScreenRoutes(), /screenRoute\('posted-vouchers'/);
+    assert.match(readScreenRoutes(), /screenRoute\('day-book'/);
     assert.match(
       source('client/src/routes/appPaths.ts'),
-      /'posted-vouchers': '\/finance\/accounting\/posted-vouchers'/
+      /'day-book': '\/finance\/day-book'/
     );
     assert.match(
       source('client/src/screenPreload.ts'),
-      /'posted-vouchers': \(\) => import\('\.\/features\/finance\/PostedVouchers'\)/
+      /'day-book': \(\) => import\('\.\/features\/finance\/DayBookRegister'\)/
     );
     assert.ok(
-      source('client/src/components/layout/Sidebar.tsx').includes("'posted-vouchers'"),
-      'the sidebar has no Posted Vouchers entry'
+      source('client/src/components/layout/Sidebar.tsx').includes("'day-book'"),
+      'the sidebar has no Day Book entry'
     );
   });
 

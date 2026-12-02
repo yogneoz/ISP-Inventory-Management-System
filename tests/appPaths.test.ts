@@ -39,7 +39,7 @@ describe('canonical workspace paths', () => {
     }
 
     const liveTabs = NAV_TABS.filter((tab) => canonicalTab(tab) === tab);
-    assert.equal(liveTabs.length, 119, 'the live tab tree, excluding the retired aliases');
+    assert.equal(liveTabs.length, 118, 'the live tab tree, excluding the retired aliases');
     const paths = liveTabs.map(pathForTab);
     assert.equal(new Set(paths).size, paths.length, 'two live screens cannot share a path');
 
@@ -53,7 +53,7 @@ describe('canonical workspace paths', () => {
     // App gets its routes from, not the root that spreads them.
     const app = readScreenRoutes();
     const routeKeys = [...app.matchAll(/screenRoute\('([^']+)'/g)].map((match) => match[1]);
-    assert.equal(routeKeys.length, 119, 'the route table must still declare 114 screens');
+    assert.equal(routeKeys.length, 118, 'the route table must declare every live screen');
     for (const key of routeKeys) {
       assert.equal(
         tabFromPath(pathForTab(key as NavTab)),

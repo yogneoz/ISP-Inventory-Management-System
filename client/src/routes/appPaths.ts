@@ -108,7 +108,6 @@ export const APP_PATHS: Record<NavTab, string> = {
   'party-reconciliation': '/finance/party-reconciliation',
   'journal-entry': '/finance/accounting/journal-entry',
   'cash-bank-entry': '/finance/accounting/cash-bank-entry',
-  'posted-vouchers': '/finance/accounting/posted-vouchers',
   'finance-payroll-postings': '/finance/payroll-postings',
   'accounting-chart': '/finance/accounting/chart',
   // Retired screen: the path is kept only so saved tabs and old links keep

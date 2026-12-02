@@ -387,7 +387,7 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
       },
       {
         id: 'gl-reverse',
-        operationName: 'Reverse Posted Vouchers',
+        operationName: 'Reverse Day Book Vouchers',
         description: 'Reverse an eligible manual or cash/bank voucher through a linked contra entry; the original stays posted and a second reversal is refused',
         permissions: DEFAULT_PERMISSIONS_MATRIX['gl-reverse'],
       },

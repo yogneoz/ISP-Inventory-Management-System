@@ -136,9 +136,6 @@ export const JournalEntry = React.lazy(() =>
 export const CashBankEntry = React.lazy(() =>
   import('../features/finance/VoucherEntries').then((m) => ({ default: m.CashBankEntry }))
 );
-export const PostedVouchers = React.lazy(() =>
-  import('../features/finance/PostedVouchers').then((m) => ({ default: m.PostedVouchers }))
-);
 export const PayrollPostingsRegister = React.lazy(() =>
   import('../features/finance/PayrollPostingsRegister').then((m) => ({
     default: m.PayrollPostingsRegister,

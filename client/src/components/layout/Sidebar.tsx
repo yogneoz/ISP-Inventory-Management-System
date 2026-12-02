@@ -159,7 +159,6 @@ export type NavTab =
   | 'party-reconciliation'
   | 'journal-entry'
   | 'cash-bank-entry'
-  | 'posted-vouchers'
   | 'finance-payroll-postings'
   | 'accounting-chart'
   | 'general-ledger'
@@ -284,7 +283,6 @@ export const NAV_TABS: NavTab[] = [
   'party-reconciliation',
   'journal-entry',
   'cash-bank-entry',
-  'posted-vouchers',
   'finance-payroll-postings',
   'accounting-chart',
   'general-ledger',
@@ -828,8 +826,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   //    lives in Overview; every entry here remains a working register.
   const financeChildren: NavChildDef[] = [];
   // Posting screens require the posting operation, not ledger read. A user
-  // who may only read the ledger gets the Posted Vouchers register instead of
-  // an entry form whose Post button would be refused.
+  // who may only read the ledger gets the Day Book register instead of an
+  // entry form whose Post button would be refused.
   if (isOperationAllowed('gl-post', currentUser?.role)) {
     financeChildren.push(
       { id: 'journal-entry' as NavTab, label: 'Journal Entry', icon: BookOpen, section: 'Entries' },
@@ -838,8 +836,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
   if (isOperationAllowed('gl-view', currentUser?.role)) {
     financeChildren.push(
-      { id: 'posted-vouchers' as NavTab, label: 'Posted Vouchers', icon: ClipboardList, section: 'Entries' },
-      { id: 'day-book' as NavTab, label: 'Day Book', icon: BookOpen, section: 'Statements & ledgers' },
+      { id: 'day-book' as NavTab, label: 'Day Book', icon: ClipboardList, section: 'Entries' },
       { id: 'cheque-register' as NavTab, label: 'Cheque Register', icon: Wallet, section: 'Statements & ledgers' },
       { id: 'party-reconciliation' as NavTab, label: 'Party Reconciliation', icon: ClipboardList, section: 'Statements & ledgers' },
       { id: 'finance-payroll-postings' as NavTab, label: 'Payroll Postings', icon: Wallet, section: 'Statements & ledgers' },

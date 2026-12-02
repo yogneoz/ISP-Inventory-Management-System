@@ -49,7 +49,6 @@ import {
   get_purchaseAnalysis,
   get_salesAnalysis,
 } from '../controllers/analysis.controller';
-import { get_dayBook } from '../controllers/dayBook.controller';
 import {
   cancel_cheque,
   delete_cheque,
@@ -555,11 +554,6 @@ export function registerAccountingRoutes(app: Express) {
   });
   app.post('/api/accounting/party-reconciliation/:id/lock', requirePermission('gl-post'), async (req, res, next) => {
     post_partyReconciliationLock(req as any, res as any).catch(next);
-  });
-
-  // Day Book: every posted financial document of a period in one stream.
-  app.get('/api/accounting/day-book', requirePermission('gl-view'), async (req, res, next) => {
-    get_dayBook(req as any, res as any).catch(next);
   });
 
   // Cheque register: cheques on posted vouchers with a derived lifecycle.

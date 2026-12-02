@@ -143,7 +143,7 @@ const EXPECTED: Record<string, { sections: string[]; items: string[] }> = {
   finance: {
     sections: ['Entries', 'Statements & ledgers', 'Tax & assets', 'Analysis'],
     items: [
-      'journal-entry', 'cash-bank-entry', 'posted-vouchers', 'day-book', 'cheque-register', 'party-reconciliation', 'finance-payroll-postings',
+      'journal-entry', 'cash-bank-entry', 'day-book', 'cheque-register', 'party-reconciliation', 'finance-payroll-postings',
       'accounting',
       'accounting-bs-summary',
       'accounting-profit-loss', 'accounting-branch-consolidated', 'accounting-balance-sheet', 'accounting-cash-flow',

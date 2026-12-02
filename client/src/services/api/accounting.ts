@@ -2842,6 +2842,8 @@ export interface AccountingJournal {
   currency: string;
   exchangeRate: number;
   memo: string | null;
+  /** The subledger party the voucher was posted against, when it has one. */
+  party: string | null;
   status: string;
   reversalOfId: string | null;
   /** Id of the contra that reversed this voucher, when one is posted. */
@@ -2865,6 +2867,8 @@ export interface AccountingJournalListQuery {
   to?: string;
   status?: string;
   query?: string;
+  /** Exact voucher family, e.g. CASH_RECEIPT. */
+  sourceType?: string;
   page?: number;
   pageSize?: number;
   /** SCALE-2 keyset read: opaque cursor + bounded limit. */
@@ -2942,6 +2946,7 @@ export async function getAccountingJournals(
   if (query.to) params.set('to', query.to);
   if (query.status) params.set('status', query.status);
   if (query.query) params.set('query', query.query);
+  if (query.sourceType) params.set('sourceType', query.sourceType);
   if (query.cursor) params.set('cursor', query.cursor);
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   if (query.page) params.set('page', String(query.page));

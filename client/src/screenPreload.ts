@@ -97,7 +97,6 @@ export const SCREEN_PRELOADERS: Readonly<Record<string, ScreenModuleLoader>> = {
   'product-analysis': () => import('./features/finance/ProductAnalysisRegister'),
   'journal-entry': () => import('./features/finance/VoucherEntries'),
   'cash-bank-entry': () => import('./features/finance/VoucherEntries'),
-  'posted-vouchers': () => import('./features/finance/PostedVouchers'),
   'finance-payroll-postings': () => import('./features/finance/PayrollPostingsRegister'),
   'accounting-chart': () => import('./features/finance/ChartOfAccountsRegister'),
   'posting-rules': () => import('./features/finance/PostingRulesRegister'),

@@ -922,6 +922,13 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     assert.ok(listedOriginal);
     assert.equal(listedOriginal.reversalJournalId, reversed.json.id);
     assert.equal(listedOriginal.reversalJournalNo, reversed.json.journalNo);
+    // The Day Book names the party each voucher was booked against, read from
+    // the subledger entry the posting wrote.
+    assert.equal(
+      listedOriginal.party,
+      'ACC Test Reversal Customer',
+      'the register row must carry the party the voucher was booked against'
+    );
 
     const second = await post(`/api/accounting/journals/${original.json.id}/reverse`, tokens.accountant, {
       journalDateAD: JOURNAL_DATE,
@@ -951,6 +958,28 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
       lines: [line(accounts.cash, 90, 0), line(accounts.sales, 0, 90)],
     });
     assert.equal(operational.status, 201, JSON.stringify(operational.json));
+
+    // The Day Book's document-type filter is an exact voucher family: it keeps
+    // the matching postings and drops the rest.
+    const byFamily = await get(
+      '/api/accounting/journals?sourceType=SALES_INVOICE&query=ACC%20TEST%20operational',
+      tokens.accountant
+    );
+    assert.equal(byFamily.status, 200, JSON.stringify(byFamily.json));
+    assert.ok(
+      byFamily.json.data.some((row: any) => row.id === operational.json.id),
+      'the document-type filter must keep the matching family'
+    );
+    const otherFamily = await get(
+      '/api/accounting/journals?sourceType=MANUAL&query=ACC%20TEST%20operational',
+      tokens.accountant
+    );
+    assert.equal(otherFamily.status, 200, JSON.stringify(otherFamily.json));
+    assert.equal(
+      otherFamily.json.data.length,
+      0,
+      'the document-type filter must drop every other family'
+    );
     const operationalReverse = await post(`/api/accounting/journals/${operational.json.id}/reverse`, tokens.super, {
       journalDateAD: JOURNAL_DATE,
       reason: 'ACC TEST operational reversal',

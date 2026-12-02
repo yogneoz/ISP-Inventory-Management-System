@@ -441,6 +441,7 @@ export async function get_journals(req: any, res: Response): Promise<any> {
     from: req.query?.from,
     to: req.query?.to,
     query: req.query?.query,
+    sourceType: req.query?.sourceType,
     page,
     pageSize,
   };

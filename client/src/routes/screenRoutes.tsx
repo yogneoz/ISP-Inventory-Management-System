@@ -31,7 +31,7 @@ import {
   ProductGroupManagement, UomManagement, ImportStock, ExportStock, TrialBalanceRegister,
   BsLedgerSummaryRegister, ProfitAndLossRegister, BranchConsolidatedRegister, BalanceSheetRegister,
   CashFlowRegister, CashBookRegister, RecurringCloseRegister, AgingRegister, ChartOfAccountsRegister,
-  PostingRulesRegister, JournalEntry, CashBankEntry, PostedVouchers, PayrollPostingsRegister,
+  PostingRulesRegister, JournalEntry, CashBankEntry, PayrollPostingsRegister,
   SubledgersManagement, LendersManagement, BillTermsManagement, CostCentersManagement, EmployeeDirectory,
   EmployeeSelfService, MyStock, EmployeePayslips, EmployeeLeave, EmployeeAttendance, EmployeeDocuments, Recruitment,
   Performance, Lifecycle, HrReports, AttendanceLeave, OrgMasters, OrgChart, Payroll,
@@ -1135,13 +1135,9 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     )),
     screenRoute('day-book', (
         <DayBookRegister
-          dateMode={dateMode}
           currentUser={currentUser}
-          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
-          onOpenRecord={(tab, documentNo) => {
-            handleSelectTab(tab);
-            handleRecordRouteChange({ kind: 'detail', id: documentNo });
-          }}
+          sseRefreshKey={registerRefresh.transactionLog}
+          dateMode={dateMode}
         />
     )),
     screenRoute('journal-entry', (
@@ -1149,13 +1145,6 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     )),
     screenRoute('cash-bank-entry', (
         <CashBankEntry currentUser={currentUser} />
-    )),
-    screenRoute('posted-vouchers', (
-        <PostedVouchers
-          currentUser={currentUser}
-          sseRefreshKey={registerRefresh.transactionLog}
-          dateMode={dateMode}
-        />
     )),
     screenRoute('finance-payroll-postings', (
         <PayrollPostingsRegister currentUser={currentUser} dateMode={dateMode} />

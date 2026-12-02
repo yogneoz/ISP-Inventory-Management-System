@@ -113,11 +113,10 @@ export const TAB_PERMISSIONS: Record<string, string | string[]> = {
   'cheque-register': 'gl-view',
   'party-reconciliation': 'gl-view',
   // Entry forms are operation screens: a reader without gl-post cannot post,
-  // so the screen is not offered at all. The read-only result lives on
-  // Posted Vouchers under gl-view.
+  // so the screen is not offered at all. The read-only result lives on the
+  // Day Book register under gl-view.
   'journal-entry': 'gl-post',
   'cash-bank-entry': 'gl-post',
-  'posted-vouchers': 'gl-view',
   'finance-payroll-postings': 'gl-view',
   // Accounting masters are management screens; each is gated by the operation
   // that its buttons actually require.

@@ -8,7 +8,7 @@
  * stores base-currency amounts only. The rate and source currency are kept on
  * the voucher for audit.
  *
- * The posted-voucher register lives on its own screen (PostedVouchers): this
+ * The day-book register lives on its own screen (DayBookRegister): this
  * form is only the posting surface, and every directory field is a search box
  * rather than a list of every ledger, employee or branch.
  */

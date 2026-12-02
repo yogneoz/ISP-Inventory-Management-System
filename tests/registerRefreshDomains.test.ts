@@ -1034,12 +1034,6 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'finance/AgingRegister.tsx': ['getAging'],
     'finance/InvoiceAnalysisRegister.tsx': ['getPurchaseAnalysis', 'getSalesAnalysis'],
     'finance/ProductAnalysisRegister.tsx': ['getProductAnalysis'],
-    'finance/DayBookRegister.tsx': [
-      'getDayBook',
-      'type DayBookKind',
-      'type DayBookLine',
-      'type DayBookResponse',
-    ],
     'finance/ChequeRegister.tsx': [
       'cancelCheque',
       'createCheque',
@@ -1095,10 +1089,10 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'searchAccountingAccounts',
       'searchCustomers',
     ],
-    // Posted Vouchers: the extracted register rides App's transactionLog
-    // counter (sales/procurement/stock/assets all bump it; a manual accounting
-    // event falls back to the full refresh that bumps every counter).
-    'finance/PostedVouchers.tsx': [
+    // Day Book: the extracted register rides App's transactionLog counter
+    // (sales/procurement/stock/assets all bump it; a manual accounting event
+    // falls back to the full refresh that bumps every counter).
+    'finance/DayBookRegister.tsx': [
       'getAccountingJournals',
       'reverseAccountingJournal',
     ],

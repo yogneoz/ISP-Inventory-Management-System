@@ -261,6 +261,14 @@ export const JOURNAL_COLUMNS = `j.id,
   j.currency,
   j.exchange_rate AS "exchangeRate",
   j.memo,
+  -- The party the voucher was booked against: the subledger entry the posting
+  -- wrote (a customer, supplier, bank, branch or employee). Read with the row
+  -- so a register can name the party without loading every voucher's lines.
+  (SELECT string_agg(DISTINCT sl.party_name, ', ')
+     FROM gl_subledger_entries sl
+    WHERE sl.journal_id = j.id
+      AND sl.entry_date_ad = j.journal_date_ad
+      AND sl.party_name IS NOT NULL) AS "party",
   j.status,
   j.reversal_of_id AS "reversalOfId",
   j.posted_at AS "postedAt",
@@ -936,6 +944,8 @@ export interface JournalListOptions {
   from?: string;
   to?: string;
   query?: string;
+  /** Exact voucher family (j.source_type); omitted for every family. */
+  sourceType?: string;
   page?: number;
   pageSize?: number;
 }
@@ -971,6 +981,13 @@ function buildJournalWhere(opts: JournalListOptions): { whereSql: string; params
     conds.push(
       `lower(COALESCE(j.journal_no, '') || ' ' || COALESCE(j.memo, '') || ' ' || COALESCE(j.source_id, '')) LIKE $${params.length}`
     );
+  }
+  // The Day Book's document-type filter: an exact voucher family, so a day's
+  // cash receipts can be read without scanning every posting.
+  const sourceType = typeof opts.sourceType === 'string' ? opts.sourceType.trim().toUpperCase() : '';
+  if (sourceType) {
+    params.push(sourceType);
+    conds.push(`j.source_type = $${params.length}`);
   }
   return { whereSql: conds.length ? ` WHERE ${conds.join(' AND ')}` : '', params };
 }
