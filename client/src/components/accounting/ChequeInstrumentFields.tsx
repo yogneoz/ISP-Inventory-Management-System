@@ -1,16 +1,17 @@
 /**
- * ChequeInstrumentFields — the exact cheque-entry panel of the Cheque
- * Register's "Add cheque" dialog, extracted so a sale or a vendor bill captures
- * the same details instead of three loose fields (number/date/bank).
+ * ChequeInstrumentFields — the one definition of the cheque-instrument form:
+ * cheque number, date, direction, branch, payee/drawer, bank, amount and notes.
  *
- * The register keeps its own copy of this markup because it also owns the
- * lifecycle controls (status / cleared-on) around it; the field order, labels,
- * placeholders and classes here are identical to that dialog, so an operator
- * moving between the register and an invoice sees the same form.
+ * The Cheque Register's "Add cheque" / "Edit cheque" dialog renders it, and the
+ * sales and vendor-bill forms render it for the cheque they capture, so the
+ * field order, labels, placeholders and classes live here once. Each caller
+ * adds only what it owns: the register passes the branch chooser and its
+ * status/clearance row through `extraFields`, and the invoice forms pass a
+ * locked direction and the branch the document posts to.
  *
- * Sales only receive a customer cheque and a purchase only issues one, so the
- * direction is shown (as the dialog shows it) but locked: an "issued" cheque on
- * a sale would post against AP and corrupt the settlement.
+ * Sales only receive a customer cheque and a purchase only issues one, so
+ * `directionLocked` shows the direction without offering it: an "issued" cheque
+ * on a sale would post against AP and corrupt the settlement.
  */
 import React from 'react';
 import { DateField, type DateMode } from '../DateField';
@@ -25,6 +26,11 @@ export interface ChequeInstrumentDraft {
   bankName: string;
   amount: string;
   memo: string;
+}
+
+export interface ChequeBranchOption {
+  id: string;
+  name: string;
 }
 
 export function emptyChequeDraft(direction: ChequeDirection): ChequeInstrumentDraft {
@@ -46,14 +52,22 @@ const fieldClass =
 interface ChequeInstrumentFieldsProps {
   value: ChequeInstrumentDraft;
   onChange: (patch: Partial<ChequeInstrumentDraft>) => void;
-  /** The branch the document posts to; shown read-only, as in the register. */
+  /** The branch the document posts to; shown read-only when no options are given. */
   branchName?: string;
+  /** The register files a standalone instrument, so it chooses the branch. */
+  branchOptions?: ChequeBranchOption[];
+  branchId?: string;
+  onBranchChange?: (branchId: string) => void;
+  /** A filed cheque stays in its branch: the chooser is shown but not editable. */
+  branchLocked?: boolean;
   /** Sales receive / purchases issue: display the direction without offering it. */
   directionLocked?: boolean;
   /** The header calendar: the date picker must follow it, never a raw AD input. */
   dateMode?: DateMode;
   /** e.g. "Invoice total NPR 12,500.00" — the amount the cheque may settle. */
   amountHint?: string;
+  /** Caller-owned controls that sit with these fields, e.g. the register's status row. */
+  extraFields?: React.ReactNode;
   disabled?: boolean;
 }
 
@@ -61,9 +75,14 @@ export const ChequeInstrumentFields: React.FC<ChequeInstrumentFieldsProps> = ({
   value,
   onChange,
   branchName,
+  branchOptions,
+  branchId,
+  onBranchChange,
+  branchLocked = false,
   directionLocked = false,
   dateMode = 'AD',
   amountHint,
+  extraFields,
   disabled = false,
 }) => (
   <div className="space-y-3">
@@ -107,14 +126,31 @@ export const ChequeInstrumentFields: React.FC<ChequeInstrumentFieldsProps> = ({
       </div>
       <div>
         <label className={labelClass}>Branch *</label>
-        <input
-          value={branchName || ''}
-          readOnly
-          disabled
-          placeholder="The document's branch"
-          className={fieldClass}
-          title="The cheque is filed under the branch the document posts to."
-        />
+        {branchOptions ? (
+          <select
+            value={branchId || ''}
+            disabled={disabled || branchLocked}
+            onChange={(event) => onBranchChange?.(event.target.value)}
+            className={fieldClass}
+            title={branchLocked ? 'A cheque stays in the branch it was filed under' : undefined}
+          >
+            <option value="">Choose a branch…</option>
+            {branchOptions.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            value={branchName || ''}
+            readOnly
+            disabled
+            placeholder="The document's branch"
+            className={fieldClass}
+            title="The cheque is filed under the branch the document posts to."
+          />
+        )}
       </div>
     </div>
 
@@ -154,6 +190,8 @@ export const ChequeInstrumentFields: React.FC<ChequeInstrumentFieldsProps> = ({
         />
       </div>
     </div>
+
+    {extraFields}
 
     <div>
       <label className={labelClass}>Notes</label>

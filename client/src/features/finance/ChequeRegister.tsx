@@ -50,6 +50,7 @@ import {
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
+import { ChequeInstrumentFields } from '../../components/accounting/ChequeInstrumentFields';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { useDialog } from '../../components/common/DialogProvider';
 import { ModalPanel } from '../../components/common/ModalPanel';
@@ -714,134 +715,47 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
               </button>
             </div>
             <form onSubmit={submitForm} className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className={labelClass}>Cheque no. *</label>
-                  <input
-                    value={form.chequeNo}
-                    onChange={(event) => setForm({ ...form, chequeNo: event.target.value })}
-                    placeholder="012345"
-                    className={`${fieldClass} font-mono`}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Cheque date (AD) *</label>
-                  <input
-                    type="date"
-                    value={form.chequeDateAD}
-                    onChange={(event) => setForm({ ...form, chequeDateAD: event.target.value })}
-                    className={fieldClass}
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className={labelClass}>Direction</label>
-                  <select
-                    value={form.direction}
-                    onChange={(event) =>
-                      setForm({ ...form, direction: event.target.value as 'ISSUED' | 'RECEIVED' })
-                    }
-                    className={fieldClass}
-                  >
-                    <option value="ISSUED">Issued</option>
-                    <option value="RECEIVED">Received</option>
-                  </select>
-                </div>
-                <div>
-                  <label className={labelClass}>Branch *</label>
-                  <select
-                    value={form.branchId}
-                    disabled={Boolean(editing)}
-                    onChange={(event) => setForm({ ...form, branchId: event.target.value })}
-                    className={`${fieldClass} disabled:opacity-60`}
-                    title={editing ? 'A cheque stays in the branch it was filed under' : undefined}
-                  >
-                    <option value="">Choose a branch…</option>
-                    {branchOptions.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className={labelClass}>Payee / drawer *</label>
-                <input
-                  value={form.party}
-                  onChange={(event) => setForm({ ...form, party: event.target.value })}
-                  placeholder="Who the cheque is written to, or who wrote it"
-                  className={fieldClass}
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className={labelClass}>Bank</label>
-                  <input
-                    value={form.bankName}
-                    onChange={(event) => setForm({ ...form, bankName: event.target.value })}
-                    placeholder="NIC Asia, Nabil…"
-                    className={fieldClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Amount (NPR) *</label>
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={form.amount}
-                    onChange={(event) => setForm({ ...form, amount: event.target.value })}
-                    placeholder="0.00"
-                    className={`${fieldClass} font-mono`}
-                  />
-                </div>
-              </div>
-              {editing ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className={labelClass}>Status</label>
-                    <select
-                      value={form.status}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          status: event.target.value as 'UNCLEARED' | 'CLEARED',
-                        })
-                      }
-                      className={fieldClass}
-                    >
-                      <option value="UNCLEARED">Uncleared</option>
-                      <option value="CLEARED">Cleared</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelClass}>Cleared on</label>
-                    <input
-                      type="date"
-                      value={form.clearedOn}
-                      disabled={form.status !== 'CLEARED'}
-                      onChange={(event) => setForm({ ...form, clearedOn: event.target.value })}
-                      className={`${fieldClass} disabled:opacity-60`}
-                    />
-                  </div>
-                </div>
-              ) : null}
-              <div>
-                <label className={labelClass}>Notes</label>
-                <input
-                  value={form.memo}
-                  onChange={(event) => setForm({ ...form, memo: event.target.value })}
-                  placeholder="Optional"
-                  className={fieldClass}
-                />
-              </div>
-              {form.status === 'CLEARED' && form.status !== (editing?.status || 'UNCLEARED') && !form.clearedOn ? (
-                <p className="rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
-                  Leave the clearance date empty to record today.
-                </p>
-              ) : null}
+              <ChequeInstrumentFields
+                value={form}
+                onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
+                branchOptions={branchOptions}
+                branchId={form.branchId}
+                onBranchChange={(branchId) => setForm((previous) => ({ ...previous, branchId }))}
+                branchLocked={Boolean(editing)}
+                dateMode={dateMode}
+                extraFields={
+                  editing ? (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className={labelClass}>Status</label>
+                        <select
+                          value={form.status}
+                          onChange={(event) =>
+                            setForm({
+                              ...form,
+                              status: event.target.value as 'UNCLEARED' | 'CLEARED',
+                            })
+                          }
+                          className={fieldClass}
+                        >
+                          <option value="UNCLEARED">Uncleared</option>
+                          <option value="CLEARED">Cleared</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelClass}>Cleared on</label>
+                        <input
+                          type="date"
+                          value={form.clearedOn}
+                          disabled={form.status !== 'CLEARED'}
+                          onChange={(event) => setForm({ ...form, clearedOn: event.target.value })}
+                          className={`${fieldClass} disabled:opacity-60`}
+                        />
+                      </div>
+                    </div>
+                  ) : null
+                }
+              />
               {formError ? (
                 <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
                   {formError}
