@@ -734,6 +734,22 @@ const balanceSheetMovement: BalanceSheetMovementResponse = {
   },
 };
 
+const cashBookEntry: CashBookResponse['accounts'][number]['entries'][number] = {
+  journalDateAD: '2026-10-05',
+  journalDateBS: null,
+  journalNo: 'JV-0001',
+  journalId: 'j-cash-1',
+  sourceType: 'CUSTOMER_PAYMENT',
+  sourceId: 'cp-1',
+  branchId: 'WH001',
+  memo: 'Customer receipt',
+  debit: 500,
+  credit: 0,
+  type: 'RECEIPT',
+  balance: 1500,
+  contra: [],
+};
+
 const cashBook: CashBookResponse = {
   book: 'CASH_BANK',
   branchId: 'ALL',
@@ -753,19 +769,17 @@ const cashBook: CashBookResponse = {
       branchReceipts: 500,
       branchPayments: 200,
       branchMovement: 300,
-      entries: [
+      entries: [cashBookEntry],
+      days: [
         {
-          journalDateAD: '2026-10-05',
-          journalNo: 'JV-0001',
-          journalId: 'j-cash-1',
-          sourceType: 'CUSTOMER_PAYMENT',
-          sourceId: 'cp-1',
-          branchId: 'WH001',
-          memo: 'Customer receipt',
-          debit: 500,
-          credit: 0,
-          type: 'RECEIPT',
-          balance: 1500,
+          dateAD: '2026-10-05',
+          dateBS: null,
+          opening: 1000,
+          receipts: 500,
+          payments: 200,
+          closing: 1300,
+          receiptEntries: [cashBookEntry],
+          paymentEntries: [],
         },
       ],
     },

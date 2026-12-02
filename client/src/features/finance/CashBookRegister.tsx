@@ -79,9 +79,9 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
       : view === 'WALLET_RECONCILE'
         ? 'Settle provider clearing to bank net plus fee, then import the provider statement and match its net deposits to settlements.'
         : view === 'CASH'
-          ? 'Every posted branch cash movement with a running till balance.'
+          ? 'Each branch till day by day: the day it opened on, its receipts, its payments and the closing carried into the next day.'
           : view === 'BANK'
-            ? 'Company balance per bank account with the selected branch’s movement shown separately.'
+            ? 'Each bank account day by day — opening, receipts, payments and closing — with the selected branch’s movement shown separately.'
             : 'Provider clearing balances awaiting settlement, with each branch’s wallet movement shown separately.';
   const isReconciliation = view === 'RECONCILE' || view === 'WALLET_RECONCILE';
   return (

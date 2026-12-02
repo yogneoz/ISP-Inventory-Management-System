@@ -13,10 +13,17 @@
  * `branchPayments` show the selected branch's share. That distinction is why a
  * branch filter can never turn a shared bank's balance into a fictitious branch
  * balance.
+ *
+ * The screen prints a day book, not a list: every account carries its days in
+ * date order, each with the opening the day started on, the receipts and the
+ * payments grouped apart, and the closing the next day opens with. Each voucher
+ * also carries its counterpart ledger lines, because a till line on its own
+ * ("CR-00001, 7,500") does not say who paid it.
  */
 import { roundMoney } from '../utils/money';
 import {
   CASH_BANK_ACCOUNT_ROWS_SQL,
+  CASH_BANK_CONTRA_ROWS_SQL,
   CASH_BANK_ENTRY_ROWS_SQL,
 } from '../models/accounting.repo';
 import type { AccountingClient } from './accounting.service';
@@ -34,8 +41,21 @@ export interface CashBookOptions {
   accountId?: string | null;
 }
 
+/** The other side of a custody voucher: the ledger the money came from or went to. */
+export interface CashBookContraLine {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountKind: string;
+  /** Party (customer, supplier, employee, branch) when the line is controlled. */
+  subledgerName: string | null;
+  debit: number;
+  credit: number;
+}
+
 export interface CashBookEntry {
   journalDateAD: string;
+  journalDateBS: string | null;
   journalNo: string;
   journalId: string;
   sourceType: string;
@@ -49,6 +69,25 @@ export interface CashBookEntry {
   type: 'RECEIPT' | 'PAYMENT';
   /** Signed running balance including the opening figure. */
   balance: number;
+  /** Every line of the voucher except this custody account's own lines. */
+  contra: CashBookContraLine[];
+}
+
+/**
+ * One day of an account: what it opened with, what came in, what went out and
+ * what it closed with. `closing` is the next day's `opening`, so a reader can
+ * follow the balance across the period without trusting a second figure.
+ */
+export interface CashBookDay {
+  dateAD: string;
+  dateBS: string | null;
+  opening: number;
+  receipts: number;
+  payments: number;
+  closing: number;
+  /** Receipt vouchers of the day, then the payment vouchers — never interleaved. */
+  receiptEntries: CashBookEntry[];
+  paymentEntries: CashBookEntry[];
 }
 
 export interface CashBookAccount {
@@ -80,6 +119,7 @@ export interface CashBookAccount {
   branchPayments: number;
   branchMovement: number;
   entries: CashBookEntry[];
+  days: CashBookDay[];
 }
 
 function money(value: unknown): number {
@@ -103,6 +143,35 @@ function emptyBook(window: StatementWindow, book: CashBookKind) {
   };
 }
 
+/** Cut the period's running balance into days, carrying the closing forward. */
+function buildDays(opening: number, entries: CashBookEntry[]): CashBookDay[] {
+  const byDate = new Map<string, CashBookEntry[]>();
+  for (const entry of entries) {
+    const list = byDate.get(entry.journalDateAD);
+    if (list) list.push(entry);
+    else byDate.set(entry.journalDateAD, [entry]);
+  }
+  let running = opening;
+  return [...byDate.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([dateAD, dayEntries]) => {
+      const receipts = roundMoney(dayEntries.reduce((total, entry) => total + entry.debit, 0));
+      const payments = roundMoney(dayEntries.reduce((total, entry) => total + entry.credit, 0));
+      const dayOpening = running;
+      running = roundMoney(running + receipts - payments);
+      return {
+        dateAD,
+        dateBS: dayEntries.find((entry) => entry.journalDateBS)?.journalDateBS || null,
+        opening: dayOpening,
+        receipts,
+        payments,
+        closing: running,
+        receiptEntries: dayEntries.filter((entry) => entry.debit > 0),
+        paymentEntries: dayEntries.filter((entry) => entry.credit > 0),
+      };
+    });
+}
+
 export async function buildCashBook(
   client: AccountingClient,
   window: StatementWindow,
@@ -124,7 +193,7 @@ export async function buildCashBook(
   const companyWide = book === 'BANK' || book === 'WALLET';
   const accountId = options.accountId || null;
 
-  const [accountRows, entryRows] = await Promise.all([
+  const [accountRows, entryRows, contraRows] = await Promise.all([
     client.query(CASH_BANK_ACCOUNT_ROWS_SQL, [
       window.from,
       window.to,
@@ -141,7 +210,24 @@ export async function buildCashBook(
       companyWide,
       accountId,
     ]),
+    client.query(CASH_BANK_CONTRA_ROWS_SQL, [
+      window.from,
+      window.to,
+      window.branchId,
+      kinds,
+      companyWide,
+    ]),
   ]);
+
+  // One voucher can move several custody accounts; the contra of a line is the
+  // voucher's other lines, read once and shared by every account that posted it.
+  const contrasByJournal = new Map<string, any[]>();
+  for (const row of contraRows.rows) {
+    const key = `${String(row.journalId)}\u0000${String(row.journalDateAD).slice(0, 10)}`;
+    const list = contrasByJournal.get(key);
+    if (list) list.push(row);
+    else contrasByJournal.set(key, [row]);
+  }
 
   const entriesByAccount = new Map<string, any[]>();
   for (const row of entryRows.rows) {
@@ -158,26 +244,42 @@ export async function buildCashBook(
     const branchReceipts = money(row.branchReceipts);
     const branchPayments = money(row.branchPayments);
     let running = opening;
-    const entries = (entriesByAccount.get(String(row.accountId)) || []).map((entry: any) => {
-      const debit = money(entry.debit);
-      const credit = money(entry.credit);
-      running = roundMoney(running + debit - credit);
-      return {
-        journalDateAD: String(entry.journalDateAD).slice(0, 10),
-        journalNo: String(entry.journalNo),
-        journalId: String(entry.journalId),
-        sourceType: String(entry.sourceType),
-        sourceId: entry.sourceId ? String(entry.sourceId) : null,
-        branchId: String(entry.branchId),
-        branchCode: entry.branchCode ? String(entry.branchCode) : null,
-        branchName: entry.branchName ? String(entry.branchName) : null,
-        memo: entry.memo ? String(entry.memo) : null,
-        debit,
-        credit,
-        type: debit > 0 ? ('RECEIPT' as const) : ('PAYMENT' as const),
-        balance: running,
-      };
-    });
+    const entries: CashBookEntry[] = (entriesByAccount.get(String(row.accountId)) || []).map(
+      (entry: any) => {
+        const debit = money(entry.debit);
+        const credit = money(entry.credit);
+        running = roundMoney(running + debit - credit);
+        const dateAD = String(entry.journalDateAD).slice(0, 10);
+        const contra = (contrasByJournal.get(`${String(entry.journalId)}\u0000${dateAD}`) || [])
+          .filter((line: any) => String(line.accountId) !== String(row.accountId))
+          .map((line: any) => ({
+            accountId: String(line.accountId),
+            accountCode: String(line.accountCode),
+            accountName: String(line.accountName),
+            accountKind: String(line.accountKind),
+            subledgerName: line.subledgerName ? String(line.subledgerName) : null,
+            debit: money(line.debit),
+            credit: money(line.credit),
+          }));
+        return {
+          journalDateAD: dateAD,
+          journalDateBS: entry.journalDateBS ? String(entry.journalDateBS) : null,
+          journalNo: String(entry.journalNo),
+          journalId: String(entry.journalId),
+          sourceType: String(entry.sourceType),
+          sourceId: entry.sourceId ? String(entry.sourceId) : null,
+          branchId: String(entry.branchId),
+          branchCode: entry.branchCode ? String(entry.branchCode) : null,
+          branchName: entry.branchName ? String(entry.branchName) : null,
+          memo: entry.memo ? String(entry.memo) : null,
+          debit,
+          credit,
+          type: debit > 0 ? ('RECEIPT' as const) : ('PAYMENT' as const),
+          balance: running,
+          contra,
+        };
+      }
+    );
     return {
       accountId: String(row.accountId),
       code: String(row.code),
@@ -206,6 +308,7 @@ export async function buildCashBook(
       branchPayments,
       branchMovement: roundMoney(branchReceipts - branchPayments),
       entries,
+      days: buildDays(opening, entries),
     };
   });
 

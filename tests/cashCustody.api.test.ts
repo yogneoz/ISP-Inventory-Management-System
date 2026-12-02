@@ -282,6 +282,54 @@ describe('cash, bank and wallet custody (real HTTP + PostgreSQL)', { skip: skipN
     assert.equal(owned.json.accounts[0].branchCode, 'CCTB2');
   });
 
+  test('the cash book prints each day with its opening, receipts, payments and closing', async () => {
+    const a = await get(`/api/accounting/cash-book?branchId=${BR_A}&from=${BEFORE}&to=${DAY}&kind=CASH`);
+    assert.equal(a.status, 200, JSON.stringify(a.json));
+    const till = a.json.accounts.find((row: any) => row.accountId === cashA);
+    assert.ok(till, 'the branch till is in its own book');
+    assert.equal(till.days.length, 2, 'one section per day with movement');
+
+    const [first, second] = till.days;
+    assert.equal(first.dateAD, BEFORE);
+    assert.equal(first.opening, 0);
+    assert.equal(first.receipts, 1000, 'the opening float is that day receipt');
+    assert.equal(first.payments, 0);
+    assert.equal(first.closing, 1000);
+
+    assert.equal(second.dateAD, DAY);
+    assert.equal(second.opening, first.closing, 'a day opens on the closing it was carried from');
+    assert.equal(second.receipts, 200);
+    assert.equal(second.payments, 50);
+    assert.equal(second.closing, 1150);
+
+    // Within the day, receipts are listed before payments, and each voucher
+    // names the ledger on its other side.
+    assert.equal(second.receiptEntries.length, 1);
+    assert.equal(second.paymentEntries.length, 1);
+    assert.ok(
+      second.receiptEntries[0].contra.some((line: any) => line.accountId === sales),
+      'a receipt names the ledger it came from'
+    );
+    assert.ok(
+      second.paymentEntries[0].contra.some((line: any) => line.accountId === expense),
+      'a payment names the ledger it went to'
+    );
+    assert.ok(second.dateBS, 'the day carries its own BS date');
+  });
+
+  test('a company-level cash book gives every branch its own day stream', async () => {
+    const all = await get(`/api/accounting/cash-book?from=${BEFORE}&to=${DAY}&kind=CASH`);
+    assert.equal(all.status, 200, JSON.stringify(all.json));
+    const a = all.json.accounts.find((row: any) => row.accountId === cashA);
+    const b = all.json.accounts.find((row: any) => row.accountId === cashB);
+    assert.ok(a && b, 'each branch till is its own account');
+    assert.equal(a.branchId, BR_A);
+    assert.equal(b.branchId, BR_B);
+    assert.equal(a.days.at(-1).closing, 1150);
+    assert.equal(b.days.at(-1).closing, 300, 'the other branch is not folded into this one');
+    assert.equal(b.days.at(-1).opening, 0);
+  });
+
   test('wallet clearing exposes provider metadata and its own book', async () => {
     const book = await get(
       `/api/accounting/cash-book?branchId=${BR_A}&from=${DAY}&to=${DAY}&kind=WALLET&accountId=${walletEsewa}`

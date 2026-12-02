@@ -1729,6 +1729,7 @@ export const CASH_BANK_ENTRY_ROWS_SQL = `SELECT a.id AS "accountId",
   a.name,
   a.account_kind AS "accountKind",
   j.journal_date_ad::text AS "journalDateAD",
+  j.journal_date_bs AS "journalDateBS",
   j.journal_no AS "journalNo",
   j.id AS "journalId",
   j.source_type AS "sourceType",
@@ -1750,6 +1751,44 @@ WHERE a.account_kind = ANY($4::varchar[])
   AND ($5::boolean = TRUE OR $3::varchar IS NULL OR l.branch_id = $3::varchar)
   AND ($6::varchar IS NULL OR a.id = $6::varchar)
 ORDER BY a.code ASC, j.journal_date_ad ASC, j.journal_no ASC, l.line_no ASC`;
+
+/**
+ * Counterpart lines of every journal that moved a custody account in the
+ * window: the ledgers a receipt came from, or the ledgers a payment went to.
+ * The same scoping as CASH_BANK_ENTRY_ROWS_SQL decides which journals belong to
+ * the read, so a cash line can never be paired with a counterpart from another
+ * branch's journal. A transfer between two custody ledgers lists the other one
+ * as its counterpart, which is how a bank deposit appears in the cash book.
+ */
+export const CASH_BANK_CONTRA_ROWS_SQL = `WITH custody_journals AS (
+  SELECT DISTINCT j.id AS journal_id, j.journal_date_ad
+  FROM gl_journals j
+  JOIN gl_journal_lines l ON l.journal_id = j.id
+  JOIN gl_accounts a ON a.id = l.account_id
+  WHERE a.account_kind = ANY($4::varchar[])
+    AND j.status = 'POSTED'
+    AND ($1::date IS NULL OR j.journal_date_ad >= $1::date)
+    AND j.journal_date_ad <= $2::date
+    AND ($5::boolean = TRUE OR $3::varchar IS NULL OR l.branch_id = $3::varchar)
+)
+SELECT
+  l.journal_id AS "journalId",
+  l.journal_date_ad::text AS "journalDateAD",
+  l.line_no AS "lineNo",
+  a.id AS "accountId",
+  a.code AS "accountCode",
+  a.name AS "accountName",
+  a.account_kind AS "accountKind",
+  s.party_name AS "subledgerName",
+  l.debit::numeric AS debit,
+  l.credit::numeric AS credit
+FROM custody_journals cj
+JOIN gl_journal_lines l
+  ON l.journal_id = cj.journal_id AND l.journal_date_ad = cj.journal_date_ad
+JOIN gl_accounts a ON a.id = l.account_id
+LEFT JOIN gl_subledger_entries s
+  ON s.journal_line_id = l.id AND s.entry_date_ad = l.journal_date_ad
+ORDER BY l.journal_id, l.line_no ASC`;
 
 /**
  * Direct cash-flow rows: every line of a journal that has at least one cash or

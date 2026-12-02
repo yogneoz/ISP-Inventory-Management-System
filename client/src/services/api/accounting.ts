@@ -704,8 +704,19 @@ export interface TrialBalanceAccountLinesQuery {
   limit?: number;
 }
 
+export interface CashBookContraLine {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountKind: string;
+  subledgerName: string | null;
+  debit: number;
+  credit: number;
+}
+
 export interface CashBookEntry {
   journalDateAD: string;
+  journalDateBS: string | null;
   journalNo: string;
   journalId: string;
   sourceType: string;
@@ -718,6 +729,20 @@ export interface CashBookEntry {
   credit: number;
   type: 'RECEIPT' | 'PAYMENT';
   balance: number;
+  /** The voucher's other lines: what the money came from or went to. */
+  contra: CashBookContraLine[];
+}
+
+/** One day of the account: opening, receipts, payments and the closing it carries. */
+export interface CashBookDay {
+  dateAD: string;
+  dateBS: string | null;
+  opening: number;
+  receipts: number;
+  payments: number;
+  closing: number;
+  receiptEntries: CashBookEntry[];
+  paymentEntries: CashBookEntry[];
 }
 
 export interface CashBookAccount {
@@ -747,6 +772,7 @@ export interface CashBookAccount {
   branchPayments: number;
   branchMovement: number;
   entries: CashBookEntry[];
+  days: CashBookDay[];
 }
 
 export interface CashBookResponse {
