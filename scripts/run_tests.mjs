@@ -34,6 +34,7 @@ import dotenv from 'dotenv';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import { shardFilesFor } from './testShardPlan.mjs';
+import { partitionDbExclusive } from './testDbExclusive.mjs';
 const root = path.resolve(__dirname, '..');
 
 // The suite itself loads .env via dotenv; this runner must do the same before
@@ -96,15 +97,17 @@ if (process.env.TEST_DURATIONS_PATH) {
     '--test-reporter-destination=stdout'
   );
 }
-if (shard) {
-  // The shard's file list comes from the checked-in, duration-balanced plan
-  // (scripts/testShardPlan.json) instead of a file-count slice of the glob, so
-  // the long database suites are spread across shards. Every test file appears
-  // in exactly one shard; `check:shard-plan` fails when a new file is unassigned.
-  suiteArgs.push(...shardFilesFor(root, shard));
-} else {
-  suiteArgs.push('tests/*.test.ts');
-}
+const allFiles = shard
+  ? // The shard's file list comes from the checked-in, duration-balanced plan
+    // (scripts/testShardPlan.json) instead of a file-count slice of the glob, so
+    // the long database suites are spread across shards. Every test file appears
+    // in exactly one shard; `check:shard-plan` fails when a new file is unassigned.
+    shardFilesFor(root, shard)
+  : fs
+      .readdirSync(path.join(root, 'tests'))
+      .filter((name) => name.endsWith('.test.ts'))
+      .sort()
+      .map((name) => `tests/${name}`);
 
 /**
  * Fixture cleanup deletes the test's own posted journals. The ACC-1b trigger
@@ -164,40 +167,6 @@ function runDbHygiene(mode) {
 }
 runDbHygiene('snapshot');
 
-// Piped stdout so the summary line can be parsed, while the bytes still
-// stream straight through to the terminal / CI log unchanged.
-const suite = spawn(npxCmd, suiteArgs, {
-  cwd: root,
-  shell: isWindows,
-  env: spawnEnv,
-  stdio: ['inherit', 'pipe', 'pipe'],
-});
-
-const chunks = [];
-const stderrChunks = [];
-suite.stdout.on('data', (chunk) => {
-  chunks.push(chunk);
-  process.stdout.write(chunk);
-});
-suite.stderr.on('data', (chunk) => {
-  stderrChunks.push(chunk);
-  process.stderr.write(chunk);
-});
-
-suite.on('error', (err) => {
-  console.error(err);
-  process.exit(1);
-});
-
-/**
- * Turns a failing run into GitHub annotations + a job summary. Runs only on
- * GitHub Actions: anywhere else the workflow commands would be terminal noise,
- * and this machine's reporter output already names every failing test.
- *
- * Deliberately never touches the exit status — the caller exits with the
- * suite's own code, so a parser problem can only cost diagnostics, never mask
- * or manufacture a failure.
- */
 function annotateFailures(output) {
   if (process.env.GITHUB_ACTIONS !== 'true') return;
   const logPath = path.join(os.tmpdir(), `inventory-test-output-${process.pid}.log`);
@@ -223,57 +192,142 @@ function annotateFailures(output) {
   }
 }
 
-suite.on('close', (code) => {
-  if (code !== 0) {
-    runDbHygiene('cleanup');
-    annotateFailures(Buffer.concat([...chunks, ...stderrChunks]).toString('utf8'));
-    process.exit(code ?? 1);
-  }
+/**
+ * One invocation of the suite for one phase. Every byte still streams to the
+ * terminal / CI log as it arrives; the output is captured as well so the
+ * docs-count gate and the annotations see the whole run.
+ *
+ * `extraArgs` carries the phase's own --test-concurrency: the exclusive phase
+ * asks for 1 (one file at a time, nothing else against the database), the
+ * parallel phase takes the runner's default or TEST_CONCURRENCY.
+ */
+function runPhase(files, label, extraArgs = []) {
+  const args = [...suiteArgs, ...extraArgs, ...files];
+  return new Promise((resolve) => {
+    console.log(`\ntest phase: ${label} — ${files.length} file(s)`);
+    const child = spawn(npxCmd, args, {
+      cwd: root,
+      shell: isWindows,
+      env: spawnEnv,
+      stdio: ['inherit', 'pipe', 'pipe'],
+    });
+    const out = [];
+    const err = [];
+    child.stdout.on('data', (chunk) => {
+      out.push(chunk);
+      process.stdout.write(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      err.push(chunk);
+      process.stderr.write(chunk);
+    });
+    child.on('error', (error) => {
+      console.error(error);
+      resolve({ code: 1, output: '' });
+    });
+    child.on('close', (code) => {
+      resolve({ code: code ?? 1, output: Buffer.concat([...out, ...err]).toString('utf8') });
+    });
+  });
+}
 
-  // The runner's summary: "ℹ tests N" (spec reporter) or "# tests N" (tap).
-  const output = Buffer.concat(chunks)
-    .toString('utf8')
-    // eslint-disable-next-line no-control-regex
-    .replace(/\u001b\[[0-9;]*m/g, '');
-  const read = (pattern) => {
-    const match = output.match(pattern);
-    return match ? Number(match[1]) : null;
-  };
-  const realCount = read(/ℹ tests (\d+)/) ?? read(/# tests (\d+)/);
-  if (realCount === null) {
+const stripAnsi = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
+const readCount = (output, pattern) => {
+  const match = stripAnsi(output).match(pattern);
+  return match ? Number(match[1]) : null;
+};
+
+/**
+ * Duration measurement across the two phases: the reporter writes its table at
+ * the end of the run it belongs to, so each phase writes its own file and the
+ * runner merges them (per file, the slowest observation wins).
+ */
+const durationParts = [];
+function startDurationPhase(label) {
+  const base = process.env.TEST_DURATIONS_PATH;
+  if (!base) return;
+  const part = `${base}.${label}`;
+  durationParts.push(part);
+  spawnEnv.TEST_DURATIONS_PATH = part;
+}
+
+function finishDurations() {
+  const base = process.env.TEST_DURATIONS_PATH;
+  if (!base) return;
+  const byFile = new Map();
+  for (const part of durationParts) {
+    if (!fs.existsSync(part)) continue;
+    try {
+      const table = JSON.parse(fs.readFileSync(part, 'utf8'));
+      for (const entry of table.files ?? []) {
+        byFile.set(entry.file, Math.max(byFile.get(entry.file) ?? 0, Number(entry.durationMs) || 0));
+      }
+    } catch (error) {
+      console.error(`test runner: could not read ${part}:`, error?.message || error);
+    }
+    fs.unlinkSync(part);
+  }
+  const files = [...byFile.entries()]
+    .map(([file, durationMs]) => ({ file, durationMs: Math.round(durationMs) }))
+    .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  fs.writeFileSync(base, JSON.stringify({ files }, null, 2) + '\n');
+}
+
+const { exclusive, parallel } = partitionDbExclusive(allFiles);
+const phases = [];
+if (exclusive.length > 0) {
+  startDurationPhase('exclusive');
+  phases.push(await runPhase(exclusive, 'exclusive (one at a time)', ['--test-concurrency=1']));
+}
+if (parallel.length > 0) {
+  startDurationPhase('parallel');
+  phases.push(await runPhase(parallel, 'parallel'));
+}
+finishDurations();
+
+const totals = { tests: 0, pass: 0, fail: 0, skipped: 0 };
+let unreadable = false;
+for (const phase of phases) {
+  const tests = readCount(phase.output, /ℹ tests (\d+)/) ?? readCount(phase.output, /# tests (\d+)/);
+  if (tests === null) unreadable = true;
+  else totals.tests += tests;
+  totals.pass += readCount(phase.output, /ℹ pass (\d+)/) ?? readCount(phase.output, /# pass (\d+)/) ?? 0;
+  totals.fail += readCount(phase.output, /ℹ fail (\d+)/) ?? readCount(phase.output, /# fail (\d+)/) ?? 0;
+  totals.skipped += readCount(phase.output, /ℹ skipped (\d+)/) ?? readCount(phase.output, /# skipped (\d+)/) ?? 0;
+}
+
+const failedPhase = phases.find((phase) => phase.code !== 0);
+if (failedPhase || unreadable) {
+  runDbHygiene('cleanup');
+  annotateFailures(phases.map((phase) => phase.output).join('\n'));
+  if (unreadable) {
     console.error(
       'docs-count gate: could not read the suite size from the test runner output — refusing to skip the gate.'
     );
+  }
+  process.exit(failedPhase ? failedPhase.code : 1);
+}
+
+if (shard) {
+  const summary = { shard, tests: totals.tests, pass: totals.pass, fail: totals.fail, skipped: totals.skipped };
+  const summaryPath = process.env.TEST_SUMMARY_PATH;
+  if (!summaryPath) {
+    console.error('test runner: TEST_SHARD is set but TEST_SUMMARY_PATH is missing — cannot aggregate the docs gate.');
     process.exit(1);
   }
-
-  if (shard) {
-    const summary = {
-      shard,
-      tests: realCount,
-      pass: read(/ℹ pass (\d+)/) ?? read(/# pass (\d+)/) ?? 0,
-      fail: read(/ℹ fail (\d+)/) ?? read(/# fail (\d+)/) ?? 0,
-      skipped: read(/ℹ skipped (\d+)/) ?? read(/# skipped (\d+)/) ?? 0,
-    };
-    const summaryPath = process.env.TEST_SUMMARY_PATH;
-    if (!summaryPath) {
-      console.error('test runner: TEST_SHARD is set but TEST_SUMMARY_PATH is missing — cannot aggregate the docs gate.');
-      process.exit(1);
-    }
-    fs.writeFileSync(summaryPath, JSON.stringify(summary) + '\n');
-    console.log(
-      `test shard ${shard}: ${summary.tests} tests (${summary.pass} pass, ${summary.fail} fail, ${summary.skipped} skipped)`
-    );
-    runDbHygiene('cleanup');
-    process.exit(0);
-  }
-
-  const gate = spawnSync(npxCmd, ['tsx', 'scripts/docsTestCounts.ts', String(realCount)], {
-    cwd: root,
-    shell: isWindows,
-    env: spawnEnv,
-    stdio: 'inherit',
-  });
+  fs.writeFileSync(summaryPath, JSON.stringify(summary) + '\n');
+  console.log(
+    `test shard ${shard}: ${summary.tests} tests (${summary.pass} pass, ${summary.fail} fail, ${summary.skipped} skipped)`
+  );
   runDbHygiene('cleanup');
-  process.exit(gate.status ?? 1);
+  process.exit(0);
+}
+
+const gate = spawnSync(npxCmd, ['tsx', 'scripts/docsTestCounts.ts', String(totals.tests)], {
+  cwd: root,
+  shell: isWindows,
+  env: spawnEnv,
+  stdio: 'inherit',
 });
+runDbHygiene('cleanup');
+process.exit(gate.status ?? 1);

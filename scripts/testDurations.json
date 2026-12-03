@@ -421,6 +421,10 @@
       "durationMs": 33684
     },
     {
+      "file": "tests/dbExclusive.guard.test.ts",
+      "durationMs": 400
+    },
+    {
       "file": "tests/defaultPartitionRepair.test.ts",
       "durationMs": 1367
     },

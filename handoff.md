@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3091 tests; CI runs
+                                        #   drift/concurrency guards — 3096 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1629,7 +1629,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3091 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3096 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1656,6 +1656,22 @@ fails with the old 503 body on the pre-fix code.
    in tests/ciTestAnnotations.test.ts. Node ships no `github` reporter
    (`node:test/reporters` exports only dot/junit/spec/tap/lcov), which is why
    this is hand-rolled.
+
+   A shard runs in two phases, and that is what keeps the database suites from
+   colliding (2026-12-03). Suites whose subject is the database itself — closing
+   and reopening a ledger period, `readModels`' shared-table TRUNCATE plus its
+   fiscal-year close, and the five that dump, restore or verify the live
+   database — run first, one at a time, before any parallel process exists; the
+   rest of the shard then runs as before. The classification is
+   `scripts/testDbExclusive.mjs`: the list, the four operation patterns that
+   define it, and `partitionDbExclusive`, which the runner uses to split its file
+   list. `tests/dbExclusive.guard.test.ts` scans `tests/` and fails when an
+   unlisted suite performs one of those operations, so a new suite cannot quietly
+   re-introduce the collision. Adding one means adding it to the list, never
+   raising a timeout or moving it to another shard: run alone such a suite is
+   green, and in parallel it turns its neighbours red — counted rows shifting
+   under a dump (`[restore:verify] MISMATCH`), a `409` "period is closed" from
+   another suite's close, a `500` from a TRUNCATE deadlock.
 3. `npm run check:no-inline-sql` — repository-layer convention (§15.8)
 4. `npm run check:no-raw-dialogs` — no native alert/confirm/prompt in the
    client; every dialog goes through useDialog().
