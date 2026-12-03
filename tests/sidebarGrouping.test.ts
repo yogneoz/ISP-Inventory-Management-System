@@ -149,7 +149,7 @@ const EXPECTED: Record<string, { sections: string[]; items: string[] }> = {
       'accounting-profit-loss', 'accounting-branch-consolidated', 'accounting-balance-sheet', 'accounting-cash-flow',
       'accounting-cash-book', 'recurring-close', 'accounting-aging', 'lenders',
       'cash-position', 'vendor-ledger', 'customer-ledger', 'employee-ledger', 'vendor-opening-balances',
-      'vat-register', 'fixed-assets', 'depreciation-register',
+      'vat-register', 'vat-return', 'fixed-assets', 'depreciation-register',
       'sales-analysis', 'purchase-analysis', 'product-analysis',
     ],
   },

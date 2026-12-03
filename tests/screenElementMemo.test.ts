@@ -218,7 +218,7 @@ describe('A1 wiring — the container actually memoises, and every tab is a memo
     const starts = app
       .map((line, index) => (line.includes('screenRoute(') ? index : -1))
       .filter((index) => index >= 0);
-    assert.equal(starts.length, 118, 'tab count changed — re-check the memo covers every slot');
+    assert.equal(starts.length, 119, 'tab count changed — re-check the memo covers every slot');
 
     const offenders: string[] = [];
     for (const start of starts) {

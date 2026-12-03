@@ -45,6 +45,11 @@ import {
   search_accounts,
 } from '../controllers/accounting.controller';
 import {
+  get_vatReturn,
+  post_fileVatReturn,
+  post_unfileVatReturn,
+} from '../controllers/vatReturn.controller';
+import {
   get_productAnalysis,
   get_purchaseAnalysis,
   get_salesAnalysis,
@@ -485,6 +490,19 @@ export function registerAccountingRoutes(app: Express) {
   });
   app.post('/api/accounting/periods/:id/reopen', requirePermission('gl-close'), async (req, res, next) => {
     post_reopenPeriod(req as any, res as any).catch(next);
+  });
+
+  // Monthly VAT return: the documents are the figures and 5210/2210 are the
+  // check. Reading is a ledger read; filing is the same privilege as closing
+  // the period it depends on.
+  app.get('/api/accounting/vat-return', requirePermission('gl-view'), async (req, res, next) => {
+    get_vatReturn(req as any, res as any).catch(next);
+  });
+  app.post('/api/accounting/vat-return/:periodKey/file', requirePermission('gl-close'), async (req, res, next) => {
+    post_fileVatReturn(req as any, res as any).catch(next);
+  });
+  app.post('/api/accounting/vat-return/:periodKey/unfile', requirePermission('gl-close'), async (req, res, next) => {
+    post_unfileVatReturn(req as any, res as any).catch(next);
   });
 
   // Journals + control-account reconciliation.

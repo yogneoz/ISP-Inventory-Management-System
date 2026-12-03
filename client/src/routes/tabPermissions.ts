@@ -136,6 +136,9 @@ export const TAB_PERMISSIONS: Record<string, string | string[]> = {
   'employee-ledger': 'gl-view',
   'vendor-opening-balances': 'opening-stock-view',
   'vat-register': 'vat-register',
+  // The return has its own right: an operator may audit the register without
+  // being able to file a month.
+  'vat-return': 'vat-return',
   users: 'admin-users',
   'login-locks': 'admin-users',
   'api-keys': 'admin-api-keys',

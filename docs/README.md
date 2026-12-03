@@ -19,6 +19,7 @@ the rest of this folder is dated evidence unless listed under **Current**.
 | [accounting-upgrade-rollout.md](accounting-upgrade-rollout.md) | Operator guide for upgrading an existing install, not a historical audit. |
 | [adr/0001-fixed-asset-phase3-rulings.md](adr/0001-fixed-asset-phase3-rulings.md) | The owner rulings on inter-branch transfers, GRN idempotency and the direct posting path; the posting unification is tracked as FD-1 in the backlog. |
 | [fixed-assets-phase4-plan.md](fixed-assets-phase4-plan.md) | Proposed Phase 4 schema and API plan for field custody and staged mobile asset events; not implemented. |
+| [vat-return-plan.md](vat-return-plan.md) | Proposed monthly VAT return: output minus input with credit carried forward, a document-to-ledger reconciliation and a filing lock. Not implemented. |
 | [disaster-recovery-runbook.md](disaster-recovery-runbook.md) | Current backup, restore, PITR, escalation and rehearsal procedure; includes the explicit not-provisioned gaps. |
 
 ## Historical — read as dated evidence, not current state

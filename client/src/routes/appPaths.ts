@@ -126,6 +126,7 @@ export const APP_PATHS: Record<NavTab, string> = {
   'employee-ledger': '/finance/ledger/employees',
   'vendor-opening-balances': '/finance/opening-balances',
   'vat-register': '/finance/vat',
+  'vat-return': '/finance/vat-return',
   'depreciation-register': '/finance/depreciation',
   audit: '/finance/audit',
   employees: '/people/employees',

@@ -149,6 +149,7 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
     'stock-reconciliation': 'physical-stock-audit', // Physical Stock Audit
     'asset-depreciation': 'fixed-assets',   // Fixed Asset Register
     'vat-register': 'vat-register',         // VAT Register
+    'vat-return': 'vat-return',             // Monthly VAT Return
   };
 
   const [openingStockMessage, setOpeningStockMessage] = useState<string>('');

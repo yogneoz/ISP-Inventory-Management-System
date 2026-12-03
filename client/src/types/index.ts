@@ -850,6 +850,8 @@ export interface PurchaseInvoice {
   poReferenceId?: string;
   supplierId?: string;
   supplierName: string;
+  /** The supplier master's PAN, when the payload carries the join. */
+  supplierPan?: string;
   branchId: string;
   invoiceDateAD: string;
   invoiceDateBS: string;

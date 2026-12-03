@@ -36,7 +36,7 @@ import {
   EmployeeSelfService, MyStock, EmployeePayslips, EmployeeLeave, EmployeeAttendance, EmployeeDocuments, Recruitment,
   Performance, Lifecycle, HrReports, AttendanceLeave, OrgMasters, OrgChart, Payroll,
   NarrationTemplatesManagement, DailyCashClose, FinanceDashboard, CompanyOverview, VatRegister,
-  DepreciationRegister, AuditTrailReports, DocumentNumbering, InvoiceAnalysisRegister, ProductAnalysisRegister, DayBookRegister, ChequeRegister, PartyReconciliationRegister, OpeningStockManager, VendorOpeningBalances,
+  VatReturn, DepreciationRegister, AuditTrailReports, DocumentNumbering, InvoiceAnalysisRegister, ProductAnalysisRegister, DayBookRegister, ChequeRegister, PartyReconciliationRegister, OpeningStockManager, VendorOpeningBalances,
   VendorLedger, CustomerLedger, EmployeeLedger, FiscalYearClosingWizard, LocationsManagement,
   ImportCustomers, ClearDemoDataView, DataRecalculationMaintenance, BsCalendarUtility,
   NepaliFiscalManagement, PermissionManagementLazy, ApiKeysLazy, IntegrationPartnersLazy,
@@ -1292,6 +1292,9 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           invoices={purchaseInvoices}
           dateMode={dateMode}
         />
+    )),
+    screenRoute('vat-return', (
+        <VatReturn currentUser={currentUser} />
     )),
     screenRoute('depreciation-register', (
         <DepreciationRegister

@@ -2954,3 +2954,127 @@ export async function getAccountingJournals(
   const suffix = params.toString();
   return fetchJson(`/api/accounting/journals${suffix ? `?${suffix}` : ''}`);
 }
+
+/** One document behind a VAT return: invoice or credit note, sales or purchase. */
+export type VatReturnDocumentKind =
+  | 'SALES_INVOICE'
+  | 'SALES_RETURN'
+  | 'PURCHASE_INVOICE'
+  | 'PURCHASE_RETURN';
+
+export interface VatReturnDocumentRow {
+  kind: VatReturnDocumentKind;
+  docNumber: string;
+  docDateAD: string;
+  docDateBS: string | null;
+  partyName: string;
+  partyPan: string;
+  /** Two buckets, because two is what a document proves: taxed or not. */
+  rateBucket: 'STANDARD' | 'NON_TAXABLE';
+  taxable: number;
+  vat: number;
+  nonTaxable: number;
+  total: number;
+  branchId: string;
+  /** +1 for the document, -1 for the credit note that reverses one. */
+  sign: 1 | -1;
+}
+
+export interface VatReturnTotals {
+  outputVat: number;
+  inputVat: number;
+  creditBroughtForward: number;
+  netPayable: number;
+  creditCarriedForward: number;
+  taxableSales: number;
+  zeroRatedSales: number;
+  exemptSales: number;
+  taxablePurchases: number;
+  zeroRatedPurchases: number;
+  exemptPurchases: number;
+}
+
+export interface VatReturnReconciliation {
+  documentOutput: number;
+  glOutput: number;
+  outputDifference: number;
+  documentInput: number;
+  glInput: number;
+  inputDifference: number;
+  glAccounts: { output: string | null; input: string | null };
+  tiedOut: boolean;
+}
+
+export interface VatReturnBranchRow {
+  branchId: string;
+  outputVat: number;
+  inputVat: number;
+  netPayable: number;
+  taxableSales: number;
+  taxablePurchases: number;
+}
+
+export interface VatReturnFiledSnapshot {
+  returnNumber: string;
+  status: string;
+  filedAt: string | null;
+  filedOnAD: string | null;
+  filedBy: string | null;
+  acknowledgementNo: string | null;
+  note: string | null;
+  outputVat: number;
+  inputVat: number;
+  netPayable: number;
+  creditCarriedForward: number;
+  glOutputVat: number;
+  glInputVat: number;
+}
+
+export interface VatReturnPayload {
+  period: {
+    key: string;
+    startDateAD: string;
+    endDateAD: string;
+    periodId: string | null;
+    fiscalYearId: string | null;
+    status: 'OPEN' | 'CLOSED';
+  };
+  scope: 'COMPANY' | 'BRANCH';
+  branchId: string | null;
+  totals: VatReturnTotals;
+  reconciliation: VatReturnReconciliation;
+  branches: VatReturnBranchRow[];
+  annex: { rows: VatReturnDocumentRow[]; missingPan: number };
+  filed: VatReturnFiledSnapshot | null;
+  filing: { allowed: boolean; reason: string | null };
+}
+
+/** GET /api/accounting/vat-return — one month, computed from POSTED documents. */
+export async function fetchVatReturn(periodKey: string, branchId?: string): Promise<VatReturnPayload> {
+  const branch = branchId ? `&branchId=${encodeURIComponent(branchId)}` : '';
+  return fetchJson(
+    `/api/accounting/vat-return?periodKey=${encodeURIComponent(periodKey)}${branch}`
+  );
+}
+
+/** POST /api/accounting/vat-return/:periodKey/file — needs a closed period. */
+export async function fileVatReturn(
+  periodKey: string,
+  input: { acknowledgementNo?: string; note?: string }
+): Promise<VatReturnPayload> {
+  return fetchJson(`/api/accounting/vat-return/${encodeURIComponent(periodKey)}/file`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** POST /api/accounting/vat-return/:periodKey/unfile — needs a reason. */
+export async function unfileVatReturn(
+  periodKey: string,
+  reason: string
+): Promise<{ periodKey: string; returnNumber: string; ok: boolean }> {
+  return fetchJson(`/api/accounting/vat-return/${encodeURIComponent(periodKey)}/unfile`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}

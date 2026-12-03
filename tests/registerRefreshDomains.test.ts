@@ -985,6 +985,9 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
 
   const SCREEN_SURFACE_PINS: Record<string, string[]> = {
     // — mount/selection self-fetch: whole-list GETs, no SSE key by design —
+    // The monthly VAT return reads one month and posts the two filing actions;
+    // no register key, no paged fetch.
+    'finance/VatReturn.tsx': ['fetchVatReturn', 'fileVatReturn', 'type VatReturnPayload', 'unfileVatReturn'],
     'finance/BsCalendarUtility.tsx': [
       'getBsCalendarYears',
       'getBsDayRecords',

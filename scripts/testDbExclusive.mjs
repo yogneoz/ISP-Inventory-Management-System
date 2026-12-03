@@ -44,6 +44,7 @@ export const DB_EXCLUSIVE_FILES = [
   'tests/restoreScript.test.ts', // dumps the live database, restores, compares rows
   'tests/setupGuard.test.ts', // refuses a live database without --yes
   'tests/stockAccounting.api.test.ts', // closes and reopens a ledger period
+  'tests/vatReturn.api.test.ts', // closes a period to file a VAT return, then reopens it
 ];
 
 /**

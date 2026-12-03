@@ -29,7 +29,20 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
   dateMode,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
-  const { companyProfile } = useBootstrapData();
+  const { companyProfile, suppliers } = useBootstrapData();
+  // The supplier PAN is the master record's, never the vendor's bill number and
+  // never a literal: an invoice without a supplier row exports an empty PAN,
+  // which the return screen counts, instead of a number that belongs to nobody.
+  const supplierPanOf = (invoice: PurchaseInvoice): string => {
+    if (invoice.supplierPan) return invoice.supplierPan.trim();
+    const rows = suppliers || [];
+    const match =
+      (invoice.supplierId ? rows.find((row) => row.id === invoice.supplierId) : undefined) ||
+      rows.find((row) => row.name === invoice.supplierName);
+    return (match?.panVatNumber || '').trim();
+  };
+  const missingSupplierPan =
+    (invoices || []).filter((inv) => (inv.vatAmount ?? 0) > 0 && !supplierPanOf(inv)).length;
   const [searchQuery, setSearchQuery] = useState('');
   // FilterCard owns the keystroke draft; an export clicked before the debounce
   // applies must use the text the operator can see, not the previous search.
@@ -69,7 +82,7 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
       DateAD: inv.invoiceDateAD,
       DateBS: inv.invoiceDateBS,
       SupplierName: inv.supplierName,
-      SupplierPAN: inv.vendorBillNumber || '600123987',
+      SupplierPAN: supplierPanOf(inv),
       TaxableSubtotal: (inv.taxableAmount ?? inv.subtotalAmount ?? 0) - (inv.totalDiscount ?? 0),
       VAT13Percent: inv.vatAmount ?? 0,
       GrandTotal: inv.grandTotal ?? 0,
@@ -99,7 +112,9 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
       <DocumentLetterhead
         companyProfile={companyProfile}
         title="Value Added Tax (VAT) Register"
-        subtitle={`IRD Nepal Tax compliant Purchase VAT Ledger, ${getDefaultTaxRate()}% input tax deduction register, and supplier PAN records.`}
+        subtitle={`IRD Nepal Tax compliant Purchase VAT Ledger, ${getDefaultTaxRate()}% input tax deduction register, and supplier PAN records.${
+          missingSupplierPan > 0 ? ` ${missingSupplierPan} document(s) have no supplier PAN on file.` : ''
+        }`}
       />
 
       {/* Header — shared PageHeader (single h2 per screen rule). The screen
@@ -238,7 +253,7 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
                       </td>
                       <td className="px-2.5 py-1.5 font-bold">{inv.supplierName}</td>
                       <td className="px-2.5 py-1.5 font-mono text-slate-400">
-                        {inv.vendorBillNumber || '600123987'}
+                        {supplierPanOf(inv) || '—'}
                       </td>
                       <td className="px-2.5 py-1.5 text-right font-mono">
                         {formatNPR(taxable)}

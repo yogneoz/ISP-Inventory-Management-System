@@ -192,6 +192,9 @@ export const CompanyOverview = React.lazy(() =>
 export const VatRegister = React.lazy(() =>
   import('../features/finance/VatRegister').then((m) => ({ default: m.VatRegister }))
 );
+export const VatReturn = React.lazy(() =>
+  import('../features/finance/VatReturn').then((m) => ({ default: m.VatReturn }))
+);
 export const DepreciationRegister = React.lazy(() =>
   import('../features/finance/DepreciationRegister').then((m) => ({ default: m.DepreciationRegister }))
 );

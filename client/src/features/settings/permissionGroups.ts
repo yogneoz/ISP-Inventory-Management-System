@@ -368,6 +368,12 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
         permissions: DEFAULT_PERMISSIONS_MATRIX['vat-register'],
       },
       {
+        id: 'vat-return',
+        operationName: 'View Monthly VAT Return',
+        description: 'Read the monthly VAT return, its document annex and the ledger tie-out (filing needs Close periods)',
+        permissions: DEFAULT_PERMISSIONS_MATRIX['vat-return'],
+      },
+      {
         id: 'stock-valuation',
         operationName: 'Stock Valuation & Movement Ledger',
         description: 'Inspect FIFO/Weighted Average stock valuations and transaction ledgers',

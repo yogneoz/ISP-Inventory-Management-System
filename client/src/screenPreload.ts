@@ -112,6 +112,7 @@ export const SCREEN_PRELOADERS: Readonly<Record<string, ScreenModuleLoader>> = {
   'employee-ledger': () => import('./features/finance/EmployeeLedger'),
   'vendor-opening-balances': () => import('./features/finance/VendorOpeningBalances'),
   'vat-register': () => import('./features/finance/VatRegister'),
+  'vat-return': () => import('./features/finance/VatReturn'),
   'depreciation-register': () => import('./features/finance/DepreciationRegister'),
   audit: () => import('./features/finance/AuditTrailReports'),
   'data-recalculation': () => import('./features/settings/DataRecalculationMaintenance'),

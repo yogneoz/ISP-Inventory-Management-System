@@ -175,6 +175,7 @@ export type NavTab =
   | 'employee-ledger'
   | 'vendor-opening-balances'
   | 'vat-register'
+  | 'vat-return'
   | 'depreciation-register'
   | 'nepali-fiscal'
   | 'bs-calendar'
@@ -299,6 +300,7 @@ export const NAV_TABS: NavTab[] = [
   'employee-ledger',
   'vendor-opening-balances',
   'vat-register',
+  'vat-return',
   'depreciation-register',
   'nepali-fiscal',
   'bs-calendar',
@@ -896,6 +898,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     financeChildren.push({
       id: 'vat-register' as NavTab,
       label: 'VAT Sales & Purchase Register',
+      icon: Receipt,
+      section: 'Tax & assets',
+    });
+  }
+  if (isOperationAllowed('vat-return', currentUser?.role)) {
+    financeChildren.push({
+      id: 'vat-return' as NavTab,
+      label: 'VAT Return (Monthly)',
       icon: Receipt,
       section: 'Tax & assets',
     });
