@@ -13,7 +13,7 @@ import type { HrPayrollPostingRow } from '../client/src/services/api/hr';
 import { PayrollPostingsRegister } from '../client/src/features/finance/PayrollPostingsRegister';
 import { formatNumber } from '../client/src/utils/nprFormat';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
-import { mountTree } from './harness/mount';
+import { inAct, mountTree } from './harness/mount';
 import {
   bootstrapFixture,
   installApiStubs,
@@ -110,6 +110,7 @@ const postedRun: HrPayrollPostingRow = {
   journalId: 'journal-posted',
   journalNo: 'JV-PAY-0007',
   journalDateAD: '2026-08-01',
+  journalDateBS: '2083-04-17',
   journalStatus: 'POSTED',
   journalDebit: '100000.00',
   journalCredit: '100000.00',
@@ -128,6 +129,44 @@ const postedRun: HrPayrollPostingRow = {
   employeeCount: 4,
 };
 
+/** The two vouchers the register's journal numbers have to open. */
+const postedVoucher = {
+  id: 'journal-posted',
+  journalNo: 'JV-PAY-0007',
+  journalDateAD: '2026-08-01',
+  journalDateBS: '2083-04-17',
+  branchId: 'WH001',
+  branchName: 'Warehouse',
+  sourceType: 'PAYROLL',
+  voucherType: 'PAYROLL_POSTING',
+  currency: 'NPR',
+  exchangeRate: 1,
+  status: 'POSTED',
+  postedAt: '2026-08-01T10:00:00.000Z',
+  postedBy: 'u-poster',
+  totalDebit: '100000.00',
+  totalCredit: '100000.00',
+  lines: [
+    { id: 'l1', accountCode: '5100', accountName: 'Salary expense', debit: '100000.00', credit: '0', memo: 'Payroll 2083-07' },
+    { id: 'l2', accountCode: '2110', accountName: 'Salaries payable', debit: '0', credit: '100000.00', memo: 'Payroll 2083-07' },
+  ],
+};
+
+const paidVoucher = {
+  ...postedVoucher,
+  id: 'journal-paid',
+  journalNo: 'JV-PMT-0007',
+  journalDateAD: '2026-08-02',
+  journalDateBS: '2083-04-18',
+  voucherType: 'PAYROLL_PAYMENT',
+  totalDebit: '94560.00',
+  totalCredit: '94560.00',
+  lines: [
+    { id: 'l1', accountCode: '2110', accountName: 'Salaries payable', debit: '94560.00', credit: '0', memo: 'Payroll paid' },
+    { id: 'l2', accountCode: '1010', accountName: 'Cash at bank', debit: '0', credit: '94560.00', memo: 'Payroll paid' },
+  ],
+};
+
 test('Finance payroll postings renders the posted snapshot and refuses without gl-view', async () => {
   const filled = { ...bootstrapFixture, userPreferences: { ...bootstrapFixture.userPreferences, activeTab: 'finance-payroll-postings' } };
   const calls: unknown[] = [];
@@ -135,11 +174,16 @@ test('Finance payroll postings renders the posted snapshot and refuses without g
   window.history.replaceState({}, '', '/');
   seedSession('finance-payroll-postings');
   const restoreEventSource = installEventSource();
+  const voucherReads: string[] = [];
   const restoreApi = installApiStubs({
     getBootstrapState: async () => filled,
     getHrPayrollPostings: async (query: unknown) => {
       calls.push(query);
       return [postedRun];
+    },
+    getAccountingJournal: async (id: unknown) => {
+      voucherReads.push(String(id));
+      return id === 'journal-paid' ? paidVoucher : postedVoucher;
     },
   });
   const tree = mountAppRouteTree();
@@ -166,6 +210,50 @@ test('Finance payroll postings renders the posted snapshot and refuses without g
       'the screen must read the all-branch register without accidental filters'
     );
     assert.doesNotMatch(text, /Discard|Approve|Post payroll|Mark paid/);
+
+    // Reconciliation reads the footer, not the page: the loaded run's figures
+    // must total where the register says they do, and the export must exist.
+    const footer = tree.container.querySelector('tfoot');
+    assert.ok(footer, 'the register must end with a totals row');
+    assert.match(footer.textContent || '', /Totals · 1 run/);
+    assert.ok(
+      (footer.textContent || '').includes(formatNumber('100000.00', 2)),
+      'the totals row must sum the posted gross'
+    );
+    assert.ok(
+      [...tree.container.querySelectorAll('button')].some((button) =>
+        /Export CSV/.test(button.textContent || '')
+      ),
+      'the register must offer the shared Export action'
+    );
+
+    // Both journal numbers are voucher links, not dead text: each opens the
+    // ledger entry behind the run, addressed by the id the row already carries.
+    const postingLink = tree.container.querySelector<HTMLButtonElement>(
+      'button[title="Open voucher JV-PAY-0007"]'
+    );
+    assert.ok(postingLink, 'the posting journal number must open its voucher');
+    inAct(() => postingLink!.click());
+    assert.ok(
+      await settleUntil(() => (tree.container.textContent || '').includes('Salary expense')),
+      'the posting voucher must show the payroll entry lines'
+    );
+
+    const paymentLink = tree.container.querySelector<HTMLButtonElement>(
+      'button[title="Open voucher JV-PMT-0007"]'
+    );
+    assert.ok(paymentLink, 'the payment journal number must open its voucher');
+    inAct(() => paymentLink!.click());
+    assert.ok(
+      await settleUntil(() => (tree.container.textContent || '').includes('Cash at bank')),
+      'the payment voucher must replace the posting voucher in the dialog'
+    );
+
+    assert.deepEqual(
+      voucherReads,
+      ['journal-posted', 'journal-paid'],
+      'each link must open its own journal id'
+    );
   } finally {
     tree.unmount();
     restoreApi();

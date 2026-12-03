@@ -542,7 +542,7 @@ export const Performance: React.FC<PerformanceProps> = ({
           <span className="text-[10px] text-slate-400">{cycles.length} total</span>
         </div>
         <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
-          <table className="w-full min-w-[780px] text-left text-xs">
+          <table className="w-full text-left text-xs">
             <thead>
               <tr className={tableHead}>
                 <th className="px-1 py-2 font-semibold">Cycle</th>
@@ -673,7 +673,7 @@ export const Performance: React.FC<PerformanceProps> = ({
             )}
           </div>
           <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead>
                 <tr className={tableHead}>
                   <th className="px-1 py-2 font-semibold">Employee</th>
@@ -746,7 +746,7 @@ export const Performance: React.FC<PerformanceProps> = ({
             )}
           </div>
           <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead>
                 <tr className={tableHead}>
                   <th className="px-1 py-2 font-semibold">Employee</th>

@@ -392,7 +392,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
   const activeMeta = KIND_META[activeKind];
 
   return (
-    <div className="flex h-[calc(100vh-6.5rem)] flex-col space-y-4 overflow-hidden">
+    <div className="space-y-4">
       <PageHeader
         title="HR Org Masters"
         description={
@@ -479,7 +479,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
         onRetry={loadMasters}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
+      <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
         <div className="border-b border-slate-200 px-3 py-2 dark:border-slate-800">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">{activeMeta.description}</p>
         </div>

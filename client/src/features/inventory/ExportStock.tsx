@@ -608,7 +608,7 @@ export const ExportStock: React.FC<ExportStockProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-6.5rem)] overflow-hidden space-y-2.5">
+    <div className="space-y-2.5">
       {/* 1. Header Row — shared PageHeader (single h2 per screen rule) */}
       <PageHeader
         title="Export Stock Data & Serialized Reports"
@@ -852,7 +852,7 @@ export const ExportStock: React.FC<ExportStockProps> = ({
       </div>
 
       {/* 4. Main Full-Height Table Container */}
-      <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border shadow-lg overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
+      <div className={`flex flex-col rounded-2xl border shadow-lg overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
         {/* Table Header Context Bar */}
         <div className={`px-4 py-2 border-b flex items-center justify-between text-xs font-semibold flex-none bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#12161f] dark:border-slate-800 dark:text-slate-300`}>
           <div className="flex items-center gap-2">
@@ -882,7 +882,7 @@ export const ExportStock: React.FC<ExportStockProps> = ({
         )}
 
         {/* Scrollable Table Viewport */}
-        <div className="bg-white dark:bg-[#0f1218] flex-1 min-h-0 overflow-auto relative">
+        <div className="bg-white dark:bg-[#0f1218] overflow-auto relative">
           {/* VIEW 1: SERIALIZED DEVICES */}
           {viewMode === 'SERIALIZED_DEVICES' && (
             <>

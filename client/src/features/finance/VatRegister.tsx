@@ -131,35 +131,35 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
         }
       />
 
-      {/* Summary figures — one inline bar. */}
-      <KpiStrip
-        items={[
-          {
-            label: 'TOTAL TAXABLE PURCHASE',
-            icon: <DollarSign className="h-3.5 w-3.5" />,
-            tone: 'text-emerald-500 dark:text-emerald-400',
-            value: formatNPR(totalTaxableAmount),
-            hint: `Subtotal before ${getDefaultTaxRate()}% VAT calculation`,
-          },
-          {
-            label: `${getDefaultTaxRate()}% INPUT VAT CREDIT`,
-            icon: <Percent className="h-3.5 w-3.5" />,
-            tone: 'text-indigo-500 dark:text-indigo-400',
-            value: formatNPR(totalVatAmount),
-            hint: 'Claimable Input Tax Credit from Purchase Invoices',
-          },
-          {
-            label: 'GROSS INVOICE VALUE',
-            icon: <FileSpreadsheet className="h-3.5 w-3.5" />,
-            tone: 'text-amber-500 dark:text-amber-400',
-            value: formatNPR(totalGrandAmount),
-            hint: `Total Purchase Cost including VAT (${filteredInvoices.length} Invoices)`,
-          },
-        ]}
-      />
-
       {/* Filter and Search Bar — shared FilterCard for register consistency. */}
       <FilterCard
+        summary={
+          <KpiStrip
+            items={[
+              {
+                label: 'TOTAL TAXABLE PURCHASE',
+                icon: <DollarSign className="h-3.5 w-3.5" />,
+                tone: 'text-emerald-500 dark:text-emerald-400',
+                value: formatNPR(totalTaxableAmount),
+                hint: `Subtotal before ${getDefaultTaxRate()}% VAT calculation`,
+              },
+              {
+                label: `${getDefaultTaxRate()}% INPUT VAT CREDIT`,
+                icon: <Percent className="h-3.5 w-3.5" />,
+                tone: 'text-indigo-500 dark:text-indigo-400',
+                value: formatNPR(totalVatAmount),
+                hint: 'Claimable Input Tax Credit from Purchase Invoices',
+              },
+              {
+                label: 'GROSS INVOICE VALUE',
+                icon: <FileSpreadsheet className="h-3.5 w-3.5" />,
+                tone: 'text-amber-500 dark:text-amber-400',
+                value: formatNPR(totalGrandAmount),
+                hint: `Total Purchase Cost including VAT (${filteredInvoices.length} Invoices)`,
+              },
+            ]}
+          />
+        }
         searchPlaceholder="Search Tax Invoice #, Supplier, PAN..."
         searchValue={searchQuery}
         onSearchApply={setSearchQuery}

@@ -500,7 +500,7 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
           <span className="text-[10px] text-slate-400">{checklists.length} total</span>
         </div>
         <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-xs">
+          <table className="w-full text-left text-xs">
             <thead>
               <tr className={tableHead}>
                 <th className="px-1 py-2 font-semibold">Checklist</th>
@@ -693,7 +693,7 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
                 </span>
               </div>
               <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-                <table className="w-full min-w-[720px] text-left text-xs">
+                <table className="w-full text-left text-xs">
                   <thead>
                     <tr className={tableHead}>
                       <th className="px-1 py-2 font-semibold">Item</th>

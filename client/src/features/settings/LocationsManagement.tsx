@@ -153,7 +153,7 @@ export const LocationsManagement: React.FC<LocationsManagementProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-6.5rem)] overflow-hidden space-y-4">
+    <div className="space-y-4">
       {/* Top Header */}
       <PageHeader
         title="Location & POP Management"
@@ -253,7 +253,7 @@ export const LocationsManagement: React.FC<LocationsManagementProps> = ({
       />
 
       {/* Grid of Locations */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="overflow-y-auto">
         {filteredLocations.length === 0 && (
           <div className="pb-4 text-center text-xs text-slate-500">
             {loading

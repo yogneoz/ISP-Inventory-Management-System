@@ -703,7 +703,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
           <span className="text-[10px] text-slate-400">{requisitions.length} total</span>
         </div>
         <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-xs">
+          <table className="w-full text-left text-xs">
             <thead>
               <tr className={tableHead}>
                 <th className="px-1 py-2 font-semibold">Requisition</th>
@@ -775,7 +775,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
           <span className="text-[10px] text-slate-400">{candidates.length} total</span>
         </div>
         <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-xs">
+          <table className="w-full text-left text-xs">
             <thead>
               <tr className={tableHead}>
                 <th className="px-1 py-2 font-semibold">Candidate</th>
@@ -841,7 +841,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
             <span className="text-[10px] text-slate-400">{interviews.length} total</span>
           </div>
           <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead>
                 <tr className={tableHead}>
                   <th className="px-1 py-2 font-semibold">Candidate</th>
@@ -888,7 +888,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
             <span className="text-[10px] text-slate-400">{offers.length} total</span>
           </div>
           <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead>
                 <tr className={tableHead}>
                   <th className="px-1 py-2 font-semibold">Candidate</th>

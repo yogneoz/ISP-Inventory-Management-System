@@ -104,6 +104,10 @@ const EXPORTS: ExportCase[] = [
     file: 'inventory/DamagedStockTracking.tsx',
     uses: ['displayProductsFor(searchDraftRef.current ?? localSearch)'],
   },
+  {
+    file: 'finance/PayrollPostingsRegister.tsx',
+    uses: ['query: (searchDraftRef.current ?? searchTerm).trim() || undefined,'],
+  },
 ];
 
 /**

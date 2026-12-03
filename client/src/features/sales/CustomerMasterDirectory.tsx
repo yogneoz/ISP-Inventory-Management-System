@@ -41,6 +41,7 @@ import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
 import { useDialog } from '../../components/common/DialogProvider';
 import { FilterCard } from '../../components/common/FilterCard';
+import { PageHeader } from '../../components/common/PageHeader';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { useBootstrapData } from '../../contexts/AppProviders';
@@ -587,26 +588,13 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
   };
 
   return (
-    <div className="space-y-3">
-      {/* Top Header Banner */}
-      <div className={`px-4 py-3 rounded-2xl border shadow-sm bg-white border-slate-200 text-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-white`}>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-                <Users className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="text-lg font-bold tracking-tight">Customer Master Directory</h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Central master table for customer records, usernames, primary mobile numbers, branch assignments, and credit profiles.
-                  Every row below is served from the database (GET /api/customers). No register on this screen runs from a browser-memory snapshot.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-2">
+      <PageHeader
+        title="Customer Master Directory"
+        description="Central master table for customer records, usernames, primary mobile numbers, branch assignments, and credit profiles. Every row below is served from the database (GET /api/customers). No register on this screen runs from a browser-memory snapshot."
+        icon={<Users className="h-5 w-5 text-indigo-500" />}
+        actions={
+          <>
             {canExportImport && (
               <button
                 onClick={() => { void handleExportCSV(); }}
@@ -639,28 +627,26 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
                 <span>Add Customer Record</span>
               </button>
             )}
-          </div>
-        </div>
-
-
-        {/* Quick summary — one inline bar. */}
-        <KpiStrip
-          className="mt-3"
-          items={[
-            { label: 'Total Registered Customers', value: `${customersTotalItems} Accounts` },
-            { label: 'Active Status Accounts', value: `${customersActiveItems} Active`, tone: 'text-emerald-500 dark:text-emerald-400' },
-            {
-              label: 'Tracked Device Serials',
-              value: trackedDeviceTotal === null ? '—' : `${trackedDeviceTotal} Hardware Devices`,
-              tone: 'text-indigo-500 dark:text-indigo-400',
-            },
-            { label: 'Total Credit Capacity', value: formatNPR(customersTotalCredit), tone: 'text-amber-500 dark:text-amber-400' },
-          ]}
-        />
-      </div>
+          </>
+        }
+      />
 
       {/* Filter and Search Bar */}
       <FilterCard
+        summary={
+          <KpiStrip
+            items={[
+              { label: 'Total Registered Customers', value: `${customersTotalItems} Accounts` },
+              { label: 'Active Status Accounts', value: `${customersActiveItems} Active`, tone: 'text-emerald-500 dark:text-emerald-400' },
+              {
+                label: 'Tracked Device Serials',
+                value: trackedDeviceTotal === null ? '—' : `${trackedDeviceTotal} Hardware Devices`,
+                tone: 'text-indigo-500 dark:text-indigo-400',
+              },
+              { label: 'Total Credit Capacity', value: formatNPR(customersTotalCredit), tone: 'text-amber-500 dark:text-amber-400' },
+            ]}
+          />
+        }
         searchPlaceholder="Search by Cus. Code, Name, Username, Primary Mobile, Email, or Address..."
         searchValue={searchQuery}
         onSearchApply={(query) => {

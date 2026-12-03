@@ -812,7 +812,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
   }
 
   return (
-    <div className="flex h-[calc(100vh-6.5rem)] flex-col space-y-3 overflow-hidden">
+    <div className="space-y-3">
       <PageHeader
         title="Attendance & Leave"
         description={`${attendance.length} attendance rows in ${from} → ${to} · ${
@@ -948,7 +948,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         onRetry={load}
       />
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
+      <div className="overflow-auto rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
         {activeTab === 'ATTENDANCE' && (
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
@@ -1304,16 +1304,23 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         )}
 
         {activeTab === 'PAYROLL_INPUTS' && (
-          <table className="w-full min-w-[1280px] border-collapse text-left text-xs">
+          <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
                 <th className="px-2.5 py-1.5">Employee</th>
                 <th className="px-2.5 py-1.5 text-right">Present</th>
-                <th className="px-2.5 py-1.5 text-right">Half</th>
                 <th className="px-2.5 py-1.5 text-right">Absent</th>
                 <th className="px-2.5 py-1.5 text-right">Leave</th>
-                <th className="px-2.5 py-1.5 text-right">Holiday</th>
-                <th className="px-2.5 py-1.5 text-right">Weekend</th>
+                {/* Half / holiday / weekend share one column: three number
+                    columns cost ~175px of header width, which is the headroom
+                    the amount columns need once they hold real figures. */}
+                <th className="px-2.5 py-1.5 text-right leading-tight">
+                  Half
+                  <br />
+                  Holiday
+                  <br />
+                  Weekend
+                </th>
                 <th className="px-2.5 py-1.5 text-right">Paid leave</th>
                 <th className="px-2.5 py-1.5 text-right">Unpaid leave</th>
                 <th className="px-2.5 py-1.5 text-right">Payable</th>
@@ -1323,14 +1330,13 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                 <th className="px-2.5 py-1.5 text-right">Arrears</th>
                 <th className="px-2.5 py-1.5 text-right">Advance</th>
                 <th className="px-2.5 py-1.5 text-right">Loan</th>
-                <th className="px-2.5 py-1.5">Notes</th>
-                <th className="px-2.5 py-1.5">Adjustments</th>
+                <th className="px-2.5 py-1.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {payrollInputs.length === 0 ? (
                 <tr>
-                  <td colSpan={18} className="p-6 text-center text-slate-500">
+                  <td colSpan={15} className="p-6 text-center text-slate-500">
                     {loading ? 'Loading payroll inputs…' : 'No active employees in this branch scope.'}
                   </td>
                 </tr>
@@ -1344,11 +1350,16 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                       </div>
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono">{Number(row.presentDays).toFixed(1)}</td>
-                    <td className="px-2.5 py-1.5 text-right font-mono">{Number(row.halfDays).toFixed(1)}</td>
                     <td className="px-2.5 py-1.5 text-right font-mono">{Number(row.absentDays).toFixed(1)}</td>
                     <td className="px-2.5 py-1.5 text-right font-mono">{Number(row.attendanceLeaveDays).toFixed(1)}</td>
-                    <td className="px-2.5 py-1.5 text-right font-mono">{Number(row.holidayDays).toFixed(1)}</td>
-                    <td className="px-2.5 py-1.5 text-right font-mono">{Number(row.weekendDays).toFixed(1)}</td>
+                    <td
+                      className="px-2.5 py-1.5 text-right font-mono leading-tight"
+                      title="Half days / holidays / weekends"
+                    >
+                      <div>{Number(row.halfDays).toFixed(1)}</div>
+                      <div>{Number(row.holidayDays).toFixed(1)}</div>
+                      <div>{Number(row.weekendDays).toFixed(1)}</div>
+                    </td>
                     <td className="px-2.5 py-1.5 text-right font-mono text-emerald-600 dark:text-emerald-400">
                       {Number(row.paidLeaveDays).toFixed(1)}
                     </td>
@@ -1374,13 +1385,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                     <td className="px-2.5 py-1.5 text-right font-mono">
                       {Number(row.loanAmount || 0).toFixed(2)}
                     </td>
-                    <td
-                      className="max-w-[12rem] truncate px-2.5 py-1.5 text-slate-500"
-                      title={row.adjustmentNotes || ''}
-                    >
-                      {row.adjustmentNotes || '—'}
-                    </td>
-                    <td className="px-2.5 py-1.5">
+                    <td className="whitespace-nowrap px-2.5 py-1.5 text-right">
                       {canEditPayrollInputs && payrollInputPeriod ? (
                         <button
                           type="button"

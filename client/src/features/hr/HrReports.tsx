@@ -154,7 +154,7 @@ const DepartmentTable: React.FC<{ rows: HrReportDepartmentRow[] }> = ({ rows }) 
 
 const LeaveTable: React.FC<{ rows: HrReportLeaveTypeRow[] }> = ({ rows }) => (
   <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
-    <table className="w-full min-w-[640px] text-left text-xs">
+    <table className="w-full text-left text-xs">
       <thead>
         <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
           <th className="px-1 py-2 font-semibold">Leave type</th>
@@ -195,7 +195,7 @@ const LeaveTable: React.FC<{ rows: HrReportLeaveTypeRow[] }> = ({ rows }) => (
 
 const AttritionTable: React.FC<{ rows: HrReportAttritionBranchRow[] }> = ({ rows }) => (
   <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
-    <table className="w-full min-w-[680px] text-left text-xs">
+    <table className="w-full text-left text-xs">
       <thead>
         <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
           <th className="px-1 py-2 font-semibold">Branch</th>
@@ -226,7 +226,7 @@ const AttritionTable: React.FC<{ rows: HrReportAttritionBranchRow[] }> = ({ rows
 
 const PayrollCostBranchTable: React.FC<{ rows: HrReportPayrollCostBranchRow[] }> = ({ rows }) => (
   <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-    <table className="w-full min-w-[680px] text-left text-xs">
+    <table className="w-full text-left text-xs">
       <thead>
         <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
           <th className="px-1 py-2 font-semibold">Branch</th>
@@ -271,7 +271,7 @@ const PayrollCostBranchTable: React.FC<{ rows: HrReportPayrollCostBranchRow[] }>
 
 const PayrollCostPeriodTable: React.FC<{ rows: HrReportPayrollCostPeriodRow[] }> = ({ rows }) => (
   <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-    <table className="w-full min-w-[680px] text-left text-xs">
+    <table className="w-full text-left text-xs">
       <thead>
         <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
           <th className="px-1 py-2 font-semibold">Pay period</th>
@@ -374,7 +374,7 @@ const OvertimeDepartmentTable: React.FC<{ rows: HrReportOvertimeDepartmentRow[] 
 
 const OvertimeEmployeeTable: React.FC<{ rows: HrReportOvertimeEmployeeRow[] }> = ({ rows }) => (
   <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
-    <table className="w-full min-w-[680px] text-left text-xs">
+    <table className="w-full text-left text-xs">
       <thead>
         <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
           <th className="px-1 py-2 font-semibold">Employee</th>
@@ -409,7 +409,7 @@ const OvertimeEmployeeTable: React.FC<{ rows: HrReportOvertimeEmployeeRow[] }> =
 
 const StatutoryTable: React.FC<{ rows: HrReportStatutoryPeriodRow[] }> = ({ rows }) => (
   <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
-    <table className="w-full min-w-[620px] text-left text-xs">
+    <table className="w-full text-left text-xs">
       <thead>
         <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
           <th className="px-1 py-2 font-semibold">Pay period</th>
@@ -937,7 +937,7 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser }) => {
               <>
                 <p className={`mt-4 ${labelClass}`}>SSF payable by employee</p>
                 <div className="bg-white dark:bg-[#0f1218] mt-2 overflow-x-auto">
-                  <table className="w-full min-w-[760px] text-left text-xs">
+                  <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
                         <th className="px-1 py-2 font-semibold">Employee</th>

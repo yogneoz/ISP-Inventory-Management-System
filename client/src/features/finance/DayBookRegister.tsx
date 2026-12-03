@@ -463,7 +463,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
           </p>
         ) : (
           <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
-            <table className="print-table w-full min-w-[980px] text-left text-xs">
+            <table className="print-table w-full text-left text-xs">
               <thead className="text-[10px] uppercase tracking-wide text-slate-400">
                 <tr>
                   <th className="px-2 py-1.5">Date</th>

@@ -264,6 +264,48 @@ export const DailyCashClose: React.FC<DailyCashCloseProps> = ({
       />
 
       <FilterCard
+        summary={
+          <KpiStrip
+            items={[
+              {
+                label: 'CASH IN',
+                // Em dashes rather than a missing strip: the card keeps one
+                // height from first paint through the read, and an error keeps
+                // the same height instead of collapsing the band.
+                value: totals ? money(totals.cashIn) : '—',
+                tone: 'text-emerald-500 dark:text-emerald-400',
+                hint: 'Debits to branch cash on the day',
+              },
+              {
+                label: 'CASH OUT',
+                value: totals ? money(totals.cashOut) : '—',
+                tone: 'text-rose-500 dark:text-rose-400',
+                hint: 'Credits to branch cash on the day',
+              },
+              {
+                label: branchId === 'ALL' ? 'COMPANY CLOSING CASH' : 'EXPECTED CLOSING',
+                value: totals ? money(totals.expectedClosing) : '—',
+                tone: 'text-indigo-500 dark:text-indigo-400',
+                hint: 'Posted lines through the day; ties to the cash book',
+              },
+              {
+                label: branchId === 'ALL' ? 'BRANCHES CLOSED' : 'COUNTED / VARIANCE',
+                value: !totals
+                  ? '—'
+                  : branchId === 'ALL'
+                    ? `${totals.closedBranches}/${totals.closedBranches + totals.openBranches}`
+                    : branch?.status === 'CLOSED'
+                      ? `${money(branch.countedClosing)} / ${money(branch.variance)}`
+                      : 'Not closed',
+                tone:
+                  branchId === 'ALL' || branch?.status === 'CLOSED'
+                    ? 'text-amber-500 dark:text-amber-400'
+                    : 'text-slate-500 dark:text-slate-400',
+                hint: branchId === 'ALL' ? 'Branches with a counted close' : 'Counted cash and counted − expected',
+              },
+            ]}
+          />
+        }
         filterChildren={
           <>
             <div className="w-full sm:w-64">
@@ -344,43 +386,6 @@ export const DailyCashClose: React.FC<DailyCashCloseProps> = ({
 
       {!loading && !error && totals && (
         <>
-          <KpiStrip
-            items={[
-              {
-                label: 'CASH IN',
-                value: money(totals.cashIn),
-                tone: 'text-emerald-500 dark:text-emerald-400',
-                hint: 'Debits to branch cash on the day',
-              },
-              {
-                label: 'CASH OUT',
-                value: money(totals.cashOut),
-                tone: 'text-rose-500 dark:text-rose-400',
-                hint: 'Credits to branch cash on the day',
-              },
-              {
-                label: branchId === 'ALL' ? 'COMPANY CLOSING CASH' : 'EXPECTED CLOSING',
-                value: money(totals.expectedClosing),
-                tone: 'text-indigo-500 dark:text-indigo-400',
-                hint: 'Posted lines through the day; ties to the cash book',
-              },
-              {
-                label: branchId === 'ALL' ? 'BRANCHES CLOSED' : 'COUNTED / VARIANCE',
-                value:
-                  branchId === 'ALL'
-                    ? `${totals.closedBranches}/${totals.closedBranches + totals.openBranches}`
-                    : branch?.status === 'CLOSED'
-                      ? `${money(branch.countedClosing)} / ${money(branch.variance)}`
-                      : 'Not closed',
-                tone:
-                  branchId === 'ALL' || branch?.status === 'CLOSED'
-                    ? 'text-amber-500 dark:text-amber-400'
-                    : 'text-slate-500 dark:text-slate-400',
-                hint: branchId === 'ALL' ? 'Branches with a counted close' : 'Counted cash and counted − expected',
-              },
-            ]}
-          />
-
           {branch && (
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800">

@@ -701,6 +701,7 @@ export function buildPayrollPostingsQuery(opts: PayrollPostingsListOptions = {})
       r.journal_id AS "journalId",
       j.journal_no AS "journalNo",
       j.journal_date_ad::text AS "journalDateAD",
+      j.journal_date_bs AS "journalDateBS",
       j.status AS "journalStatus",
       COALESCE(jt.total_debit, 0)::numeric AS "journalDebit",
       COALESCE(jt.total_credit, 0)::numeric AS "journalCredit",

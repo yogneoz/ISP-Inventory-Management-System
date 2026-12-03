@@ -651,7 +651,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
   };
 
   return (
-    <div className="flex h-[calc(100vh-6.5rem)] flex-col space-y-4 overflow-hidden">
+    <div className="space-y-4">
       <PageHeader
         title="Payroll & Salary"
         description={
@@ -824,7 +824,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
         )}
 
         <div className="bg-white dark:bg-[#0f1218] max-h-44 overflow-auto">
-          <table className="w-full min-w-[860px] text-left text-[11px]">
+          <table className="w-full text-left text-[11px]">
             <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/80">
               <tr>
                 <th className="px-3 py-1.5 font-semibold">Run</th>
@@ -1039,7 +1039,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
               ))}
             </div>
             <div className="bg-white dark:bg-[#0f1218] max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
-              <table className="w-full min-w-[1180px] text-left text-[11px]">
+              <table className="w-full text-left text-[11px]">
                 <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/80">
                   <tr>
                     <th className="px-2 py-1.5 font-semibold">Employee</th>
@@ -1251,8 +1251,8 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0f1218]">
-        <table className="w-full min-w-[1100px] text-left text-xs">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0f1218]">
+        <table className="w-full text-left text-xs">
           <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/80">
             <tr>
               <th className="px-3 py-2 font-semibold">Employee</th>

@@ -3,15 +3,17 @@
  *
  * A read-only register of POSTED and PAID payroll runs. Every figure comes from
  * the immutable run and run-line snapshots, and the linked posting/payment
- * journals are shown alongside it. DRAFT and APPROVED runs are deliberately
+ * journals are shown alongside it — each number opens the voucher it posted,
+ * through the same dialog the other finance registers use. DRAFT and APPROVED runs are deliberately
  * excluded; posting and payment remain on the People & HR payroll screen and
  * the `gl-payroll-post` routes.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, RefreshCw, Wallet } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Download, RefreshCw, Wallet } from 'lucide-react';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
+import { JournalLink, VoucherDetailDialog } from '../../components/accounting/VoucherDetailDialog';
 import { SearchSelect, type SearchSelectOption } from '../../components/common/SearchSelect';
 import { TablePagination, useClientPagination } from '../../components/common/TablePagination';
 import { filterLabelClass } from '../../components/common/styleConstants';
@@ -21,6 +23,7 @@ import { api } from '../../services/api';
 import type { HrPayrollPostingRow } from '../../services/api';
 import type { Branch, User } from '../../types';
 import { formatNumber, getCurrencyConfig } from '../../utils/nprFormat';
+import { exportToCSV } from '../../utils/exportUtils';
 import {
   getScopedBranches,
   hasGlobalBranchScope,
@@ -54,7 +57,7 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
   dateMode = 'BS',
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
-  const { branches } = useBootstrapData();
+  const { branches, companyProfile } = useBootstrapData();
   // The two money columns carry the symbol in their headers instead of on
   // every cell: fifteen columns have to fit 1280 px, and a repeated
   // "NPR " prefix on 11 px cells cost more width than the header label.
@@ -87,9 +90,17 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  // FilterCard keeps the keystroke buffer until the debounce commits it, so the
+  // export re-queries with this draft instead of the applied term — otherwise a
+  // search typed and exported in the same breath writes the previous result set.
+  const searchDraftRef = useRef<string | null>(null);
   const [rows, setRows] = useState<HrPayrollPostingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // The journal id whose voucher is open in the shared detail dialog; the row
+  // already carries it, so the register never re-derives the voucher from the
+  // number on screen.
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   useEffect(() => {
     if (branchId && branchOptions.some((option) => option.value === branchId)) return;
@@ -133,6 +144,29 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
     searchTerm,
   ]);
 
+  /**
+   * Figures for the footer, summed over every loaded run rather than the
+   * visible page: the register is read for reconciliation, so the filtered set
+   * has to tie out in one place. Head count is deliberately NOT summed — the
+   * same people appear in every run, and a total would read as a headcount.
+   */
+  const totals = useMemo(() => {
+    const sum = (pick: (row: HrPayrollPostingRow) => number | string) =>
+      rows.reduce((total, row) => total + (Number(pick(row)) || 0), 0);
+    return {
+      gross: sum((row) => row.grossTotal),
+      incentive: sum((row) => row.incentiveTotal),
+      arrears: sum((row) => row.arrearsTotal),
+      tds: sum((row) => row.tdsTotal),
+      ssf: sum((row) => row.ssfTotal),
+      advances: sum((row) => row.advanceTotal),
+      loans: sum((row) => row.loanTotal),
+      net: sum((row) => row.netTotal),
+      postedDebit: sum((row) => row.journalDebit),
+      paidDebit: sum((row) => row.paymentDebit),
+    };
+  }, [rows]);
+
   const clearFilters = () => {
     setFromDate('');
     setToDate('');
@@ -167,6 +201,85 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
     : 'all periods';
   const scopeNote = `${branchNote}, ${periodNote}`;
 
+  // Same shape as the table: one row per run, both calendars on every date and
+  // both journals, so an export lines up with what is on screen.
+  const handleExportCSV = async () => {
+    let exportRows = rows;
+    try {
+      const next = await api.getHrPayrollPostings({
+        branchId: branchId === 'ALL' ? undefined : branchId,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        query: (searchDraftRef.current ?? searchTerm).trim() || undefined,
+      });
+      exportRows = Array.isArray(next) ? next : [];
+    } catch (err: any) {
+      setError(err?.message || 'The payroll-postings register could not be reloaded for export.');
+      return;
+    }
+    if (exportRows.length === 0) return;
+    const amount = (value: number | string) => Number(Number(value).toFixed(2));
+    exportToCSV({
+      filename: 'Payroll_Postings_Register',
+      reportTitle: 'Payroll Postings Register',
+      branchName: branchNote,
+      generatedBy: currentUser?.name,
+      companyInfo: companyProfile,
+      data: exportRows.map((row) => ({
+        runNo: row.runNo,
+        runDateAD: row.runDateAD,
+        runDateBS: row.runDateBS,
+        branch: row.branchName || row.branchId,
+        period: row.periodKey,
+        status: row.status,
+        employees: row.employeeCount,
+        gross: amount(row.grossTotal),
+        incentive: amount(row.incentiveTotal),
+        arrears: amount(row.arrearsTotal),
+        tds: amount(row.tdsTotal),
+        ssf: amount(row.ssfTotal),
+        advances: amount(row.advanceTotal),
+        loans: amount(row.loanTotal),
+        net: amount(row.netTotal),
+        postingJournal: row.journalNo,
+        postingJournalDateAD: row.journalDateAD,
+        postingJournalDateBS: row.journalDateBS,
+        postingDebit: amount(row.journalDebit),
+        paymentJournal: row.paymentJournalNo,
+        paymentDateAD: row.paidDateAD,
+        paymentDateBS: row.paidDateBS,
+        paymentMethod: row.paymentMethod,
+        paymentDebit: amount(row.paymentDebit),
+      })),
+      columns: [
+        { key: 'runNo', label: 'Run #' },
+        { key: 'runDateAD', label: 'Run date (AD)' },
+        { key: 'runDateBS', label: 'Run date (BS)' },
+        { key: 'branch', label: 'Branch' },
+        { key: 'period', label: 'Period' },
+        { key: 'status', label: 'Status' },
+        { key: 'employees', label: 'Employees' },
+        { key: 'gross', label: `Gross (${currency})` },
+        { key: 'incentive', label: 'Incentive' },
+        { key: 'arrears', label: 'Arrears' },
+        { key: 'tds', label: 'TDS' },
+        { key: 'ssf', label: 'SSF' },
+        { key: 'advances', label: 'Advances' },
+        { key: 'loans', label: 'Loans' },
+        { key: 'net', label: `Net pay (${currency})` },
+        { key: 'postingJournal', label: 'Posting journal' },
+        { key: 'postingJournalDateAD', label: 'Posting journal date (AD)' },
+        { key: 'postingJournalDateBS', label: 'Posting journal date (BS)' },
+        { key: 'postingDebit', label: 'Posted debit' },
+        { key: 'paymentJournal', label: 'Payment journal' },
+        { key: 'paymentDateAD', label: 'Payment date (AD)' },
+        { key: 'paymentDateBS', label: 'Payment date (BS)' },
+        { key: 'paymentMethod', label: 'Payment method' },
+        { key: 'paymentDebit', label: 'Paid debit' },
+      ],
+    });
+  };
+
   return (
     <div className="space-y-2">
       <PageHeader
@@ -174,10 +287,22 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
         description="Read-only register of posted and paid payroll runs, their immutable salary snapshots and linked journals. DRAFT and APPROVED runs are excluded."
         icon={<Wallet className="h-5 w-5 text-indigo-500" />}
         actions={
-          <button type="button" onClick={() => void load()} disabled={loading} className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
-            <RefreshCw className={`h-3.5 w-3.5 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void handleExportCSV()}
+              disabled={rows.length === 0}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              title="Download every run matching the current filters, one row per run"
+            >
+              <Download className="h-3.5 w-3.5 text-slate-400" />
+              Export CSV
+            </button>
+            <button type="button" onClick={() => void load()} disabled={loading} className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
+              <RefreshCw className={`h-3.5 w-3.5 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </>
         }
       />
 
@@ -185,6 +310,7 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
         searchPlaceholder="Run no., period or branch"
         searchValue={searchTerm}
         onSearchApply={setSearchTerm}
+        onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
         onClearAll={clearFilters}
         hasActiveFilters={filterActive}
         filterChildren={
@@ -334,9 +460,18 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
                         {formatNumber(row.netTotal, 2)}
                       </td>
                       <td className="whitespace-nowrap px-1 py-1.5 text-slate-500">
-                        <span className="block font-mono font-semibold text-slate-700 dark:text-slate-200">
-                          {row.journalNo || '—'}
-                        </span>
+                        {row.journalId && row.journalNo ? (
+                          <JournalLink
+                            journalId={row.journalId}
+                            journalNo={row.journalNo}
+                            onOpen={setDetailId}
+                            className="block text-left"
+                          />
+                        ) : (
+                          <span className="block font-mono font-semibold text-slate-700 dark:text-slate-200">
+                            {row.journalNo || '—'}
+                          </span>
+                        )}
                         <span className="block text-[10px]">
                           {row.journalDateAD || '—'}
                         </span>
@@ -347,9 +482,18 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
                       <td className="whitespace-nowrap px-1 py-1.5 text-slate-500">
                         {row.paymentJournalNo ? (
                           <>
-                            <span className="block font-mono font-semibold text-slate-700 dark:text-slate-200">
-                              {row.paymentJournalNo}
-                            </span>
+                            {row.paidJournalId ? (
+                              <JournalLink
+                                journalId={row.paidJournalId}
+                                journalNo={row.paymentJournalNo}
+                                onOpen={setDetailId}
+                                className="block text-left"
+                              />
+                            ) : (
+                              <span className="block font-mono font-semibold text-slate-700 dark:text-slate-200">
+                                {row.paymentJournalNo}
+                              </span>
+                            )}
                             <span className="block text-[10px]">
                               {row.paidDateAD || '—'}
                               {row.paymentMethod ? ` · ${row.paymentMethod}` : ''}
@@ -365,6 +509,33 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
                     </tr>
                   ))}
                 </tbody>
+                <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200">
+                  <tr>
+                    <td colSpan={4} className="px-1 py-1.5 text-[10px] uppercase tracking-wide">
+                      Totals · {rows.length} run{rows.length === 1 ? '' : 's'}
+                    </td>
+                    <td
+                      className="px-1 py-1.5 text-right text-slate-400"
+                      title="Head count is per run; summing it would overstate the people paid"
+                    >
+                      —
+                    </td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.gross, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.incentive, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.arrears, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.tds, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.ssf, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.advances, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.loans, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums">{formatNumber(totals.net, 2)}</td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                      {formatNumber(totals.postedDebit, 2)}
+                    </td>
+                    <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums text-slate-500 dark:text-slate-400">
+                      {formatNumber(totals.paidDebit, 2)}
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
             <TablePagination
@@ -381,6 +552,10 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
           </>
         )}
       </section>
+
+      {detailId && (
+        <VoucherDetailDialog journalId={detailId} onClose={() => setDetailId(null)} />
+      )}
     </div>
   );
 };

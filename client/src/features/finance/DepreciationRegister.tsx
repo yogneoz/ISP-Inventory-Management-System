@@ -306,36 +306,35 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
           </span>
         </button>
       </div>
-
-      {/* Summary figures — one inline bar. */}
-      <KpiStrip
-        items={[
-          {
-            label: 'GROSS ACQUISITION COST',
-            icon: <Landmark className="h-3.5 w-3.5" />,
-            tone: 'text-emerald-500 dark:text-emerald-400',
-            value: formatNPRPrecise(totalCost),
-            hint: `Total capital expenditure across ${overviewTotal} purchase lots`,
-          },
-          {
-            label: 'TOTAL ACCUMULATED DEPRECIATION',
-            icon: <TrendingDown className="h-3.5 w-3.5" />,
-            tone: 'text-rose-500 dark:text-rose-400',
-            value: formatNPRPrecise(totalAccumDep),
-            hint: 'Cumulative depreciation write-offs to date',
-          },
-          {
-            label: 'NET BOOK VALUE (NBV)',
-            icon: <Calculator className="h-3.5 w-3.5" />,
-            tone: 'text-indigo-500 dark:text-indigo-400',
-            value: formatNPRPrecise(totalNBV),
-            hint: 'Carrying value on corporate balance sheet',
-          },
-        ]}
-      />
-
       {/* Filter and Search Bar — shared FilterCard for register consistency. */}
       <FilterCard
+        summary={
+          <KpiStrip
+            items={[
+              {
+                label: 'GROSS ACQUISITION COST',
+                icon: <Landmark className="h-3.5 w-3.5" />,
+                tone: 'text-emerald-500 dark:text-emerald-400',
+                value: formatNPRPrecise(totalCost),
+                hint: `Total capital expenditure across ${overviewTotal} purchase lots`,
+              },
+              {
+                label: 'TOTAL ACCUMULATED DEPRECIATION',
+                icon: <TrendingDown className="h-3.5 w-3.5" />,
+                tone: 'text-rose-500 dark:text-rose-400',
+                value: formatNPRPrecise(totalAccumDep),
+                hint: 'Cumulative depreciation write-offs to date',
+              },
+              {
+                label: 'NET BOOK VALUE (NBV)',
+                icon: <Calculator className="h-3.5 w-3.5" />,
+                tone: 'text-indigo-500 dark:text-indigo-400',
+                value: formatNPRPrecise(totalNBV),
+                hint: 'Carrying value on corporate balance sheet',
+              },
+            ]}
+          />
+        }
         searchPlaceholder="Search Asset Title, Invoice #, Tag #, Supplier..."
         searchValue={searchQuery}
         onSearchApply={setSearchQuery}

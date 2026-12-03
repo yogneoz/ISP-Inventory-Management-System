@@ -1891,6 +1891,7 @@ export interface HrPayrollPostingRow {
   journalId: string | null;
   journalNo: string | null;
   journalDateAD: string | null;
+  journalDateBS: string | null;
   journalStatus: string | null;
   journalDebit: number | string;
   journalCredit: number | string;

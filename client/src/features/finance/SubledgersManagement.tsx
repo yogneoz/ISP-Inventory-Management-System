@@ -474,6 +474,26 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
       />
 
       <FilterCard
+        summary={
+          <KpiStrip
+            items={[
+              { label: 'SUBLEDGER BOOKS', value: String(subledgers.length), tone: KPI_TONE_TEXT.indigo, hint: 'General + unlimited party books' },
+              { label: 'CONTROL ACCOUNTS', value: String(controlAccounts.length), tone: KPI_TONE_TEXT.amber, hint: 'Ledgers owning party detail' },
+              {
+                label: 'TIE-OUT',
+                value: differences === 0 ? 'Reconciled' : `${differences} difference(s)`,
+                tone: KPI_TONE_TEXT[differences === 0 ? 'emerald' : 'rose'],
+                hint: 'GL versus posted subledger rows',
+              },
+              {
+                label: 'UNASSIGNED',
+                value: String(unassignedControls),
+                tone: KPI_TONE_TEXT[unassignedControls === 0 ? 'emerald' : 'rose'],
+                hint: 'Control accounts with no book',
+              },
+            ]}
+          />
+        }
         filterChildren={
           <div className="w-full sm:w-64">
             <label htmlFor="subledger-branch" className={filterLabelClass}>Branch</label>
@@ -505,26 +525,6 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
           </>
         }
       />
-
-      <KpiStrip
-        items={[
-          { label: 'SUBLEDGER BOOKS', value: String(subledgers.length), tone: KPI_TONE_TEXT.indigo, hint: 'General + unlimited party books' },
-          { label: 'CONTROL ACCOUNTS', value: String(controlAccounts.length), tone: KPI_TONE_TEXT.amber, hint: 'Ledgers owning party detail' },
-          {
-            label: 'TIE-OUT',
-            value: differences === 0 ? 'Reconciled' : `${differences} difference(s)`,
-            tone: KPI_TONE_TEXT[differences === 0 ? 'emerald' : 'rose'],
-            hint: 'GL versus posted subledger rows',
-          },
-          {
-            label: 'UNASSIGNED',
-            value: String(unassignedControls),
-            tone: KPI_TONE_TEXT[unassignedControls === 0 ? 'emerald' : 'rose'],
-            hint: 'Control accounts with no book',
-          },
-        ]}
-      />
-
       {loadError && (
         <div role="alert" className={errorClass}>
           {loadError}

@@ -229,7 +229,7 @@ export const EmployeeDocuments: React.FC<EmployeeDocumentsProps> = ({ currentUse
             </div>
             {documents.length ? (
               <div className="bg-white dark:bg-[#0f1218] mt-3 overflow-x-auto">
-                <table className="w-full min-w-[840px] text-left text-xs">
+                <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
                       <th className="px-1 py-2 font-semibold">Type</th>

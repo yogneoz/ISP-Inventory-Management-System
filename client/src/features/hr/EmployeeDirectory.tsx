@@ -212,7 +212,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
   const labelClass = 'mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400';
 
   return (
-    <div className="flex h-[calc(100vh-6.5rem)] flex-col space-y-4 overflow-hidden">
+    <div className="space-y-4">
       <PageHeader
         title="Employee Directory"
         description={
@@ -288,8 +288,8 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         onRetry={loadEmployees}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
-        <div className="bg-white dark:bg-[#0f1218] relative min-h-0 flex-1 overflow-auto">
+      <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
+        <div className="bg-white dark:bg-[#0f1218] relative overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-20 border-b border-slate-200 bg-slate-100 text-[10px] font-bold tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
