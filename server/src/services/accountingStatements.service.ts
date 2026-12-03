@@ -57,6 +57,12 @@ import {
   PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
 } from '../models/readModels.repo';
 import { isAccountingDate, type AccountingClient } from './accounting.service';
+import {
+  hasBsPeriodSelector,
+  resolveReportingWindow,
+  type ReportingWindow,
+} from '../../../shared/bsReporting';
+import { parseRequestedWindow, resolveRequestWindow } from './bsReporting.service';
 
 export type StatementMode =
   | 'TRIAL_BALANCE'
@@ -90,6 +96,13 @@ export interface StatementWindow {
    * ledger's, per `PERIOD_BALANCE_ACCOUNT_ROWS_SQL`.
    */
   periodBalances?: boolean;
+  /**
+   * The reporting window this read was resolved from, in both calendars. A BS
+   * month/quarter/fiscal year was already turned into `from`/`to` here, before
+   * any statement SQL ran, so every predicate still hits a plain `DATE` column
+   * and its index/partition. Controllers return it as `window`.
+   */
+  periodWindow: ReportingWindow;
 }
 
 export interface StatementScope {
@@ -535,49 +548,73 @@ export async function resolveStatementWindow(
   mode: StatementMode,
   scope: StatementScope
 ): Promise<StatementWindow> {
-  const asOf = typeof query?.asOf === 'string' ? query.asOf.trim() : '';
-  const rawTo = typeof query?.to === 'string' ? query.to.trim() : '';
+  const queryObject = query || {};
+  const asOf = typeof queryObject.asOf === 'string' ? queryObject.asOf.trim() : '';
+  const rawTo = typeof queryObject.to === 'string' ? queryObject.to.trim() : '';
+  const rawFrom = typeof queryObject.from === 'string' ? queryObject.from.trim() : '';
+
+  // A BS month / quarter / fiscal year is resolved to its AD bounds HERE, before
+  // any statement SQL runs, so every predicate still filters a plain DATE column
+  // (docs/dual-date-reporting-plan.md §7 Phase 2). AD input never touches the
+  // month dimension.
+  const requested = parseRequestedWindow(queryObject);
+  const bsWindow = hasBsPeriodSelector(requested)
+    ? await resolveRequestWindow(queryObject, { client })
+    : null;
+
   if (asOf && rawTo && asOf !== rawTo) {
     throw new ApiError(400, 'Use either asOf or to, not both.');
   }
-  const to = requireDate(asOf || rawTo || todayAD(), 'Statement date');
-  const rawFrom = typeof query?.from === 'string' ? query.from.trim() : '';
+
+  let from: string | null;
+  let to: string;
+  let periodWindow: ReportingWindow;
+
+  if (bsWindow) {
+    // A balance sheet is a point in time: the period's last day. Every other
+    // statement reads the period as the range its months cover.
+    from = mode === 'BALANCE_SHEET' ? null : bsWindow.adFrom;
+    to = bsWindow.adTo;
+    periodWindow = bsWindow;
+  } else {
+    to = requireDate(asOf || rawTo || todayAD(), 'Statement date');
+    if (mode === 'BALANCE_SHEET') {
+      if (rawFrom) {
+        throw new ApiError(400, 'A balance sheet is as of a date; use asOf or to, not from.');
+      }
+      from = null;
+    } else if (rawFrom) {
+      from = requireDate(rawFrom, 'Statement start date');
+      if (from > to) {
+        throw new ApiError(400, 'The statement start date must not be after the end date.');
+      }
+    } else {
+      const fiscalYear = (await client.query(FISCAL_YEAR_BOUNDS_SQL, [to])).rows[0];
+      if (!fiscalYear) {
+        throw new ApiError(
+          400,
+          `No fiscal year contains ${to}. Create the fiscal year first, or pass an explicit from date.`
+        );
+      }
+      from = String(fiscalYear.startDateAD).slice(0, 10);
+    }
+    // Pure and dimension-free: an AD window needs no month table, and the label
+    // is still worth returning so a screen prints the days it actually read.
+    periodWindow = resolveReportingWindow({ from: from ?? to, to }, []);
+  }
 
   if (mode === 'BALANCE_SHEET') {
-    if (rawFrom) {
-      throw new ApiError(400, 'A balance sheet is as of a date; use asOf or to, not from.');
-    }
-    return { from: null, to, branchId: scope.branchId, empty: Boolean(scope.empty) };
+    return { from: null, to, branchId: scope.branchId, empty: Boolean(scope.empty), periodWindow };
   }
 
-  if (rawFrom) {
-    const from = requireDate(rawFrom, 'Statement start date');
-    if (from > to) throw new ApiError(400, 'The statement start date must not be after the end date.');
-    return {
-      from,
-      to,
-      branchId: scope.branchId,
-      empty: Boolean(scope.empty),
-      snapshotFiscalYearId: await closedYearSnapshotFor(client, from, to),
-      periodBalances: await isPeriodAlignedWindow(client, from, to),
-    };
-  }
-
-  const fiscalYear = (await client.query(FISCAL_YEAR_BOUNDS_SQL, [to])).rows[0];
-  if (!fiscalYear) {
-    throw new ApiError(
-      400,
-      `No fiscal year contains ${to}. Create the fiscal year first, or pass an explicit from date.`
-    );
-  }
-  const from = String(fiscalYear.startDateAD).slice(0, 10);
   return {
     from,
     to,
     branchId: scope.branchId,
     empty: Boolean(scope.empty),
-    snapshotFiscalYearId: await closedYearSnapshotFor(client, from, to),
-    periodBalances: await isPeriodAlignedWindow(client, from, to),
+    periodWindow,
+    snapshotFiscalYearId: await closedYearSnapshotFor(client, from as string, to),
+    periodBalances: await isPeriodAlignedWindow(client, from as string, to),
   };
 }
 

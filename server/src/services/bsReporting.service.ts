@@ -9,6 +9,7 @@
  */
 import { ApiError } from '../errors/ApiError';
 import {
+  hasBsPeriodSelector,
   parseReportingWindowQuery,
   resolveReportingWindow,
   ReportingWindowError,
@@ -27,7 +28,26 @@ export interface ResolveWindowOptions {
 
 /** True when the input names a BS selector, i.e. the dimension is needed. */
 export function needsBsDimension(input: ReportingWindowInput): boolean {
-  return Boolean(input.bsMonth || input.bsQuarter || input.bsFiscalYear);
+  return hasBsPeriodSelector(input);
+}
+
+/**
+ * Parse the window fields of a request, converting a refused field into the
+ * same coded 400 the rest of this service throws. A caller that only wants to
+ * know *which* selector was asked for (the statements default their `from`) uses
+ * this without touching the dimension.
+ */
+export function parseRequestedWindow(
+  query: Record<string, unknown> | null | undefined
+): ReportingWindowInput {
+  try {
+    return parseReportingWindowQuery(query);
+  } catch (err) {
+    if (err instanceof ReportingWindowError) {
+      throw new ApiError(err.status, err.message, { code: err.code });
+    }
+    throw err;
+  }
 }
 
 /**
@@ -38,9 +58,9 @@ export async function resolveRequestWindow(
   query: Record<string, unknown> | null | undefined,
   options: ResolveWindowOptions
 ): Promise<ReportingWindow> {
+  const input = parseRequestedWindow(query);
+  const months = needsBsDimension(input) ? await loadBsMonthRows(options.client) : [];
   try {
-    const input = parseReportingWindowQuery(query);
-    const months = needsBsDimension(input) ? await loadBsMonthRows(options.client) : [];
     return resolveReportingWindow(
       { ...input, dualDateEnabled: options.dualDateEnabled ?? isDualDateEnabled() },
       months

@@ -1,6 +1,6 @@
 # AD/BS dual-date reporting — scoped plan
 
-**Status: Phase 1 implemented (2026-12-03); Phases 2–4 and Milestones 2–4 pending.** Written
+**Status: Phases 1–2 implemented (2026-12-03); Phases 3–4 and Milestones 2–4 pending.** Written
 after inspecting the existing BS (Bikram Sambat) plumbing, the reporting filters, the settings
 surface and the live demo database. §9 records the three owner decisions that shaped the work;
 §7 marks what has landed and what each later phase still owes.
@@ -111,11 +111,26 @@ exists, correctly, in `bs_months`; what is missing is the wiring that lets a scr
 One window, two calendars, resolved server-side.
 
 ```
-GET /api/accounting/bs-ledger-summary?calendar=BS&bsMonth=2082-04
-GET /api/...&calendar=BS&bsQuarter=2082-Q2
-GET /api/...&calendar=BS&bsFrom=2082-04-01&bsTo=2082-06-15
-GET /api/...?calendar=AD&from=2025-12-17&to=2026-02-12      (today's shape, unchanged)
+GET /api/accounting/statements/bs-summary?branchId=B1&bsMonth=2082-04
+GET /api/accounting/statements/trial-balance?branchId=B1&bsQuarter=2082-Q2
+GET /api/accounting/statements/profit-and-loss?branchId=B1&bsFiscalYear=2082-83
+GET /api/accounting/statements/bs-summary?branchId=B1&calendar=AD&from=2025-12-17&to=2026-02-12
 ```
+
+Every one of those responses carries the resolved window beside its figures:
+
+```json
+"window": {
+  "calendar": "BS", "fromAd": "2025-07-17", "toAd": "2025-08-16",
+  "label": "Shrawan 2082 BS", "bsYear": 2082, "bsMonth": 4,
+  "bsMonthName": "Shrawan", "bsQuarter": "Q1", "bsFiscalYear": "2082-83",
+  "bsFrom": "2082-04-01", "bsTo": "2082-04-31", "bsRangeLabel": "Shrawan 2082 BS"
+}
+```
+
+`fromAd`/`toAd` are the days the SQL filtered, not a restatement of the request: an `asOf` read
+reports its fiscal-year start as `fromAd`, and a balance sheet asked for a BS month reports the
+month as the window while it reads the month's last day as its as-of date.
 
 - `shared/bsReporting.ts` — **pure** resolver, no I/O:
   `resolveReportingWindow({ calendar, bsMonth, bsQuarter, bsFiscalYear, bsFrom, bsTo, from, to }, months)` →
@@ -209,13 +224,28 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   fiscal-year spans, the AD twin returning identical bounds, out-of-coverage refusals, the
   dual-date switch, and the canonical query string.
 
-**Phase 2 — endpoints accept the window.**
-- Add the window to `BS_LEDGER_SUMMARY_SQL`'s controller (`accounting.controller.ts`) and to
-  `VAT_GET_*`/subledger/report reads that take `from`/`to`, one at a time, each returning
-  `window` in the payload.
-- Guard: `tests/bsReportingWindow.api.test.ts` — a BS-month read equals the AD-range read for
-  the resolved bounds, on the same branch, as a delta against a baseline read (the
-  `vatReturn.api.test.ts` pattern).
+**Phase 2 — endpoints return `window`. Implemented 2026-12-03.**
+- `resolveStatementWindow` (`server/src/services/accountingStatements.service.ts`) resolves the
+  request through `resolveRequestWindow` **before** it builds the read, so every statement keeps
+  filtering the same `*_date_ad` columns and indexes; the result carries
+  `StatementWindow.periodWindow`. AD input parses without touching `bs_months`; a BS selector
+  reads the dimension once (cached, invalidated by every calendar rebuild).
+- Endpoints that now return `{ …figures, window }`: `statements/trial-balance`,
+  `statements/bs-summary`, `statements/profit-and-loss`, `statements/balance-sheet` (point in
+  time — the period's last day), `statements/balance-sheet-movement`, the branch P&L and branch
+  balance-sheet matrices, `statements/cash-flow`, the group and account drill-downs, and
+  `cash-book`. `GET /api/accounting/bs-months` serves the dimension the pickers need.
+- Refusals are the resolver's coded 400s (`BS_PERIOD_NOT_SEEDED`, `CONFLICTING_WINDOW`,
+  `INVALID_BS_MONTH`, `INVALID_BS_QUARTER`, `INVALID_BS_FISCAL_YEAR`, `INVALID_CALENDAR`,
+  `DUAL_DATE_DISABLED`) instead of an empty statement.
+- Guard: `tests/bsReportingWindow.api.test.ts` (real HTTP + PostgreSQL) — a BS month, quarter and
+  fiscal year each return figures byte-identical (minus `window`) to the explicit AD range of the
+  same branch; `asOf` equals its `from=<fiscal-year start>` twin; every refusal is a coded 400; a
+  recorded SQL log proves `calendar=AD` never reads `bs_months` while a BS month always does; and
+  an international tenant has its BS parameters refused while AD keeps working.
+- Deliberately unchanged: `pdf.controller.ts` resolves the same window but prints its own header,
+  and the cash-flow forecast CSV export is a file rather than a JSON payload. The VAT return keeps
+  filing on `gl_periods`; it reports in BS through the same window in Phase 3.
 
 **Phase 3 — controls.**
 - `PeriodRangeField`: calendar toggle + BS month/quarter presets; `client/src/services/api/`

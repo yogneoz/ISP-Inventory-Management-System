@@ -486,3 +486,48 @@ export function parseReportingWindowQuery(
     bsFiscalYear: firstString(source.bsFiscalYear) || null,
   };
 }
+
+/**
+ * The window as every report returns it. The API spells the AD edges `fromAd` /
+ * `toAd` because that is what a screen prints; the resolver keeps `adFrom` /
+ * `adTo` internally so a typo cannot silently swap the two calendars.
+ */
+export interface ReportingWindowPayload {
+  calendar: ReportingCalendar;
+  fromAd: string;
+  toAd: string;
+  label: string;
+  bsFrom: string | null;
+  bsTo: string | null;
+  bsYear: number | null;
+  bsMonth: number | null;
+  bsMonthName: string | null;
+  bsMonthNameNp: string | null;
+  bsQuarter: string | null;
+  bsFiscalYear: string | null;
+  bsRangeLabel: string | null;
+}
+
+/** Serialise a resolved window for a JSON response (`window` in every report). */
+export function reportingWindowPayload(window: ReportingWindow): ReportingWindowPayload {
+  return {
+    calendar: window.calendar,
+    fromAd: window.adFrom,
+    toAd: window.adTo,
+    label: window.label,
+    bsFrom: window.bsFrom,
+    bsTo: window.bsTo,
+    bsYear: window.bsYear,
+    bsMonth: window.bsMonth,
+    bsMonthName: window.bsMonthName,
+    bsMonthNameNp: window.bsMonthNameNp,
+    bsQuarter: window.bsQuarter,
+    bsFiscalYear: window.bsFiscalYear,
+    bsRangeLabel: window.bsRangeLabel,
+  };
+}
+
+/** True when the request names a BS period, i.e. the month dimension is needed. */
+export function hasBsPeriodSelector(input: ReportingWindowInput): boolean {
+  return Boolean(input.bsMonth || input.bsQuarter || input.bsFiscalYear);
+}

@@ -8,6 +8,7 @@
  * a calendar/quarter mapping mistake cannot hide behind the same grouping.
  */
 import { test, describe, before, after } from 'node:test';
+import { resolveReportingWindow } from '../shared/bsReporting';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -218,6 +219,9 @@ describe('BS ledger summary reconciliation', () => {
       to,
       branchId: BR,
       empty: false,
+      // The statement window always carries the reporting window it resolved
+      // from; an AD range resolves without the month dimension.
+      periodWindow: resolveReportingWindow({ from, to }, []),
     });
 
     assert.equal(summary.reconciled, true);

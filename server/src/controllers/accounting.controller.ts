@@ -66,6 +66,11 @@ import {
   type StatementMode,
 } from '../services/accountingStatements.service';
 import { buildCashBook } from '../services/accountingCashBook.service';
+import {
+  reportingWindowPayload,
+  type ReportingWindow,
+  type ReportingWindowPayload,
+} from '../../../shared/bsReporting';
 import { buildAging, type AgingType } from '../services/accountingAging.service';
 import {
   buildCashFlowForecast,
@@ -637,6 +642,20 @@ export async function post_openingBalances(req: any, res: Response): Promise<any
  * branch scope as every other ledger read. A statement is PostgreSQL-only,
  * like the journal detail.
  */
+/**
+ * Attach the resolved reporting window to a statement payload. Every statement
+ * and ledger read returns it as `window`, so a screen labels the result set
+ * without deriving a calendar of its own. `fromAd`/`toAd` are the days the SQL
+ * actually filtered; a BS month/quarter/fiscal year was resolved to them before
+ * the query ran.
+ */
+function withStatementWindow<T extends object>(
+  payload: T,
+  window: { periodWindow: ReportingWindow }
+): T & { window: ReportingWindowPayload } {
+  return { ...payload, window: reportingWindowPayload(window.periodWindow) };
+}
+
 async function statementWindow(req: any, res: Response, mode: StatementMode) {
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
   const scope = resolveBranchScope(req, res);
@@ -651,14 +670,16 @@ async function statementWindow(req: any, res: Response, mode: StatementMode) {
 export async function get_trialBalance(req: any, res: Response): Promise<any> {
   const window = await statementWindow(req, res, 'TRIAL_BALANCE');
   if (!window) return;
-  return res.json(await withReadReplay(() => buildTrialBalance(pgPool, window)));
+  return res.json(withStatementWindow(await withReadReplay(() => buildTrialBalance(pgPool, window)), window));
 }
 
 /** GET /api/accounting/statements/bs-summary — BS month/quarter ledger view */
 export async function get_bsLedgerSummary(req: any, res: Response): Promise<any> {
   const window = await statementWindow(req, res, 'PROFIT_AND_LOSS');
   if (!window) return;
-  return res.json(await withReadReplay(() => buildBsLedgerSummary(pgPool, window)));
+  return res.json(
+    withStatementWindow(await withReadReplay(() => buildBsLedgerSummary(pgPool, window)), window)
+  );
 }
 
 /**
@@ -744,14 +765,18 @@ export async function get_fiscalYearBalances(req: any, res: Response): Promise<a
 export async function get_profitAndLoss(req: any, res: Response): Promise<any> {
   const window = await statementWindow(req, res, 'PROFIT_AND_LOSS');
   if (!window) return;
-  return res.json(await withReadReplay(() => buildProfitAndLoss(pgPool, window)));
+  return res.json(
+    withStatementWindow(await withReadReplay(() => buildProfitAndLoss(pgPool, window)), window)
+  );
 }
 
 /** GET /api/accounting/statements/balance-sheet */
 export async function get_balanceSheet(req: any, res: Response): Promise<any> {
   const window = await statementWindow(req, res, 'BALANCE_SHEET');
   if (!window) return;
-  return res.json(await withReadReplay(() => buildBalanceSheet(pgPool, window)));
+  return res.json(
+    withStatementWindow(await withReadReplay(() => buildBalanceSheet(pgPool, window)), window)
+  );
 }
 
 /**
@@ -762,7 +787,9 @@ export async function get_balanceSheet(req: any, res: Response): Promise<any> {
 export async function get_balanceSheetMovement(req: any, res: Response): Promise<any> {
   const window = await statementWindow(req, res, 'BALANCE_SHEET_MOVEMENT');
   if (!window) return;
-  return res.json(await withReadReplay(() => buildBalanceSheetMovement(pgPool, window)));
+  return res.json(
+    withStatementWindow(await withReadReplay(() => buildBalanceSheetMovement(pgPool, window)), window)
+  );
 }
 
 /**
@@ -780,12 +807,15 @@ export async function get_branchProfitAndLoss(req: any, res: Response): Promise<
   });
   const branches = await loadStatementBranches(pgPool, scope.allowed);
   return res.json(
-    await withReadReplay(() =>
-      buildBranchProfitAndLossMatrix(
-        pgPool,
-        { ...window, branchId: null, empty: Boolean(scope.empty) },
-        branches
-      )
+    withStatementWindow(
+      await withReadReplay(() =>
+        buildBranchProfitAndLossMatrix(
+          pgPool,
+          { ...window, branchId: null, empty: Boolean(scope.empty) },
+          branches
+        )
+      ),
+      window
     )
   );
 }
@@ -815,13 +845,16 @@ export async function get_branchBalanceSheet(req: any, res: Response): Promise<a
   );
   const branches = await loadStatementBranches(pgPool, scope.allowed);
   return res.json(
-    await withReadReplay(() =>
-      buildBranchBalanceSheetMatrix(
-        pgPool,
-        { ...window, branchId: null, empty: Boolean(scope.empty) },
-        branches,
-        view
-      )
+    withStatementWindow(
+      await withReadReplay(() =>
+        buildBranchBalanceSheetMatrix(
+          pgPool,
+          { ...window, branchId: null, empty: Boolean(scope.empty) },
+          branches,
+          view
+        )
+      ),
+      window
     )
   );
 }
@@ -830,7 +863,9 @@ export async function get_branchBalanceSheet(req: any, res: Response): Promise<a
 export async function get_cashFlow(req: any, res: Response): Promise<any> {
   const window = await statementWindow(req, res, 'CASH_FLOW');
   if (!window) return;
-  return res.json(await withReadReplay(() => buildCashFlow(pgPool, window)));
+  return res.json(
+    withStatementWindow(await withReadReplay(() => buildCashFlow(pgPool, window)), window)
+  );
 }
 
 function forecastMinCash(value: unknown): number {
@@ -916,18 +951,24 @@ export async function get_statementGroupLines(req: any, res: Response): Promise<
   const safeLimit = Number.isFinite(limit) ? limit : undefined;
   if (rawStatement === 'TRIAL_BALANCE') {
     return res.json(
-      await withReadReplay(() => buildTrialBalanceGroupLines(pgPool, window, groupId, safeLimit))
+      withStatementWindow(
+        await withReadReplay(() => buildTrialBalanceGroupLines(pgPool, window, groupId, safeLimit)),
+        window
+      )
     );
   }
   return res.json(
-    await withReadReplay(() =>
-      buildStatementGroupLines(
-        pgPool,
-        window,
-        groupId,
-        rawStatement as StatementGroupDrilldownMode,
-        safeLimit
-      )
+    withStatementWindow(
+      await withReadReplay(() =>
+        buildStatementGroupLines(
+          pgPool,
+          window,
+          groupId,
+          rawStatement as StatementGroupDrilldownMode,
+          safeLimit
+        )
+      ),
+      window
     )
   );
 }
@@ -948,7 +989,10 @@ export async function get_statementAccountLines(req: any, res: Response): Promis
   const limit = Number(req.query?.limit);
   const safeLimit = Number.isFinite(limit) ? limit : undefined;
   return res.json(
-    await withReadReplay(() => buildTrialBalanceAccountLines(pgPool, window, accountId, safeLimit))
+    withStatementWindow(
+      await withReadReplay(() => buildTrialBalanceAccountLines(pgPool, window, accountId, safeLimit)),
+      window
+    )
   );
 }
 
@@ -996,11 +1040,14 @@ export async function get_cashBook(req: any, res: Response): Promise<any> {
   }
   const accountId = typeof req.query?.accountId === 'string' ? req.query.accountId.trim() : null;
   return res.json(
-    await withReadReplay(() =>
-      buildCashBook(pgPool, window, {
-        kind: (rawKind || undefined) as 'CASH' | 'BANK' | 'WALLET' | 'CASH_BANK' | undefined,
-        accountId: accountId || null,
-      })
+    withStatementWindow(
+      await withReadReplay(() =>
+        buildCashBook(pgPool, window, {
+          kind: (rawKind || undefined) as 'CASH' | 'BANK' | 'WALLET' | 'CASH_BANK' | undefined,
+          accountId: accountId || null,
+        })
+      ),
+      window
     )
   );
 }
