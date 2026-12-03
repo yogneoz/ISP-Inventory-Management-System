@@ -19,7 +19,10 @@ import {
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
-import { BalanceSheetView } from '../../components/accounting/BalanceSheetView';
+import { BalanceSheetView, balanceSheetKpis } from '../../components/accounting/BalanceSheetView';
+import { StatusPill } from '../../components/accounting/StatementPrimitives';
+import { money } from '../../components/accounting/statementFormat';
+import { KpiStrip } from '../../components/common/KpiStrip';
 import { BalanceSheetMovementView } from '../../components/accounting/BalanceSheetMovementView';
 import {
   BalanceSheetViewToggle,
@@ -182,6 +185,26 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
             </>
           )}
         </>
+      }
+      summary={
+        // The movement view reads its own response, so the closing figures
+        // would describe a different statement; only the closing view carries
+        // them on the card.
+        view === 'CLOSING' ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <KpiStrip
+              items={balanceSheetKpis(data)}
+              className="border-0 bg-transparent px-0 py-0 dark:bg-transparent"
+            />
+            {data && (
+              <StatusPill
+                ok={data.balanced}
+                okLabel="Balance sheet balances"
+                badLabel={`Difference ${money(data.difference)}`}
+              />
+            )}
+          </div>
+        ) : undefined
       }
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}

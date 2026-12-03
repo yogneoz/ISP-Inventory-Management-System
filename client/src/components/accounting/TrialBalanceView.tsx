@@ -8,6 +8,7 @@ import type {
 } from '../../services/api/accounting';
 import { StatusPill } from './StatementPrimitives';
 import { amountCell, money } from './statementFormat';
+import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import { ComparativePanel } from './ComparativePanel';
 import { trialBalanceComparisonRows } from './comparative';
 import { formatDualDate } from '../../utils/nepaliCalendar';
@@ -100,6 +101,44 @@ const toGroupRows = (
   ),
 ];
 
+/**
+ * The four balanced totals, as items for a KpiStrip.
+ *
+ * Exported because the register renders them on its filter card, beside the
+ * balancing status pill (one header band instead of a figure band of its own).
+ * `data` may be null while the trial balance is loading: the row keeps its
+ * height with an em dash.
+ */
+export function trialBalanceKpis(data: TrialBalanceResponse | null): KpiStripItem[] {
+  const figure = (value?: number) => (data ? money(value ?? 0) : '—');
+  return [
+    {
+      label: 'PERIOD DR',
+      value: figure(data?.totals.periodDebit),
+      tone: KPI_TONE_TEXT.indigo,
+      hint: 'Debits posted in the period',
+    },
+    {
+      label: 'PERIOD CR',
+      value: figure(data?.totals.periodCredit),
+      tone: KPI_TONE_TEXT.violet,
+      hint: 'Credits posted in the period',
+    },
+    {
+      label: 'CLOSING DR',
+      value: figure(data?.totals.closingDebit),
+      tone: KPI_TONE_TEXT.emerald,
+      hint: 'Closing debit column total',
+    },
+    {
+      label: 'CLOSING CR',
+      value: figure(data?.totals.closingCredit),
+      tone: KPI_TONE_TEXT.amber,
+      hint: 'Closing credit column total',
+    },
+  ];
+}
+
 export const TrialBalanceView: React.FC<{
   data: TrialBalanceResponse;
   /** `GROUP_TOTALS` keeps group and sub-group subtotals but hides ledger rows. */
@@ -142,17 +181,13 @@ export const TrialBalanceView: React.FC<{
         />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900/40">
-        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
+        <p className="border-b border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
           Debits must equal credits in every column.{' '}
           {detail === 'GROUP_TOTALS'
             ? 'Only group and sub-group subtotals are shown.'
             : 'Group and sub-group rows are subtotals.'}
         </p>
-        <StatusPill ok={data.balanced} okLabel="Debits = Credits" badLabel="Out of balance" />
-      </div>
-
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
         <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-300">

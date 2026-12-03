@@ -1,5 +1,5 @@
 import React from 'react';
-import { KpiStrip, KPI_TONE_TEXT } from '../common/KpiStrip';
+import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import type { ProfitAndLossResponse, StatementGroupBlock } from '../../services/api/accounting';
 import { SectionBody } from './StatementPrimitives';
 import { TAccountView } from './TAccountView';
@@ -9,6 +9,30 @@ import { profitAndLossComparisonRows } from './comparative';
 import { money } from './statementFormat';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { precedingEqualWindow } from '../../utils/comparativePeriod';
+
+/**
+ * The four headline figures, as items for a KpiStrip.
+ *
+ * Exported because the register renders them on its filter card (one header
+ * band instead of a card per band). `data` may be null while the statement is
+ * loading: the row then keeps its height with an em dash, so the page does not
+ * grow when the figures arrive.
+ */
+export function profitAndLossKpis(data: ProfitAndLossResponse | null): KpiStripItem[] {
+  const figure = (value?: number) => (data ? money(value ?? 0) : '—');
+  const net = data?.netProfit ?? 0;
+  return [
+    { label: 'TOTAL INCOME', value: figure(data?.totalIncome), tone: KPI_TONE_TEXT.emerald, hint: 'Revenue and other income' },
+    { label: 'COST OF SALES', value: figure(data?.costOfSales), tone: KPI_TONE_TEXT.rose, hint: 'Inventory consumed by sales' },
+    { label: 'OPERATING EXPENSES', value: figure(data?.operatingExpense), tone: KPI_TONE_TEXT.amber, hint: 'Period operating costs' },
+    {
+      label: 'NET PROFIT',
+      value: figure(data?.netProfit),
+      tone: KPI_TONE_TEXT[net >= 0 ? 'indigo' : 'rose'],
+      hint: 'Income less all expenses',
+    },
+  ];
+}
 
 export const ProfitAndLossView: React.FC<{
   data: ProfitAndLossResponse;
@@ -60,21 +84,8 @@ export const ProfitAndLossView: React.FC<{
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {comparison}
-    <KpiStrip
-      items={[
-        { label: 'TOTAL INCOME', value: money(data.totalIncome), tone: KPI_TONE_TEXT.emerald, hint: 'Revenue and other income' },
-        { label: 'COST OF SALES', value: money(data.costOfSales), tone: KPI_TONE_TEXT.rose, hint: 'Inventory consumed by sales' },
-        { label: 'OPERATING EXPENSES', value: money(data.operatingExpense), tone: KPI_TONE_TEXT.amber, hint: 'Period operating costs' },
-        {
-          label: 'NET PROFIT',
-          value: money(data.netProfit),
-          tone: KPI_TONE_TEXT[data.netProfit >= 0 ? 'indigo' : 'rose'],
-          hint: 'Income less all expenses',
-        },
-      ]}
-    />
 
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
       <div className="border-b border-slate-200 px-3 py-2 dark:border-slate-800">

@@ -235,6 +235,8 @@ export const AccountingRegisterShell: React.FC<{
   scopeNote?: React.ReactNode;
   /** Optional screen-specific actions rendered beside Refresh. */
   headerActions?: React.ReactNode;
+  /** Register figures rendered on the filter card, under its status line. */
+  summary?: React.ReactNode;
   /** Marks the whole register as the print document and hides screen chrome. */
   printable?: boolean;
   loading: boolean;
@@ -252,6 +254,7 @@ export const AccountingRegisterShell: React.FC<{
   hideBranchSelector = false,
   scopeNote,
   headerActions,
+  summary,
   printable = false,
   loading,
   error,
@@ -302,7 +305,7 @@ export const AccountingRegisterShell: React.FC<{
   }
 
   return (
-    <div className={`space-y-3 ${printable ? 'printable-document' : ''}`}>
+    <div className={`space-y-2 ${printable ? 'printable-document' : ''}`}>
       <PageHeader
         title={title}
         description={description}
@@ -324,6 +327,7 @@ export const AccountingRegisterShell: React.FC<{
       />
 
       <FilterCard
+        summary={summary}
         className={printable ? 'print:hidden' : undefined}
         filterChildren={
           <>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { KpiStrip, KPI_TONE_TEXT } from '../common/KpiStrip';
+import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import type { ProfitAndLossResponse, StatementGroupBlock } from '../../services/api/accounting';
 import { SectionBody } from './StatementPrimitives';
 import { TAccountView } from './TAccountView';
@@ -9,6 +9,39 @@ import { tradingAccountComparisonRows } from './comparative';
 import { money } from './statementFormat';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { precedingEqualWindow } from '../../utils/comparativePeriod';
+
+/**
+ * The three trading figures, as items for a KpiStrip.
+ *
+ * Exported because the register renders them on its filter card while the
+ * Trading view is the one on screen (one header band instead of two). `data`
+ * may be null while the statement is loading: the row keeps its height with an
+ * em dash.
+ */
+export function tradingAccountKpis(data: ProfitAndLossResponse | null): KpiStripItem[] {
+  const figure = (value?: number) => (data ? money(value ?? 0) : '—');
+  const gross = data?.grossProfit ?? 0;
+  return [
+    {
+      label: 'REVENUE',
+      value: figure(data?.revenue),
+      tone: KPI_TONE_TEXT.emerald,
+      hint: 'Trading income for the period',
+    },
+    {
+      label: 'COST OF SALES',
+      value: figure(data?.costOfSales),
+      tone: KPI_TONE_TEXT.rose,
+      hint: 'Inventory consumed by sales',
+    },
+    {
+      label: 'GROSS PROFIT',
+      value: figure(data?.grossProfit),
+      tone: KPI_TONE_TEXT[gross >= 0 ? 'indigo' : 'rose'],
+      hint: 'Revenue less cost of sales',
+    },
+  ];
+}
 
 const TRADING_NOTE =
   'Trading account uses the chart’s Revenue and Cost of sales groups. Closing stock is already reflected in cost of sales, so it is not added as a second line.';
@@ -54,7 +87,7 @@ export const TradingAccountView: React.FC<{
 
   if (format === 'T_FORMAT') {
     return (
-      <div className="space-y-4">
+      <div className="space-y-2">
         {comparison}
         <TAccountView
           title="Trading account — T format"
@@ -70,21 +103,8 @@ export const TradingAccountView: React.FC<{
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {comparison}
-      <KpiStrip
-        items={[
-          { label: 'REVENUE', value: money(data.revenue), tone: KPI_TONE_TEXT.emerald, hint: 'Trading income for the period' },
-          { label: 'COST OF SALES', value: money(data.costOfSales), tone: KPI_TONE_TEXT.rose, hint: 'Inventory consumed by sales' },
-          {
-            label: 'GROSS PROFIT',
-            value: money(data.grossProfit),
-            tone: KPI_TONE_TEXT[data.grossProfit >= 0 ? 'indigo' : 'rose'],
-            hint: 'Revenue less cost of sales',
-          },
-        ]}
-      />
-
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
         <div className="border-b border-slate-200 px-3 py-2 dark:border-slate-800">
           <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Trading account</h3>

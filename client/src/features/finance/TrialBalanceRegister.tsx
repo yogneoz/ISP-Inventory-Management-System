@@ -15,7 +15,9 @@ import {
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
-import { TrialBalanceView } from '../../components/accounting/TrialBalanceView';
+import { TrialBalanceView, trialBalanceKpis } from '../../components/accounting/TrialBalanceView';
+import { StatusPill } from '../../components/accounting/StatementPrimitives';
+import { KpiStrip } from '../../components/common/KpiStrip';
 import {
   ComparativeToggle,
   TrialBalanceDetailToggle,
@@ -126,6 +128,17 @@ export const TrialBalanceRegister: React.FC<AccountingScreenProps> = ({
       dateMode={dateMode}
       loading={loading}
       error={error}
+      summary={
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <KpiStrip
+            items={trialBalanceKpis(data)}
+            className="border-0 bg-transparent px-0 py-0 dark:bg-transparent"
+          />
+          {data && (
+            <StatusPill ok={data.balanced} okLabel="Debits = Credits" badLabel="Out of balance" />
+          )}
+        </div>
+      }
       headerActions={
         <>
           <ComparativeToggle enabled={comparative} onChange={setComparative} />

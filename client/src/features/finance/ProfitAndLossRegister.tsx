@@ -13,8 +13,9 @@ import {
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
-import { ProfitAndLossView } from '../../components/accounting/ProfitAndLossView';
-import { TradingAccountView } from '../../components/accounting/TradingAccountView';
+import { ProfitAndLossView, profitAndLossKpis } from '../../components/accounting/ProfitAndLossView';
+import { KpiStrip } from '../../components/common/KpiStrip';
+import { TradingAccountView, tradingAccountKpis } from '../../components/accounting/TradingAccountView';
 import {
   ComparativeToggle,
   ProfitAndLossViewToggle,
@@ -117,6 +118,12 @@ export const ProfitAndLossRegister: React.FC<AccountingScreenProps> = ({
 
   return (
     <AccountingRegisterShell
+      summary={
+        <KpiStrip
+          items={view === 'TRADING' ? tradingAccountKpis(data) : profitAndLossKpis(data)}
+          className="border-0 bg-transparent px-0 py-0 dark:bg-transparent"
+        />
+      }
       title="Profit & Loss"
       description="Income, cost of sales and operating expenses for the period, from posted journal lines."
       icon={<TrendingUp className="h-5 w-5 text-indigo-500" />}

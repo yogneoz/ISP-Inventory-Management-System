@@ -17,6 +17,8 @@ import {
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
 import { CashFlowView } from '../../components/accounting/CashFlowView';
+import { KpiStrip, KPI_TONE_TEXT } from '../../components/common/KpiStrip';
+import { money } from '../../components/accounting/statementFormat';
 import { CashFlowForecastView } from '../../components/accounting/CashFlowForecastView';
 import { CashFlowForecastSources } from '../../components/accounting/CashFlowForecastSources';
 import { useBootstrapData } from '../../contexts/AppProviders';
@@ -159,6 +161,40 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
     }
   };
 
+  /**
+   * The four cash figures belong to the filter card, not to a band of their
+   * own, and they render from the first paint (an em dash until the statement
+   * arrives) so the card keeps one height through loading.
+   */
+  const operating = data?.sections.find((section) => section.key === 'OPERATING')?.amount ?? 0;
+  const figure = (value?: number) => (data ? money(value ?? 0) : '—');
+  const kpiItems = [
+    {
+      label: 'OPENING CASH',
+      value: figure(data?.openingCash),
+      tone: KPI_TONE_TEXT.slate,
+      hint: 'Before the period',
+    },
+    {
+      label: 'OPERATING CASH',
+      value: figure(operating),
+      tone: KPI_TONE_TEXT[operating >= 0 ? 'emerald' : 'rose'],
+      hint: 'Trading and working capital',
+    },
+    {
+      label: 'NET CASH FLOW',
+      value: figure(data?.netCashFlow),
+      tone: KPI_TONE_TEXT[(data?.netCashFlow ?? 0) >= 0 ? 'indigo' : 'rose'],
+      hint: 'Receipts less payments',
+    },
+    {
+      label: 'CLOSING CASH',
+      value: figure(data?.closingCash),
+      tone: KPI_TONE_TEXT.amber,
+      hint: 'Per the cash book',
+    },
+  ];
+
   return (
     <AccountingRegisterShell
       title="Cash Flow"
@@ -171,6 +207,12 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
       error={error}
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}
+      summary={
+        <KpiStrip
+          items={kpiItems}
+          className="border-0 bg-transparent px-0 py-0 dark:bg-transparent"
+        />
+      }
       headerActions={
         <button
           type="button"
@@ -192,7 +234,7 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
           <span>{printError}</span>
         </div>
       )}
-      <div className="space-y-4">
+      <div className="space-y-2">
         {data ? (
           <CashFlowView data={data} />
         ) : (

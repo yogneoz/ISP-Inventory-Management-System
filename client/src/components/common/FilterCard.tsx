@@ -73,6 +73,13 @@ interface FilterCardProps {
    * above the data to say what it is showing.
    */
   footnote?: React.ReactNode;
+  /**
+   * A compact summary row INSIDE the card (a register's KPI strip).
+   *
+   * It lives here rather than in a card of its own so the header stays one
+   * band: filter row, status line, figures — then the table.
+   */
+  summary?: React.ReactNode;
   /** Extra classes on the card, e.g. `print:hidden` on a printable register. */
   className?: string;
   /**
@@ -116,6 +123,7 @@ export function FilterCard({
   rightChildren,
   debounceMs = FILTER_CARD_DEBOUNCE_MS,
   footnote,
+  summary,
   className = '',
   onSearchDraftChange,
   fetchPreview,
@@ -397,9 +405,14 @@ export function FilterCard({
           how the read is going. One line, so no second card is needed above
           the data. */}
       {footnote && (
-        <div className="mt-1.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
+        <div className="mt-1.5 flex min-h-[1.25rem] items-center text-[11px] leading-4 text-slate-500 dark:text-slate-400">
           {footnote}
         </div>
+      )}
+
+      {/* Figures the register wants beside its filters, on the same card. */}
+      {summary && (
+        <div className="mt-1.5 border-t border-slate-200 pt-1.5 dark:border-slate-800">{summary}</div>
       )}
     </div>
   );

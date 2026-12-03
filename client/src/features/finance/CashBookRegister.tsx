@@ -14,7 +14,8 @@ import {
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
-import { CashBookView } from '../../components/accounting/CashBookView';
+import { CashBookView, cashBookKpis } from '../../components/accounting/CashBookView';
+import { KpiStrip } from '../../components/common/KpiStrip';
 import { BankReconciliationPanel } from '../../components/accounting/BankReconciliationPanel';
 import { WalletReconciliationPanel } from '../../components/accounting/WalletReconciliationPanel';
 import { VoucherDetailDialog } from '../../components/accounting/VoucherDetailDialog';
@@ -63,6 +64,11 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible, view, scope.branchId, scope.asOfDate, activationKey, reloadKey]);
 
+  // The figures name the custody the tab shows, so the book being read has to
+  // be known before the response arrives (the strip renders em dashes until it
+  // does). Reconciliation tabs have no summary of their own.
+  const bookView: 'CASH' | 'BANK' | 'WALLET' =
+    view === 'BANK' ? 'BANK' : view === 'WALLET' ? 'WALLET' : 'CASH';
   const title =
     view === 'RECONCILE'
       ? 'Bank Reconciliation'
@@ -95,6 +101,14 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
       dateMode={dateMode}
       loading={isReconciliation ? false : loading}
       error={isReconciliation ? '' : error}
+      summary={
+        isReconciliation ? undefined : (
+          <KpiStrip
+            items={cashBookKpis(data, bookView)}
+            className="border-0 bg-transparent px-0 py-0 dark:bg-transparent"
+          />
+        )
+      }
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}
     >

@@ -29,11 +29,16 @@ interface PageHeaderProps {
  *
  * Every register screen should render exactly one <PageHeader> at the top.
  *
- * Nothing in the header truncates. The 2026-10-30 sweep of all 68 screens found
- * titles and descriptions ending in "…" at 1440 ("Damaged Stock Matri…"),
- * because the action row can claim almost all of the width. Wrapping costs a
- * line; an ellipsis costs the user the name of the screen and the sentence that
- * explains it. Below xl the header stacks so the title gets the full width.
+ * Nothing in the header truncates mid-word, and the band never changes height.
+ * The 2026-10-30 sweep of all 68 screens found titles and descriptions ending
+ * in "…" at 1440 ("Damaged Stock Matri…"), because the action row can claim
+ * almost all of the width — so the title still gets its own line.
+ *
+ * The description keeps at most two lines, and room for two lines is reserved
+ * even when the screen ships one (or none). That fixed band is what stops the
+ * filter card and the table below from moving when a register is opened: a
+ * two-line description used to push everything down ~19 px against a one-line
+ * one, so every tab switch made the page jump.
  */
 export function PageHeader({
   title,
@@ -43,14 +48,17 @@ export function PageHeader({
   actionsClassName = '',
 }: PageHeaderProps) {
   return (
-    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+    <div className="flex min-h-[3.75rem] flex-col justify-center gap-1 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
       <div className="min-w-0">
         <h2 className="text-lg font-serif font-bold tracking-tight flex items-center gap-2 text-slate-900 dark:text-white">
           {icon}
           <span className="min-w-0 break-words">{title}</span>
         </h2>
         {description != null && (
-          <p className="text-xs mt-0.5 leading-snug break-words text-slate-500 dark:text-slate-400">
+          <p
+            title={typeof description === 'string' ? description : undefined}
+            className="mt-0.5 min-h-[2rem] line-clamp-2 text-xs leading-snug break-words text-slate-500 dark:text-slate-400"
+          >
             {description}
           </p>
         )}

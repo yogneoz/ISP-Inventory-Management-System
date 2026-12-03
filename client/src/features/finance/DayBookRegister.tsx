@@ -316,7 +316,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
 
   if (!allowed) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-2">
         <PageHeader
           title="Day Book"
           description="Every posted voucher of the period, with the party and the source document behind it."
@@ -333,7 +333,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   const filterActive = Boolean(searchTerm || fromDate || toDate || sourceType);
 
   return (
-    <div className="printable-document space-y-4">
+    <div className="printable-document space-y-2">
       <PageHeader
         title="Day Book"
         description="Every posted voucher of the period in one stream — journals, cash/bank and contra entries — with the party and source document behind each one. Open its lines, export or print the day, and reverse an eligible manual voucher with a contra entry."

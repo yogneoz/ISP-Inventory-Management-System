@@ -1,41 +1,29 @@
 import React from 'react';
-import { KpiStrip, KPI_TONE_TEXT } from '../common/KpiStrip';
 import type { CashFlowResponse } from '../../services/api/accounting';
 import { StatusPill } from './StatementPrimitives';
 import { money } from './statementFormat';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 
 export const CashFlowView: React.FC<{ data: CashFlowResponse }> = ({ data }) => {
-  const operating = data.sections.find((section) => section.key === 'OPERATING')?.amount ?? 0;
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
-        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-          Direct method: posted cash and bank movements, classified by their counterpart account.
-        </p>
-        <StatusPill
-          ok={data.reconciled}
-          okLabel="Ties to cash book"
-          badLabel={`Cash-book difference ${money(data.cashBookClosing - data.closingCash)}`}
-        />
-      </div>
-
-      <KpiStrip
-        items={[
-          { label: 'OPENING CASH', value: money(data.openingCash), tone: KPI_TONE_TEXT.slate, hint: 'Before the period' },
-          { label: 'OPERATING CASH', value: money(operating), tone: KPI_TONE_TEXT[operating >= 0 ? 'emerald' : 'rose'], hint: 'Trading and working capital' },
-          { label: 'NET CASH FLOW', value: money(data.netCashFlow), tone: KPI_TONE_TEXT[data.netCashFlow >= 0 ? 'indigo' : 'rose'], hint: 'Receipts less payments' },
-          { label: 'CLOSING CASH', value: money(data.closingCash), tone: KPI_TONE_TEXT.amber, hint: 'Per the cash book' },
-        ]}
-      />
-
+    <div className="space-y-2">
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
-        <div className="border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-          <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Statement of cash flows</h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {data.from ? formatDualDate(data.from) : 'From inception'} → {formatDualDate(data.to)},
-            from posted journal lines.
-          </p>
+        {/* The method sentence and the reconciliation pill sit in the statement's
+            own header: as a separate band they cost ~52 px of table space and
+            read as a third card between the filters and the figures. */}
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Statement of cash flows</h3>
+            <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+              Direct method: posted cash and bank movements by counterpart account.{' '}
+              {data.from ? formatDualDate(data.from) : 'From inception'} → {formatDualDate(data.to)}.
+            </p>
+          </div>
+          <StatusPill
+            ok={data.reconciled}
+            okLabel="Ties to cash book"
+            badLabel={`Cash-book difference ${money(data.cashBookClosing - data.closingCash)}`}
+          />
         </div>
 
         {data.sections.map((section) => (

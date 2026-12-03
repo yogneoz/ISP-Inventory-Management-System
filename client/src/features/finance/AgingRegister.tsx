@@ -14,7 +14,8 @@ import {
   useAccountingScope,
 } from '../../components/accounting/AccountingRegisterShell';
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
-import { AgingView } from '../../components/accounting/AgingView';
+import { AgingView, agingKpis } from '../../components/accounting/AgingView';
+import { KpiStrip } from '../../components/common/KpiStrip';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
 export const AgingRegister: React.FC<AccountingScreenProps> = ({
@@ -73,6 +74,12 @@ export const AgingRegister: React.FC<AccountingScreenProps> = ({
       dateMode={dateMode}
       loading={loading}
       error={error}
+      summary={
+        <KpiStrip
+          items={agingKpis(visible, agingType)}
+          className="border-0 bg-transparent px-0 py-0 dark:bg-transparent"
+        />
+      }
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}
     >

@@ -587,9 +587,14 @@ export function AppShell(props: AppShellProps) {
           />
         )}
 
-        {/* Navigation Sidebar (Drawer on Mobile, Static on Desktop) */}
+        {/* Navigation Sidebar (Drawer on Mobile, Static on Desktop).
+            md:z-auto drops the drawer's z-40 on desktop: `transform` (from
+            translate-x-0) still makes it a stacking context, but at level 0 it
+            paints in DOM order and BELOW the header block's z-30 — which is
+            what keeps the header's fiscal-year and branch popovers above the
+            sidebar once the sidebar is widened. */}
         <div
-          className={`fixed inset-y-0 left-0 z-40 transform transition-transform duration-300 ease-in-out md:static md:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 transform transition-transform duration-300 ease-in-out md:static md:z-auto md:translate-x-0 ${
             isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >

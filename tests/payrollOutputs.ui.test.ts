@@ -11,7 +11,7 @@ import { createElement } from 'react';
 import type { Branch, User } from '../client/src/types';
 import type { HrPayrollPostingRow } from '../client/src/services/api/hr';
 import { PayrollPostingsRegister } from '../client/src/features/finance/PayrollPostingsRegister';
-import { formatMoneyPrecise } from '../client/src/utils/nprFormat';
+import { formatNumber } from '../client/src/utils/nprFormat';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
 import { mountTree } from './harness/mount';
 import {
@@ -54,7 +54,12 @@ test('Finance payroll-postings register is read-only, gl-view gated and snapshot
   );
   assert.match(source, /getHrPayrollPostings/);
   assert.match(source, /isOperationAllowed\('gl-view'/);
-  assert.match(source, /formatMoneyPrecise/);
+  // The money columns show the bare figure at 11px and name the currency
+  // once, in the header, so fifteen columns still fit 1280 px.
+  assert.match(source, /getCurrencyConfig/);
+  assert.match(source, /Gross \(\{currency\}\)/);
+  assert.match(source, /Net pay \(\{currency\}\)/);
+  assert.match(source, /text-\[11px\]/);
   assert.match(source, /DRAFT and APPROVED runs are excluded/);
   for (const field of [
     'grossTotal',
@@ -148,8 +153,10 @@ test('Finance payroll postings renders the posted snapshot and refuses without g
     assert.equal(window.location.pathname, '/finance/payroll-postings');
     assert.match(text, /PAID/);
     assert.match(text, /1 posted run/);
-    assert.ok(text.includes(formatMoneyPrecise('100000.00')), 'gross must keep two decimals');
-    assert.ok(text.includes(formatMoneyPrecise('94560.00')), 'net must keep two decimals');
+    assert.ok(text.includes(formatNumber('100000.00', 2)), 'gross must keep two decimals');
+    assert.ok(text.includes(formatNumber('94560.00', 2)), 'net must keep two decimals');
+    assert.match(text, /Gross \(NPR\)/);
+    assert.match(text, /Net pay \(NPR\)/);
     assert.match(text, /JV-PAY-0007/);
     assert.match(text, /JV-PMT-0007/);
     assert.match(text, /BANK/);

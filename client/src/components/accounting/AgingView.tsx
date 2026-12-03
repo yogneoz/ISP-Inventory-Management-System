@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KpiStrip, KPI_TONE_TEXT } from '../common/KpiStrip';
+import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import type { AgingBucketKey, AgingResponse, AgingType } from '../../services/api/accounting';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { StatusPill } from './StatementPrimitives';
@@ -14,6 +14,47 @@ const AGING_BUCKET_KEYS: AgingBucketKey[] = [
   'DAYS_90_PLUS',
 ];
 
+/**
+ * The four aging figures, as items for a KpiStrip.
+ *
+ * Exported because the register renders them on its filter card (one header
+ * band instead of a figure band of its own). `data` may be null while the
+ * report is loading: the row then keeps its height with an em dash.
+ */
+export function agingKpis(data: AgingResponse | null, type: AgingType): KpiStripItem[] {
+  const figure = (value?: number) => (data ? money(value ?? 0) : '—');
+  return [
+    {
+      label: 'OPEN ITEMS',
+      value: figure(data?.totals.grossTotal),
+      tone: KPI_TONE_TEXT.indigo,
+      hint: data
+        ? `${data.parties.length} part${data.parties.length === 1 ? 'y' : 'ies'} with an open item`
+        : 'Documents still unpaid',
+    },
+    {
+      label: 'UNAPPLIED CREDITS',
+      value: figure(data?.totals.unappliedCredit),
+      tone: KPI_TONE_TEXT.amber,
+      hint: 'Receipts/payments not yet matched to a charge',
+    },
+    {
+      label: type === 'AR' ? 'NET RECEIVABLE' : 'NET PAYABLE',
+      value: figure(data?.totals.total),
+      tone: KPI_TONE_TEXT[type === 'AR' ? 'emerald' : 'rose'],
+      hint: 'Open items less unapplied credits',
+    },
+    {
+      label: 'CONTROL BALANCE',
+      value: figure(data?.totals.controlBalance),
+      tone: KPI_TONE_TEXT.indigo,
+      hint: data
+        ? `${data.account.postingRole} · GL side for the same branch and date`
+        : 'GL side for the same branch and date',
+    },
+  ];
+}
+
 export const AgingView: React.FC<{
   data: AgingResponse;
   type: AgingType;
@@ -23,7 +64,6 @@ export const AgingView: React.FC<{
   branchId?: string;
 }> = ({ data, type, onTypeChange, dateMode, branchId }) => {
   const [statement, setStatement] = useState<{ partyId: string; partyName: string } | null>(null);
-  const outstandingLabel = type === 'AR' ? 'NET RECEIVABLE' : 'NET PAYABLE';
   const openItems = data.parties.flatMap((party) =>
     party.rows.map((row) => ({ partyName: party.partyName, row }))
   );
@@ -64,34 +104,6 @@ export const AgingView: React.FC<{
         </div>
       </div>
 
-      <KpiStrip
-        items={[
-          {
-            label: 'OPEN ITEMS',
-            value: money(data.totals.grossTotal),
-            tone: KPI_TONE_TEXT.indigo,
-            hint: `${data.parties.length} part${data.parties.length === 1 ? 'y' : 'ies'} with an open item`,
-          },
-          {
-            label: 'UNAPPLIED CREDITS',
-            value: money(data.totals.unappliedCredit),
-            tone: KPI_TONE_TEXT.amber,
-            hint: 'Receipts/payments not yet matched to a charge',
-          },
-          {
-            label: outstandingLabel,
-            value: money(data.totals.total),
-            tone: KPI_TONE_TEXT[type === 'AR' ? 'emerald' : 'rose'],
-            hint: 'Open items less unapplied credits',
-          },
-          {
-            label: 'CONTROL BALANCE',
-            value: money(data.totals.controlBalance),
-            tone: KPI_TONE_TEXT.indigo,
-            hint: `${data.account.postingRole} · GL side for the same branch and date`,
-          },
-        ]}
-      />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800">

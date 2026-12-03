@@ -1,5 +1,5 @@
 import React from 'react';
-import { KpiStrip } from '../common/KpiStrip';
+import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import type { CashBookAccount, CashBookContraLine, CashBookEntry, CashBookResponse } from '../../services/api/accounting';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { money } from './statementFormat';
@@ -227,6 +227,48 @@ const AccountCard: React.FC<{
   );
 };
 
+/**
+ * The four custody figures, as items for a KpiStrip.
+ *
+ * Exported because the register renders them on its filter card (one header
+ * band instead of a figure band of its own). `data` may be null while the book
+ * is loading: the row then keeps its height with an em dash, so the card does
+ * not grow when the figures arrive.
+ */
+export function cashBookKpis(
+  data: CashBookResponse | null,
+  book: 'CASH' | 'BANK' | 'WALLET' = 'CASH'
+): KpiStripItem[] {
+  const companyBook = book === 'BANK' || book === 'WALLET';
+  const figure = (value?: number) => (data ? money(value ?? 0) : '—');
+  return [
+    {
+      label: 'OPENING BALANCE',
+      value: figure(data?.opening),
+      tone: KPI_TONE_TEXT.indigo,
+      hint: 'Before the period start',
+    },
+    {
+      label: 'RECEIPTS',
+      value: figure(data?.receipts),
+      tone: KPI_TONE_TEXT.emerald,
+      hint: companyBook ? 'Company-wide debits' : 'Branch debits to cash',
+    },
+    {
+      label: 'PAYMENTS',
+      value: figure(data?.payments),
+      tone: KPI_TONE_TEXT.rose,
+      hint: companyBook ? 'Company-wide credits' : 'Branch credits to cash',
+    },
+    {
+      label: 'CLOSING BALANCE',
+      value: figure(data?.closing),
+      tone: KPI_TONE_TEXT.amber,
+      hint: companyBook ? 'Company balance per account' : 'Branch till closing',
+    },
+  ];
+}
+
 export const CashBookView: React.FC<{
   data: CashBookResponse;
   dateMode: 'BS' | 'AD';
@@ -236,19 +278,6 @@ export const CashBookView: React.FC<{
   const label = data.book === 'BANK' ? 'bank' : data.book === 'WALLET' ? 'wallet clearing' : 'cash';
   return (
     <div className="space-y-4">
-      <KpiStrip
-        items={[
-          { label: 'OPENING BALANCE', value: money(data.opening), tone: 'text-indigo-500 dark:text-indigo-400', hint: 'Before the period start' },
-          { label: 'RECEIPTS', value: money(data.receipts), tone: 'text-emerald-500 dark:text-emerald-400', hint: companyBook ? 'Company-wide debits' : 'Branch debits to cash' },
-          { label: 'PAYMENTS', value: money(data.payments), tone: 'text-rose-500 dark:text-rose-400', hint: companyBook ? 'Company-wide credits' : 'Branch credits to cash' },
-          {
-            label: 'CLOSING BALANCE',
-            value: money(data.closing),
-            tone: 'text-amber-500 dark:text-amber-400',
-            hint: companyBook ? 'Company balance per account' : 'Branch till closing',
-          },
-        ]}
-      />
       {companyBook && (
         <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-medium text-indigo-800 dark:border-indigo-500/40 dark:bg-indigo-950/30 dark:text-indigo-300">
           Company {label} balance {money(data.closing)} · selected-branch movement{' '}

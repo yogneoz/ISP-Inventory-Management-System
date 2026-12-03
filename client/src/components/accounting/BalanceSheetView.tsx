@@ -1,12 +1,52 @@
 import React from 'react';
 import type { BalanceSheetResponse, StatementGroupBlock } from '../../services/api/accounting';
-import { SectionBody, StatusPill } from './StatementPrimitives';
+import { SectionBody } from './StatementPrimitives';
 import { TAccountView } from './TAccountView';
 import { buildBalanceSheetTAccount, type StatementFormat } from './statementTFormat';
 import { ComparativePanel } from './ComparativePanel';
 import { balanceSheetComparisonRows } from './comparative';
 import { money } from './statementFormat';
+import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import { formatDualDate } from '../../utils/nepaliCalendar';
+
+/**
+ * The headline balance-sheet figures, as items for a KpiStrip.
+ *
+ * Exported because the register renders them on its filter card, beside the
+ * balancing status pill (one header band instead of a figure band of its own).
+ * `data` may be null while the statement is loading: the row keeps its height
+ * with an em dash.
+ */
+export function balanceSheetKpis(data: BalanceSheetResponse | null): KpiStripItem[] {
+  const figure = (value?: number) => (data ? money(value ?? 0) : '—');
+  const difference = Math.abs(data?.difference ?? 0);
+  return [
+    {
+      label: 'TOTAL ASSETS',
+      value: figure(data?.totalAssets),
+      tone: KPI_TONE_TEXT.indigo,
+      hint: 'Every asset group plus current earnings',
+    },
+    {
+      label: 'TOTAL LIABILITIES',
+      value: figure(data?.totalLiabilities),
+      tone: KPI_TONE_TEXT.rose,
+      hint: 'Including due to head office',
+    },
+    {
+      label: 'TOTAL EQUITY',
+      value: figure(data?.totalEquity),
+      tone: KPI_TONE_TEXT.emerald,
+      hint: 'Capital, reserves and current earnings',
+    },
+    {
+      label: 'CASH & BANK',
+      value: figure(data?.cashAndBank),
+      tone: KPI_TONE_TEXT.amber,
+      hint: data && !data.balanced ? `Out by ${money(difference)}` : 'Per the cash book',
+    },
+  ];
+}
 
 export const BalanceSheetView: React.FC<{
   data: BalanceSheetResponse;
@@ -44,7 +84,7 @@ export const BalanceSheetView: React.FC<{
 
   if (format === 'T_FORMAT') {
     return (
-      <div className="space-y-4">
+      <div className="space-y-2">
         {comparison}
         <TAccountView
           title="Balance sheet — T format"
@@ -60,15 +100,8 @@ export const BalanceSheetView: React.FC<{
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {comparison}
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
-      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-        Assets must equal liabilities plus equity as of {formatDualDate(data.asOf)}.
-      </p>
-      <StatusPill ok={data.balanced} okLabel="Balance sheet balances" badLabel={`Difference ${money(data.difference)}`} />
-    </div>
-
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
         <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-800">
