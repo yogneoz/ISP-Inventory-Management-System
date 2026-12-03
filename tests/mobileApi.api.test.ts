@@ -29,7 +29,7 @@ import { createApp, registerAllRoutes } from '../server/src/app';
 import { hashPassword, issueAuthToken } from '../server/src/middleware/auth';
 import { setPermissionMatrix } from '../server/src/state/runtimeState';
 import { DEFAULT_PERMISSIONS_MATRIX } from '../client/src/utils/permissionMatrixData';
-import { businessDateAD } from '../shared/businessDate';
+import { addDaysAD, businessDateAD } from '../shared/businessDate';
 
 dotenv.config();
 
@@ -55,6 +55,16 @@ const EMP_SUP = 'mob-test-emp-sup';
 const SHIFT = 'mob-test-shift';
 const FENCE_LAT = 27.7172;
 const FENCE_LNG = 85.324;
+/**
+ * The app's business date (`Asia/Kathmandu`), not the database session's
+ * `CURRENT_DATE`.
+ *
+ * Nepal is UTC+05:45, so between 18:15 and 24:00 UTC the server has already
+ * turned the day over while a postgres session (UTC) has not: a fixture seeded
+ * on `CURRENT_DATE` puts the roster on yesterday's business date, and the
+ * bootstrap and the flagged punch then belong to a day nobody is rostered for.
+ */
+const TODAY = businessDateAD();
 
 // The completion fixture: two serialised CPE models, three visits and the
 // customer they are installed at. `docs/contracts/mobile-v1.md` names this file
@@ -237,10 +247,10 @@ describe('mobile v1 API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
       `INSERT INTO field_work_orders
          (id, work_order_no, branch_id, customer_id, kind, status, technician_id, technician_name,
           scheduled_date_ad, created_by, row_version)
-       VALUES ($1, 'MOB-TEST-WO-1', $4, $5, 'SERVICE', 'ASSIGNED', $6, 'Mobile Test Employee', CURRENT_DATE, 'mob-test', 1),
-              ($2, 'MOB-TEST-WO-2', $4, $5, 'INSTALL', 'ASSIGNED', $6, 'Mobile Test Employee', CURRENT_DATE, 'mob-test', 1),
-              ($3, 'MOB-TEST-WO-3', $4, $5, 'INSTALL', 'ASSIGNED', $6, 'Mobile Test Employee', CURRENT_DATE, 'mob-test', 1)`,
-      [WO_PLAIN, WO_INSTALL, WO_REFUSED, BRANCH, CUST, EMP]
+       VALUES ($1, 'MOB-TEST-WO-1', $4, $5, 'SERVICE', 'ASSIGNED', $6, 'Mobile Test Employee', $7::date, 'mob-test', 1),
+              ($2, 'MOB-TEST-WO-2', $4, $5, 'INSTALL', 'ASSIGNED', $6, 'Mobile Test Employee', $7::date, 'mob-test', 1),
+              ($3, 'MOB-TEST-WO-3', $4, $5, 'INSTALL', 'ASSIGNED', $6, 'Mobile Test Employee', $7::date, 'mob-test', 1)`,
+      [WO_PLAIN, WO_INSTALL, WO_REFUSED, BRANCH, CUST, EMP, TODAY]
     );
     // A supervisor's active delegation is what authorises a decision when the
     // role itself lacks hr-attendance-manage; before v2 it granted nothing.
@@ -256,8 +266,8 @@ describe('mobile v1 API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
     );
     await pool!.query(
       `INSERT INTO employee_shift_roster (id, employee_id, shift_id, branch_id, shift_date_ad)
-       VALUES ('mob-test-roster-1', $1, $2, $3, CURRENT_DATE)`,
-      [EMP, SHIFT, BRANCH]
+       VALUES ('mob-test-roster-1', $1, $2, $3, $4::date)`,
+      [EMP, SHIFT, BRANCH, TODAY]
     );
     await pool!.query(
       `INSERT INTO company_announcements (id, title, summary, category, published_at)
@@ -441,7 +451,11 @@ describe('mobile v1 API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
   });
 
   test('a punch whose device clock is far off is held for review, not refused', async () => {
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    // Tomorrow on the business calendar, not the UTC one: `hr_attendance` is
+    // unique per employee-day, so between 18:15 and 24:00 UTC a UTC-derived
+    // "tomorrow" is today in Kathmandu and this punch would land on the row the
+    // flagged punch above just wrote, replacing its FLAGGED proof with HELD.
+    const tomorrow = addDaysAD(businessDateAD(), 1);
     const held = await request('POST', '/api/v1/workplace/attendance/punch', {
       attendanceDateAd: tomorrow,
       action: 'CLOCK_IN',
