@@ -20,6 +20,7 @@ import {
   companyProfileUpsertParams,
   COMPANY_PROFILE_UPSERT_NO_STAMP_SQL,
   companyProfileUpsertNoStampParams,
+  HAS_BUSINESS_TRANSACTIONS_SQL,
   BRANCH_SELECT_SQL,
   BRANCH_UPSERT_SQL,
   branchUpsertParams,
@@ -165,11 +166,27 @@ describe('company profile params', () => {
     address: 'Kathmandu',
   };
 
-  test('fills 22 columns with documented defaults', () => {
+  test('fills 25 columns with documented defaults', () => {
     assert.deepEqual(companyProfileUpsertParams(profile), [
       'COMP-001', 'Himalayan Fiber', '', '', 'Kathmandu', '', '', '', '', '', '',
-      '', '', '', 'telecom', 'NPR', 'NPR', 'en-IN', 'before', 2, 13, '',
+      '', '', '', 'telecom', 'NPR', 'NPR', 'en-IN', 'before', 2, 13,
+      true, 'BS', 'Asia/Kathmandu', '',
     ]);
+  });
+
+  test('an international tenant writes its own calendar switch', () => {
+    const params = companyProfileUpsertParams({
+      ...profile,
+      dualDateEnabled: false,
+      defaultCalendar: 'AD',
+      businessTimeZone: 'Europe/London',
+    });
+    assert.equal(params[21], false);
+    assert.equal(params[22], 'AD');
+    assert.equal(params[23], 'Europe/London');
+    // Only the explicit 'AD' is honoured; anything else falls back to Nepal's BS.
+    assert.equal(companyProfileUpsertParams({ ...profile, defaultCalendar: 'nepali' as any })[22], 'BS');
+    assert.equal(companyProfileUpsertParams({ ...profile, businessTimeZone: '' })[23], 'Asia/Kathmandu');
   });
 
   test('keeps provided values through the upsert', () => {
@@ -184,6 +201,10 @@ describe('company profile params', () => {
     assert.equal(params[16], 'USD');
     assert.equal(params[19], 0);
     assert.equal(params[20], 0);
+    // The calendar contract defaults to dual-date Nepal when the caller omits it.
+    assert.equal(params[21], true);
+    assert.equal(params[22], 'BS');
+    assert.equal(params[23], 'Asia/Kathmandu');
   });
 
   test('id defaults to COMP-001 when missing', () => {
@@ -192,7 +213,7 @@ describe('company profile params', () => {
 
   test('no-stamp variant uses the Nepal default and 13% tax fallback', () => {
     const params = companyProfileUpsertNoStampParams({ name: 'x', address: 'y' } as CompanyProfile);
-    assert.equal(params.length, 22);
+    assert.equal(params.length, 25);
     assert.equal(params[6], 'Nepal');
     assert.equal(params[20], 13);
     // Verbatim quirk from the original handler: this variant used `||`, so a
@@ -200,9 +221,14 @@ describe('company profile params', () => {
     assert.equal(companyProfileUpsertNoStampParams({ ...profile, defaultTaxRate: 0 } as CompanyProfile)[20], 13);
   });
 
-  test('both upsert variants write 22 binds and update every column on conflict', () => {
-    assert.equal(maxPlaceholder(COMPANY_PROFILE_UPSERT_SQL), 22);
-    assert.equal(maxPlaceholder(COMPANY_PROFILE_UPSERT_NO_STAMP_SQL), 22);
+  test('both upsert variants write 25 binds and update every column on conflict', () => {
+    assert.equal(maxPlaceholder(COMPANY_PROFILE_UPSERT_SQL), 25);
+    assert.equal(maxPlaceholder(COMPANY_PROFILE_UPSERT_NO_STAMP_SQL), 25);
+    for (const sql of [COMPANY_PROFILE_UPSERT_SQL, COMPANY_PROFILE_UPSERT_NO_STAMP_SQL]) {
+      assert.match(sql, /dual_date_enabled/);
+      assert.match(sql, /default_calendar/);
+      assert.match(sql, /business_time_zone = EXCLUDED\.business_time_zone/);
+    }
     assert.match(COMPANY_PROFILE_UPSERT_SQL, /updated_at = CURRENT_TIMESTAMP;$/);
     assert.doesNotMatch(COMPANY_PROFILE_UPSERT_NO_STAMP_SQL, /updated_at = CURRENT_TIMESTAMP;$/);
   });
@@ -210,6 +236,13 @@ describe('company profile params', () => {
   test('select pins the singleton row with LIMIT 1', () => {
     assert.match(COMPANY_PROFILE_SELECT_SQL, / FROM company_profile LIMIT 1$/);
     assert.ok(COMPANY_PROFILE_SELECT_SQL.includes('"panVatNumber"'));
+    assert.ok(COMPANY_PROFILE_SELECT_SQL.includes('"dualDateEnabled"'));
+    assert.ok(COMPANY_PROFILE_SELECT_SQL.includes('"defaultCalendar"'));
+    assert.ok(COMPANY_PROFILE_SELECT_SQL.includes('"businessTimeZone"'));
+  });
+
+  test('the business-time-zone lock reads the ledger, not a setting', () => {
+    assert.match(HAS_BUSINESS_TRANSACTIONS_SQL, /EXISTS \(SELECT 1 FROM gl_journals\)/);
   });
 });
 

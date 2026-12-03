@@ -21,6 +21,17 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  BS_NOT_SEEDED,
+  bsDateOr400,
+  bsDateOrThrow,
+  resolveBsDateForLedger,
+  resolveBsDateForLedgerSync,
+} from '../server/src/utils/bsDate';
+import {
+  resetCompanyCalendarSettings,
+  setCompanyCalendarSettings,
+} from '../server/src/config/companyCalendar';
 
 export interface UnpairedBsDate {
   file: string;
@@ -270,5 +281,103 @@ describe('finance dual-date guard: INSERT columns must pair AD business dates wi
         `scripts/schema.sql must keep the dual-date constraint: ${fragment}`
       );
     }
+  });
+});
+
+
+/**
+ * The dual-date switch (company_profile.dual_date_enabled, migration 0080).
+ *
+ * A Nepal install keeps the mandatory rule: the BS half is derived for the
+ * operation's own AD date and an unseeded day refuses the write. An
+ * international install (dual_date_enabled = FALSE) has no BS calendar to
+ * consult, so the same write must succeed and leave the marker the readers
+ * already understand — never a guessed date, never a blocked operation.
+ */
+describe('dual-date switch: the BS gate follows the company calendar', () => {
+  const emptyCalendar = { query: async () => ({ rows: [] }) };
+  const seededDay = {
+    query: async () => ({
+      rows: [
+        {
+          adDate: '2026-12-03',
+          bsDate: '2083-08-17',
+          bsYear: 2083,
+          bsMonth: 8,
+          bsMonthName: 'Mangsir',
+          quarter: 'Q2',
+          fiscalYear: '2083-84',
+        },
+      ],
+    }),
+  };
+
+  test('a dual-date install derives the seeded BS date for the row’s own AD date', async () => {
+    resetCompanyCalendarSettings();
+    assert.equal(await bsDateOrThrow('2026-12-03', seededDay), '2083-08-17 BS');
+    assert.equal(await resolveBsDateForLedger('2026-12-03', seededDay), '2083-08-17 BS');
+    assert.equal(await bsDateOrThrow('2026-12-03T09:30:00.000Z', seededDay), '2083-08-17 BS');
+  });
+
+  test('a dual-date install refuses an unseeded day with the seeding instructions', async () => {
+    resetCompanyCalendarSettings();
+    await assert.rejects(
+      () => bsDateOrThrow('2035-06-01', emptyCalendar),
+      /BS date is not available for 2035-06-01[\s\S]*BS Calendar Utility/
+    );
+    const res = {
+      statusCode: 200,
+      body: null as any,
+      status(code: number) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body: any) {
+        this.body = body;
+        return this;
+      },
+    };
+    assert.equal(await bsDateOr400(res, '2035-06-01'), null);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.bsDateMissing, true);
+  });
+
+  test('an international tenant stores the marker instead of refusing the write', async () => {
+    setCompanyCalendarSettings({
+      dualDateEnabled: false,
+      defaultCalendar: 'AD',
+      businessTimeZone: 'Europe/London',
+    });
+    try {
+      assert.equal(await bsDateOrThrow('2035-06-01', emptyCalendar), BS_NOT_SEEDED);
+      assert.equal(await bsDateOrThrow('2035-06-01', seededDay), BS_NOT_SEEDED);
+      assert.equal(await resolveBsDateForLedger('2035-06-01', emptyCalendar), BS_NOT_SEEDED);
+      assert.equal(resolveBsDateForLedgerSync('2035-06-01'), BS_NOT_SEEDED);
+      const res = {
+        statusCode: 200,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json() {
+          return this;
+        },
+      };
+      assert.equal(await bsDateOr400(res, '2035-06-01'), BS_NOT_SEEDED);
+      // No 400 was sent: the write is allowed to proceed.
+      assert.equal(res.statusCode, 200);
+    } finally {
+      resetCompanyCalendarSettings();
+    }
+  });
+
+  test('turning dual dates back on restores the mandatory gate immediately', async () => {
+    setCompanyCalendarSettings({
+      dualDateEnabled: false,
+      defaultCalendar: 'AD',
+      businessTimeZone: 'Asia/Kathmandu',
+    });
+    resetCompanyCalendarSettings();
+    await assert.rejects(() => bsDateOrThrow('2035-06-01', emptyCalendar), /BS date is not available/);
   });
 });

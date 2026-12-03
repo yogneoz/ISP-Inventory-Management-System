@@ -141,10 +141,10 @@ export const DEMO_FY_RELINK_DAY_RECORDS_SQL = `UPDATE bs_day_records b
 // ---------------------------------------------------------------------------
 
 export const COMPANY_PROFILE_SELECT_SQL =
-  'SELECT id, name, legal_name AS "legalName", tagline, address, city, country, postal_code AS "postalCode", phone, email, website, pan_vat_number AS "panVatNumber", registration_number AS "registrationNumber", logo_url AS "logoUrl", logo_preset AS "logoPreset", currency_symbol AS "currencySymbol", currency_code AS "currencyCode", currency_locale AS "currencyLocale", currency_position AS "currencyPosition", currency_decimals AS "currencyDecimals", default_tax_rate AS "defaultTaxRate", notes FROM company_profile LIMIT 1';
+  'SELECT id, name, legal_name AS "legalName", tagline, address, city, country, postal_code AS "postalCode", phone, email, website, pan_vat_number AS "panVatNumber", registration_number AS "registrationNumber", logo_url AS "logoUrl", logo_preset AS "logoPreset", currency_symbol AS "currencySymbol", currency_code AS "currencyCode", currency_locale AS "currencyLocale", currency_position AS "currencyPosition", currency_decimals AS "currencyDecimals", default_tax_rate AS "defaultTaxRate", business_time_zone AS "businessTimeZone", default_calendar AS "defaultCalendar", dual_date_enabled AS "dualDateEnabled", notes FROM company_profile LIMIT 1';
 
-export const COMPANY_PROFILE_UPSERT_SQL = `INSERT INTO company_profile (id, name, legal_name, tagline, address, city, country, postal_code, phone, email, website, pan_vat_number, registration_number, logo_url, logo_preset, currency_symbol, currency_code, currency_locale, currency_position, currency_decimals, default_tax_rate, notes, updated_at)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, CURRENT_TIMESTAMP)
+export const COMPANY_PROFILE_UPSERT_SQL = `INSERT INTO company_profile (id, name, legal_name, tagline, address, city, country, postal_code, phone, email, website, pan_vat_number, registration_number, logo_url, logo_preset, currency_symbol, currency_code, currency_locale, currency_position, currency_decimals, default_tax_rate, dual_date_enabled, default_calendar, business_time_zone, notes, updated_at)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, CURRENT_TIMESTAMP)
  ON CONFLICT (id) DO UPDATE SET
    name = EXCLUDED.name,
    legal_name = EXCLUDED.legal_name,
@@ -166,8 +166,21 @@ export const COMPANY_PROFILE_UPSERT_SQL = `INSERT INTO company_profile (id, name
    currency_position = EXCLUDED.currency_position,
    currency_decimals = EXCLUDED.currency_decimals,
    default_tax_rate = EXCLUDED.default_tax_rate,
+   dual_date_enabled = EXCLUDED.dual_date_enabled,
+   default_calendar = EXCLUDED.default_calendar,
+   business_time_zone = EXCLUDED.business_time_zone,
    notes = EXCLUDED.notes,
    updated_at = CURRENT_TIMESTAMP;`;
+
+/**
+ * Whether any business transaction exists. `business_time_zone` may only change
+ * while this is false: business dates are anchored to the zone the ledger was
+ * posted in (docs/dual-date-reporting-plan.md §6, migration 0080). The trigger
+ * `trg_company_business_time_zone_immutable` enforces the same rule in the
+ * database, so a write that bypasses the service still cannot shift dates.
+ */
+export const HAS_BUSINESS_TRANSACTIONS_SQL =
+  'SELECT EXISTS (SELECT 1 FROM gl_journals) AS "hasTransactions"';
 
 export function companyProfileUpsertParams(p: CompanyProfile): unknown[] {
   return [
@@ -192,6 +205,9 @@ export function companyProfileUpsertParams(p: CompanyProfile): unknown[] {
     p.currencyPosition || 'before',
     p.currencyDecimals ?? 2,
     p.defaultTaxRate ?? 13,
+    p.dualDateEnabled !== false,
+    p.defaultCalendar === 'AD' ? 'AD' : 'BS',
+    p.businessTimeZone || 'Asia/Kathmandu',
     p.notes || '',
   ];
 }
@@ -201,8 +217,8 @@ export function companyProfileUpsertParams(p: CompanyProfile): unknown[] {
  * without the updated_at bind (the literal CURRENT_TIMESTAMP appears only
  * in the INSERT column list there) and with 'Nepal' as the country default.
  */
-export const COMPANY_PROFILE_UPSERT_NO_STAMP_SQL = `INSERT INTO company_profile (id, name, legal_name, tagline, address, city, country, postal_code, phone, email, website, pan_vat_number, registration_number, logo_url, logo_preset, currency_symbol, currency_code, currency_locale, currency_position, currency_decimals, default_tax_rate, notes)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+export const COMPANY_PROFILE_UPSERT_NO_STAMP_SQL = `INSERT INTO company_profile (id, name, legal_name, tagline, address, city, country, postal_code, phone, email, website, pan_vat_number, registration_number, logo_url, logo_preset, currency_symbol, currency_code, currency_locale, currency_position, currency_decimals, default_tax_rate, dual_date_enabled, default_calendar, business_time_zone, notes)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
  ON CONFLICT (id) DO UPDATE SET
    name = EXCLUDED.name,
    legal_name = EXCLUDED.legal_name,
@@ -224,6 +240,9 @@ export const COMPANY_PROFILE_UPSERT_NO_STAMP_SQL = `INSERT INTO company_profile 
    currency_position = EXCLUDED.currency_position,
    currency_decimals = EXCLUDED.currency_decimals,
    default_tax_rate = EXCLUDED.default_tax_rate,
+   dual_date_enabled = EXCLUDED.dual_date_enabled,
+   default_calendar = EXCLUDED.default_calendar,
+   business_time_zone = EXCLUDED.business_time_zone,
    notes = EXCLUDED.notes`;
 
 export function companyProfileUpsertNoStampParams(p: CompanyProfile): unknown[] {
@@ -249,6 +268,9 @@ export function companyProfileUpsertNoStampParams(p: CompanyProfile): unknown[] 
     p.currencyPosition || 'before',
     p.currencyDecimals ?? 2,
     p.defaultTaxRate || 13,
+    p.dualDateEnabled !== false,
+    p.defaultCalendar === 'AD' ? 'AD' : 'BS',
+    p.businessTimeZone || 'Asia/Kathmandu',
     p.notes || '',
   ];
 }

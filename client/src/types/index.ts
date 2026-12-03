@@ -25,6 +25,19 @@ export interface CompanyProfile {
   /** Decimal places used for precise money display. */
   currencyDecimals?: number;
   defaultTaxRate?: number;
+  /**
+   * Company-wide BS/AD switch. `false` is an international tenant: every BS
+   * label, picker and export column is hidden and a dated write no longer
+   * blocks on a missing `bs_day_records` row.
+   */
+  dualDateEnabled?: boolean;
+  /** Calendar a new operator starts in while dual-date reporting is on. */
+  defaultCalendar?: 'BS' | 'AD';
+  /**
+   * Display/export time zone. Business dates stay Asia/Kathmandu, so this never
+   * moves a posted date; it is immutable once transactions exist.
+   */
+  businessTimeZone?: string;
   notes?: string;
 }
 

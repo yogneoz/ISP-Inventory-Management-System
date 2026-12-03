@@ -26,6 +26,9 @@ export const INITIAL_COMPANY_PROFILE: CompanyProfile = {
   currencyPosition: 'before',
   currencyDecimals: 2,
   defaultTaxRate: 13,
+  dualDateEnabled: true,
+  defaultCalendar: 'BS',
+  businessTimeZone: 'Asia/Kathmandu',
   notes: 'Default company profile — configure real details in Company Setup.',
 };
 

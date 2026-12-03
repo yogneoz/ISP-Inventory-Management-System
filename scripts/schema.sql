@@ -1560,6 +1560,15 @@ CREATE TABLE IF NOT EXISTS company_profile (
     currency_position VARCHAR(10) DEFAULT 'before',
     currency_decimals INT DEFAULT 2,
     default_tax_rate NUMERIC(5, 2) DEFAULT 13.00,
+    -- Reporting calendar contract (migration 0080). `dual_date_enabled = FALSE`
+    -- is an international tenant: every BS label, picker and export column is
+    -- hidden and a dated write no longer blocks on a missing BS day.
+    -- `default_calendar` seeds a new operator's dateMode. `business_time_zone`
+    -- is display/export only: business dates stay Asia/Kathmandu, because
+    -- bs_day_records maps each AD day to exactly one BS day.
+    dual_date_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    default_calendar VARCHAR(2) NOT NULL DEFAULT 'BS' CHECK (default_calendar IN ('BS', 'AD')),
+    business_time_zone VARCHAR(64) NOT NULL DEFAULT 'Asia/Kathmandu',
     notes TEXT,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -2386,6 +2395,31 @@ ALTER TABLE gl_journals ADD COLUMN IF NOT EXISTS cheque_date_bs VARCHAR(20);
 ALTER TABLE gl_journals ADD COLUMN IF NOT EXISTS journal_date_bs VARCHAR(20);
 ALTER TABLE gl_journals ADD COLUMN IF NOT EXISTS currency VARCHAR(10) NOT NULL DEFAULT 'NPR';
 ALTER TABLE gl_journals ADD COLUMN IF NOT EXISTS exchange_rate NUMERIC(14, 6) NOT NULL DEFAULT 1;
+
+-- The business time zone is a setting only until the ledger has rows. Business
+-- dates are anchored to the zone they were posted in (bs_day_records maps one
+-- AD day to one BS day), so moving the zone mid-ledger would make the same
+-- instant resolve to two different business dates. The service refuses the
+-- update with a 409; this trigger is the database's own refusal. It is declared
+-- here, after gl_journals exists, so its EXISTS() always resolves.
+CREATE OR REPLACE FUNCTION enforce_company_business_time_zone_immutable()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.business_time_zone IS DISTINCT FROM OLD.business_time_zone
+     AND EXISTS (SELECT 1 FROM gl_journals) THEN
+    RAISE EXCEPTION
+      'company_profile.business_time_zone cannot change once business transactions exist: business dates are anchored to the zone the ledger was posted in'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_company_business_time_zone_immutable ON company_profile;
+CREATE TRIGGER trg_company_business_time_zone_immutable
+  BEFORE UPDATE ON company_profile
+  FOR EACH ROW
+  EXECUTE FUNCTION enforce_company_business_time_zone_immutable();
 -- Every Opening Balances register owns one active journal per branch. The
 -- original, its reversal and its replacement all remain POSTED for the audit
 -- trail, so a unique index on gl_journals itself cannot express "active": a

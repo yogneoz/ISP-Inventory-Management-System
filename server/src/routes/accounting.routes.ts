@@ -44,6 +44,7 @@ import {
   post_reopenPeriod,
   search_accounts,
 } from '../controllers/accounting.controller';
+import { get_bsMonths } from '../controllers/bsReporting.controller';
 import {
   get_vatReturn,
   post_fileVatReturn,
@@ -481,6 +482,10 @@ export function registerAccountingRoutes(app: Express) {
   // Monthly periods.
   app.get('/api/accounting/periods', requirePermission('gl-view'), async (req, res, next) => {
     get_periods(req as any, res as any).catch(next);
+  });
+  // BS month dimension for the period pickers: reference data, one cached read.
+  app.get('/api/accounting/bs-months', requirePermission('gl-view'), async (req, res, next) => {
+    get_bsMonths(req as any, res as any).catch(next);
   });
   app.post('/api/accounting/periods', requirePermission('gl-close'), async (req, res, next) => {
     post_period(req as any, res as any).catch(next);

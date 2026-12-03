@@ -9,6 +9,12 @@ import { businessDateAD } from '../../../shared/businessDate';
 import type { Request, Response } from 'express';
 import { pgPool, hydrateOperationalData, setDataVersion, getDataVersion, sseClients, users, getPgConnected, setCompanyProfile, companyProfile, logAuditEvent, branches, setBranches, withReplaced, withAppended, validateRole, hashPassword, setUsers, assetRegister, transactionLogs, inventoryStock, inMemoryBsCalendarYears, withTransaction, withConnection, buildBsDayRecordsForYear, setInMemoryBsCalendarYears, generateInMemoryBsDayRecords, inMemoryBsDayRecords, setDocNumberConfigs, docNumberConfigs, fiscalYears, setFiscalYears, withSorted, verifySuperAdminCredentials, getUserFromReq, findBsDayRecordForAdDate, NEPALI_MONTHS_EN_SERVER, NEPALI_MONTHS_NP_SERVER, DAYS_OF_WEEK_EN_SERVER, DAYS_OF_WEEK_NP_SERVER, DEFAULT_BS_YEARS_SERVER, hydrateBsCalendarFromDb, setInMemoryBsDayRecords, broadcastChange } from '../app';
 import { rememberSessionVersion, revokeSessionVersion } from '../state/sessionVersion';
+import {
+  getCompanyCalendarSettings,
+  isValidTimeZone,
+  normalizeCalendarMode,
+} from '../config/companyCalendar';
+import { invalidateBsMonthDimension } from '../models/bsPeriod.repo';
 import { auditBsCalendar, applyBsCalendarFixes } from '../services/bsCalendarIntegrity.service';
 import { backfillSerialLog } from '../services/serialBackfill.service';
 import {
@@ -36,6 +42,7 @@ import {
   DEMO_FY_RELINK_DAY_RECORDS_SQL,
   COMPANY_PROFILE_UPSERT_SQL,
   companyProfileUpsertParams,
+  HAS_BUSINESS_TRANSACTIONS_SQL,
   BRANCH_SELECT_SQL,
   BRANCH_DEFAULT_COST_CENTER_SQL,
   BRANCH_UPSERT_SQL,
@@ -186,7 +193,37 @@ try {
 /** Forwarded from admin.routes.ts (put_companyProfile). */
 export async function put_companyProfile(req: any, res: Response): Promise<any> {
 try {
-    setCompanyProfile({ ...companyProfile, ...req.body });
+    const next = { ...companyProfile, ...req.body } as CompanyProfile;
+
+    // Reporting-calendar half of the save. `business_time_zone` is display and
+    // export only, but it is immutable once the ledger has rows: business dates
+    // are anchored to the zone they were posted in, so a silent move would make
+    // the same instant carry two business dates (docs/dual-date-reporting-plan.md
+    // §6). The other two settings may change at any time.
+    if (next.defaultCalendar !== undefined) {
+      const mode = normalizeCalendarMode(next.defaultCalendar);
+      if (!mode) {
+        res.status(400).json({ message: "defaultCalendar must be 'BS' or 'AD'." });
+        return;
+      }
+      next.defaultCalendar = mode;
+    }
+    if (next.businessTimeZone !== undefined) {
+      if (!isValidTimeZone(next.businessTimeZone)) {
+        res.status(400).json({
+          message: `businessTimeZone "${next.businessTimeZone}" is not a known IANA time zone (for example Asia/Kathmandu, UTC or Europe/London).`,
+        });
+        return;
+      }
+      next.businessTimeZone = String(next.businessTimeZone).trim();
+    }
+    const zoneError = await businessTimeZoneChangeError(next);
+    if (zoneError) {
+      res.status(zoneError.status).json({ message: zoneError.message });
+      return;
+    }
+
+    setCompanyProfile(next);
     if (!companyProfile.id) companyProfile.id = 'COMP-001';
 
     if (getPgConnected()) {
@@ -200,6 +237,28 @@ try {
     res.status(500).json({ message: `Database error: ${err.message}` });
   }
 
+}
+
+/**
+ * Refuse a business-time-zone change once the install has business
+ * transactions. The database enforces the same rule in
+ * `trg_company_business_time_zone_immutable`; this check exists so the operator
+ * gets a 409 with the two zone names instead of a raw constraint violation.
+ */
+async function businessTimeZoneChangeError(
+  next: CompanyProfile
+): Promise<{ status: number; message: string } | null> {
+  const currentZone = getCompanyCalendarSettings().businessTimeZone;
+  const nextZone = next.businessTimeZone ? String(next.businessTimeZone).trim() : currentZone;
+  if (nextZone === currentZone || !getPgConnected()) return null;
+  const row = (await pgPool.query(HAS_BUSINESS_TRANSACTIONS_SQL)).rows[0];
+  if (row?.hasTransactions !== true) return null;
+  return {
+    status: 409,
+    message:
+      `businessTimeZone cannot change from ${currentZone} to ${nextZone}: this install already has ledger or business transactions, ` +
+      'and business dates are anchored to the zone they were posted in. The setting stays editable until the first transaction is posted.',
+  };
 }
 
 async function branchDefaultCostCenterError(defaultCostCenterId: unknown, branchId: string): Promise<string | null> {
@@ -640,6 +699,7 @@ try {
         regeneratedRecords = count;
       });
       await pgPool.query(BS_MONTHS_REBUILD_SQL);
+      invalidateBsMonthDimension();
       pgSynced = true;
     }
 
@@ -1424,6 +1484,7 @@ export async function post_integrityApply(req: any, res: Response): Promise<any>
     // client must re-read bs_calendar_years instead of keeping a stale mirror.
     if (result.applied.length > 0) {
       await pgPool.query(BS_MONTHS_REBUILD_SQL);
+      invalidateBsMonthDimension();
       await hydrateDynamicState();
       broadcastChange({ type: 'BS_CALENDAR_UPDATED', entity: 'MASTER_DATA' });
       await logAuditEvent(
@@ -1539,6 +1600,7 @@ const { yearBS, daysInMonths, customStartAD, onlyIfNew } = req.body;
       }
     }
     await pgPool.query(BS_MONTHS_REBUILD_SQL);
+    invalidateBsMonthDimension();
     pgSynced = true;
   } catch (_err) {
     // PostgreSQL is unreachable; continue with the in-memory fallback cache only
@@ -1667,6 +1729,7 @@ const { years, onlyIfNew } = req.body;
     inMemoryBsCalendarYears.sort((a, b) => a.yearBS - b.yearBS);
     generateInMemoryBsDayRecords();
     await pgPool.query(BS_MONTHS_REBUILD_SQL);
+    invalidateBsMonthDimension();
     pgSynced = true;
   } catch (_err) {
     // PostgreSQL is unreachable; in-memory fallback only
@@ -1888,6 +1951,7 @@ const { dayRecords } = req.body;
       await pgPool.query(BS_DAY_RECORD_UPSERT_SQL, bsDayRecordParams(rec));
     }
     await pgPool.query(BS_MONTHS_REBUILD_SQL);
+    invalidateBsMonthDimension();
     pgSynced = true;
   } catch (_err) {
     // PostgreSQL is unreachable; continue with the in-memory fallback cache only

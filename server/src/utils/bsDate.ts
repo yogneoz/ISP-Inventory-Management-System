@@ -11,6 +11,7 @@
 import { businessDateAD } from '../../../shared/businessDate';
 import { findBsDayRecordForAdDate, getInMemoryBsDayRecords, getBsCalendarCoverage, type BsCalendarCoverage, type BsCalendarQueryable } from '../config/bsCalendar';
 import { ApiError } from '../errors/ApiError';
+import { isDualDateEnabled } from '../config/companyCalendar';
 
 /**
  * What a BS column or screen gets when the calendar has no day record for the
@@ -44,6 +45,7 @@ export async function resolveBsDateForLedger(
   adDate?: string | null,
   db?: BsCalendarQueryable
 ): Promise<string> {
+  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
   const ad = String(adDate || businessDateAD()).split('T')[0];
   try {
     const day = await findBsDayRecordForAdDate(ad, db);
@@ -65,6 +67,7 @@ export async function resolveBsDateForLedger(
  * (unseeded calendar) the caller gets BS_NOT_SEEDED.
  */
 export function resolveBsDateForLedgerSync(adDate?: string | null): string {
+  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
   const ad = String(adDate || businessDateAD()).split('T')[0];
   const record = getInMemoryBsDayRecords().find((r) => r.adDate === ad);
   return record?.bsDate ? `${record.bsDate} BS` : BS_NOT_SEEDED;
@@ -139,6 +142,11 @@ export async function bsDateOrThrow(
   adDate: unknown,
   db?: BsCalendarQueryable
 ): Promise<string> {
+  // An international tenant (company_profile.dual_date_enabled = FALSE) has no
+  // BS calendar to consult, so an unseeded day must not refuse the write. The
+  // marker keeps the column non-empty (several tables CHECK `<> ''`) and every
+  // reader recognises it as "not a date" via isBsDateMissing.
+  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
   const ad = String(adDate || '').split('T')[0];
   try {
     if (ad) {
@@ -167,6 +175,9 @@ export async function bsDateOrThrow(
  *   calendarCoverage — the covered AD/BS span at the moment of refusal
  */
 export async function bsDateOr400(res: any, adDate: unknown): Promise<string | null> {
+  // Same rule as bsDateOrThrow: a company that reports in AD only is never
+  // blocked by a BS day it does not use.
+  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
   const ad = String(adDate || '').split('T')[0];
   try {
     if (ad) {

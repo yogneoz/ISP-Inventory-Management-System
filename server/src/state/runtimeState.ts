@@ -38,6 +38,11 @@ import type {
   UserPermissionSetGrantMap,
 } from '../models/permissions.repo';
 
+import {
+  normalizeCompanyCalendarSettings,
+  setCompanyCalendarSettings,
+} from '../config/companyCalendar';
+
 // Reference state seeded from config/seedData.ts constants.
 export let companyProfile: CompanyProfile = { ...INITIAL_COMPANY_PROFILE };
 export let docNumberConfigs: DocumentNumberConfig[] = JSON.parse(JSON.stringify(INITIAL_DOCUMENT_NUMBER_CONFIGS));
@@ -98,7 +103,14 @@ let dataVersion = Date.now();
 let stateVersion = Date.now();
 
 // Setters — the ONLY way other modules may change these bindings.
-export function setCompanyProfile(value: CompanyProfile): void { companyProfile = value; notifyReferenceCacheWrite('companyProfile'); }
+export function setCompanyProfile(value: CompanyProfile): void {
+  companyProfile = value;
+  // The BS write guards and the dual-date switch read the calendar settings
+  // through config/companyCalendar (a leaf module, so those guards never import
+  // application state). This setter is the only place the two are kept in step.
+  setCompanyCalendarSettings(normalizeCompanyCalendarSettings(value));
+  notifyReferenceCacheWrite('companyProfile');
+}
 export function setDocNumberConfigs(value: DocumentNumberConfig[]): void { docNumberConfigs = value; }
 export function setUsers(value: readonly User[]): void { users = value; notifyReferenceCacheWrite('users'); }
 export function setSuppliers(value: readonly Supplier[]): void { suppliers = value; notifyReferenceCacheWrite('suppliers'); }
@@ -167,7 +179,7 @@ export const CACHE_LOADS: Array<{ name: string; query: string; apply: (rows: any
   { name: 'locations', query: buildCacheSelectSql(BOOTSTRAP_TABLES.locations), apply: (rows) => { if (rows.length > 0) locationRecords = rows as any; } },
   { name: 'suppliers', query: buildCacheSelectSql(BOOTSTRAP_TABLES.suppliers), apply: (rows) => { if (rows.length > 0) suppliers = rows as any; } },
   { name: 'fiscalYears', query: buildCacheSelectSql(BOOTSTRAP_TABLES.fiscalYears), apply: (rows) => { if (rows.length > 0) fiscalYears = rows as any; } },
-  { name: 'companyProfile', query: buildCacheSelectSql(BOOTSTRAP_TABLES.companyProfile), apply: (rows) => { if (rows.length > 0) companyProfile = rows[0]; } },
+  { name: 'companyProfile', query: buildCacheSelectSql(BOOTSTRAP_TABLES.companyProfile), apply: (rows) => { if (rows.length > 0) { companyProfile = rows[0]; setCompanyCalendarSettings(normalizeCompanyCalendarSettings(rows[0])); } } },
   { name: 'products', query: buildCacheSelectSql(BOOTSTRAP_TABLES.products), apply: (rows) => { products = rows as any; } },
   { name: 'categories', query: buildCacheSelectSql(BOOTSTRAP_TABLES.categories), apply: (rows) => { categories = rows as any; } },
   { name: 'product_groups', query: buildCacheSelectSql(BOOTSTRAP_TABLES.productGroups), apply: (rows) => { if (rows.length > 0) productGroups = rows as any; } },

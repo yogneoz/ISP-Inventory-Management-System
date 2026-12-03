@@ -19,7 +19,8 @@ the rest of this folder is dated evidence unless listed under **Current**.
 | [accounting-upgrade-rollout.md](accounting-upgrade-rollout.md) | Operator guide for upgrading an existing install, not a historical audit. |
 | [adr/0001-fixed-asset-phase3-rulings.md](adr/0001-fixed-asset-phase3-rulings.md) | The owner rulings on inter-branch transfers, GRN idempotency and the direct posting path; the posting unification is tracked as FD-1 in the backlog. |
 | [fixed-assets-phase4-plan.md](fixed-assets-phase4-plan.md) | Proposed Phase 4 schema and API plan for field custody and staged mobile asset events; not implemented. |
-| [vat-return-plan.md](vat-return-plan.md) | Proposed monthly VAT return: output minus input with credit carried forward, a document-to-ledger reconciliation and a filing lock. Not implemented. |
+| [vat-return-plan.md](vat-return-plan.md) | Proposed monthly VAT return: output minus input with credit carried forward, a document-to-ledger reconciliation and a filing lock. Milestone 1 implemented 2026-12-03. |
+| [dual-date-reporting-plan.md](dual-date-reporting-plan.md) | AD/BS dual-date reporting: one month/quarter window resolved from the existing BS dimensions, a company-profile calendar switch and the immutable business-time-zone ruling. Phase 1 (schema `0080`, company calendar settings, window resolver, `GET /api/accounting/bs-months`) implemented 2026-12-03; Phases 2–4 pending. |
 | [disaster-recovery-runbook.md](disaster-recovery-runbook.md) | Current backup, restore, PITR, escalation and rehearsal procedure; includes the explicit not-provisioned gaps. |
 
 ## Historical — read as dated evidence, not current state

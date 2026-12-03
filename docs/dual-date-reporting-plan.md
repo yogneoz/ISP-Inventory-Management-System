@@ -1,0 +1,311 @@
+# AD/BS dual-date reporting — scoped plan
+
+**Status: Phase 1 implemented (2026-12-03); Phases 2–4 and Milestones 2–4 pending.** Written
+after inspecting the existing BS (Bikram Sambat) plumbing, the reporting filters, the settings
+surface and the live demo database. §9 records the three owner decisions that shaped the work;
+§7 marks what has landed and what each later phase still owes.
+
+The target is one thing: **every report can be filtered and grouped in either calendar, and the
+two calendars return identical figures for the same days.** No dates are duplicated in rows, no
+write path learns a second date, and nothing can drift from `bs_day_records`.
+
+## 1. The question answered: how does each row get its Nepali date today?
+
+The UI does **not** send a BS date, and must not. The flow on every dated write is:
+
+1. The client sends one AD date (`invoiceDate`, `paymentDate`, `journalDate`, …). `DateField`
+   (`client/src/components/DateField.tsx`) is already calendar-aware for *display*, but its value
+   is always the AD string.
+2. The server derives the BS half **from that same AD date**, inside the write transaction, via
+   `bsDateOrThrow(adDate, client)` (`server/src/utils/bsDate.ts:118`) or `bsDateOr400` on an
+   Express path. Both read `bs_day_records` (`server/src/config/bsCalendar.ts:150`).
+3. The row stores both halves: `*_date_ad DATE` is authoritative, `*_bs VARCHAR(20)` holds
+   `'YYYY-MM-DD BS'` for display. 103 AD date columns and 110 BS columns exist in
+   `scripts/schema.sql`.
+4. If the day is unseeded the write is **refused** with a 400 carrying `bsDateReason` and
+   `calendarCoverage` — never a guessed date. `BS_NOT_SEEDED` is the stored marker for legacy
+   rows.
+5. The repository throws if a caller tries to insert without the derived value, e.g.
+   `procurement.repo.ts:428`: *"purchase-invoice insert requires invoiceDateBS resolved from
+   bs_day_records"*.
+6. `tests/financeBsDateWriteGuard.test.ts` scans the tree for an `INSERT` column list that
+   carries an AD business date without its `_bs` twin, with an explicit exemption map.
+
+So the BS date on every row is **derived, not transcribed**, which is why it is complete and why
+a client cannot forge it. That part is done and should not be reworked.
+
+## 2. What the tree already provides (inspected)
+
+| Area | Today |
+|---|---|
+| Day dimension | `bs_day_records` — `ad_date DATE PRIMARY KEY` → `bs_date`, `bs_year`, `bs_month`, `bs_month_name`, `bs_month_name_np`, `bs_day`, `day_of_week_name(_np)`, `fiscal_year`, `fiscal_year_id`, `quarter`, `is_weekend` (`scripts/schema.sql:1454`). |
+| Month dimension | `bs_months` — `(bs_year, bs_month)` PK → `ad_date` (first day), `ad_end_date` (last day), `bs_date`/`bs_end_date`, month names EN/NP, `fiscal_year`, `fiscal_year_id`, `quarter` (`scripts/schema.sql:1476`), rebuilt by `rebuild_bs_months()` (`:1491`). |
+| Calendar years | `bs_calendar_years` — `days_in_months INT[]`, `start_ad`, `start_ad_source`, `is_provisional` (`:1428`). |
+| Live data (demo DB) | 2 922 day records covering **AD 2021-04-14 → 2029-04-13** (BS 2078-01-01 → 2085-12-30), **96 month rows**, 8 calendar years, 12 days per month, quarter assigned (`Chaitra 2085 = 2029-03-15 … 2029-04-13`, Q3). |
+| Month dimension consumers | **None.** `bs_months` is read by nothing in `server/src` or `client/src`; `rebuild_bs_months()` is called from five seeding paths in `admin.controller.ts` (642, 1426, 1541, 1669, 1890). It is a correct, maintained dimension with no readers. |
+| BS-native report | `BS_LEDGER_SUMMARY_SQL` (`server/src/models/accounting.repo.ts:1571`) groups posted lines by `bs_year`/`bs_month`/`quarter`/`fiscal_year` of `d.ad_date = l.journal_date_ad`, returning the AD **and** BS range per row. Screen: `client/src/features/finance/BsLedgerSummaryRegister.tsx`. The AD window is still the query parameter. |
+| Quarter rule | `getNepaliQuarter(monthBS)` (`client/src/utils/nepaliCalendar.ts:545`): months 4–6 = Q1 (Shrawan–Ashwin), 7–9 = Q2 (Kartik–Poush), 10–12 = Q3 (Magh–Chaitra), 1–3 = Q4 (Baisakh–Ashad). Fiscal-year code: `formatNepaliFiscalYearCode` (`:529`). Server-side the same rule is stored in `bs_day_records.quarter`/`bs_months.quarter`, never recomputed. |
+| Range filter | `usePeriodRangeFilter` + `PeriodRangeField` (`client/src/components/common/PeriodRangeField.tsx`): 12 files reference it — nine register screens call it directly and every `AccountingRegisterShell` finance register inherits it through `useAccountingScope`. It edits **AD strings** only. `AccountingRegisterShell` exposes applied `fromDate`/`asOfDate` (`:36-40`) and `rangeQuery: {branchId, from, to}`. |
+| Display mode | `user_preferences.dateMode` ∈ `BS | AD` (`settings.repo.ts:60`), mirrored in `SessionContext.dateMode` for `formatDualDate` labels. Per user, not per company. |
+| Company settings | `app_settings` key/value, 2 whitelisted keys, SUPER_ADMIN (`settings.repo.ts:45-48`); `company_profile` single row with identity, currency and `default_tax_rate` (`schema.sql:1541`, upsert `admin.repo.ts:146`/`:204`, boot seed `dbBoot.ts:373`, mapping `columnMappings.ts:513`). **No time-zone or calendar keys anywhere.** |
+| Time | `BUSINESS_TIME_ZONE = 'Asia/Kathmandu'` hard-coded (`shared/businessDate.ts:18`); `businessDateAD`/`businessTimeHHMM` format through it. Client "today" is `localTodayAD()` (`client/src/utils/localDate.ts`), the browser clock. |
+
+## 3. The real gap
+
+Rows carry the BS **date string**; nothing carries a filterable BS **month or quarter**, and no
+endpoint accepts a Nepali-calendar range.
+
+1. **No month key.** To filter "Magh 2082" a query must join `bs_day_records` on every row's AD
+   date — cheap, but no screen does it, and there is no shared place that owns the rule.
+2. **AD-only API.** Every report takes `from`/`to` as AD dates. A user who thinks in BS months
+   has to convert by hand; `DateField` will display BS but the value it hands up is AD, so the
+   conversion happens invisibly per screen.
+3. **No month/quarter selector.** There is no control that says "Magh 2082" or "2082-Q2" and
+   resolves to `[ad_date, ad_end_date]` from `bs_months`. The dimension that exists for exactly
+   this is unused.
+4. **No company switch.** Dual-date display is a personal preference, so two operators see
+   different labels on the same report, and there is no way for a company that reports only in
+   AD to turn the BS half off.
+5. **Time zone is a constant.** Fine for today's single-zone install, but it cannot be set,
+   audited, or shown on the company profile.
+
+## 4. Design decision: denormalize the month into every row, or join the dimension?
+
+The request was to write month and quarter into each row. That is the obvious reading and it is
+the wrong trade. The evidence:
+
+**Option A — add `bs_year`/`bs_month`/`bs_quarter` (+ month name) to every dated table.**
+- 103 AD date columns exist. Adding four columns each means ~400 columns, a backfill, and an
+  every-INSERT change; the write guard (`financeBsDateWriteGuard.test.ts`) would have to enforce
+  four more paired values on every path, and `TABLE_EXEMPTIONS`/`COLUMN_EXEMPTIONS` would grow.
+- The values are a pure function of the AD date. Duplicating a function's output into 40 tables
+  is how the two copies eventually disagree — after a BS calendar repair, a re-seed, or one
+  insert path that stamps `bs_month` from a different source. `bs_months` is *rebuilt* from
+  `bs_day_records` for precisely this reason; per-row copies cannot be rebuilt the same way
+  without a full-table rewrite of the ledger.
+- It buys nothing at this scale: the ledger holds 324 journals and 16 purchase invoices. Even at
+  a million rows, `JOIN bs_day_records d ON d.ad_date = …` is a primary-key hash/merge join
+  against a 2 922-row table.
+
+**Option B — join the dimension (recommended).**
+- `bs_day_records` is keyed on `ad_date`; `bs_months` is keyed `(bs_year, bs_month)` with
+  `ad_date`/`ad_end_date` as the month's AD bounds. A month filter becomes a **range on the AD
+  column** resolved before the query runs, so `idx_gl_journals_date`, the partitions on
+  `gl_journals(journal_date_ad)` and every existing index keep working. This is the one
+  non-negotiable rule: never wrap the AD column in a conversion function inside `WHERE` — on a
+  partitioned table that forfeits partition pruning, and it is the classic way this feature gets
+  implemented and then has to be rewritten.
+- Grouping output by month/quarter is the same join, already proven by
+  `BS_LEDGER_SUMMARY_SQL`.
+- Zero write-path change, zero drift, and `bs_months` finally gets the readers it was built for.
+
+**The hybrid, if a measurement ever demands it.** If one report on one high-volume table needs
+index-only month access, add a single generated `bs_month_key CHAR(7)` to *that* table, backfill
+it, and add it to the write guard. Do it on evidence, per table — not speculatively across 40.
+
+**Recommendation: Option B.** The month and quarter information the request asks for already
+exists, correctly, in `bs_months`; what is missing is the wiring that lets a screen ask for it.
+
+## 5. The reporting contract
+
+One window, two calendars, resolved server-side.
+
+```
+GET /api/accounting/bs-ledger-summary?calendar=BS&bsMonth=2082-04
+GET /api/...&calendar=BS&bsQuarter=2082-Q2
+GET /api/...&calendar=BS&bsFrom=2082-04-01&bsTo=2082-06-15
+GET /api/...?calendar=AD&from=2025-12-17&to=2026-02-12      (today's shape, unchanged)
+```
+
+- `shared/bsReporting.ts` — **pure** resolver, no I/O:
+  `resolveReportingWindow({ calendar, bsMonth, bsQuarter, bsFiscalYear, bsFrom, bsTo, from, to }, months)` →
+  `{ adFrom, adTo, bsFrom, bsTo, bsYear, bsMonth, bsMonthName, bsMonthNameNp, bsQuarter, fiscalYear }`.
+  The `months` argument is the `bs_months` rows, so the rule is unit-testable without a database
+  and identical on both tiers.
+- `server/src/models/bsPeriod.repo.ts` — loads the month dimension once, cached, invalidated by
+  the existing BS-seed broadcast and `hydrateBsCalendarFromDb` (`config/bsCalendar.ts:189`), so a
+  re-seed takes effect without a restart.
+- Every report response carries `window` (both calendars + the month/quarter labels), so a screen
+  labels without deriving anything — same contract as `BsLedgerSummaryResponse` today.
+- A BS month/quarter/fiscal-year request is resolved to AD bounds **before** the SQL predicate.
+  Out-of-coverage requests are a 400 with the same wording as `bsDateFailureMessage`, not an
+  empty result set.
+- Client: `PeriodRangeField` gains a calendar mode and two presets — BS month picker (list from
+  the bootstrap month dimension) and fiscal quarter picker — both of which fill the existing
+  from/to draft, so `AccountingRegisterShell`'s "editing never loads anything; Apply does" rule
+  is preserved. Quarter labels reuse the `Q1 · Shrawan–Ashwin` map already in
+  `BsLedgerSummaryRegister.tsx:26`.
+
+Quarter → AD bounds comes from the month rows, not from arithmetic: Q1 = months 4–6 of the BS
+year, spanning `min(ad_date)` … `max(ad_end_date)`. Fiscal year = Shrawan 1 … Ashad end of the
+`fiscal_year` label. This keeps 12 different month lengths (30–32 days) and the `is_provisional`
+year rule out of the client.
+
+## 6. Company profile: dual-date switch and time zone
+
+Three columns on `company_profile` (a setting, not a per-user preference):
+
+| Column | Default | Meaning |
+|---|---|---|
+| `dual_date_enabled BOOLEAN NOT NULL` | `TRUE` | Company-wide switch. `FALSE` is an international tenant: every BS column, label, picker and export field is hidden, the effective calendar is forced to `AD`, and a dated write no longer blocks on a missing `bs_day_records` row (§9.3). The server keeps storing the BS half whenever it can, so turning the switch back on shows correct history. |
+| `default_calendar VARCHAR(2) NOT NULL` | `'BS'` | Seeds a new user's `dateMode` preference (the user may still switch while dual reporting is on). |
+| `business_time_zone VARCHAR(64) NOT NULL` | `'Asia/Kathmandu'` | See the ruling below. Immutable once any business transaction exists. |
+
+Screen: `client/src/features/settings/CompanySetupManagement.tsx` (970 lines, already the company
+profile editor) gets a **Reporting calendar** card. Write path is the existing
+`COMPANY_PROFILE_UPSERT_SQL` + `admin.controller`, so the change is column-list + validation +
+`tests/admin.repo.test.ts` assertions, not a new endpoint.
+
+**The time-zone ruling, stated plainly.** A configurable *business* time zone would break the
+BS calendar. `bs_day_records` maps each AD day to exactly one BS day, and the fiscal year,
+`gl_periods` and the daily document counters are all anchored to Kathmandu days. If business
+dates were computed in, say, UTC+00:00, then for 5 h 45 min of every day the UTC date and the
+Nepali date disagree — the same instant would carry two different BS dates depending on which
+code path read the clock, which is the exact bug `shared/businessDate.ts` was written to fix.
+Therefore:
+
+- `businessDateAD`/`businessTimeHHMM` **stay** on `BUSINESS_TIME_ZONE` (Kathmandu). Encoding
+  Nepal's calendar in another zone is a correctness bug, not a preference.
+- `business_time_zone` governs **timestamp display and export only** — `audit_logs.timestamp`,
+  `created_at`/`updated_at`, report "generated at", PDF/CSV letterheads — and is surfaced so an
+  operator can prove which clock stamped a row.
+- - **The clock setting is immutable once the ledger has rows.** Migration 0080 installs
+  `trg_company_business_time_zone_immutable`, which refuses an UPDATE of the column while
+  `gl_journals` has any row, and `putCompanyProfile` returns a 409 with both zone names before
+  the write reaches the trigger. Before the first journal it is an ordinary setting, so an
+  install is configured once during setup and never re-based mid-ledger.
+- **An international tenant (`dual_date_enabled = FALSE`) never blocks on the calendar.**
+  `bsDateOrThrow`/`bsDateOr400` and the ledger resolvers return the `BS not seeded` marker
+  instead of throwing, so a date outside the seeded 2078–2085 BS table still posts. The marker
+  (not `NULL` or `''`) is deliberate: several columns are `NOT NULL` with a `CHECK (… <> '')`,
+  and every reader already treats the marker as "not a date" via `isBsDateMissing`.
+
+The screen says so: choosing a non-Nepal zone is allowed for display and shows an inline note
+  that business dates and the BS calendar remain Asia/Kathmandu. If a future install genuinely
+  needs another business calendar, that is a second calendar (with its own day table), not a
+  time-zone field.
+
+## 7. Schema and code changes, phase by phase
+
+**Phase 1 — schema, settings and window resolver. Implemented 2026-12-03.**
+- `scripts/migrations/0080_company_reporting_settings.sql` (+ the same columns in
+  `scripts/schema.sql`): `dual_date_enabled`, `default_calendar`, `business_time_zone`, the
+  `IN ('BS','AD')` check, and `trg_company_business_time_zone_immutable`. Persisted through
+  `COMPANY_PROFILE_SELECT_SQL`/`COMPANY_PROFILE_UPSERT_SQL` (25 binds), the boot seed, the
+  bootstrap column map and the shared `CompanyProfile` type; the settings gate returns 400 for a
+  bad calendar/zone and 409 for a zone change once `gl_journals` has a row.
+- `server/src/config/companyCalendar.ts` — the in-memory settings holder the write guards read
+  (a leaf module, so `utils/bsDate.ts` never imports application state);
+  `state/runtimeState.ts` is its only writer.
+- `server/src/utils/bsDate.ts` — `bsDateOrThrow`, `bsDateOr400` and both ledger resolvers honour
+  `dual_date_enabled` (§9.3). `tests/financeBsDateWriteGuard.test.ts` pins both modes.
+- `shared/bsReporting.ts` — the pure resolver and the canonical query ordering. The project has
+  no Zod dependency, so the "schema" is a hand-written parser with typed error codes
+  (`ReportingWindowError.code`) rather than a new package.
+- `server/src/models/bsPeriod.repo.ts` (cached `bs_months` read, invalidated at all five
+  `rebuild_bs_months()` call sites), `server/src/services/bsReporting.service.ts` (resolve +
+  ApiError), `GET /api/accounting/bs-months` (dimension, quarters and coverage for pickers).
+- Tests: `tests/bsReportingWindow.test.ts` — month bounds from real month lengths, quarter and
+  fiscal-year spans, the AD twin returning identical bounds, out-of-coverage refusals, the
+  dual-date switch, and the canonical query string.
+
+**Phase 2 — endpoints accept the window.**
+- Add the window to `BS_LEDGER_SUMMARY_SQL`'s controller (`accounting.controller.ts`) and to
+  `VAT_GET_*`/subledger/report reads that take `from`/`to`, one at a time, each returning
+  `window` in the payload.
+- Guard: `tests/bsReportingWindow.api.test.ts` — a BS-month read equals the AD-range read for
+  the resolved bounds, on the same branch, as a delta against a baseline read (the
+  `vatReturn.api.test.ts` pattern).
+
+**Phase 3 — controls.**
+- `PeriodRangeField`: calendar toggle + BS month/quarter presets; `client/src/services/api/`
+  types gain `window`.
+- `AccountingRegisterShell` scope carries the window, so the 12 registers and
+  `BsLedgerSummaryRegister` inherit it with no per-screen change.
+- One screen migrated end-to-end as the reference (`VatRegister` or the BS summary), then the
+  rest.
+
+**Phase 4 — company profile.**
+- Migration `scripts/migrations/0080_company_reporting_settings.sql` + the same text in
+  `scripts/schema.sql`; `admin.repo.ts` select/upsert column lists; boot seed default;
+  `columnMappings.ts` entry; `tests/admin.repo.test.ts` roundtrip.
+- `dual_date_reporting` gates BS UI through `SessionContext`; `default_calendar` seeds
+  `dateMode`; `time_zone` feeds the display formatter only.
+
+Column additions do not change the table count, so `docsTruth.guard.test.ts` and the schema
+count pins stay put; the screen-count pins move only if a screen is added (none is planned —
+this is a control on existing screens, plus one card on an existing screen).
+
+## 8. Reporting surfaces that gain the window
+
+`BsLedgerSummaryRegister` (already BS-grouped, AD window), the nine registers that call
+`usePeriodRangeFilter` directly (`SalesInvoices`, `ReturnsRegister`, `StockMovementLedger`,
+`SerialLogRegister`, `StockValuation`, `DamagedStockTracking`, `PhysicalStockAudit`,
+`WarrantyRegister`, `ConsumablesRegisterPanel`),
+the finance registers built on `AccountingRegisterShell` (book ledger, vouchers, lender
+statement, TDS worklist, payroll postings, customer/vendor ledger), `VatRegister` and the filed
+VAT return (its `period_id` is a calendar month; a BS month maps to 1–2 `gl_periods`, so the VAT
+return keeps filing on `gl_periods` and only *reports* in BS), and the vendor-TDS worklist in
+Milestone 2.
+
+## 9. Finalized decisions (2026-12-03)
+
+The owner settled all three questions before Phase 1 was written; the code above implements
+them, and a later phase may not quietly reverse one.
+
+### 9.1 Resolution — join/resolve through the dimensions, never denormalize
+
+- No BS month/quarter column is added to a transactional table. The values are a pure function
+  of the AD date, and a copy per row is a second source of truth that a calendar repair cannot
+  rebuild (while `bs_months` is rebuilt by `rebuild_bs_months()`).
+- A BS selector (`bsMonth`, `bsQuarter`, `bsFiscalYear`) is resolved to `{ adFrom, adTo }` from
+  `bs_months` **before** the SQL predicate runs, so `*_date_ad` indexes and the
+  `gl_journals(journal_date_ad)` partitions still prune. `shared/bsReporting.ts` owns that rule
+  for both tiers.
+- `bs_day_records` is joined only when a query groups or aggregates by BS month or quarter —
+  the shape `BS_LEDGER_SUMMARY_SQL` already uses.
+- `calendar=AD` (or `dual_date_enabled = false`) bypasses `bs_months` entirely and filters the
+  AD column directly.
+
+### 9.2 Time zone — immutable per-company `business_time_zone`
+
+- The column exists, defaults to `Asia/Kathmandu`, and is editable **only while the install has
+  no business transactions**: the service answers 409 after the first journal and the database
+  refuses the same UPDATE by trigger. Business dates can therefore never shift under a ledger.
+- `businessDateAD`/`businessTimeHHMM` keep using `BUSINESS_TIME_ZONE = 'Asia/Kathmandu'`. The
+  setting governs timestamp display and export only (`created_at`, `updated_at`, `audit_logs`,
+  "generated at", letterheads).
+- `gl_periods` stays AD calendar months. Close, VAT filing and carry-forward are built on them;
+  BS is a reporting calendar, not a posting one.
+
+### 9.3 Company-level calendar defaults
+
+- `default_calendar` (`'BS' | 'AD'`, default `'BS'`) and `dual_date_enabled` (default `TRUE`)
+  live on `company_profile`; `user_preferences.dateMode` remains the per-user override while
+  dual-date reporting is on.
+- An international tenant (`dual_date_enabled = false`) hides every BS label, picker and export
+  column and forces the effective calendar to `AD`.
+- Write guards follow the switch: with dual dates on, an unseeded `bs_day_records` row still
+  refuses the write with the seeding instructions; with dual dates off, the write proceeds and
+  the `*_bs` column receives the `BS not seeded` marker (non-empty, because several columns
+  CHECK `<> ''`, and recognised as "not a date" by `isBsDateMissing`).
+
+The demo database was migrated in place for Phase 1 (`0080` applied, values `true / 'BS' /
+Asia/Kathmandu`); it may still be wiped and re-seeded, since `bs_day_records` and `bs_months`
+are reference data and are never demo-cleared (`admin.repo.ts:88`).
+
+## 10. Sequencing against the accounting roadmap
+
+Vendor TDS (Milestone 2) ends in a **worklist screen with a period filter** — exactly the surface
+Phase 3 changes. Building it before the window exists means writing its filter twice. So the
+order is: this plan → Phase 1 → Phase 2 → Phase 3 → then Milestones 2–4, each of which lands on
+the finished foundation. Credit limits (Milestone 3) and journal maker-checker (Milestone 4) are
+unaffected either way.
+
+## 11. What this plan does not do
+
+- No second date column on any transactional table (§4).
+- No change to how BS dates are derived or written (§1) — the existing guard stays as is.
+- No branch-level time zone or calendar; Nepal has one zone and the calendar is national.
+- No change to `gl_periods`: accounting periods stay AD calendar months, because close, VAT
+  filing and carry-forward are built on them. BS is a **reporting** calendar, not a posting one.
