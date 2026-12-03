@@ -48,6 +48,17 @@ export default defineConfig(() => {
               return `feature-${featureMatch[1]}-${featureMatch[2]}`;
             }
 
+            // Shell DATA, not shell logic: the route table, the lazy
+            // declarations and the preload map are three views of the same tab
+            // list, and they spell each other's module paths. Grouped into one
+            // chunk they are fetched in parallel with the entry and keep
+            // compressing against each other; split apart they inflate.
+            const shellTableMatch = id.match(/[\\/]src[\\/]routes[\\/][^\\/]+\.(?:ts|tsx)$/);
+            const preloadTableMatch = id.match(/[\\/]src[\\/]screenPreload\.ts$/);
+            if (shellTableMatch || preloadTableMatch) {
+              return 'shell-tables';
+            }
+
             // Root-level shared contracts (shared/*.ts) get their own chunks
             // too. Without this, Rollup folds a contract into the first feature
             // chunk that imports it, and an eager importer of one constant then
