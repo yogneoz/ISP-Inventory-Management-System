@@ -335,6 +335,18 @@ Column additions do not change the table count, so `docsTruth.guard.test.ts` and
 count pins stay put; the screen-count pins move only if a screen is added (none is planned —
 this is a control on existing screens, plus one card on an existing screen).
 
+With Phase 4 shipped this document is history rather than a work queue: there is no Phase 5 to
+write, and the next accounting work (vendor TDS, credit limits, journal maker-checker) belongs to
+the roadmap milestones in §10. The one check this plan left red is closed: the shard-plan gate
+`ci.yml` runs (`npm run check:shard-plan`) is **green as of 2026-12-04**, because
+`scripts/testDurations.json` and `scripts/testShardPlan.json` were regenerated from a measured
+full run (`npm run test:durations` → `npm run shards:build`). That measurement is also what
+assigns the six suites that had landed since the plan was last measured — `bsPeriodPresets`,
+`bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
+`companyReportingSettings.api` and `vatReturn.api` — each to exactly one shard. Any later suite
+means rerunning both commands; a file with no measured duration fails the gate rather than
+silently running nowhere.
+
 ## 8. Reporting surfaces that gain the window
 
 `BsLedgerSummaryRegister` (already BS-grouped, AD window), the nine registers that call

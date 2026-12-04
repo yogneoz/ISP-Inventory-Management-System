@@ -1672,6 +1672,20 @@ fails with the old 503 body on the pre-fix code.
    green, and in parallel it turns its neighbours red — counted rows shifting
    under a dump (`[restore:verify] MISMATCH`), a `409` "period is closed" from
    another suite's close, a `500` from a TRUNCATE deadlock.
+
+   The shard plan is its own CI gate (`npm run check:shard-plan`, a step in
+   `.github/workflows/ci.yml`): every `tests/*.test.ts` needs a measured duration
+   in `scripts/testDurations.json` and a place in exactly one shard of
+   `scripts/testShardPlan.json`, so a new suite can never quietly run nowhere.
+   Adding, removing or markedly slowing a suite means `npm run test:durations`
+   (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
+   runs the docs-count gate) then `npm run shards:build`, committing both files.
+   Both were regenerated on 2026-12-04 from a measured run of the 3166-test suite, which cleared the six
+   suites that had landed since the previous measurement (`bsPeriodPresets`,
+   `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
+   `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
+   before any session that adds or splits a test file, and do not leave a red
+   `check:shard-plan` behind for the next one.
 3. `npm run check:no-inline-sql` — repository-layer convention (§15.8)
 4. `npm run check:no-raw-dialogs` — no native alert/confirm/prompt in the
    client; every dialog goes through useDialog().
