@@ -134,9 +134,26 @@ const ASSETS = path.join(DIST, 'assets');
 // rebalanced into dedicated chunks. The entry gate moves 22.375 -> 23.375 kB
 // (23,935 B; 324 B headroom); the startup total keeps its 330 kB gate with
 // 1.6 kB headroom.
+// 2026-12-04 (multi-country dual-date reporting): measured entry 9.69 kB and
+// startup total 333.66 kB. The seven-commit reporting-calendar body of work
+// added four chunks to the startup graph and moved little else: shared-lib-
+// bsReporting 2.36 kB, shared-settings-CompanyReportingSettingsCard 2.08 kB,
+// shared-reportingRefusal 1.01 kB, shared-reportingCalendar 0.32 kB, plus
+// 0.75 kB across shell-tables, index, loginLockBadge and CompanySetup. A build
+// of origin/main in a worktree measured 327.07 kB, so the old gate held 2.93 kB
+// and the feature needed 6.59 kB. `findLazyScreenChunksInStartup` reports no
+// leak: the resolver is eager because the eagerly imported `services/api`
+// barrel builds the reporting query string, and the settings card is eager
+// because Company Setup is an eager screen (feature-settings-
+// CompanySetupManagement has always been in the startup set). Recalibrating
+// 330 -> 336 kB keeps 2.34 kB (0.7 %) of headroom — the same relative tolerance
+// this gate has carried throughout (2.93 kB of 327 kB was 0.9 %) — so a further
+// breach still means the startup graph grew without this file recording it. The
+// honest structural fix is the Part B lazy-route work (Company Setup and the
+// eager API barrel out of the startup graph), not shaving a card here.
 const BUDGETS = {
   entryGz: 23.375 * 1024, // entry chunk alone
-  startupTotalGz: 330 * 1024, // entry + all statically-imported chunks
+  startupTotalGz: 336 * 1024, // entry + all statically-imported chunks
 };
 
 /** Budget labels keep fractional kB (20.125) instead of truncating to 20. */
