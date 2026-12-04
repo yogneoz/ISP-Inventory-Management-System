@@ -15,6 +15,7 @@ import {
   DEFAULT_BS_YEARS_SERVER,
   buildBsDayRecordsForYear,
 } from '../server/src/config/bsCalendar';
+import { BS_MONTHS_REBUILD_SQL } from '../server/src/models/admin.repo';
 import { ensureReferenceData } from '../tests/fixtures/referenceData';
 
 dotenv.config({ quiet: true });
@@ -99,7 +100,23 @@ try {
       values
     );
   }
+  // `bs_months` is DERIVED from `bs_day_records` by `rebuild_bs_months()`, and
+  // every calendar write in the app runs it (admin.controller.ts). A shard that
+  // seeds the days and skips this starts with an empty month dimension, so a
+  // report that resolves a BS month has nothing to resolve against: shard 4
+  // went red on `the seeded BS month dimension must not be empty` while the
+  // developer database stayed green, because that one had been seeded through
+  // the BS Calendar Utility, which does rebuild.
+  await pool.query(BS_MONTHS_REBUILD_SQL);
+  const months = (await pool.query('SELECT count(*)::int AS n FROM bs_months')).rows[0] as {
+    n: number;
+  };
+  if (months.n === 0) {
+    throw new Error('seed-shard-calendar: rebuild_bs_months() produced no bs_months rows');
+  }
+
   console.log(`seed-shard-calendar: ${records.length} BS day records available`);
+  console.log(`seed-shard-calendar: ${months.n} BS month rows rebuilt`);
 } finally {
   await pool.end().catch(() => {});
 }
