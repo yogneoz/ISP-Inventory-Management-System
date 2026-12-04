@@ -1,4 +1,16 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import type {
+  BsMonthRow,
+  ReportingWindow,
+  ReportingWindowPayload,
+} from '../../../../shared/bsReporting';
+import { BsPeriodPicker } from '../common/BsPeriodPicker';
+import {
+  periodSelectionParams,
+  periodSelectionWindow,
+  type PeriodCalendar,
+  type PeriodSelection,
+} from '../../utils/periodSelection';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
 import { FilterCard } from '../common/FilterCard';
@@ -47,9 +59,46 @@ export interface AccountingScope {
   periodPending: boolean;
   /** Applied query for reads that take only an as-of date. */
   query: { branchId?: string; to: string };
-  /** Applied query for reads that take an optional period start. */
-  rangeQuery: { branchId?: string; from?: string; to: string };
+  /**
+   * Applied query for reads that take an optional period start. A BS preset
+   * replaces `from`/`to` with the canonical BS parameter — the server refuses
+   * a request that names both periods.
+   */
+  rangeQuery: {
+    branchId?: string;
+    from?: string;
+    to?: string;
+    calendar?: 'AD' | 'BS';
+    bsMonth?: string;
+    bsQuarter?: string;
+    bsFiscalYear?: string;
+  };
+  /** Company-wide dual-date switch; false is an international tenant. */
+  dualDateEnabled: boolean;
+  /** The seeded BS months the picker offers (empty for an AD-only tenant). */
+  bsMonths: BsMonthRow[];
+  /** The calendar the period controls are presented in. */
+  calendar: PeriodCalendar;
+  setCalendar: (next: PeriodCalendar) => void;
+  /** The applied BS preset, or null for a plain AD range. */
+  selection: PeriodSelection | null;
+  selectBsPeriod: (next: PeriodSelection) => void;
+  /** The applied BS selection resolved to its AD bounds, for display. */
+  selectionWindow: ReportingWindow | null;
 }
+
+export interface AccountingScopeOptions {
+  defaultFrom?: string;
+  tab?: string;
+  /** company_profile.dual_date_enabled: false hides every BS control. */
+  dualDateEnabled?: boolean;
+  /** The seeded BS month dimension; empty keeps the presets off screen. */
+  bsMonths?: BsMonthRow[];
+  /** The user's calendar preference, honoured only while dual dates are on. */
+  dateMode?: 'BS' | 'AD';
+}
+
+const NO_BS_MONTHS: BsMonthRow[] = [];
 
 export interface AccountingScreenProps {
   dateMode: 'BS' | 'AD';
@@ -77,9 +126,11 @@ const branchParamId = (value: string, branches: readonly Branch[], allowAll: boo
 export function useAccountingScope(
   branches: Branch[],
   currentUser?: User | null,
-  options: { defaultFrom?: string; tab?: string } = {}
+  options: AccountingScopeOptions = {}
 ): AccountingScope {
   const defaultFrom = options.defaultFrom || '';
+  const dualDateEnabled = options.dualDateEnabled === true;
+  const bsMonths = options.bsMonths ?? NO_BS_MONTHS;
   const scopedBranches = useMemo(
     () => getScopedBranches(currentUser, branches),
     [branches, currentUser]
@@ -110,6 +161,47 @@ export function useAccountingScope(
     },
     { requireEnd: true }
   );
+
+  /**
+   * The calendar the controls are presented in. It follows the user's
+   * preference (`dateMode`) until they choose one here, and an international
+   * tenant is always AD — no override can put a BS control on that screen.
+   */
+  const [calendarOverride, setCalendarOverride] = useState<PeriodCalendar | null>(null);
+  const calendar: PeriodCalendar = !dualDateEnabled
+    ? 'AD'
+    : calendarOverride ?? (options.dateMode === 'BS' ? 'BS' : 'AD');
+  const [selection, setSelection] = useState<PeriodSelection | null>(null);
+  const { applyNow: applyRangeNow, apply: applyRange } = range;
+
+  const setCalendar = useCallback((next: PeriodCalendar) => {
+    setCalendarOverride(next);
+    // Switching to AD is a plain AD range: drop any BS preset with it.
+    if (next === 'AD') setSelection(null);
+  }, []);
+
+  /**
+   * A BS preset is resolved here through the SAME pure rule the server applies,
+   * and its AD bounds are written into the range so the date fields and the
+   * "showing …" line keep telling the truth. The request carries the selection
+   * itself (`bsMonth`/`bsQuarter`/`bsFiscalYear`), never the bounds too.
+   */
+  const selectBsPeriod = useCallback(
+    (next: PeriodSelection) => {
+      const resolved = periodSelectionWindow(next, bsMonths);
+      if (!resolved) return;
+      setCalendarOverride('BS');
+      setSelection(next);
+      applyRangeNow({ from: resolved.adFrom, to: resolved.adTo });
+    },
+    [applyRangeNow, bsMonths]
+  );
+
+  /** A hand-typed range is an AD range: applying it replaces any BS preset. */
+  const applyPeriod = useCallback(() => {
+    applyRange();
+    setSelection(null);
+  }, [applyRange]);
 
   /**
    * A register that becomes visible adopts the scope the link carries, so
@@ -173,12 +265,22 @@ export function useAccountingScope(
     [branchId, range.to]
   );
   const rangeQuery = useMemo(
-    () => ({
-      branchId: branchId === 'ALL' ? undefined : branchId,
-      ...(range.from ? { from: range.from } : {}),
-      to: range.to,
-    }),
-    [branchId, range.from, range.to]
+    () =>
+      ({
+        branchId: branchId === 'ALL' ? undefined : branchId,
+        ...(selection
+          ? periodSelectionParams(selection)
+          : {
+              ...(range.from ? { from: range.from } : {}),
+              to: range.to,
+            }),
+      }) as AccountingScope['rangeQuery'],
+    [branchId, selection, range.from, range.to]
+  );
+
+  const selectionWindow = useMemo(
+    () => (selection ? periodSelectionWindow(selection, bsMonths) : null),
+    [selection, bsMonths]
   );
 
   return {
@@ -192,10 +294,17 @@ export function useAccountingScope(
     draft: range.draft,
     setDraftFrom: range.setFrom,
     setDraftTo: range.setTo,
-    applyPeriod: range.apply,
+    applyPeriod,
     periodPending: range.pending,
     query,
     rangeQuery,
+    dualDateEnabled,
+    bsMonths,
+    calendar,
+    setCalendar,
+    selection,
+    selectBsPeriod,
+    selectionWindow,
   };
 }
 
@@ -233,6 +342,12 @@ export const AccountingRegisterShell: React.FC<{
   hideBranchSelector?: boolean;
   /** Replaces the default showing-branch/period sentence. */
   scopeNote?: React.ReactNode;
+  /**
+   * The `window` the server resolved the figures with. When present it names
+   * the period the screen is showing (BS label plus the AD days the query
+   * filtered) instead of re-deriving one from the date fields.
+   */
+  periodWindow?: ReportingWindowPayload | null;
   /** Optional screen-specific actions rendered beside Refresh. */
   headerActions?: React.ReactNode;
   /** Register figures rendered on the filter card, under its status line. */
@@ -253,6 +368,7 @@ export const AccountingRegisterShell: React.FC<{
   dateMode,
   hideBranchSelector = false,
   scopeNote,
+  periodWindow = null,
   headerActions,
   summary,
   printable = false,
@@ -276,7 +392,21 @@ export const AccountingRegisterShell: React.FC<{
     setDraftTo,
     applyPeriod,
     periodPending,
+    dualDateEnabled,
+    bsMonths,
+    calendar,
+    setCalendar,
+    selection,
+    selectBsPeriod,
+    selectionWindow,
   } = scope;
+
+  // The picker shows the applied BS selection, or the AD range being edited.
+  const pickerSelection: PeriodSelection = selection || {
+    kind: 'AD',
+    from: fromDate,
+    to: asOfDate,
+  };
 
   const branchLabel =
     branchId === 'ALL'
@@ -352,8 +482,18 @@ export const AccountingRegisterShell: React.FC<{
                 </select>
               </div>
             )}
+            {dualDateEnabled && bsMonths.length > 0 && (
+              <BsPeriodPicker
+                enabled
+                months={bsMonths}
+                calendar={calendar}
+                onCalendarChange={setCalendar}
+                selection={pickerSelection}
+                onSelect={selectBsPeriod}
+              />
+            )}
             <PeriodRangeField
-              mode={dateMode}
+              mode={calendar === 'BS' ? 'BS' : dateMode}
               from={draft.from}
               to={draft.to}
               onChange={(next) => {
@@ -368,7 +508,20 @@ export const AccountingRegisterShell: React.FC<{
         footnote={
           <div role="status" aria-live="polite" className="flex items-center justify-between gap-3">
             <span className="truncate">
-              {scopeNote || (
+              {scopeNote ||
+                (periodWindow ? (
+                  <>
+                    Showing {branchLabel} ·{' '}
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {periodWindow.label}
+                    </span>
+                    {periodWindow.bsRangeLabel ? ` · ${periodWindow.bsRangeLabel}` : ''} ·{' '}
+                    <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                      {periodWindow.fromAd} → {periodWindow.toAd} AD
+                    </span>
+                    .
+                  </>
+                ) : (
                 <>
                   Showing {branchLabel}{' '}
                   {fromDate ? (
@@ -385,9 +538,17 @@ export const AccountingRegisterShell: React.FC<{
                   <span className="font-semibold text-slate-700 dark:text-slate-200">
                     {formatDualDate(asOfDate, dateMode)}
                   </span>
+                  {selectionWindow && (
+                    <span
+                      data-bs-period={selectionWindow.label}
+                      className="ml-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300"
+                    >
+                      {selectionWindow.label}
+                    </span>
+                  )}
                   .
                 </>
-              )}
+                ))}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               {error ? (

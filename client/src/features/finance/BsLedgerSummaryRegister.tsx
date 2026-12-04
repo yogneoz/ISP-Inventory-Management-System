@@ -20,6 +20,8 @@ import {
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
 import { money } from '../../components/accounting/statementFormat';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
+import { refusalBadge, reportingRefusal } from '../../utils/reportingRefusal';
 
 const QUARTER_LABELS: Record<string, string> = {
   Q1: 'Q1 · Shrawan–Ashwin',
@@ -50,10 +52,18 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-bs-summary' });
+  // The company's calendar contract: an international tenant has no BS
+  // calendar, so the presets are never read or offered there.
+  const calendarScope = useAccountingCalendarScope(dateMode);
+  const scope = useAccountingScope(branches, currentUser, {
+    tab: 'accounting-bs-summary',
+    ...calendarScope,
+  });
   const [data, setData] = useState<BsLedgerSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  /** The typed 400 code behind `error`, when the refusal carried one. */
+  const [refusalCode, setRefusalCode] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const activationKey = useActivationKey('accounting-bs-summary');
   const isVisible = useTabActive('accounting-bs-summary') && scope.allowed;
@@ -63,17 +73,20 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
     let live = true;
     setLoading(true);
     setError('');
-    void api.getBsLedgerSummary({
-      branchId: scope.branchId === 'ALL' ? undefined : scope.branchId,
-      from: scope.fromDate || undefined,
-      to: scope.asOfDate,
-    })
+    // The applied window, in the canonical parameter order: an AD range sends
+    // from/to, a BS preset sends bsMonth/bsQuarter/bsFiscalYear for the server
+    // to resolve — never both, which the API refuses.
+    void api.getBsLedgerSummary(scope.rangeQuery)
       .then((next) => {
-        if (live) setData(next);
+        if (!live) return;
+        setData(next);
+        setRefusalCode(null);
       })
       .catch((err: any) => {
         if (!live) return;
-        setError(err?.message || 'Failed to load the BS ledger summary.');
+        const refusal = reportingRefusal(err);
+        setError(refusal.message);
+        setRefusalCode(refusal.code);
         setData(null);
       })
       .finally(() => {
@@ -83,7 +96,7 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, scope.branchId, scope.asOfDate, scope.fromDate, activationKey, reloadKey]);
+  }, [isVisible, scope.rangeQuery, activationKey, reloadKey]);
 
   const fiscalYears = useMemo(() => {
     const map = new Map<string, { fiscalYear: string; months: BsLedgerMonth[] }>();
@@ -110,7 +123,21 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
       error={error}
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}
+      /* The window the SERVER resolved is the period this screen reports on. */
+      periodWindow={data?.window ?? null}
     >
+      {refusalCode && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-bold">That period was refused ({refusalBadge(refusalCode)})</p>
+            <p className="leading-5">{error}</p>
+          </div>
+        </div>
+      )}
       {data ? (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -170,6 +170,14 @@ transaction that writes the snapshot, the GL figures and the audit row.
   strip (documents vs ledger, difference in red unless zero), the branch split, the paginated
   annex with the four document kinds, `File return` / `Unfile` behind `gl-close`, and
   `Export CSV` / print through `exportToCSV` + `DocumentLetterhead` like the register.
+- The reporting calendar (dual-date Phase 3, 2026-12-03): the registers built on
+  `AccountingRegisterShell` (trial balance, profit & loss, balance sheet, cash flow, BS ledger
+  summary) carry the company's AD ⇄ BS toggle and BS month/quarter/fiscal-year presets, resolve
+  through `shared/bsReporting.ts` and render the `window` the endpoint returns. This screen keeps
+  its own `gl_periods` month picker on purpose: a VAT **filing** period is a calendar month, and a
+  BS month can straddle two of them, so the return keeps filing on `periodKey` and reports its
+  annex rows in BS dates. Moving the VAT reporting view onto the shared window is a separate
+  change; no VAT behaviour changed in Phase 3.
 - Registration points, all of which the existing screen touches and therefore all of which this
   screen must touch: `client/src/routes/lazyScreens.ts`, `screenPreload.ts`,
   `screenRoutes.tsx`, `client/src/routes/appPaths.ts`, `client/src/routes/tabPermissions.ts`,

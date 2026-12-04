@@ -1,6 +1,6 @@
 # AD/BS dual-date reporting — scoped plan
 
-**Status: Phases 1–2 implemented (2026-12-03); Phases 3–4 and Milestones 2–4 pending.** Written
+**Status: Phases 1–3 implemented (2026-12-03); Phase 4 and Milestones 2–4 pending.** Written
 after inspecting the existing BS (Bikram Sambat) plumbing, the reporting filters, the settings
 surface and the live demo database. §9 records the three owner decisions that shaped the work;
 §7 marks what has landed and what each later phase still owes.
@@ -245,15 +245,51 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   an international tenant has its BS parameters refused while AD keeps working.
 - Deliberately unchanged: `pdf.controller.ts` resolves the same window but prints its own header,
   and the cash-flow forecast CSV export is a file rather than a JSON payload. The VAT return keeps
-  filing on `gl_periods`; it reports in BS through the same window in Phase 3.
+  filing on `gl_periods` (a BS month is not a filing period).
 
-**Phase 3 — controls.**
-- `PeriodRangeField`: calendar toggle + BS month/quarter presets; `client/src/services/api/`
-  types gain `window`.
-- `AccountingRegisterShell` scope carries the window, so the 12 registers and
-  `BsLedgerSummaryRegister` inherit it with no per-screen change.
-- One screen migrated end-to-end as the reference (`VatRegister` or the BS summary), then the
-  rest.
+**Phase 3 — controls. Implemented 2026-12-03.**
+- `client/src/utils/periodSelection.ts` — one `PeriodSelection` (`AD` range or `BS_MONTH` /
+  `BS_QUARTER` / `BS_FISCAL_YEAR`) that renders to the canonical query with `buildReportingQuery`
+  and resolves to AD bounds with the same `resolveReportingWindow` the server runs, so the client
+  does no calendar arithmetic. A BS selection deliberately sends **no** `from`/`to` of its own:
+  the API refuses two periods in one request (`CONFLICTING_WINDOW`).
+- `client/src/components/common/BsPeriodPicker.tsx` — the effective-calendar toggle (AD ⇄ BS) and
+  the BS month, quarter and fiscal-year presets, offered only from the seeded
+  `GET /api/accounting/bs-months` dimension. It renders `null` when `dual_date_enabled = false` and
+  hides the presets in AD mode, so an AD-only screen gets no toggle, no BS label and no dead
+  control. This is a sibling of `PeriodRangeField`, not a change to it: every register shares the
+  shell's filter row and none should re-implement a picker.
+- `useAccountingScope` (`AccountingRegisterShell`) now carries `dualDateEnabled`, `bsMonths`,
+  `calendar`, `selection`, `selectBsPeriod` and the canonical `rangeQuery`
+  (`calendar`/`bsMonth`/`bsQuarter`/`bsFiscalYear` when a preset is applied, `from`/`to` otherwise).
+  `client/src/hooks/useAccountingCalendarScope.ts` supplies those from the bootstrap company
+  profile + `useBsMonthDimension` + the header `dateMode` in one line, and
+  `client/src/hooks/useBsMonthDimension.ts` reads the dimension once per session.
+- Wired end-to-end: `TrialBalanceRegister`, `ProfitAndLossRegister`, `BalanceSheetRegister`,
+  `CashFlowRegister` and `BsLedgerSummaryRegister`. Their reads already went through
+  `scope.rangeQuery`, so a BS preset reaches the Phase 2 endpoints as `bsMonth` / `bsQuarter` /
+  `bsFiscalYear`, and the returned `window` is what the screen shows as the period
+  (`AccountingRegisterShell.periodWindow`: `label`, BS range, `fromAd → toAd`).
+- `client/src/services/api/accounting.ts` — `StatementQuery` gains `calendar`, `bsMonth`,
+  `bsQuarter`, `bsFiscalYear`, `asOf`; `statementQuery` builds through `buildReportingQuery`, so
+  client and server share one parameter order; the statement responses carry `window`; and
+  `getBsMonths()` reads the picker dimension.
+- A typed 400 renders as a sentence plus its code (`client/src/utils/reportingRefusal.ts`) instead
+  of an empty table: `INVALID_BS_MONTH`, `CONFLICTING_WINDOW`, `BS_PERIOD_NOT_SEEDED`,
+  `DUAL_DATE_DISABLED`, `RANGE_REVERSED`, …
+- Tests: `tests/bsPeriodPresets.test.ts` (13) — the canonical params of an AD range, an as-of
+  read and each BS kind; the AD bounds each preset resolves to (month, quarter, fiscal year);
+  the picker offering only seeded periods and emitting each kind; AD mode without presets; an
+  international tenant with no calendar control; the shell showing the picker and the applied BS
+  period, and showing neither for an AD-only company; and the refusal-to-message mapping.
+  `tests/periodRangeBsMode.test.ts` still pins the BS date fields.
+- Not yet on the window: the registers that build `{ branchId, from, to }` themselves
+  (`FinanceDashboard`, `AgingRegister`, `CashBookRegister`, `BranchConsolidatedRegister`,
+  `InvoiceAnalysisRegister`, `ProductAnalysisRegister`, `PartyReconciliationRegister`, the
+  book/voucher/month-end registers). They read the same days as before and are unaffected; each
+  adopts `periodWindow` when its own payload is touched. `VatRegister` and the filed VAT return
+  keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
+  this one.
 
 **Phase 4 — company profile.**
 - Migration `scripts/migrations/0080_company_reporting_settings.sql` + the same text in

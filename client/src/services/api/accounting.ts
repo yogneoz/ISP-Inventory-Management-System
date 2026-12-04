@@ -7,6 +7,7 @@
  * endpoints so it cannot quietly disagree with the ledger.
  */
 import { fetchJson } from './http';
+import { buildReportingQuery, type ReportingWindowPayload } from '../../../../shared/bsReporting';
 import type { BillTerm, CostCenter, NarrationTemplate, NarrationTransactionType } from '../../types';
 
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
@@ -96,6 +97,20 @@ export interface StatementQuery {
   to?: string;
   /** Optional period start for the flow statements. */
   from?: string;
+  /**
+   * Effective reporting calendar. `AD` filters the AD column directly; `BS`
+   * makes the server resolve `bsMonth`/`bsQuarter`/`bsFiscalYear` from
+   * `bs_months` before it reads. A BS selector with `calendar: 'AD'` is a 400.
+   */
+  calendar?: 'AD' | 'BS';
+  /** BS month `YYYY-MM`, resolved to its AD bounds on the server. */
+  bsMonth?: string;
+  /** BS quarter `YYYY-Q1..Q4`. */
+  bsQuarter?: string;
+  /** BS fiscal year `YYYY-YY` (e.g. `2083-84`). */
+  bsFiscalYear?: string;
+  /** Point-in-time read; refused together with `from`/`to`. */
+  asOf?: string;
   /** Cash-book custody filter; other statement reads ignore it. */
   kind?: 'CASH' | 'BANK' | 'WALLET' | 'CASH_BANK';
   /** Narrow a cash/bank/wallet book to one custody account. */
@@ -208,6 +223,8 @@ export interface BsLedgerSummaryResponse {
   branchId: string | null;
   from: string | null;
   to: string;
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   months: BsLedgerMonth[];
   quarters: BsLedgerQuarter[];
   totals: { debit: number; credit: number; balance: number };
@@ -221,6 +238,8 @@ export interface TrialBalanceResponse {
   branchId: string | null;
   from: string | null;
   to: string;
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   /** Top-level groups with their sub-groups, direct accounts and subtotals. */
   groups: TrialBalanceGroup[];
   sections: StatementSection[];
@@ -240,6 +259,8 @@ export interface TrialBalanceResponse {
 
 export interface ProfitAndLossResponse {
   statement: 'PROFIT_AND_LOSS';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   branchId: string | null;
   from: string | null;
   to: string;
@@ -297,6 +318,8 @@ export interface BranchBalanceSheetMatrixResponse {
 
 export interface BalanceSheetResponse {
   statement: 'BALANCE_SHEET';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   branchId: string | null;
   from: null;
   asOf: string;
@@ -356,6 +379,8 @@ export interface BalanceSheetMovementSection extends BalanceSheetMovementAmount 
 
 export interface BalanceSheetMovementResponse {
   statement: 'BALANCE_SHEET_MOVEMENT';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   branchId: string | null;
   from: string;
   asOf: string;
@@ -402,6 +427,8 @@ export interface CashFlowSection {
 
 export interface CashFlowResponse {
   statement: 'CASH_FLOW';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   method: 'DIRECT';
   branchId: string | null;
   from: string | null;
@@ -777,6 +804,8 @@ export interface CashBookAccount {
 
 export interface CashBookResponse {
   book: 'CASH' | 'BANK' | 'WALLET' | 'CASH_BANK';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   branchId: string | null;
   from: string | null;
   to: string;
@@ -1193,15 +1222,26 @@ export interface ControlReconciliationResponse {
   parties: Array<{ partyId: string; partyName: string; balance: number }>;
 }
 
+/**
+ * Query string for a statement read, in the canonical parameter order
+ * (`branchId`, `fy`, `calendar`, `period`, `bsMonth`, `bsQuarter`, `from`,
+ * `to`, …). The order comes from `shared/bsReporting`, the same list the
+ * server resolves, so two screens that mean the same period build one URL.
+ */
 function statementQuery(query: StatementQuery = {}): string {
-  const params = new URLSearchParams();
-  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
-  if (query.to) params.set('to', query.to);
-  if (query.from) params.set('from', query.from);
-  if (query.kind) params.set('kind', query.kind);
-  if (query.accountId) params.set('accountId', query.accountId);
-  if (query.view) params.set('view', query.view);
-  const encoded = params.toString();
+  const encoded = buildReportingQuery({
+    branchId: query.branchId && query.branchId !== 'ALL' ? query.branchId : undefined,
+    calendar: query.calendar,
+    bsMonth: query.bsMonth,
+    bsQuarter: query.bsQuarter,
+    bsFiscalYear: query.bsFiscalYear,
+    from: query.from,
+    to: query.to,
+    asOf: query.asOf,
+    accountId: query.accountId,
+    view: query.view,
+    kind: query.kind,
+  });
   return encoded ? `?${encoded}` : '';
 }
 
@@ -2028,6 +2068,42 @@ export async function getAccountingBudgetCsv(
 
 export async function getTrialBalance(query: StatementQuery = {}): Promise<TrialBalanceResponse> {
   return fetchJson(`/api/accounting/statements/trial-balance${statementQuery(query)}`);
+}
+
+export interface BsMonthDimensionRow {
+  bsYear: number;
+  bsMonth: number;
+  bsDate: string;
+  adDate: string;
+  adEndDate: string;
+  bsEndDate: string;
+  bsMonthName: string;
+  bsMonthNameNp: string;
+  fiscalYear: string;
+  quarter: string;
+}
+
+export interface BsMonthDimensionResponse {
+  months: BsMonthDimensionRow[];
+  quarters: Array<{ quarter: string; label: string }>;
+  fiscalYears: Array<{ label: string; bsYear: number | null }>;
+  coverage: {
+    months: number;
+    bsFrom: string | null;
+    bsTo: string | null;
+    adFrom: string | null;
+    adTo: string | null;
+  };
+  dualDateEnabled: boolean;
+  defaultCalendar: 'BS' | 'AD';
+}
+
+/**
+ * The seeded BS month dimension for the period pickers. Reference data: one
+ * cached read per session, no branch scope, no money.
+ */
+export async function getBsMonths(): Promise<BsMonthDimensionResponse> {
+  return fetchJson('/api/accounting/bs-months');
 }
 
 export async function getBsLedgerSummary(

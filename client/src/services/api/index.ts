@@ -538,6 +538,7 @@ export const api = {
   getAccountingBudgetAlerts: accounting.getAccountingBudgetAlerts,
   getAccountingBudgetVarianceUtilisation: accounting.getAccountingBudgetVarianceUtilisation,
   getBsLedgerSummary: accounting.getBsLedgerSummary,
+  getBsMonths: accounting.getBsMonths,
   getAccountingBudgetVarianceLines: accounting.getAccountingBudgetVarianceLines,
   getAccountingBudgetAllocation: accounting.getAccountingBudgetAllocation,
   saveAccountingBudgetAllocation: accounting.saveAccountingBudgetAllocation,

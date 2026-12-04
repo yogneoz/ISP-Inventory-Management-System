@@ -36,6 +36,7 @@ import type { StatementFormat } from '../../components/accounting/statementTForm
 import { priorBalanceSheetDate } from '../../utils/comparativePeriod';
 import { StatementGroupDrilldown } from '../../components/accounting/StatementGroupDrilldown';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 
 export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
   dateMode,
@@ -47,7 +48,12 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
   // The fiscal-year start is the natural opening point for the movement view,
   // so the shared period field starts there; the operator can change it and
   // must press Query before the figures move.
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'accounting-balance-sheet' });
+  const calendarScope = useAccountingCalendarScope(dateMode);
+  const scope = useAccountingScope(branches, currentUser, {
+    defaultFrom: fiscalYearStartAD,
+    tab: 'accounting-balance-sheet',
+    ...calendarScope,
+  });
   const [data, setData] = useState<BalanceSheetResponse | null>(null);
   const [movement, setMovement] = useState<BalanceSheetMovementResponse | null>(null);
   const [openGroup, setOpenGroup] = useState<StatementGroupBlock | null>(null);
@@ -173,6 +179,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
       registerName={view === 'MOVEMENT' ? 'balance-sheet movement' : 'balance sheet'}
       scope={scope}
       dateMode={dateMode}
+      periodWindow={data?.window ?? null}
       loading={activeLoading}
       error={activeError}
       headerActions={

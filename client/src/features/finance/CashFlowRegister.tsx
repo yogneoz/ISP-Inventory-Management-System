@@ -22,6 +22,7 @@ import { money } from '../../components/accounting/statementFormat';
 import { CashFlowForecastView } from '../../components/accounting/CashFlowForecastView';
 import { CashFlowForecastSources } from '../../components/accounting/CashFlowForecastSources';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 
 export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
   dateMode,
@@ -29,7 +30,11 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-cash-flow' });
+  const calendarScope = useAccountingCalendarScope(dateMode);
+  const scope = useAccountingScope(branches, currentUser, {
+    tab: 'accounting-cash-flow',
+    ...calendarScope,
+  });
   const [data, setData] = useState<CashFlowResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -203,6 +208,7 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
       registerName="cash flow"
       scope={scope}
       dateMode={dateMode}
+      periodWindow={data?.window ?? null}
       loading={loading}
       error={error}
       onRefresh={() => setReloadKey((key) => key + 1)}

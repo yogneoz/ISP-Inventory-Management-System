@@ -39,8 +39,14 @@ const MULTI_VIEW_CARDS = new Map<string, string>([
   ],
 ]);
 
-/** Components whose own control is already h-8 by contract. */
-const FIXED_HEIGHT_COMPONENTS = new Set(['PeriodRangeField']);
+/**
+ * Components whose own control is already h-8 by contract.
+ *
+ * `PeriodRangeField` is one bordered range control; `BsPeriodPicker` is a row of
+ * one h-8 segmented toggle plus h-8 selects, all built inside the component, so
+ * a screen cannot hand it a taller field.
+ */
+const FIXED_HEIGHT_COMPONENTS = new Set(['PeriodRangeField', 'BsPeriodPicker']);
 
 /** Icons rendered inside the row's buttons — no height of their own to check. */
 const ICONS = new Set([

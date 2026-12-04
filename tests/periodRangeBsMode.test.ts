@@ -131,6 +131,13 @@ describe('PeriodRangeField — BS mode follows the header calendar', () => {
       periodPending: false,
       query: { to: '2026-11-21' },
       rangeQuery: { to: '2026-11-21' },
+      dualDateEnabled: false,
+      bsMonths: [],
+      calendar: 'AD',
+      setCalendar: () => {},
+      selection: null,
+      selectBsPeriod: () => {},
+      selectionWindow: null,
     };
     const tree = mountTree(
       h(AccountingRegisterShell, {

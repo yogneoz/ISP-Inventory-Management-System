@@ -26,6 +26,7 @@ import type { StatementFormat } from '../../components/accounting/statementTForm
 import { precedingEqualWindow } from '../../utils/comparativePeriod';
 import { StatementGroupDrilldown } from '../../components/accounting/StatementGroupDrilldown';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 
 export const ProfitAndLossRegister: React.FC<AccountingScreenProps> = ({
   dateMode,
@@ -33,7 +34,11 @@ export const ProfitAndLossRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-profit-loss' });
+  const calendarScope = useAccountingCalendarScope(dateMode);
+  const scope = useAccountingScope(branches, currentUser, {
+    tab: 'accounting-profit-loss',
+    ...calendarScope,
+  });
   const [data, setData] = useState<ProfitAndLossResponse | null>(null);
   const [openGroup, setOpenGroup] = useState<StatementGroupBlock | null>(null);
   const [view, setView] = useState<ProfitAndLossReportView>('PROFIT_AND_LOSS');
@@ -130,6 +135,7 @@ export const ProfitAndLossRegister: React.FC<AccountingScreenProps> = ({
       registerName="profit and loss"
       scope={scope}
       dateMode={dateMode}
+      periodWindow={data?.window ?? null}
       loading={loading}
       error={error}
       headerActions={
