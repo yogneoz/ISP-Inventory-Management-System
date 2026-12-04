@@ -200,10 +200,24 @@ try {
     // are anchored to the zone they were posted in, so a silent move would make
     // the same instant carry two business dates (docs/dual-date-reporting-plan.md
     // §6). The other two settings may change at any time.
+    //
+    // Every refusal here carries a typed `code`: the settings card says what is
+    // wrong and shows the code, instead of paraphrasing prose
+    // (client/src/utils/reportingRefusal.ts is the one mapping).
+    if (next.dualDateEnabled !== undefined && typeof next.dualDateEnabled !== 'boolean') {
+      res.status(400).json({
+        message: 'dualDateEnabled must be true or false.',
+        code: 'INVALID_DUAL_DATE_FLAG',
+      });
+      return;
+    }
     if (next.defaultCalendar !== undefined) {
       const mode = normalizeCalendarMode(next.defaultCalendar);
       if (!mode) {
-        res.status(400).json({ message: "defaultCalendar must be 'BS' or 'AD'." });
+        res.status(400).json({
+          message: "defaultCalendar must be 'BS' or 'AD'.",
+          code: 'INVALID_CALENDAR',
+        });
         return;
       }
       next.defaultCalendar = mode;
@@ -212,14 +226,33 @@ try {
       if (!isValidTimeZone(next.businessTimeZone)) {
         res.status(400).json({
           message: `businessTimeZone "${next.businessTimeZone}" is not a known IANA time zone (for example Asia/Kathmandu, UTC or Europe/London).`,
+          code: 'INVALID_TIME_ZONE',
         });
         return;
       }
       next.businessTimeZone = String(next.businessTimeZone).trim();
     }
+    // The two calendar settings have to agree. An AD-only tenant has no BS
+    // calendar to default into, so this pair is refused rather than silently
+    // rewritten — a save that reports success while storing something else is
+    // exactly what the operator cannot see.
+    const currentCalendar = getCompanyCalendarSettings();
+    const nextDual =
+      next.dualDateEnabled === undefined ? currentCalendar.dualDateEnabled : next.dualDateEnabled;
+    const nextDefault =
+      next.defaultCalendar === undefined ? currentCalendar.defaultCalendar : next.defaultCalendar;
+    if (!nextDual && nextDefault === 'BS') {
+      res.status(400).json({
+        message:
+          'defaultCalendar cannot stay BS while dualDateEnabled is false: an AD-only tenant has no BS calendar. ' +
+          'Send dualDateEnabled: false with defaultCalendar: "AD".',
+        code: 'CALENDAR_REQUIRES_DUAL_DATES',
+      });
+      return;
+    }
     const zoneError = await businessTimeZoneChangeError(next);
     if (zoneError) {
-      res.status(zoneError.status).json({ message: zoneError.message });
+      res.status(zoneError.status).json({ message: zoneError.message, code: zoneError.code });
       return;
     }
 
@@ -247,7 +280,7 @@ try {
  */
 async function businessTimeZoneChangeError(
   next: CompanyProfile
-): Promise<{ status: number; message: string } | null> {
+): Promise<{ status: number; message: string; code: string } | null> {
   const currentZone = getCompanyCalendarSettings().businessTimeZone;
   const nextZone = next.businessTimeZone ? String(next.businessTimeZone).trim() : currentZone;
   if (nextZone === currentZone || !getPgConnected()) return null;
@@ -255,6 +288,7 @@ async function businessTimeZoneChangeError(
   if (row?.hasTransactions !== true) return null;
   return {
     status: 409,
+    code: 'TIME_ZONE_LOCKED',
     message:
       `businessTimeZone cannot change from ${currentZone} to ${nextZone}: this install already has ledger or business transactions, ` +
       'and business dates are anchored to the zone they were posted in. The setting stays editable until the first transaction is posted.',

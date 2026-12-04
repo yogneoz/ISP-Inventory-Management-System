@@ -810,6 +810,7 @@ export const api = {
 
   // Company Profile API
   updateCompanyProfile: admin.updateCompanyProfile,
+  updateReportingCalendarSettings: admin.updateReportingCalendarSettings,
 
   // Permissions
   getPermissionsMatrix: admin.getPermissionsMatrix,

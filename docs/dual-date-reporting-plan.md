@@ -1,6 +1,6 @@
 # AD/BS dual-date reporting — scoped plan
 
-**Status: Phases 1–3 implemented (2026-12-03); Phase 4 and Milestones 2–4 pending.** Written
+**Status: Phases 1–4 implemented (2026-12-04); Milestones 2–4 pending.** Written
 after inspecting the existing BS (Bikram Sambat) plumbing, the reporting filters, the settings
 surface and the live demo database. §9 records the three owner decisions that shaped the work;
 §7 marks what has landed and what each later phase still owes.
@@ -291,12 +291,45 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.
 
-**Phase 4 — company profile.**
-- Migration `scripts/migrations/0080_company_reporting_settings.sql` + the same text in
-  `scripts/schema.sql`; `admin.repo.ts` select/upsert column lists; boot seed default;
-  `columnMappings.ts` entry; `tests/admin.repo.test.ts` roundtrip.
-- `dual_date_reporting` gates BS UI through `SessionContext`; `default_calendar` seeds
-  `dateMode`; `time_zone` feeds the display formatter only.
+**Phase 4 — company profile. Implemented 2026-12-04.**
+- The settings themselves were already shipped with Phase 1 — migration
+  `scripts/migrations/0080_company_reporting_settings.sql`, the `admin.repo.ts` select/upsert
+  column lists, the boot seed and the `tests/admin.repo.test.ts` roundtrip. Phase 4 therefore
+  added **no migration and no column**, and `columnMappings.ts` gained nothing because there is
+  no new column to map. That is a deviation from the sketch below, recorded here rather than
+  re-shipped.
+- `PUT /api/company-profile` (`server/src/controllers/admin.controller.ts`) now answers a refused
+  reporting-calendar save with a typed `code` beside its sentence: `INVALID_CALENDAR`,
+  `INVALID_DUAL_DATE_FLAG` (a non-boolean flag), `INVALID_TIME_ZONE`, `CALENDAR_REQUIRES_DUAL_DATES`
+  (400) and `TIME_ZONE_LOCKED` (409). `CALENDAR_REQUIRES_DUAL_DATES` is new with this phase:
+  `dualDateEnabled: false` while a stored `defaultCalendar` is `BS` is refused instead of being
+  silently rewritten, because an AD-only tenant has no BS calendar to default into.
+- The route gained `requirePermission('admin-branches')`. The Company Setup screen has always
+  gated its Save on that permission (`canManage`), so the write now enforces what the UI claimed;
+  before this phase any signed-in account could rewrite the company profile.
+- `client/src/components/settings/CompanyReportingSettingsCard.tsx` renders on the Company Setup
+  screen's SETUP tab, above the identity form: it loads the saved values from the bootstrap
+  `companyProfile` slice, saves them alone through `api.updateReportingCalendarSettings`
+  (`client/src/services/api/admin.ts`, a `ReportingCalendarSettings` type rather than an ad-hoc
+  client), and renders a refusal as a sentence **plus its code** through the existing
+  `client/src/utils/reportingRefusal.ts` mapping, extended with the five codes above instead of a
+  second table. A non-`admin-branches` user sees the same values read-only with a sentence naming
+  who can change them, and the card has no save button.
+- `client/src/utils/reportingCalendar.ts` owns the three rules once: `isDualDateEnabled`,
+  `resolveSessionDateMode` (a saved per-user preference wins while dual dates are on, otherwise the
+  company's `defaultCalendar` seeds the session, and an AD-only tenant is always AD) and the zone
+  options. `SessionContext` carries `dualDateEnabled`; `App.tsx` seeds `dateMode` from the profile
+  and forces AD when the switch is off; the header's BS/AD pill is hidden for an AD-only tenant
+  (`showDateMode` through `AppShell` → `Header`), so there is no control for a calendar the company
+  does not use.
+- Tests: `tests/companyReportingSettings.api.test.ts` (9, real HTTP + PostgreSQL) — the bootstrap
+  read, a round-trip save that leaves the identity columns and the locked zone alone, **each**
+  refusal asserted on message *and* code, the 409 while a journal exists, the switch reaching the
+  registers (a BS period is `DUAL_DATE_DISABLED` while off and works again when re-enabled), and
+  401/403 scoping by role that leaves the profile untouched.
+  `tests/companyReportingCard.test.ts` (7) — saved values loaded (not defaults), the read-only
+  non-admin card, an admin's save payload (AD forced while dual dates are off), the refusal
+  sentence + code + badge, and the session rules of `resolveSessionDateMode`/`isDualDateEnabled`.
 
 Column additions do not change the table count, so `docsTruth.guard.test.ts` and the schema
 count pins stay put; the screen-count pins move only if a screen is added (none is planned —

@@ -20,11 +20,19 @@ import {
   Building,
 } from 'lucide-react';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import type { ReportingCalendarSettings } from '../../services/api/admin';
+import { CompanyReportingSettingsCard } from '../../components/settings/CompanyReportingSettingsCard';
 
 interface CompanySetupManagementProps {
   initialProfile?: CompanyProfile | null;
   onUpdateCompanyProfile?: (updated: CompanyProfile) => Promise<boolean | void>;
   onSave?: (updated: CompanyProfile) => Promise<boolean | void>;
+  /**
+   * Saves the reporting calendar (dual-date plan §7 Phase 4). Absent means the
+   * card is read-only, which is what an older host or a test without an API
+   * should render rather than a button that cannot work.
+   */
+  onSaveReportingCalendar?: (input: ReportingCalendarSettings) => Promise<CompanyProfile | void>;
   currentUser: User | null;
 }
 
@@ -83,6 +91,7 @@ export const CompanySetupManagement: React.FC<CompanySetupManagementProps> = ({
   initialProfile,
   onUpdateCompanyProfile,
   onSave,
+  onSaveReportingCalendar,
   currentUser,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
@@ -348,7 +357,18 @@ export const CompanySetupManagement: React.FC<CompanySetupManagementProps> = ({
       )}
 
       {activeTab === 'SETUP' ? (
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <>
+          {/*
+            * The tenant's reporting-calendar contract lives beside the identity
+            * details: it is a company-level decision, not a per-user preference,
+            * so it is the first thing an administrator meets on this screen.
+            */}
+          <CompanyReportingSettingsCard
+            profile={companyProfile || initialProfile || null}
+            canManage={canManage}
+            onSave={onSaveReportingCalendar}
+          />
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Form Details (2 Columns) */}
           <div className="lg:col-span-2 space-y-6">
             {/* 1. Core Identity & Required Fields */}
@@ -862,6 +882,7 @@ export const CompanySetupManagement: React.FC<CompanySetupManagementProps> = ({
             </div>
           </div>
         </form>
+        </>
       ) : (
         /* LIVE DOCUMENT PREVIEW TAB */
         <div className="space-y-3">

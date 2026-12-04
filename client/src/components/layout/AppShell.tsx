@@ -65,6 +65,8 @@ export interface AppShellProps {
   onSelectBranch: (branchId: string) => void;
   dateMode: 'BS' | 'AD';
   onToggleDateMode: () => void;
+  /** False for an AD-only tenant: the header offers no calendar toggle. */
+  showDateMode?: boolean;
   currentFiscalYear: string;
   fiscalYears: FiscalYear[];
   selectedFiscalYearId: string;
@@ -261,6 +263,7 @@ export function AppShell(props: AppShellProps) {
     onSelectBranch,
     dateMode,
     onToggleDateMode,
+    showDateMode = true,
     currentFiscalYear,
     fiscalYears,
     selectedFiscalYearId,
@@ -530,6 +533,7 @@ export function AppShell(props: AppShellProps) {
           onSelectBranch={onSelectBranch}
           dateMode={dateMode}
           onToggleDateMode={onToggleDateMode}
+          showDateMode={showDateMode}
           currentFiscalYear={currentFiscalYear}
           fiscalYears={fiscalYears}
           selectedFiscalYearId={selectedFiscalYearId}

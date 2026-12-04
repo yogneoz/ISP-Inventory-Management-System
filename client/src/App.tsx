@@ -57,6 +57,11 @@ import { useDialog } from './components/common/DialogProvider';
 import { AppRoutes, type AppRoute } from './routes/appRoutes';
 import { buildScreenRoutes, type ScreenRouteProps } from './routes/screenRoutes';
 import type { UserAccessFocusRequest } from './features/settings/UserPermissions';
+import {
+  isDualDateEnabled,
+  resolveSessionDateMode,
+  type CompanyCalendarProfile,
+} from './utils/reportingCalendar';
 import { ACTIVE_TAB_STORAGE_KEY } from './utils/tabStorage';
 
 import { canonicalTab, isNavTab } from './routes/appPaths';
@@ -115,6 +120,8 @@ export default function App() {
     setAppSettings,
     dateMode,
     setDateMode,
+    dualDateEnabled,
+    setDualDateEnabled,
   } = useSession();
   const {
     selectedBranchId,
@@ -370,11 +377,14 @@ export default function App() {
   // One-shot hydration of the server-held user preferences. The FIRST
   // bootstrap wins: later refreshes must never yank the tab, theme or date
   // mode out from under a user who changed them during this session.
-  const hydrateUserPreferences = (prefs?: Record<string, string>) => {
+  const hydrateUserPreferences = (prefs?: Record<string, string>, profile?: CompanyCalendarProfile | null) => {
     if (prefsHydratedRef.current) return;
     prefsHydratedRef.current = true;
     persistedPrefsRef.current = { ...(prefs || {}) };
-    if (prefs?.dateMode === 'BS' || prefs?.dateMode === 'AD') setDateMode(prefs.dateMode);
+    // A saved per-user preference wins while dual-date reporting is on;
+    // otherwise the company's `default_calendar` seeds the session, and an
+    // AD-only tenant is always AD (dual-date plan §7 Phase 4).
+    setDateMode(resolveSessionDateMode(prefs?.dateMode, profile));
     if (
       !urlTabPendingRef.current &&
       prefs?.activeTab &&
@@ -404,7 +414,7 @@ export default function App() {
     try {
       const bundle = await api.getSettings();
       setAppSettings(bundle.appSettings || {});
-      hydrateUserPreferences(bundle.preferences);
+      hydrateUserPreferences(bundle.preferences, companyProfileRef.current);
       setSettingsBackfillError('');
     } catch (err: any) {
       setSettingsBackfillError(err?.message || 'The company settings could not be read.');
@@ -468,6 +478,10 @@ export default function App() {
     });
   };
 
+  // The latest profile, readable from the async bootstrap/preferences handlers
+  // without capturing a stale render.
+  const companyProfileRef = React.useRef<CompanyCalendarProfile | null>(null);
+
   // App Data State is owned by BootstrapDataProvider; the root reads it here.
   const {
     companyProfile,
@@ -493,6 +507,20 @@ export default function App() {
     sliceState, setSliceState,
     apply,
   } = useBootstrapData();
+
+  companyProfileRef.current = companyProfile;
+
+  /**
+   * The company's calendar is a tenant decision, not a preference: an AD-only
+   * tenant is always AD, so a stored BS mode cannot leave a BS label on an
+   * international screen. The preference is kept, so re-enabling dual dates
+   * restores it (docs/dual-date-reporting-plan.md §6/§7 Phase 4).
+   */
+  const dualDatesOn = isDualDateEnabled(companyProfile);
+  React.useEffect(() => {
+    setDualDateEnabled(dualDatesOn);
+    if (!dualDatesOn) setDateMode('AD');
+  }, [dualDatesOn, setDateMode, setDualDateEnabled]);
   // DF-17: surfaced failures for the two App-owned reads whose errors used to
   // be console-only — the cached-payload settings backfill and the sellable-
   // serial list. Both have a Retry; the sellable list also clears on a branch
@@ -616,7 +644,7 @@ export default function App() {
       setPermissionsMatrix(data.permissionsMatrix);
     }
     if (data.appSettings) setAppSettings(data.appSettings);
-    hydrateUserPreferences(data.userPreferences);
+    hydrateUserPreferences(data.userPreferences, data.companyProfile ?? companyProfileRef.current);
     // Backfill for payloads cached before the settings slices shipped (or a
     // partially-applied cache entry): fall back to the dedicated endpoint so
     // the app still reads its configuration from the server, never storage.
@@ -1391,6 +1419,7 @@ export default function App() {
       onSelectBranch={handleSelectBranch}
       dateMode={dateMode}
       onToggleDateMode={handleToggleDateMode}
+      showDateMode={dualDateEnabled}
       currentFiscalYear={activeFy}
       fiscalYears={fiscalYears}
       selectedFiscalYearId={selectedFiscalYearId}

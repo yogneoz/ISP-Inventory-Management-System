@@ -37,6 +37,8 @@ interface HeaderProps {
   onSelectBranch: (branchId: string) => void;
   dateMode: 'BS' | 'AD';
   onToggleDateMode: () => void;
+  /** False for an AD-only tenant (`dual_date_enabled = false`). */
+  showDateMode?: boolean;
   currentFiscalYear: string;
   fiscalYears: FiscalYear[];
   selectedFiscalYearId: string;
@@ -73,6 +75,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectBranch,
   dateMode,
   onToggleDateMode,
+  showDateMode = true,
   currentFiscalYear,
   fiscalYears,
   selectedFiscalYearId,
@@ -305,20 +308,26 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </button>
 
-        {/* Date Display Pill & Toggle */}
-        <button
-          onClick={onToggleDateMode}
-          title="Click to toggle between Bikram Sambat (BS) and Anno Domini (AD)"
-          className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition-colors border border-white/30 bg-white/10 hover:bg-white/20 text-white dark:border dark:border-slate-800 dark:bg-[#0f1218] dark:hover:bg-slate-800/60 dark:text-slate-300`}
-        >
-          <Calendar className="h-3.5 w-3.5 text-indigo-200" />
-          <span className="font-mono">
-            {dateMode === 'BS' ? (bsInfo.formattedBSShort ? bsInfo.formattedBSShort.replace(' BS', '') : `${bsInfo.yearBS}-${String(bsInfo.monthBS).padStart(2, '0')}-${String(bsInfo.dayBS).padStart(2, '0')}`) : todayAD}
-          </span>
-          <span className="ml-0.5 rounded bg-indigo-950/80 px-1 py-0.2 font-bold text-[10px] text-indigo-300 border border-indigo-400/20 uppercase">
-            {dateMode}
-          </span>
-        </button>
+        {/*
+          * The BS/AD pill is a dual-date control, so an AD-only tenant
+          * (`dual_date_enabled = false`) gets neither the BS label nor the
+          * toggle — there is no calendar to switch to.
+          */}
+        {showDateMode && (
+          <button
+            onClick={onToggleDateMode}
+            title="Click to toggle between Bikram Sambat (BS) and Anno Domini (AD)"
+            className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition-colors border border-white/30 bg-white/10 hover:bg-white/20 text-white dark:border dark:border-slate-800 dark:bg-[#0f1218] dark:hover:bg-slate-800/60 dark:text-slate-300`}
+          >
+            <Calendar className="h-3.5 w-3.5 text-indigo-200" />
+            <span className="font-mono">
+              {dateMode === 'BS' ? (bsInfo.formattedBSShort ? bsInfo.formattedBSShort.replace(' BS', '') : `${bsInfo.yearBS}-${String(bsInfo.monthBS).padStart(2, '0')}-${String(bsInfo.dayBS).padStart(2, '0')}`) : todayAD}
+            </span>
+            <span className="ml-0.5 rounded bg-indigo-950/80 px-1 py-0.2 font-bold text-[10px] text-indigo-300 border border-indigo-400/20 uppercase">
+              {dateMode}
+            </span>
+          </button>
+        )}
 
         {/* Refresh button */}
         <button

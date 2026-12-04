@@ -1034,6 +1034,14 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           await refreshAllData();
           return true;
         }}
+        onSaveReportingCalendar={async (settings) => {
+          // The reporting calendar is saved on its own so a locked business time
+          // zone cannot block an identity edit, and so the refusal names the
+          // field the operator changed.
+          const saved = await api.updateReportingCalendarSettings(settings);
+          await refreshAllData();
+          return saved;
+        }}
       />
     )),
     screenRoute('clear-demo-data', (

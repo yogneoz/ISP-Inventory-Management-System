@@ -43,7 +43,12 @@ app.delete('/api/admin/api-keys/:id', requirePermission('admin-api-keys'), async
 
 app.post('/api/admin/clear-demo-data', async (req, res, next) => { post_clearDemoData(req as any, res as any).catch(next); });
 
-app.put('/api/company-profile', async (req, res, next) => { put_companyProfile(req as any, res as any).catch(next); });
+// The company profile carries the reporting calendar, the currency and the
+// letterhead. Editing it is the same administrative act as editing branches —
+// the Company Setup screen has always gated its Save on `admin-branches`, and
+// the route now enforces what the UI claims (it was open to any signed-in
+// account before dual-date Phase 4).
+app.put('/api/company-profile', requirePermission('admin-branches'), async (req, res, next) => { put_companyProfile(req as any, res as any).catch(next); });
 
 app.get('/api/branches', async (req, res, next) => { get_branches(req as any, res as any).catch(next); });
 

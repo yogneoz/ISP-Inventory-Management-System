@@ -1,11 +1,14 @@
 /**
- * A refused reporting window, turned into something an operator can act on.
+ * A refused reporting window or reporting-calendar save, turned into something
+ * an operator can act on.
  *
  * The API answers a bad period with a typed 400 (`INVALID_BS_MONTH`,
- * `CONFLICTING_WINDOW`, `BS_PERIOD_NOT_SEEDED`, …). A register that renders
- * only `message` — or worse, an empty table — leaves the person guessing, so
- * the code is kept alongside a sentence written for the screen and the code
- * itself stays visible as a badge for support.
+ * `CONFLICTING_WINDOW`, `BS_PERIOD_NOT_SEEDED`, …) and the company-profile save
+ * with the same shape (`INVALID_CALENDAR`, `INVALID_TIME_ZONE`,
+ * `TIME_ZONE_LOCKED`, …). A screen that renders only `message` — or worse, an
+ * empty table — leaves the person guessing, so the code is kept alongside a
+ * sentence written for the screen and the code itself stays visible as a badge
+ * for support. One mapping serves both, so a code cannot mean two things.
  */
 export interface ReportingRefusal {
   /** The typed code from the 400 body, when the failure carried one. */
@@ -29,6 +32,14 @@ const REFUSAL_GUIDANCE: Record<string, string> = {
     'The BS calendar has no seeded months for that period. Pick a seeded BS month or ask an administrator to seed the BS calendar.',
   DUAL_DATE_DISABLED:
     'This company reports in AD dates only, so BS periods are not available here.',
+  // The company-profile save (Phase 4). Same envelope, same mapping.
+  INVALID_DUAL_DATE_FLAG: 'Dual-date reporting is either on or off; send true or false.',
+  CALENDAR_REQUIRES_DUAL_DATES:
+    'A BS default calendar needs dual-date reporting. Switch dual dates on, or choose AD as the default calendar.',
+  INVALID_TIME_ZONE:
+    'That is not a known time zone. Use an IANA name such as Asia/Kathmandu, UTC or Europe/London.',
+  TIME_ZONE_LOCKED:
+    'The business time zone cannot change once the ledger has transactions: posted business dates are anchored to the zone they were recorded in.',
 };
 
 export function reportingRefusal(error: unknown): ReportingRefusal {

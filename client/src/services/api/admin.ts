@@ -67,6 +67,30 @@ export async function updateCompanyProfile(profile: Partial<CompanyProfile>): Pr
   });
 }
 
+/**
+ * The reporting-calendar half of the company profile (dual-date plan §7 P4).
+ *
+ * The card reads the saved values from the bootstrap `companyProfile` slice and
+ * saves through `/api/company-profile`, which validates each field and answers a
+ * typed refusal: INVALID_CALENDAR / INVALID_TIME_ZONE (400),
+ * INVALID_DUAL_DATE_FLAG (400), CALENDAR_REQUIRES_DUAL_DATES (400) and
+ * TIME_ZONE_LOCKED (409). The response is the whole saved profile.
+ */
+export interface ReportingCalendarSettings {
+  dualDateEnabled: boolean;
+  defaultCalendar: 'BS' | 'AD';
+  businessTimeZone: string;
+}
+
+export async function updateReportingCalendarSettings(
+  input: Partial<ReportingCalendarSettings>
+): Promise<CompanyProfile> {
+  return fetchJson('/api/company-profile', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
 export type PermissionOverrideEffect = 'grant' | 'deny';
 
 /** One per-user exception exactly as the API returns it. */

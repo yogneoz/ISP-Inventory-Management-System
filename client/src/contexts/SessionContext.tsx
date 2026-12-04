@@ -30,6 +30,12 @@ export interface SessionContextValue {
   setAppSettings: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   dateMode: 'BS' | 'AD';
   setDateMode: React.Dispatch<React.SetStateAction<'BS' | 'AD'>>;
+  /**
+   * `company_profile.dual_date_enabled`: false is an international tenant, and
+   * every BS label, picker and toggle is hidden. Set from the bootstrap profile.
+   */
+  dualDateEnabled: boolean;
+  setDualDateEnabled: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 const SessionContext = createContext<SessionContextValue | undefined>(undefined);
@@ -52,6 +58,10 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Replaced wholesale on every bootstrap; never read from browser storage.
   const [appSettings, setAppSettings] = useState<Record<string, string>>({});
 
+  // The tenant's calendar contract, not the user's preference: an international
+  // company renders no BS control at all (docs/dual-date-reporting-plan.md §6).
+  const [dualDateEnabled, setDualDateEnabled] = useState(true);
+
   const [dateMode, setDateMode] = useState<'BS' | 'AD'>(() => {
     // PAINT-TIME MIRROR ONLY. The saved value lives in the server-side
     // user_preferences table (see hydrateUserPreferences); this read just
@@ -73,8 +83,10 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setAppSettings,
       dateMode,
       setDateMode,
+      dualDateEnabled,
+      setDualDateEnabled,
     }),
-    [currentUser, rootUser, permissionsMatrix, appSettings, dateMode]
+    [currentUser, rootUser, permissionsMatrix, appSettings, dateMode, dualDateEnabled]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
