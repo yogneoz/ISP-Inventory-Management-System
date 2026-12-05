@@ -101,6 +101,7 @@
       "minimatch": "^11.0.10"
     },
     "source-map-js": "^1.2.2",
+    "glob": "^14.0.6",
     "express": {
       "qs": "$qs"
     },

@@ -89,18 +89,6 @@ export function periodSelectionWindow(
   }
 }
 
-/** The period as a person reads it; falls back to the AD bounds. */
-export function periodSelectionLabel(
-  selection: PeriodSelection,
-  months: BsMonthRow[]
-): string {
-  if (selection.kind === 'AD') {
-    if (!selection.from) return selection.to ? `As of ${selection.to}` : '';
-    return selection.from === selection.to ? selection.from : `${selection.from} → ${selection.to}`;
-  }
-  return periodSelectionWindow(selection, months)?.label || selection.value;
-}
-
 export interface BsPeriodOption {
   value: string;
   label: string;
@@ -150,18 +138,6 @@ export function bsPeriodOptions(months: BsMonthRow[]): BsPeriodOptions {
     .map((label) => ({ value: label, label: `FY ${label} BS` }));
 
   return { months: monthOptions, quarters, fiscalYears };
-}
-
-/** A BS selection that the current dimension can answer, or null. */
-export function firstBsSelection(
-  months: BsMonthRow[],
-  kind: 'BS_MONTH' | 'BS_QUARTER' | 'BS_FISCAL_YEAR'
-): PeriodSelection | null {
-  const options = bsPeriodOptions(months);
-  const list =
-    kind === 'BS_MONTH' ? options.months : kind === 'BS_QUARTER' ? options.quarters : options.fiscalYears;
-  const latest = list[list.length - 1];
-  return latest ? ({ kind, value: latest.value } as PeriodSelection) : null;
 }
 
 /** `2083`, `2083-84` → the fiscal-year label the dimension carries. */
