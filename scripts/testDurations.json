@@ -1559,6 +1559,10 @@
     {
       "file": "tests/workplaceDispatchEvidence.api.test.ts",
       "durationMs": 32000
+    },
+    {
+      "file": "tests/xlsxExportPipeline.test.ts",
+      "durationMs": 1030
     }
   ]
 }
