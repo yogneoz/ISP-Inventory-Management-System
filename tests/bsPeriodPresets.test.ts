@@ -193,23 +193,27 @@ describe('dual-date period controls — resolved window', () => {
 });
 
 describe('dual-date period controls — the picker', () => {
-  test('an AD calendar shows the toggle and no BS presets', () => {
+  test('the presets render without a calendar switch of their own', () => {
     const tree = mountTree(
       h(BsPeriodPicker, {
         enabled: true,
         months: DIMENSION,
-        calendar: 'AD' as const,
-        onCalendarChange: () => {},
         selection: { kind: 'AD', from: '', to: '' } as PeriodSelection,
         onSelect: () => {},
       })
     );
     try {
-      const toggle = tree.container.querySelector('[aria-label="Reporting calendar"]');
-      assert.ok(toggle, 'the effective-calendar toggle is on screen');
-      assert.equal(tree.container.querySelector('select[aria-label="BS month"]'), null);
-      assert.equal(tree.container.querySelector('select[aria-label="BS quarter"]'), null);
-      assert.equal(tree.container.querySelector('select[aria-label="BS fiscal year"]'), null);
+      assert.equal(
+        tree.container.querySelector('[aria-label="Reporting calendar"]'),
+        null,
+        'the header pill is the only calendar switch; a register draws no second one'
+      );
+      assert.ok(tree.container.querySelector('select[aria-label="BS month"]'), 'the month preset is offered');
+      assert.ok(tree.container.querySelector('select[aria-label="BS quarter"]'), 'so is the quarter preset');
+      assert.ok(
+        tree.container.querySelector('select[aria-label="BS fiscal year"]'),
+        'and the fiscal-year preset'
+      );
     } finally {
       tree.unmount();
     }
@@ -221,8 +225,6 @@ describe('dual-date period controls — the picker', () => {
       h(BsPeriodPicker, {
         enabled: true,
         months: DIMENSION,
-        calendar: 'BS' as const,
-        onCalendarChange: () => {},
         selection: { kind: 'AD', from: '', to: '' } as PeriodSelection,
         onSelect: (next: PeriodSelection) => picked.push(next),
       })
@@ -252,8 +254,6 @@ describe('dual-date period controls — the picker', () => {
       h(BsPeriodPicker, {
         enabled: false,
         months: DIMENSION,
-        calendar: 'AD' as const,
-        onCalendarChange: () => {},
         selection: { kind: 'AD', from: '', to: '' } as PeriodSelection,
         onSelect: () => {},
       })
@@ -289,8 +289,6 @@ describe('dual-date period controls — the register shell', () => {
     rangeQuery: { to: '2026-11-21' },
     dualDateEnabled: true,
     bsMonths: DIMENSION,
-    calendar: 'AD',
-    setCalendar: () => {},
     selection: null,
     selectBsPeriod: () => {},
     selectionWindow: null,
@@ -318,7 +316,6 @@ describe('dual-date period controls — the register shell', () => {
     const window = periodSelectionWindow({ kind: 'BS_MONTH', value: '2082-04' }, DIMENSION)!;
     const tree = mountShell(
       scopeWith({
-        calendar: 'BS',
         selection: { kind: 'BS_MONTH', value: '2082-04' },
         selectionWindow: window,
         rangeQuery: { calendar: 'BS', bsMonth: '2082-04' },
@@ -327,9 +324,10 @@ describe('dual-date period controls — the register shell', () => {
       })
     );
     try {
-      assert.ok(
+      assert.equal(
         tree.container.querySelector('[aria-label="Reporting calendar"]'),
-        'the calendar toggle sits in the register filter row'
+        null,
+        'the register still draws no calendar switch of its own'
       );
       assert.ok(tree.container.querySelector('select[aria-label="BS month"]'));
       const badge = tree.container.querySelector('[data-bs-period]');
@@ -341,7 +339,7 @@ describe('dual-date period controls — the register shell', () => {
   });
 
   test('an AD-only company renders no calendar control and no BS presets', () => {
-    const tree = mountShell(scopeWith({ dualDateEnabled: false, calendar: 'AD' }));
+    const tree = mountShell(scopeWith({ dualDateEnabled: false }));
     try {
       assert.equal(
         tree.container.querySelector('[aria-label="Reporting calendar"]'),

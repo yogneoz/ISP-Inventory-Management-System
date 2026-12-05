@@ -48,7 +48,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
   // The fiscal-year start is the natural opening point for the movement view,
   // so the shared period field starts there; the operator can change it and
   // must press Query before the figures move.
-  const calendarScope = useAccountingCalendarScope(dateMode);
+  const calendarScope = useAccountingCalendarScope();
   const scope = useAccountingScope(branches, currentUser, {
     defaultFrom: fiscalYearStartAD,
     tab: 'accounting-balance-sheet',
@@ -76,7 +76,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
     let live = true;
     setLoading(true);
     setError('');
-    void api.getBalanceSheet(scope.query)
+    void api.getBalanceSheet(scope.rangeQuery)
       .then((next) => {
         if (live) setData(next);
       })
@@ -92,7 +92,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, scope.branchId, scope.asOfDate, activationKey, reloadKey]);
+  }, [isVisible, scope.rangeQuery, activationKey, reloadKey]);
 
   useEffect(() => {
     if (!isVisible || view !== 'MOVEMENT') return;
@@ -100,11 +100,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
     setMovementLoading(true);
     setMovementError('');
     setMovement(null);
-    void api.getBalanceSheetMovement({
-      branchId: scope.query.branchId,
-      to: scope.asOfDate,
-      ...(scope.fromDate ? { from: scope.fromDate } : {}),
-    })
+    void api.getBalanceSheetMovement(scope.rangeQuery)
       .then((next) => {
         if (live) setMovement(next);
       })
@@ -120,7 +116,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, view, scope.branchId, scope.asOfDate, scope.fromDate, activationKey, reloadKey]);
+  }, [isVisible, view, scope.rangeQuery, activationKey, reloadKey]);
 
   const priorAsOf = data ? priorBalanceSheetDate(fiscalYearStartAD, data.asOf) : null;
 

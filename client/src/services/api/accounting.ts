@@ -2129,7 +2129,10 @@ export async function getBranchBalanceSheetMatrix(
 }
 
 export async function getBalanceSheet(query: StatementQuery = {}): Promise<BalanceSheetResponse> {
-  return fetchJson(`/api/accounting/statements/balance-sheet${statementQuery({ branchId: query.branchId, to: query.to })}`);
+  // The whole statement query travels, including `calendar`/`bsMonth`/
+  // `bsQuarter`: a balance sheet is read as of the window's end, so dropping
+  // the selector here made a BS preset silently mean "today".
+  return fetchJson(`/api/accounting/statements/balance-sheet${statementQuery(query)}`);
 }
 
 export async function getBalanceSheetMovement(

@@ -37,7 +37,7 @@ export const TrialBalanceRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const calendarScope = useAccountingCalendarScope(dateMode);
+  const calendarScope = useAccountingCalendarScope();
   const scope = useAccountingScope(branches, currentUser, { tab: 'accounting', ...calendarScope });
   const [data, setData] = useState<TrialBalanceResponse | null>(null);
   const [drilldown, setDrilldown] = useState<TrialBalanceDrilldownTarget | null>(null);

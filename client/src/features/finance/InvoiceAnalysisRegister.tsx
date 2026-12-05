@@ -38,6 +38,7 @@ import type {
   InvoiceAnalysisResponse,
 } from '../../services/api/analysis';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 import type { NavTab } from '../../components/layout/Sidebar';
 import { exportToCSV } from '../../utils/exportUtils';
 
@@ -115,7 +116,16 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, products, companyProfile } = useBootstrapData();
   const copy = COPY[side];
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'purchase-analysis' });
+  // The tab that rendered this screen owns the address bar, and the tenant's
+  // seeded months are what the period presets offer. A preset resolves to its
+  // AD bounds and the invoice read below takes those, so the quarterly sales and
+  // purchase report needs no calendar parameter on the server.
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    defaultFrom: fiscalYearStartAD,
+    tab: copy.tab,
+    ...calendarScope,
+  });
 
   const [groupBy, setGroupBy] = useState<AnalysisGroupBy>('PRODUCT_GROUP');
   const [includeProducts, setIncludeProducts] = useState(true);

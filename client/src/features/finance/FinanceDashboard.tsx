@@ -63,6 +63,7 @@ import {
 import type { FiscalYear } from '../../types';
 import type { NavTab } from '../../components/layout/Sidebar';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 
 interface FinanceDashboardProps extends AccountingScreenProps {
   fiscalYears: FiscalYear[];
@@ -394,9 +395,6 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { tab: 'financial-statements' });
-  const activationKey = useActivationKey('financial-statements');
-  const isActive = useTabActive('financial-statements') && scope.allowed;
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -421,6 +419,21 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     return ordered.find((year) => year.endDateAD < currentFy.startDateAD) || null;
   }, [currentFy, fiscalYears]);
 
+  /**
+   * The dashboard reads the period the operator chose, seeded with the current
+   * fiscal year's first day. A BS month or quarter preset therefore moves every
+   * figure on the page; with no choice it is the year-to-date range this screen
+   * has always shown. The tenant's seeded months are what the presets offer.
+   */
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    defaultFrom: currentFy?.startDateAD,
+    tab: 'financial-statements',
+    ...calendarScope,
+  });
+  const activationKey = useActivationKey('financial-statements');
+  const isActive = useTabActive('financial-statements') && scope.allowed;
+
   const priorTo = useMemo(() => {
     if (!currentFy || !priorFy || !scope.asOfDate) return null;
     const elapsedDays = daysBetween(currentFy.startDateAD, scope.asOfDate);
@@ -438,9 +451,13 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
       setError('');
       setData(null);
 
-      const query = {
+      // The chosen window, not a hard-coded fiscal-year start: a BS preset has
+      // to move these figures, and the plain date range stays the default. The
+      // cash book and the aging reads take AD bounds only.
+      const query = scope.rangeQuery;
+      const boundsQuery = {
         branchId: scope.query.branchId,
-        from: currentFy?.startDateAD,
+        ...(scope.fromDate ? { from: scope.fromDate } : {}),
         to: scope.asOfDate,
       };
       const priorPnlQuery =
@@ -452,9 +469,9 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
         const results = await Promise.allSettled(
           [
             api.getProfitAndLoss(query),
-            api.getBalanceSheet({ branchId: scope.query.branchId, to: scope.asOfDate }),
+            api.getBalanceSheet(scope.rangeQuery),
             api.getCashFlow(query),
-            api.getCashBook(query),
+            api.getCashBook(boundsQuery),
             api.getAging({ type: 'AR', branchId: scope.query.branchId, asOf: scope.asOfDate }),
             api.getAging({ type: 'AP', branchId: scope.query.branchId, asOf: scope.asOfDate }),
             priorPnlQuery ? api.getProfitAndLoss(priorPnlQuery) : Promise.resolve(null),
@@ -504,8 +521,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isActive,
-    scope.branchId,
-    scope.asOfDate,
+    scope.rangeQuery,
     currentFy?.id,
     priorFy?.id,
     priorTo,
@@ -587,7 +603,14 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     scope.branchId === 'ALL'
       ? 'All branches'
       : branches.find((branch) => branch.id === scope.branchId)?.name || 'Selected branch';
-  const periodLabel = currentFy ? `FY ${currentFy.code}` : 'Fiscal year to date';
+  // A BS preset is named by the window the server resolved, so a quarter reads
+  // as that quarter instead of claiming the whole fiscal year; a plain range
+  // keeps the fiscal-year caption it has always had.
+  const periodLabel = scope.selection
+    ? data?.pnl.window?.label || 'Selected period'
+    : currentFy
+      ? `FY ${currentFy.code}`
+      : 'Fiscal year to date';
   const priorLabel = priorFy ? `FY ${priorFy.code} same period` : 'prior year';
 
   const cashMonths = useMemo(() => {

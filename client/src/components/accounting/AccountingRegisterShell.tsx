@@ -8,7 +8,6 @@ import { BsPeriodPicker } from '../common/BsPeriodPicker';
 import {
   periodSelectionParams,
   periodSelectionWindow,
-  type PeriodCalendar,
   type PeriodSelection,
 } from '../../utils/periodSelection';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
@@ -77,9 +76,6 @@ export interface AccountingScope {
   dualDateEnabled: boolean;
   /** The seeded BS months the picker offers (empty for an AD-only tenant). */
   bsMonths: BsMonthRow[];
-  /** The calendar the period controls are presented in. */
-  calendar: PeriodCalendar;
-  setCalendar: (next: PeriodCalendar) => void;
   /** The applied BS preset, or null for a plain AD range. */
   selection: PeriodSelection | null;
   selectBsPeriod: (next: PeriodSelection) => void;
@@ -94,8 +90,6 @@ export interface AccountingScopeOptions {
   dualDateEnabled?: boolean;
   /** The seeded BS month dimension; empty keeps the presets off screen. */
   bsMonths?: BsMonthRow[];
-  /** The user's calendar preference, honoured only while dual dates are on. */
-  dateMode?: 'BS' | 'AD';
 }
 
 const NO_BS_MONTHS: BsMonthRow[] = [];
@@ -163,22 +157,12 @@ export function useAccountingScope(
   );
 
   /**
-   * The calendar the controls are presented in. It follows the user's
-   * preference (`dateMode`) until they choose one here, and an international
-   * tenant is always AD — no override can put a BS control on that screen.
+   * The applied BS preset, if any. There is deliberately no calendar state
+   * here: the BS/AD switch is the header's (`SessionContext.dateMode`), and a
+   * register that drew a second one only moved its own date fields.
    */
-  const [calendarOverride, setCalendarOverride] = useState<PeriodCalendar | null>(null);
-  const calendar: PeriodCalendar = !dualDateEnabled
-    ? 'AD'
-    : calendarOverride ?? (options.dateMode === 'BS' ? 'BS' : 'AD');
   const [selection, setSelection] = useState<PeriodSelection | null>(null);
   const { applyNow: applyRangeNow, apply: applyRange } = range;
-
-  const setCalendar = useCallback((next: PeriodCalendar) => {
-    setCalendarOverride(next);
-    // Switching to AD is a plain AD range: drop any BS preset with it.
-    if (next === 'AD') setSelection(null);
-  }, []);
 
   /**
    * A BS preset is resolved here through the SAME pure rule the server applies,
@@ -190,7 +174,6 @@ export function useAccountingScope(
     (next: PeriodSelection) => {
       const resolved = periodSelectionWindow(next, bsMonths);
       if (!resolved) return;
-      setCalendarOverride('BS');
       setSelection(next);
       applyRangeNow({ from: resolved.adFrom, to: resolved.adTo });
     },
@@ -300,8 +283,6 @@ export function useAccountingScope(
     rangeQuery,
     dualDateEnabled,
     bsMonths,
-    calendar,
-    setCalendar,
     selection,
     selectBsPeriod,
     selectionWindow,
@@ -394,8 +375,6 @@ export const AccountingRegisterShell: React.FC<{
     periodPending,
     dualDateEnabled,
     bsMonths,
-    calendar,
-    setCalendar,
     selection,
     selectBsPeriod,
     selectionWindow,
@@ -486,14 +465,12 @@ export const AccountingRegisterShell: React.FC<{
               <BsPeriodPicker
                 enabled
                 months={bsMonths}
-                calendar={calendar}
-                onCalendarChange={setCalendar}
                 selection={pickerSelection}
                 onSelect={selectBsPeriod}
               />
             )}
             <PeriodRangeField
-              mode={calendar === 'BS' ? 'BS' : dateMode}
+              mode={dateMode}
               from={draft.from}
               to={draft.to}
               onChange={(next) => {

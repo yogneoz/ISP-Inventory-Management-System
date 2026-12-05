@@ -253,23 +253,36 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   and resolves to AD bounds with the same `resolveReportingWindow` the server runs, so the client
   does no calendar arithmetic. A BS selection deliberately sends **no** `from`/`to` of its own:
   the API refuses two periods in one request (`CONFLICTING_WINDOW`).
-- `client/src/components/common/BsPeriodPicker.tsx` — the effective-calendar toggle (AD ⇄ BS) and
-  the BS month, quarter and fiscal-year presets, offered only from the seeded
-  `GET /api/accounting/bs-months` dimension. It renders `null` when `dual_date_enabled = false` and
-  hides the presets in AD mode, so an AD-only screen gets no toggle, no BS label and no dead
-  control. This is a sibling of `PeriodRangeField`, not a change to it: every register shares the
-  shell's filter row and none should re-implement a picker.
+- `client/src/components/common/BsPeriodPicker.tsx` — the BS month, quarter and fiscal-year presets,
+  offered only from the seeded `GET /api/accounting/bs-months` dimension. It renders `null` when
+  `dual_date_enabled = false`. **It draws no calendar switch** (2026-12-05): the app already has
+  exactly one, the BS/AD pill in the header that sets `SessionContext.dateMode` and that every
+  screen follows, and the register-local AD ⇄ BS toggle Phase 3 first shipped was a second control
+  that only moved the register it sat in — on a screen that read a fixed fiscal-year start it moved
+  nothing at all. Applying a preset is a shortcut over the manual range, never a mode: it resolves
+  to its AD bounds through the shared rule and those bounds land in `PeriodRangeField`, so the range
+  stays visible, editable and the default. This is a sibling of `PeriodRangeField`, not a change to
+  it: every register shares the shell's filter row and none should re-implement a picker.
 - `useAccountingScope` (`AccountingRegisterShell`) now carries `dualDateEnabled`, `bsMonths`,
-  `calendar`, `selection`, `selectBsPeriod` and the canonical `rangeQuery`
+  `selection`, `selectBsPeriod` and the canonical `rangeQuery`
   (`calendar`/`bsMonth`/`bsQuarter`/`bsFiscalYear` when a preset is applied, `from`/`to` otherwise).
-  `client/src/hooks/useAccountingCalendarScope.ts` supplies those from the bootstrap company
-  profile + `useBsMonthDimension` + the header `dateMode` in one line, and
-  `client/src/hooks/useBsMonthDimension.ts` reads the dimension once per session.
+  `client/src/hooks/useAccountingCalendarScope.ts` supplies the tenant half — the bootstrap company
+  profile plus `useBsMonthDimension` — and `client/src/hooks/useBsMonthDimension.ts` reads the
+  dimension once per session. The header's `dateMode` is read where a screen prints a date; it is
+  not copied into the scope, so no screen can hold a calendar the rest of the app does not have.
 - Wired end-to-end: `TrialBalanceRegister`, `ProfitAndLossRegister`, `BalanceSheetRegister`,
-  `CashFlowRegister` and `BsLedgerSummaryRegister`. Their reads already went through
-  `scope.rangeQuery`, so a BS preset reaches the Phase 2 endpoints as `bsMonth` / `bsQuarter` /
-  `bsFiscalYear`, and the returned `window` is what the screen shows as the period
-  (`AccountingRegisterShell.periodWindow`: `label`, BS range, `fromAd → toAd`).
+  `CashFlowRegister`, `BsLedgerSummaryRegister` and the `FinanceDashboard`, which now seeds its
+  scope with the current fiscal year's first day and reads `scope.rangeQuery` instead of a
+  hard-coded `from: currentFy.startDateAD` — a period control on that screen used to move nothing.
+  `BalanceSheetRegister`'s two reads and `getBalanceSheet` now carry the whole statement query,
+  which previously dropped `calendar`/`bsMonth`/`bsQuarter` and turned a BS preset into "today".
+  Their reads go through `scope.rangeQuery`, so a BS preset reaches the Phase 2 endpoints as
+  `bsMonth` / `bsQuarter` / `bsFiscalYear`, and the returned `window` is what the screen shows as
+  the period (`AccountingRegisterShell.periodWindow`: `label`, BS range, `fromAd → toAd`).
+- The quarterly sales and purchase report is the existing `InvoiceAnalysisRegister` (Sales and
+  Purchase Analysis) with the same presets: a BS quarter resolves to its AD bounds and the invoice
+  read takes `from`/`to`, so a Shrawan–Ashadh quarter needs no new endpoint and no calendar
+  parameter on the analysis routes.
 - `client/src/services/api/accounting.ts` — `StatementQuery` gains `calendar`, `bsMonth`,
   `bsQuarter`, `bsFiscalYear`, `asOf`; `statementQuery` builds through `buildReportingQuery`, so
   client and server share one parameter order; the statement responses carry `window`; and

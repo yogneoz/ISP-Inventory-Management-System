@@ -133,8 +133,6 @@ describe('PeriodRangeField — BS mode follows the header calendar', () => {
       rangeQuery: { to: '2026-11-21' },
       dualDateEnabled: false,
       bsMonths: [],
-      calendar: 'AD',
-      setCalendar: () => {},
       selection: null,
       selectBsPeriod: () => {},
       selectionWindow: null,

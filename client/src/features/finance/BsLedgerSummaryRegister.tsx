@@ -54,7 +54,7 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
   const { branches } = useBootstrapData();
   // The company's calendar contract: an international tenant has no BS
   // calendar, so the presets are never read or offered there.
-  const calendarScope = useAccountingCalendarScope(dateMode);
+  const calendarScope = useAccountingCalendarScope();
   const scope = useAccountingScope(branches, currentUser, {
     tab: 'accounting-bs-summary',
     ...calendarScope,
