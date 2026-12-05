@@ -72,6 +72,20 @@ export interface AccountingScope {
     bsQuarter?: string;
     bsFiscalYear?: string;
   };
+  /**
+   * Applied query for a point-in-time read. The statutory balance sheet is "as
+   * of" a date and refuses `from` outright, so a plain range sends its end
+   * alone; a BS preset still sends its canonical selector, which the endpoint
+   * resolves to the end of that window.
+   */
+  asOfQuery: {
+    branchId?: string;
+    to?: string;
+    calendar?: 'AD' | 'BS';
+    bsMonth?: string;
+    bsQuarter?: string;
+    bsFiscalYear?: string;
+  };
   /** Company-wide dual-date switch; false is an international tenant. */
   dualDateEnabled: boolean;
   /** The seeded BS months the picker offers (empty for an AD-only tenant). */
@@ -261,6 +275,15 @@ export function useAccountingScope(
     [branchId, selection, range.from, range.to]
   );
 
+  const asOfQuery = useMemo(
+    () =>
+      ({
+        branchId: branchId === 'ALL' ? undefined : branchId,
+        ...(selection ? periodSelectionParams(selection) : { to: range.to }),
+      }) as AccountingScope['asOfQuery'],
+    [branchId, selection, range.to]
+  );
+
   const selectionWindow = useMemo(
     () => (selection ? periodSelectionWindow(selection, bsMonths) : null),
     [selection, bsMonths]
@@ -281,6 +304,7 @@ export function useAccountingScope(
     periodPending: range.pending,
     query,
     rangeQuery,
+    asOfQuery,
     dualDateEnabled,
     bsMonths,
     selection,
@@ -492,10 +516,19 @@ export const AccountingRegisterShell: React.FC<{
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {periodWindow.label}
                     </span>
-                    {periodWindow.bsRangeLabel ? ` · ${periodWindow.bsRangeLabel}` : ''} ·{' '}
-                    <span className="tabular-nums text-slate-600 dark:text-slate-300">
-                      {periodWindow.fromAd} → {periodWindow.toAd} AD
-                    </span>
+                    {periodWindow.bsRangeLabel ? (
+                      <>
+                        {` · ${periodWindow.bsRangeLabel}`} ·{' '}
+                        <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                          {periodWindow.fromAd} → {periodWindow.toAd} AD
+                        </span>
+                      </>
+                    ) : (
+                      // An AD window's label already IS its bounds, so printing
+                      // them again read as "2026-07-17 → 2026-12-05 · 2026-07-17
+                      // → 2026-12-05 AD" with a dangling separator between.
+                      ' AD'
+                    )}
                     .
                   </>
                 ) : (

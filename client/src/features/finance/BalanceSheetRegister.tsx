@@ -76,7 +76,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
     let live = true;
     setLoading(true);
     setError('');
-    void api.getBalanceSheet(scope.rangeQuery)
+    void api.getBalanceSheet(scope.asOfQuery)
       .then((next) => {
         if (live) setData(next);
       })
@@ -92,7 +92,7 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, scope.rangeQuery, activationKey, reloadKey]);
+  }, [isVisible, scope.asOfQuery, activationKey, reloadKey]);
 
   useEffect(() => {
     if (!isVisible || view !== 'MOVEMENT') return;

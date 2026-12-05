@@ -287,6 +287,7 @@ describe('dual-date period controls — the register shell', () => {
     periodPending: false,
     query: { to: '2026-11-21' },
     rangeQuery: { to: '2026-11-21' },
+    asOfQuery: { to: '2026-11-21' },
     dualDateEnabled: true,
     bsMonths: DIMENSION,
     selection: null,

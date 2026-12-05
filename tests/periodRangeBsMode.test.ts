@@ -131,6 +131,7 @@ describe('PeriodRangeField — BS mode follows the header calendar', () => {
       periodPending: false,
       query: { to: '2026-11-21' },
       rangeQuery: { to: '2026-11-21' },
+      asOfQuery: { to: '2026-11-21' },
       dualDateEnabled: false,
       bsMonths: [],
       selection: null,

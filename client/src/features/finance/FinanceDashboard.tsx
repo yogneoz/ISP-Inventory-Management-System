@@ -469,7 +469,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
         const results = await Promise.allSettled(
           [
             api.getProfitAndLoss(query),
-            api.getBalanceSheet(scope.rangeQuery),
+            api.getBalanceSheet(scope.asOfQuery),
             api.getCashFlow(query),
             api.getCashBook(boundsQuery),
             api.getAging({ type: 'AR', branchId: scope.query.branchId, asOf: scope.asOfDate }),
