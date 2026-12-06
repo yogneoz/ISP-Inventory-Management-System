@@ -27,7 +27,11 @@ import { logAuditEvent } from '../services/audit.service';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
-import { openCustodyLossClaim, readEmployeeStockCustody } from '../models/employeeStock.repo';
+import {
+  custodyHeldSentence,
+  openCustodyLossClaim,
+  readEmployeeStockCustody,
+} from '../models/employeeStock.repo';
 import { isAccountingDate, isUniqueViolation } from '../services/accounting.service';
 import { collectCpeFixedAsset } from '../services/cpeAssetLifecycle.service';
 import { resolveBsDateForLedger } from '../utils/bsDate';
@@ -574,25 +578,11 @@ export async function post_hrLifecycleComplete(req: any, res: Response): Promise
       });
       // D4: one gate, one code — quantity and serialised custody are the same
       // refusal, and the message says which the employee still has.
-      const heldSerials = custody.deviceSerials.length;
-      if (custody.units > 0 || heldSerials > 0) {
-        const held: string[] = [];
-        if (custody.units > 0) {
-          held.push(
-            `${custody.units} unit${custody.units === 1 ? '' : 's'} across ${custody.items} ` +
-              `product${custody.items === 1 ? '' : 's'}`
-          );
-        }
-        if (heldSerials > 0) {
-          held.push(
-            `${heldSerials} serialised device${heldSerials === 1 ? '' : 's'} ` +
-              `(${custody.deviceSerials.map((row) => row.device_serial).join(', ')})`
-          );
-        }
+      if (custody.units > 0 || custody.deviceSerials.length > 0) {
         throw new ApiError(
           409,
-          `${held.join(', and ')} ${custody.units > 0 && custody.units === 1 ? 'is' : 'are'} still issued to this ` +
-            'employee. Return the equipment from My Stock (or the employee profile) before completing offboarding.',
+          `${custodyHeldSentence(custody)} Return the equipment from My Stock (or the employee ` +
+            'profile) before completing offboarding.',
           { code: 'EMPLOYEE_STOCK_HELD' }
         );
       }

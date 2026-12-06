@@ -15,7 +15,7 @@
  * payroll silently.
  */
 import { businessDateAD } from '../../../shared/businessDate';
-import { custodyHeldLabel, readEmployeeStockCustody } from '../models/employeeStock.repo';
+import { custodyHeldSentence, readEmployeeStockCustody } from '../models/employeeStock.repo';
 import crypto from 'crypto';
 import type { Response } from 'express';
 import { rememberSessionVersion } from '../state/sessionVersion';
@@ -815,26 +815,11 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
     // separation date is either written with a clean ledger or not at all.
     if (separated && nextActive === false) {
       const custody = await readEmployeeStockCustody(id, { client, forUpdate: true });
-      const heldSerials = custody.deviceSerials.length;
-      if (custody.units > 0 || heldSerials > 0) {
-        const held: string[] = [];
-        if (custody.units > 0) {
-          held.push(
-            `${custody.units} unit${custody.units === 1 ? '' : 's'} across ${custody.items} ` +
-              `product${custody.items === 1 ? '' : 's'}`
-          );
-        }
-        if (heldSerials > 0) {
-          held.push(
-            `${heldSerials} serialised device${heldSerials === 1 ? '' : 's'} ` +
-              `(${custody.deviceSerials.map((row) => row.device_serial).join(', ')})`
-          );
-        }
+      if (custody.units > 0 || custody.deviceSerials.length > 0) {
         throw new ApiError(
           409,
-          `${held.join(', and ')} ${custody.units > 0 && custody.units === 1 ? 'is' : 'are'} still issued to ` +
-            'this employee. Clear the custody from My Stock (or the employee profile) before recording the ' +
-            'separation date.',
+          `${custodyHeldSentence(custody)} Clear the custody from My Stock (or the employee profile) ` +
+            'before recording the separation date.',
           { code: 'EMPLOYEE_STOCK_HELD' }
         );
       }
@@ -1009,9 +994,8 @@ export async function transfer_employee(req: any, res: Response): Promise<any> {
     if (held.units > 0 || held.deviceSerials.length > 0) {
       throw new ApiError(
         409,
-        `${custodyHeldLabel(held)} ${held.units === 1 ? 'is' : 'are'} still issued to this employee. ` +
-          `Return the units to ${existing.branchId} before requesting the transfer, then issue them ` +
-          'from the destination branch.',
+        `${custodyHeldSentence(held)} Return the units to ${existing.branchId} before requesting the ` +
+          'transfer, then issue them from the destination branch.',
         { code: 'EMPLOYEE_STOCK_HELD' }
       );
     }
@@ -1141,8 +1125,7 @@ async function decideEmployeeTransfer(
     if (held.units > 0 || held.deviceSerials.length > 0) {
       throw new ApiError(
         409,
-        `${custodyHeldLabel(held)} ${held.units === 1 ? 'is' : 'are'} still issued to this employee. ` +
-          'Return the units to the current branch before approving the transfer.',
+        `${custodyHeldSentence(held)} Return the units to the current branch before approving the transfer.`,
         { code: 'EMPLOYEE_STOCK_HELD' }
       );
     }

@@ -224,8 +224,14 @@ export interface EmployeeStockCustody {
   otherBranchSerials: number;
 }
 
-/** The one wording every custody refusal uses for what is still held. */
-export function custodyHeldLabel(custody: EmployeeStockCustody): string {
+/**
+ * The one sentence every custody refusal uses for what is still held.
+ *
+ * The verb follows the total count, not the unit count alone: one serialised
+ * device with no plain units is singular too, which the callers each got wrong
+ * when they built this sentence themselves.
+ */
+export function custodyHeldSentence(custody: EmployeeStockCustody): string {
   const parts: string[] = [];
   if (custody.units > 0) {
     parts.push(
@@ -240,7 +246,8 @@ export function custodyHeldLabel(custody: EmployeeStockCustody): string {
         `(${custody.deviceSerials.map((row) => row.device_serial).join(', ')})`
     );
   }
-  return parts.join(' and ');
+  const single = custody.units + serials === 1;
+  return `${parts.join(' and ')} ${single ? 'is' : 'are'} still issued to this employee.`;
 }
 
 /**

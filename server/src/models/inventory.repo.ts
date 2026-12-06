@@ -276,17 +276,17 @@ export function stockLockForUpdateParams(items: Array<{ productId: string }>, br
 }
 
 /**
- * Weighted-average unit cost for the (product, branch) pairs a stock document
- * is about to move. Read inside the same transaction as the movement, after
- * the row lock, so the journal and the stock ledger use one cost basis.
- */
-/**
  * The product master's cost, used only when a branch has never carried the
  * product and therefore has no weighted average to value a custody issue at.
  */
 export const PRODUCT_STANDARD_COST_SQL = `SELECT COALESCE(cost_price, 0)::numeric AS "costPrice"
 FROM products WHERE id = $1`;
 
+/**
+ * Weighted-average unit cost for the (product, branch) pairs a stock document
+ * is about to move. Read inside the same transaction as the movement, after
+ * the row lock, so the journal and the stock ledger use one cost basis.
+ */
 export const STOCK_AVERAGE_COSTS_SQL = `
   SELECT product_id AS "productId", average_cost::numeric AS "averageCost"
   FROM inventory_stock

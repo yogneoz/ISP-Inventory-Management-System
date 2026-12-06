@@ -13,7 +13,7 @@
  * than the person actually holds (409) rather than going negative.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Loader2, PackageSearch, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Loader2, PackageSearch, RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
 import type {
   EmployeeCustodyAsset,
@@ -25,7 +25,7 @@ import type { Product, User } from '../../types';
 import { isOperationAllowed } from '../../utils/permissions';
 import { loadUserSession } from '../../utils/sessionCache';
 
-type Action = 'issue' | 'return' | 'consume' | 'loss' | 'report';
+type Action = 'issue' | 'return' | 'consume' | 'report';
 
 interface EmployeeStockPanelProps {
   employeeId: string;
@@ -54,7 +54,6 @@ const ACTION_LABELS: Record<Action, string> = {
   issue: 'Issue to employee',
   return: 'Return to branch',
   consume: 'Consume on job',
-  loss: 'Record loss',
   report: 'Report lost / damaged',
 };
 
@@ -75,12 +74,8 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
   const user = useMemo<User | null>(() => currentUser || loadUserSession().currentUser, [currentUser]);
 
   const canView = isOperationAllowed('employee-stock-view', user?.role);
-  // Writing a unit off against a person is a manager's operation. The holder
-  // only reports it, and the report becomes a pending approval that a manager
-  // executes — so a technician can never clear their own custody.
-  // D2: a loss is reported and approved. The panel no longer offers a direct
-  // write-off, even to a manager who can execute one from the approval queue.
-
+  // A loss is reported here, never written off: the report becomes a pending
+  // approval a manager executes, so a technician cannot clear their own custody.
   // Filing a claim on held stock is a stock control (`stock-out`), the same
   // operation the server requires — a read-only auditor never sees the action.
   const canReport = isOperationAllowed('stock-out', user?.role);
@@ -167,10 +162,12 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
 
   const totalUnits = holdings.reduce((sum, row) => sum + Number(row.quantity || 0), 0);
   const selectedProduct = products.find((product) => product.id === productId) || null;
+  // Mirrors the ledger's rule (the flag, or a tracking type other than
+  // QUANTITY_ONLY), so the form asks for a serial exactly when the server would
+  // refuse the movement without one.
   const serialTracked = Boolean(
     selectedProduct &&
-      selectedProduct.trackingType !== 'QUANTITY_ONLY' &&
-      selectedProduct.requiresSerialTracking !== false
+      (selectedProduct.requiresSerialTracking === true || selectedProduct.trackingType !== 'QUANTITY_ONLY')
   );
   const parseSerials = (): string[] =>
     serialsText
@@ -191,7 +188,7 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
       setError('Quantity must be a whole number of at least 1.');
       return;
     }
-    if ((action === 'loss' || action === 'report') && !reason.trim()) {
+    if (action === 'report' && !reason.trim()) {
       setError('A loss needs a reason.');
       return;
     }
@@ -229,7 +226,7 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
         employeeId,
         productId,
         quantity: qty,
-        reason: action === 'loss' ? reason.trim() : undefined,
+        reason: reason.trim() || undefined,
         deviceSerials: serials.length > 0 ? serials : undefined,
       });
       setNotice(
@@ -494,16 +491,16 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
                   ? 'The unit leaves branch stock into this person\u2019s custody and shows as “With Technician” in the Serial Log Register.'
                   : action === 'consume'
                     ? 'A consumed unit leaves custody (installed units are stamped with the work order\u2019s customer).'
-                    : action === 'return'
-                      ? 'Returned units go back to IN_STOCK at the branch and can be sold or deployed again.'
-                      : 'Written-off units are marked LOST — they never return to stock.'}
+                    : 'Returned units go back to IN_STOCK at the branch and can be sold or deployed again.'}
               </p>
             </div>
           )}
-          {(action === 'loss' || action === 'report') && (
+          {(action === 'report' || action === 'consume') && (
             <div className="sm:col-span-2">
               <label className={labelClass} htmlFor={`stock-reason-${employeeId}`}>
-                {action === 'report' ? 'What happened? (goes to a manager)' : 'Reason for the loss'}
+                {action === 'report'
+                  ? 'What happened? (goes to a manager)'
+                  : 'Work order or reason (a release must be explainable)'}
               </label>
               <input
                 id={`stock-reason-${employeeId}`}
@@ -522,8 +519,6 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : action === 'issue' ? (
                 <ArrowDownToLine className="h-3.5 w-3.5" />
-              ) : action === 'loss' ? (
-                <Trash2 className="h-3.5 w-3.5" />
               ) : (
                 <ArrowUpFromLine className="h-3.5 w-3.5" />
               )}

@@ -157,8 +157,7 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
   // form asks for them up front instead of surfacing a 400 after the click.
   const issueSerialTracked = Boolean(
     issueProduct &&
-      issueProduct.trackingType !== 'QUANTITY_ONLY' &&
-      issueProduct.requiresSerialTracking !== false
+      (issueProduct.requiresSerialTracking === true || issueProduct.trackingType !== 'QUANTITY_ONLY')
   );
   const issueSerials = issueForm.serials
     .split(/[\s,;]+/)
