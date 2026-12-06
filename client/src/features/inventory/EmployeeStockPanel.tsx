@@ -92,7 +92,14 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
     if (canDeploy) actions.push('issue');
     if (canWriteOff) actions.push('loss');
     else if (canReport) actions.push('report');
-    if (isOperationAllowed('consumable-issue-reverse', user?.role)) actions.push('return', 'consume');
+    // The holder clears their own stock; HR and managers clear it for someone
+    // else with `custody-clearance` (audited server-side).
+    if (
+      isOperationAllowed('consumable-issue-reverse', user?.role) ||
+      isOperationAllowed('custody-clearance', user?.role)
+    ) {
+      actions.push('return', 'consume');
+    }
     return actions;
   }, [user?.role, canWriteOff, canReport, canDeploy]);
 

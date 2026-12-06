@@ -21,6 +21,9 @@ import { resolveBranchScope } from './accounting.controller';
 import { businessDateAD } from '../../../shared/businessDate';
 import { SerialCustodyRefusal } from '../services/serialCustody.service';
 import { CustodyInstallRefusal } from '../services/custodyInstall.service';
+import { logAuditEvent } from '../services/audit.service';
+import { effectivePermission } from '../services/permissionOverrides.service';
+import { permissionMatrix, userPermissionOverrides, userPermissionSetGrants } from '../app';
 import {
   EmployeeStockRefusal,
   auditEmployeeStock,
@@ -232,6 +235,28 @@ async function runMovement(
           : type === 'CONSUME'
             ? await consumeEmployeeStock(input)
             : await recordEmployeeStockLoss(input);
+    // F4: a clearance the actor performs on someone else's behalf is audited.
+    // The holder moving their own stock needs no extra row (the ledger has it),
+    // and they are exactly the callers who hold `consumable-issue-reverse`; a
+    // `custody-clearance` caller cannot, which is what identifies the case.
+    if (
+      (type === 'RETURN' || type === 'CONSUME') &&
+      !effectivePermission(
+        (req as any).user,
+        'consumable-issue-reverse',
+        permissionMatrix,
+        userPermissionOverrides,
+        userPermissionSetGrants
+      )
+    ) {
+      await logAuditEvent(
+        req,
+        'CLEAR_EMPLOYEE_STOCK_CUSTODY',
+        'INVENTORY',
+        `Cleared ${movement.quantity} unit(s) of ${parsed.productId} from ${parsed.employeeId}'s custody (${type.toLowerCase()})`,
+        branchId
+      );
+    }
     res.set('Cache-Control', 'private, no-store');
     res.status(201).json(movement);
   } catch (error) {

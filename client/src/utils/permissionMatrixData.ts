@@ -66,6 +66,13 @@ export const DEFAULT_PERMISSIONS_MATRIX: Record<string, Record<string, boolean>>
   // Writing a unit off against a person is a manager's decision. The holder
   // reports a loss (`employee-stock-view`); this is what executes the write-off.
   'custody-writeoff': { SUPER_ADMIN: true, INVENTORY_MANAGER: true, BRANCH_MANAGER: true, FRONT_DESK: false, ACCOUNTANT: false, HEAD_OFFICE_ADMIN: true, PROCUREMENT_OFFICER: false, FIELD_TECHNICIAN: false, AUDITOR: false },
+  // Clearing custody on someone else's behalf — an offboarding, a leaver's kit,
+  // a recovered van. It is an alternative grant on `/return` and `/consume`
+  // (never instead of the caller's own `consumable-issue-reverse`), and every
+  // clearance it authorises writes an audit row naming actor and holder. The
+  // holder keeps `consumable-issue-reverse` for their own stock; a technician
+  // cannot clear a colleague (or their own exit).
+  'custody-clearance': { SUPER_ADMIN: true, INVENTORY_MANAGER: true, BRANCH_MANAGER: true, FRONT_DESK: false, ACCOUNTANT: false, HEAD_OFFICE_ADMIN: true, PROCUREMENT_OFFICER: false, FIELD_TECHNICIAN: false, AUDITOR: false },
   // Deploying stock is its own authority: taking a shelf unit to a technician's
   // custody, a POP, a customer or a write-off. `assets-manage` may still
   // register a ledger asset and `employee-stock-view` may still read custody
@@ -164,6 +171,8 @@ for (const permissions of Object.values(DEFAULT_PERMISSIONS_MATRIX)) {
 DEFAULT_PERMISSIONS_MATRIX['hr-employee-view'].HR_MANAGER = true;
 DEFAULT_PERMISSIONS_MATRIX['hr-employee-view'].HR_OFFICER = true;
 DEFAULT_PERMISSIONS_MATRIX['hr-employee-manage'].HR_MANAGER = true;
+// HR runs the exit, so HR clears the equipment the exit is blocked on.
+DEFAULT_PERMISSIONS_MATRIX['custody-clearance'].HR_MANAGER = true;
 DEFAULT_PERMISSIONS_MATRIX['hr-attendance-manage'].HR_MANAGER = true;
 // Self-service is every role's own-record read, including both HR roles.
 DEFAULT_PERMISSIONS_MATRIX['hr-self-service'].HR_MANAGER = true;
