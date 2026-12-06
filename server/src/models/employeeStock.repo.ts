@@ -87,7 +87,8 @@ export type EmployeeStockRefusalCode =
   | 'UNKNOWN_WORK_ORDER'
   | 'REASON_REQUIRED'
   | 'SAME_EMPLOYEE'
-  | 'CROSS_BRANCH_TRANSFER';
+  | 'CROSS_BRANCH_TRANSFER'
+  | 'SERIAL_COUNT_MISMATCH';
 
 export class EmployeeStockRefusal extends Error {
   readonly code: EmployeeStockRefusalCode;
@@ -264,6 +265,22 @@ async function assertProductExists(client: any, productId: string): Promise<void
   if (result.rows.length === 0) {
     throw new EmployeeStockRefusal('UNKNOWN_PRODUCT', 'That product does not exist.');
   }
+}
+
+/**
+ * Whether a product's units are identified by serial. Mirrors the panel's own
+ * rule (`tracking_type` other than QUANTITY_ONLY, or an explicit
+ * requires_serial_tracking flag), so the form and the ledger cannot disagree
+ * about which products must name their units.
+ */
+async function productIsSerialTracked(client: any, productId: string): Promise<boolean> {
+  const row = (
+    await client.query(
+      'SELECT COALESCE(requires_serial_tracking, FALSE) AS requires, COALESCE(tracking_type, \'QUANTITY_ONLY\') AS tracking FROM products WHERE id = $1',
+      [productId]
+    )
+  ).rows[0];
+  return Boolean(row?.requires) || String(row?.tracking) !== 'QUANTITY_ONLY';
 }
 
 async function assertWorkOrderInBranch(client: any, workOrderId: string, branchId: string): Promise<void> {
@@ -449,6 +466,13 @@ export interface MovementInput {
    * nothing else, so custody must post.
    */
   postValue?: boolean;
+  /**
+   * true when the caller's own document already validated one serial per unit
+   * and moved those rows into custody (a stock operation). The custody writer
+   * then keeps its hands off the register instead of moving the same serials
+   * twice, which the register's compare-and-set would refuse.
+   */
+  serialsHandled?: boolean;
 }
 
 /** The day a custody move is stamped with in the register's history. */
@@ -495,6 +519,23 @@ export async function issueEmployeeStockInTransaction(
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
   if (input.workOrderId) await assertWorkOrderInBranch(client, input.workOrderId, input.branchId);
+  // F6: a serialised unit enters custody by serial — the register is the only
+  // record of which device a technician is answerable for, so a quantity-only
+  // issue would leave the person holding units no register row names. Checked
+  // before the shelf moves, so a refusal writes nothing.
+  const namedSerials = custodySerials(input.serials || []);
+  if (
+    input.serialsHandled !== true &&
+    (await productIsSerialTracked(client, input.productId)) &&
+    namedSerials.length !== input.quantity
+  ) {
+    throw new EmployeeStockRefusal(
+      'SERIAL_COUNT_MISMATCH',
+      `This product is serial-tracked: name exactly ${input.quantity} device serial${
+        input.quantity === 1 ? '' : 's'
+      }, one per unit.`
+    );
+  }
   const unitCost = await resolveStockUnitCost(client, input.branchId, input.productId);
   await consumeBranchStock(client, input.productId, input.branchId, input.quantity);
   const movement = await appendMovement(client, {

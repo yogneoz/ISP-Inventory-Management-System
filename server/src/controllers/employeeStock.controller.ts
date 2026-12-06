@@ -74,6 +74,7 @@ function refusalStatus(code: EmployeeStockRefusal['code']): number {
       return 409;
     case 'REASON_REQUIRED':
     case 'SAME_EMPLOYEE':
+    case 'SERIAL_COUNT_MISMATCH':
       return 400;
     default:
       return 400;

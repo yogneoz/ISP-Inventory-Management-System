@@ -590,6 +590,21 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
   });
 
   test('the custody panel issues, refuses and returns a serial', async () => {
+    // F6: a serialised unit cannot enter custody as an anonymous quantity.
+    const anonymous = await post('/api/employee-stock/issue', { employeeId: EMP, productId: CPE, quantity: 1 });
+    assert.equal(anonymous.status, 400, JSON.stringify(anonymous.json));
+    assert.equal(anonymous.json.code, 'SERIAL_COUNT_MISMATCH');
+
+    const shortByOne = await post('/api/employee-stock/issue', {
+      employeeId: EMP,
+      productId: CPE,
+      quantity: 2,
+      deviceSerials: [CPE_SN_2],
+    });
+    assert.equal(shortByOne.status, 400, JSON.stringify(shortByOne.json));
+    assert.equal(shortByOne.json.code, 'SERIAL_COUNT_MISMATCH');
+    assert.equal((await serialRow(CPE_SN_2)).status, 'IN_STOCK', 'a refused issue moves nothing');
+
     const issued = await post('/api/employee-stock/issue', {
       employeeId: EMP,
       productId: CPE,

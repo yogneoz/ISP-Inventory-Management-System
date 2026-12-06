@@ -85,7 +85,13 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
   const [writeError, setWriteError] = useState<Refusal | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [issueForm, setIssueForm] = useState({ employeeId: '', productId: '', quantity: '1', reason: '' });
+  const [issueForm, setIssueForm] = useState({
+    employeeId: '',
+    productId: '',
+    quantity: '1',
+    reason: '',
+    serials: '',
+  });
   const [transferForm, setTransferForm] = useState({
     fromEmployeeId: '',
     toEmployeeId: '',
@@ -133,6 +139,18 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
   const holders = useMemo(() => new Set(holdings.map((row) => row.employee_id)).size, [holdings]);
   const units = useMemo(() => holdings.reduce((sum, row) => sum + Number(row.quantity || 0), 0), [holdings]);
   const productList = useMemo(() => (Array.isArray(products) ? products : []), [products]);
+  const issueProduct = productList.find((product) => String(product.id) === issueForm.productId) || null;
+  // The ledger refuses a serialised issue without one serial per unit, so the
+  // form asks for them up front instead of surfacing a 400 after the click.
+  const issueSerialTracked = Boolean(
+    issueProduct &&
+      issueProduct.trackingType !== 'QUANTITY_ONLY' &&
+      issueProduct.requiresSerialTracking !== false
+  );
+  const issueSerials = issueForm.serials
+    .split(/[\s,;]+/)
+    .map((value) => value.trim())
+    .filter(Boolean);
 
   const startTransfer = (row: EmployeeStockHolding) => {
     setWriteError(null);
@@ -158,6 +176,15 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
       setWriteError({ code: null, message: 'The quantity must be a whole number of units above zero.' });
       return;
     }
+    if (issueSerialTracked && issueSerials.length !== quantity) {
+      setWriteError({
+        code: null,
+        message: `This product is serial-tracked: name exactly ${quantity} device serial${
+          quantity === 1 ? '' : 's'
+        }, one per unit.`,
+      });
+      return;
+    }
     setBusy(true);
     try {
       await api.recordEmployeeStockMovement('issue', {
@@ -165,11 +192,12 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
         productId: issueForm.productId,
         quantity,
         reason: issueForm.reason.trim() || undefined,
+        deviceSerials: issueSerials.length > 0 ? issueSerials : undefined,
       });
       setNotice(
         `Issued ${quantity} unit${quantity === 1 ? '' : 's'} to ${employeeLabel.get(issueForm.employeeId) || issueForm.employeeId}.`
       );
-      setIssueForm((prev) => ({ ...prev, productId: '', quantity: '1', reason: '' }));
+      setIssueForm((prev) => ({ ...prev, productId: '', quantity: '1', reason: '', serials: '' }));
       await load();
     } catch (err) {
       setWriteError(refusalOf(err));
@@ -474,6 +502,17 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
                   />
                 </label>
               </div>
+              {issueSerialTracked && (
+                <label className="block">
+                  <span className={labelClass}>Device serial(s) — one per unit</span>
+                  <input
+                    className={inputClass}
+                    value={issueForm.serials}
+                    placeholder="ONT-000123, ONT-000124"
+                    onChange={(event) => setIssueForm((prev) => ({ ...prev, serials: event.target.value }))}
+                  />
+                </label>
+              )}
               <div className="flex justify-end">
                 <button className={primaryButton} onClick={() => void submitIssue()} disabled={busy}>
                   {busy ? <Loader2 size={13} className="animate-spin" /> : <ArrowUpFromLine size={13} />}
