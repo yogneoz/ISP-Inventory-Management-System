@@ -15,6 +15,7 @@ import type { Express } from 'express';
 import {
   get_employeeStock,
   get_employeeStockAssets,
+  get_employeeStockDepartments,
   get_employeeStockEmployees,
   get_employeeStockMovements,
   get_employeeStockTieOut,
@@ -42,6 +43,16 @@ export function registerEmployeeStockRoutes(app: Express) {
   app.get('/api/employee-stock/tieout', requirePermission('employee-stock-view'), async (req, res, next) => {
     get_employeeStockTieOut(req as any, res as any).catch(next);
   });
+
+  // Read-only reporting: who holds what, grouped by department. It never gates
+  // a write (custody is per person), so it needs only the custody read.
+  app.get(
+    '/api/employee-stock/departments',
+    requirePermission('employee-stock-view'),
+    async (req, res, next) => {
+      get_employeeStockDepartments(req as any, res as any).catch(next);
+    }
+  );
 
   // The people custody can name: the same view gate as the holdings, because
   // handing units to a technician must not require the HR employee register.

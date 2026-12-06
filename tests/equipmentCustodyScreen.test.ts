@@ -58,7 +58,12 @@ const TIE_OUT = {
     },
   ],
   totals: { held: 4, movementSum: 4, drift: 0 },
+  detectors: { serialInCustodyWithoutHolding: [], holdingAtAbandonedBranch: [] },
 };
+
+const DEPARTMENTS = [
+  { department: 'Field Fiber Operations', holders: 1, products: 1, units: 4 },
+];
 
 const ROSTER = [
   { id: 'e1', employee_code: 'EMP-1', name: 'Asha Rai', department: 'Field', branch_id: 'b1' },
@@ -109,6 +114,7 @@ describe('equipment custody screen', () => {
     holdings: api.getEmployeeStockHoldings,
     roster: api.getCustodyEmployees,
     tieOut: api.getCustodyTieOut,
+    departments: api.getCustodyDepartments,
     transfer: api.transferEmployeeStock,
     issue: api.recordEmployeeStockMovement,
   };
@@ -117,6 +123,7 @@ describe('equipment custody screen', () => {
     api.getEmployeeStockHoldings = (async () => HOLDINGS) as any;
     api.getCustodyEmployees = (async () => ROSTER) as any;
     api.getCustodyTieOut = (async () => TIE_OUT) as any;
+    api.getCustodyDepartments = (async () => DEPARTMENTS) as any;
     api.transferEmployeeStock = (async () => ({ transferGroupId: 'g1', from: {}, to: {} })) as any;
     api.recordEmployeeStockMovement = (async () => ({}) ) as any;
   });
@@ -127,6 +134,7 @@ describe('equipment custody screen', () => {
     api.getEmployeeStockHoldings = real.holdings;
     api.getCustodyEmployees = real.roster;
     api.getCustodyTieOut = real.tieOut;
+    api.getCustodyDepartments = real.departments;
     api.transferEmployeeStock = real.transfer;
     api.recordEmployeeStockMovement = real.issue;
   });

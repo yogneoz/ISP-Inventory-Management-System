@@ -28,6 +28,7 @@ import {
   EmployeeStockRefusal,
   auditEmployeeStock,
   consumeEmployeeStock,
+  custodyDepartmentRollup,
   custodyTieOut,
   employeeBranchId,
   installEmployeeCustodyAsset,
@@ -124,6 +125,22 @@ export async function get_employeeStockEmployees(req: Request, res: Response): P
   if (!scope) return;
   if (scope.empty) return res.status(403).json({ message: 'Forbidden: no branch is assigned to this account.' });
   const rows = await listCustodyEmployees(readableBranchIds(scope));
+  res.set('Cache-Control', 'private, no-store');
+  res.json(rows);
+}
+
+/**
+ * GET /api/employee-stock/departments — custody grouped by department.
+ *
+ * Read-only reporting beside the holdings: the same `employee-stock-view` gate
+ * and the same branch scope, so a branch manager sees their branch's rollup and
+ * head office sees every branch. Nothing writes here.
+ */
+export async function get_employeeStockDepartments(req: Request, res: Response): Promise<any> {
+  const scope = resolveBranchScope(req as any, res);
+  if (!scope) return;
+  if (scope.empty) return res.status(403).json({ message: 'Forbidden: no branch is assigned to this account.' });
+  const rows = await custodyDepartmentRollup({ branchIds: readableBranchIds(scope) });
   res.set('Cache-Control', 'private, no-store');
   res.json(rows);
 }

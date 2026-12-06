@@ -17,7 +17,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowLeftRight, ArrowUpFromLine, Loader2, PackageSearch, RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
-import type { CustodyEmployee, CustodyTieOut, EmployeeStockHolding } from '../../services/api';
+import type {
+  CustodyDepartmentRollup,
+  CustodyEmployee,
+  CustodyTieOut,
+  EmployeeStockHolding,
+} from '../../services/api';
 import type { Product, User } from '../../types';
 import { isOperationAllowed } from '../../utils/permissions';
 import { loadUserSession } from '../../utils/sessionCache';
@@ -85,6 +90,7 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
   const [writeError, setWriteError] = useState<Refusal | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [departments, setDepartments] = useState<CustodyDepartmentRollup[]>([]);
   const [issueForm, setIssueForm] = useState({
     employeeId: '',
     productId: '',
@@ -105,19 +111,22 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextHoldings, nextRoster, nextTieOut] = await Promise.all([
+      const [nextHoldings, nextRoster, nextTieOut, nextDepartments] = await Promise.all([
         api.getEmployeeStockHoldings({}),
         api.getCustodyEmployees(),
         api.getCustodyTieOut({}),
+        api.getCustodyDepartments(),
       ]);
       setHoldings(Array.isArray(nextHoldings) ? nextHoldings : []);
       setRoster(Array.isArray(nextRoster) ? nextRoster : []);
       setTieOut(nextTieOut && Array.isArray(nextTieOut.rows) ? nextTieOut : null);
+      setDepartments(Array.isArray(nextDepartments) ? nextDepartments : []);
     } catch (err) {
       setLoadError(refusalOf(err));
       setHoldings([]);
       setRoster([]);
       setTieOut(null);
+      setDepartments([]);
     } finally {
       setLoading(false);
     }
@@ -139,6 +148,10 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
   const holders = useMemo(() => new Set(holdings.map((row) => row.employee_id)).size, [holdings]);
   const units = useMemo(() => holdings.reduce((sum, row) => sum + Number(row.quantity || 0), 0), [holdings]);
   const productList = useMemo(() => (Array.isArray(products) ? products : []), [products]);
+  // F7 remainder: drift the row arithmetic cannot see — a register row with no
+  // holding, and a holding in a branch the person has left.
+  const serialDrift = tieOut?.detectors?.serialInCustodyWithoutHolding ?? [];
+  const branchDrift = tieOut?.detectors?.holdingAtAbandonedBranch ?? [];
   const issueProduct = productList.find((product) => String(product.id) === issueForm.productId) || null;
   // The ledger refuses a serialised issue without one serial per unit, so the
   // form asks for them up front instead of surfacing a 400 after the click.
@@ -354,6 +367,49 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
             Held = issued + transferred in − returned − consumed − lost − transferred out. Every person-directed
             document writes this one log, so a row that does not tie is a bug, not a rounding.
           </p>
+        </div>
+      )}
+
+      {departments.length > 0 && (
+        <div className={panelClass} data-testid="custody-departments">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">By department</p>
+          <p className="mt-0.5 text-[10px] text-slate-400">
+            A read-only rollup. Custody is per person, so a department total never releases or blocks anyone.
+          </p>
+          <ul className="mt-2 space-y-1 text-xs">
+            {departments.map((row) => (
+              <li key={row.department} className="flex items-center justify-between gap-2">
+                <span className="text-slate-700 dark:text-slate-200">{row.department}</span>
+                <span className="tabular-nums text-slate-500">
+                  {row.holders} holder{row.holders === 1 ? '' : 's'} · {row.units} unit
+                  {row.units === 1 ? '' : 's'} · {row.products} product{row.products === 1 ? '' : 's'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {tieOut && (serialDrift.length > 0 || branchDrift.length > 0) && (
+        <div
+          className={`${panelClass} border-rose-200 dark:border-rose-500/40`}
+          data-testid="custody-drift-detectors"
+        >
+          <p className="text-xs font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+            Drift detectors
+          </p>
+          {serialDrift.length > 0 && (
+            <p className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
+              {serialDrift.length} device{serialDrift.length === 1 ? '' : 's'} marked IN_CUSTODY with no holding:{' '}
+              {serialDrift.map((row) => row.deviceSerial).join(', ')}
+            </p>
+          )}
+          {branchDrift.length > 0 && (
+            <p className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
+              {branchDrift.length} holding{branchDrift.length === 1 ? '' : 's'} in a branch the holder has left:{' '}
+              {branchDrift.map((row) => `${row.employeeName} ${row.productName} × ${row.quantity}`).join(', ')}
+            </p>
+          )}
         </div>
       )}
 

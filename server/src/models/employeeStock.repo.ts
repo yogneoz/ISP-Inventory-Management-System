@@ -1050,9 +1050,39 @@ export interface CustodyTieOutRow {
   branchOnHand: number;
 }
 
+/** A device the register says a person holds with no holding to back it. */
+export interface CustodySerialDrift {
+  deviceSerial: string;
+  productId: string | null;
+  productName: string;
+  branchId: string;
+  employeeId: string;
+}
+
+/** Units held in a branch the holder no longer belongs to. */
+export interface CustodyBranchDrift {
+  employeeId: string;
+  employeeName: string;
+  productId: string;
+  productName: string;
+  branchId: string;
+  employeeBranchId: string;
+  quantity: number;
+}
+
 export interface CustodyTieOut {
   rows: CustodyTieOutRow[];
   totals: { held: number; movementSum: number; drift: number };
+  /**
+   * Drift the arithmetic cannot see (F7 remainder): the per-row tie-out only
+   * compares the log with its own projection, so a register row with no holding
+   * and a holding left in the wrong branch both tie out perfectly while being
+   * wrong. These two detectors name them.
+   */
+  detectors: {
+    serialInCustodyWithoutHolding: CustodySerialDrift[];
+    holdingAtAbandonedBranch: CustodyBranchDrift[];
+  };
 }
 
 /**
@@ -1118,7 +1148,98 @@ export async function custodyTieOut(options: EmployeeStockQuery): Promise<Custod
     }),
     { held: 0, movementSum: 0, drift: 0 }
   );
-  return { rows, totals };
+  const branchIds = options.branchIds && options.branchIds.length > 0 ? options.branchIds : null;
+  const serialDrift = await pgPool.query(
+    `SELECT s.device_serial, s.product_id, COALESCE(p.name, s.product_name, s.device_serial) AS product_name,
+            s.branch_id, s.holder_employee_id
+       FROM serial_log s
+       JOIN employees e ON e.id = s.holder_employee_id
+       LEFT JOIN products p ON p.id = s.product_id
+       LEFT JOIN employee_stock_holdings h
+         ON h.employee_id = s.holder_employee_id
+        AND h.product_id = s.product_id
+        AND h.branch_id = s.branch_id
+        AND h.quantity > 0
+      WHERE s.status = 'IN_CUSTODY'
+        AND s.holder_employee_id IS NOT NULL
+        AND h.employee_id IS NULL
+        AND ($1::text[] IS NULL OR e.branch_id = ANY($1::text[]))
+      ORDER BY s.device_serial
+      LIMIT 200`,
+    [branchIds]
+  );
+  const branchDrift = await pgPool.query(
+    `SELECT h.employee_id, e.name AS employee_name, h.product_id, p.name AS product_name,
+            h.branch_id, e.branch_id AS employee_branch_id, h.quantity
+       FROM employee_stock_holdings h
+       JOIN employees e ON e.id = h.employee_id
+       JOIN products p ON p.id = h.product_id
+      WHERE h.quantity > 0
+        AND h.branch_id <> e.branch_id
+        AND ($1::text[] IS NULL OR e.branch_id = ANY($1::text[]))
+      ORDER BY e.name, p.name
+      LIMIT 200`,
+    [branchIds]
+  );
+  return {
+    rows,
+    totals,
+    detectors: {
+      serialInCustodyWithoutHolding: serialDrift.rows.map((row: any) => ({
+        deviceSerial: String(row.device_serial),
+        productId: row.product_id ? String(row.product_id) : null,
+        productName: String(row.product_name),
+        branchId: String(row.branch_id),
+        employeeId: String(row.holder_employee_id),
+      })),
+      holdingAtAbandonedBranch: branchDrift.rows.map((row: any) => ({
+        employeeId: String(row.employee_id),
+        employeeName: String(row.employee_name),
+        productId: String(row.product_id),
+        productName: String(row.product_name),
+        branchId: String(row.branch_id),
+        employeeBranchId: String(row.employee_branch_id),
+        quantity: Number(row.quantity),
+      })),
+    },
+  };
+}
+
+/** One department's custody, read-only: a rollup, never a holder. */
+export interface CustodyDepartmentRollupRow {
+  department: string;
+  holders: number;
+  products: number;
+  units: number;
+}
+
+/**
+ * Who holds what, grouped by the department on the employee master (F3).
+ *
+ * Reporting only. A department is not a custody holder and this number never
+ * gates anything: offboarding and transfers read the person's ledger, because a
+ * rollup can be right while one technician still has a device.
+ */
+export async function custodyDepartmentRollup(options: EmployeeStockQuery): Promise<CustodyDepartmentRollupRow[]> {
+  const result = await pgPool.query(
+    `SELECT COALESCE(NULLIF(btrim(e.department), ''), 'Unassigned') AS department,
+            count(DISTINCT h.employee_id)::int AS holders,
+            count(DISTINCT h.product_id)::int AS products,
+            COALESCE(SUM(h.quantity), 0)::int AS units
+       FROM employee_stock_holdings h
+       JOIN employees e ON e.id = h.employee_id
+      WHERE h.quantity > 0
+        AND ($1::text[] IS NULL OR h.branch_id = ANY($1::text[]))
+      GROUP BY 1
+      ORDER BY units DESC, department ASC`,
+    [options.branchIds && options.branchIds.length > 0 ? options.branchIds : null]
+  );
+  return result.rows.map((row: any) => ({
+    department: String(row.department),
+    holders: Number(row.holders || 0),
+    products: Number(row.products || 0),
+    units: Number(row.units || 0),
+  }));
 }
 
 // ---------------------------------------------------------------------------
