@@ -3021,6 +3021,9 @@ export interface HrLifecycleCustody {
   products: HrLifecycleCustodyProduct[];
   /** Serialised units the register still attributes to this employee. */
   deviceSerials: HrLifecycleCustodySerial[];
+  /** Units this employee holds in a branch outside the checklist's own. */
+  otherBranchUnits: number;
+  otherBranchSerials: number;
 }
 
 export interface HrLifecycleChecklistDetail extends HrLifecycleChecklistRecord {

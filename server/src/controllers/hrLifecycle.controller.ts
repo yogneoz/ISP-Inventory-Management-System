@@ -246,9 +246,13 @@ async function buildDetail(id: string): Promise<any> {
   }
   // Custody is derived from the live holdings on every read: an offboarding
   // checklist cannot cache a "returned" answer the ledger does not support.
+  // H3: the checklist shows its own branch's custody and reports what sits in
+  // another branch alongside it, instead of silently reading every branch.
   const custody =
     checklist.checklistType === 'OFFBOARDING'
-      ? await readEmployeeStockCustody(String(checklist.employeeId))
+      ? await readEmployeeStockCustody(String(checklist.employeeId), {
+          branchId: String(checklist.branchId),
+        })
       : null;
   return {
     ...checklist,

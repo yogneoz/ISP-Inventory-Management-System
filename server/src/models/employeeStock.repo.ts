@@ -211,10 +211,36 @@ export interface EmployeeStockCustody {
   /**
    * Serialised units the register says this person holds, read from
    * `serial_log` rather than the holdings projection. A device is custody in its
-   * own right: the register is what names the unit, so an offboarding that only
+   * register is what names the unit, so an offboarding that only
    * counted quantity would release a technician who still has the hardware.
    */
   deviceSerials: EmployeeStockCustodySerial[];
+  /**
+   * Units and devices this person holds in a branch outside the requested scope
+   * (zero when the read is unscoped). A branch-scoped screen shows its own
+   * branch's custody; this count keeps the rest from becoming invisible.
+   */
+  otherBranchUnits: number;
+  otherBranchSerials: number;
+}
+
+/** The one wording every custody refusal uses for what is still held. */
+export function custodyHeldLabel(custody: EmployeeStockCustody): string {
+  const parts: string[] = [];
+  if (custody.units > 0) {
+    parts.push(
+      `${custody.units} unit${custody.units === 1 ? '' : 's'} across ${custody.items} ` +
+        `product${custody.items === 1 ? '' : 's'}`
+    );
+  }
+  const serials = custody.deviceSerials.length;
+  if (serials > 0) {
+    parts.push(
+      `${serials} serialised device${serials === 1 ? '' : 's'} ` +
+        `(${custody.deviceSerials.map((row) => row.device_serial).join(', ')})`
+    );
+  }
+  return parts.join(' and ');
 }
 
 /**
@@ -229,17 +255,22 @@ export interface EmployeeStockCustody {
  */
 export async function readEmployeeStockCustody(
   employeeId: string,
-  options: { client?: any; forUpdate?: boolean } = {}
+  options: { client?: any; forUpdate?: boolean; branchId?: string | null } = {}
 ): Promise<EmployeeStockCustody> {
   const runner = options.client || pgPool;
+  // H3: a branch screen passes its branch and never reads another's rows; the
+  // unscoped read (completion, separation, transfer) sees everything, because
+  // those gates must refuse on custody wherever it sits.
+  const scope = options.branchId ? String(options.branchId) : null;
   const result = await runner.query(
     `SELECT h.product_id, p.sku AS product_code, p.name AS product_name, h.quantity
        FROM employee_stock_holdings h
        JOIN products p ON p.id = h.product_id
       WHERE h.employee_id = $1 AND h.quantity > 0
+        AND ($2::text IS NULL OR h.branch_id = $2)
       ORDER BY p.name ASC
       ${options.forUpdate ? 'FOR UPDATE OF h' : ''}`,
-    [employeeId]
+    [employeeId, scope]
   );
   const products: EmployeeStockCustodyProduct[] = result.rows.map((row: any) => ({
     product_id: row.product_id,
@@ -252,20 +283,38 @@ export async function readEmployeeStockCustody(
        FROM serial_log s
        LEFT JOIN products p ON p.id = s.product_id
       WHERE s.holder_employee_id = $1 AND s.status = 'IN_CUSTODY'
+        AND ($2::text IS NULL OR s.branch_id = $2)
       ORDER BY COALESCE(p.name, s.product_name) ASC, s.device_serial ASC
       ${options.forUpdate ? 'FOR UPDATE OF s' : ''}`,
-    [employeeId]
+    [employeeId, scope]
   );
   const deviceSerials: EmployeeStockCustodySerial[] = serialRows.rows.map((row: any) => ({
     device_serial: String(row.device_serial),
     product_id: row.product_id ? String(row.product_id) : null,
     product_name: String(row.product_name),
   }));
+  const outside = await runner.query(
+    `SELECT
+       COALESCE(SUM(h.quantity), 0)::int AS units
+       FROM employee_stock_holdings h
+      WHERE h.employee_id = $1 AND h.quantity > 0
+        AND $2::text IS NOT NULL AND h.branch_id <> $2`,
+    [employeeId, scope]
+  );
+  const outsideSerials = await runner.query(
+    `SELECT count(*)::int AS serials
+       FROM serial_log s
+      WHERE s.holder_employee_id = $1 AND s.status = 'IN_CUSTODY'
+        AND $2::text IS NOT NULL AND s.branch_id <> $2`,
+    [employeeId, scope]
+  );
   return {
     items: products.length,
     units: products.reduce((sum, row) => sum + row.quantity, 0),
     products,
     deviceSerials,
+    otherBranchUnits: Number(outside.rows[0]?.units || 0),
+    otherBranchSerials: Number(outsideSerials.rows[0]?.serials || 0),
   };
 }
 

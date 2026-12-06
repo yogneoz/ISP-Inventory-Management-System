@@ -15,7 +15,7 @@
  * payroll silently.
  */
 import { businessDateAD } from '../../../shared/businessDate';
-import { readEmployeeStockCustody } from '../models/employeeStock.repo';
+import { custodyHeldLabel, readEmployeeStockCustody } from '../models/employeeStock.repo';
 import crypto from 'crypto';
 import type { Response } from 'express';
 import { rememberSessionVersion } from '../state/sessionVersion';
@@ -1001,6 +1001,20 @@ export async function transfer_employee(req: any, res: Response): Promise<any> {
     if (pending.rows[0]) {
       throw new ApiError(409, 'This employee already has a pending transfer awaiting approval.');
     }
+    // CUST-H2 (D6): custody does not cross a branch. Units issued from this
+    // branch's shelf belong to it, so a move that left them with the person
+    // would make the destination's stock a fiction. Refused at request time so
+    // the requester learns before a manager spends a decision on it.
+    const held = await readEmployeeStockCustody(id, { client, forUpdate: true });
+    if (held.units > 0 || held.deviceSerials.length > 0) {
+      throw new ApiError(
+        409,
+        `${custodyHeldLabel(held)} ${held.units === 1 ? 'is' : 'are'} still issued to this employee. ` +
+          `Return the units to ${existing.branchId} before requesting the transfer, then issue them ` +
+          'from the destination branch.',
+        { code: 'EMPLOYEE_STOCK_HELD' }
+      );
+    }
 
     const [target, fromBranch] = await Promise.all([
       client.query(BRANCH_EXISTS_SQL, [targetBranchId]),
@@ -1119,6 +1133,18 @@ async function decideEmployeeTransfer(
       transfer.effectiveDateAD < existing.joiningDateAD
     ) {
       throw new ApiError(409, 'The effective date is before the employee joining date.');
+    }
+    // CUST-H2: the request is re-checked at approval, not trusted from creation
+    // time — stock can be issued between the two steps, and this is the write
+    // that would strand it. Nothing moves on a refusal.
+    const held = await readEmployeeStockCustody(String(transfer.employeeId), { client, forUpdate: true });
+    if (held.units > 0 || held.deviceSerials.length > 0) {
+      throw new ApiError(
+        409,
+        `${custodyHeldLabel(held)} ${held.units === 1 ? 'is' : 'are'} still issued to this employee. ` +
+          'Return the units to the current branch before approving the transfer.',
+        { code: 'EMPLOYEE_STOCK_HELD' }
+      );
     }
 
     const updated = (

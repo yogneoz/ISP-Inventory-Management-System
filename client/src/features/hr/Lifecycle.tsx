@@ -662,7 +662,10 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
             )}
             {detail.checklistType === 'OFFBOARDING' &&
               detail.custody &&
-              (detail.custody.units > 0 || (detail.custody.deviceSerials || []).length > 0) &&
+              (detail.custody.units > 0 ||
+                (detail.custody.deviceSerials || []).length > 0 ||
+                detail.custody.otherBranchUnits > 0 ||
+                detail.custody.otherBranchSerials > 0) &&
               detail.status !== 'COMPLETED' && (
                 <div
                   className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300"
@@ -683,8 +686,17 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
                         {(detail.custody.deviceSerials || []).length === 1 ? '' : 's'}
                       </>
                     )}{' '}
-                    are still issued. Completing offboarding is refused until they are returned from My
-                    Stock or the employee profile.
+                    are still issued
+                    {(detail.custody.otherBranchUnits > 0 || detail.custody.otherBranchSerials > 0) && (
+                      <>
+                        , plus {detail.custody.otherBranchUnits} unit
+                        {detail.custody.otherBranchUnits === 1 ? '' : 's'} and{' '}
+                        {detail.custody.otherBranchSerials} serialised device
+                        {detail.custody.otherBranchSerials === 1 ? '' : 's'} at another branch
+                      </>
+                    )}
+                    . Completing offboarding is refused until they are returned from My Stock or the
+                    employee profile.
                   </span>
                 </div>
               )}
@@ -722,11 +734,17 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
                             Return issued stock equipment
                           </p>
                           <p className="text-[10px] text-slate-400">
-                            {detail.custody.units === 0 && (detail.custody.deviceSerials || []).length === 0
+                            {detail.custody.units === 0 &&
+                            (detail.custody.deviceSerials || []).length === 0 &&
+                            detail.custody.otherBranchUnits === 0 &&
+                            detail.custody.otherBranchSerials === 0
                               ? 'Nothing is issued to this employee.'
                               : [
                                   ...detail.custody.products.map((row) => `${row.product_name} × ${row.quantity}`),
                                   ...(detail.custody.deviceSerials || []).map((row) => row.device_serial),
+                                  ...(detail.custody.otherBranchUnits > 0
+                                    ? [`${detail.custody.otherBranchUnits} unit(s) at another branch`]
+                                    : []),
                                 ].join(', ')}
                           </p>
                           <p className="text-[10px] text-slate-400">
