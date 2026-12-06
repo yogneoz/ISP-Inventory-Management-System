@@ -897,7 +897,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   if (isOperationAllowed('vat-register', currentUser?.role)) {
     financeChildren.push({
       id: 'vat-register' as NavTab,
-      label: 'VAT Sales & Purchase Register',
+      label: 'Purchase VAT Register (Input Tax)',
       icon: Receipt,
       section: 'Tax & assets',
     });

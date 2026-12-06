@@ -9,10 +9,13 @@
  * The BS kinds deliberately do not also send `from`/`to`: the API refuses a
  * request that names two periods at once (`CONFLICTING_WINDOW`), and the whole
  * point of the BS parameter is that the server resolves it from `bs_months`.
+ *
+ * The fiscal year itself is NOT a register filter. The header bar already owns
+ * it (`ScopeContext.selectedFiscalYearId`) and every register follows that
+ * choice, so the picker only offers the months and quarters inside it.
  */
 import {
   BS_QUARTER_LABELS,
-  bsFiscalYearLabel,
   buildReportingQuery,
   resolveReportingWindow,
   type BsMonthRow,
@@ -97,7 +100,6 @@ export interface BsPeriodOption {
 export interface BsPeriodOptions {
   months: BsPeriodOption[];
   quarters: BsPeriodOption[];
-  fiscalYears: BsPeriodOption[];
 }
 
 const monthKey = (year: number, month: number): string =>
@@ -107,42 +109,46 @@ const sortedMonths = (months: BsMonthRow[]): BsMonthRow[] =>
   [...months].sort((a, b) => a.bsYear - b.bsYear || a.bsMonth - b.bsMonth);
 
 /**
- * Picker options come straight from the seeded dimension: a month the calendar
- * does not have is never offered, and a quarter list never invents a quarter
- * whose months are missing.
+ * Picker options: the twelve months and four quarters of ONE fiscal year.
+ *
+ * The fiscal year comes from the header (e.g. `2082-83`). When the dimension
+ * holds several years, showing every seeded month is what made the old picker
+ * a 24-row list; here only the selected year is offered. Without a label the
+ * newest seeded year is used, so the control still renders while bootstrap
+ * resolves. A month the calendar does not carry is never offered.
+ *
+ * Labels are deliberately year-free (`Baisakh`, `Q1 · Shrawan–Ashwin`): the
+ * fiscal year is already on screen in the header, and repeating it in every
+ * option is what made the filter card noisy.
  */
-export function bsPeriodOptions(months: BsMonthRow[]): BsPeriodOptions {
+export function bsPeriodOptions(months: BsMonthRow[], fiscalYear?: string): BsPeriodOptions {
   const sorted = sortedMonths(months);
-  const monthOptions = sorted.map((row) => ({
+  const wanted = String(fiscalYear || '').trim();
+  const forYear = wanted
+    ? sorted.filter((row) => row.fiscalYear === wanted)
+    : sorted;
+
+  // Only one fiscal year may be offered. If the caller named one that is not
+  // seeded, fall back to the newest year present rather than inventing months.
+  const target = forYear.length > 0
+    ? forYear
+    : sorted.filter((row) => row.fiscalYear === sorted[sorted.length - 1]?.fiscalYear);
+
+  const monthsShown = target.map((row) => ({
     value: monthKey(row.bsYear, row.bsMonth),
-    label: `${row.bsMonthName} ${row.bsYear} BS`,
+    label: row.bsMonthName,
   }));
 
-  const quarterKeys = new Set<string>();
-  for (const row of sorted) {
-    quarterKeys.add(`${row.bsYear}-${row.quarter}`);
+  const quarters = new Map<string, string>();
+  for (const row of target) {
+    const value = `${row.bsYear}-${row.quarter}`;
+    if (quarters.has(value)) continue;
+    const monthsLabel = BS_QUARTER_LABELS[row.quarter as keyof typeof BS_QUARTER_LABELS];
+    quarters.set(value, `${row.quarter}${monthsLabel ? ` · ${monthsLabel}` : ''}`);
   }
-  const quarters = [...quarterKeys]
-    .sort()
-    .map((value) => {
-      const [year, quarter] = value.split('-');
-      const monthsLabel = BS_QUARTER_LABELS[quarter as keyof typeof BS_QUARTER_LABELS];
-      return {
-        value,
-        label: `${year} ${quarter}${monthsLabel ? ` · ${monthsLabel}` : ''} BS`,
-      };
-    });
 
-  const fiscalYears = [...new Set(sorted.map((row) => row.fiscalYear))]
-    .sort()
-    .map((label) => ({ value: label, label: `FY ${label} BS` }));
-
-  return { months: monthOptions, quarters, fiscalYears };
-}
-
-/** `2083`, `2083-84` → the fiscal-year label the dimension carries. */
-export function normalizeFiscalYear(value: string): string {
-  const match = /^(\d{4})$/.exec(value.trim());
-  if (!match) return value.trim();
-  return bsFiscalYearLabel(Number(match[1]));
+  return {
+    months: monthsShown,
+    quarters: [...quarters.entries()].map(([value, label]) => ({ value, label })),
+  };
 }

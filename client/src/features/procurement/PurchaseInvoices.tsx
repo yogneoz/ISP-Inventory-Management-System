@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import {
   PurchaseInvoice,
@@ -16,6 +17,7 @@ import {
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { DateField } from '../../components/DateField';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { exportToCSV } from '../../utils/exportUtils';
 import { isOperationAllowed } from '../../utils/permissions';
 import { useDialog } from '../../components/common/DialogProvider';
@@ -130,6 +132,9 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile, products, purchaseOrders, stock, suppliers } = useBootstrapData();
   const { confirm: confirmDialog, prompt: promptDialog, alert: alertDialog } = useDialog();
+  // The header bar owns the fiscal year; this controller seeds the bill-date
+  // window from it, follows header changes and offers that year's BS presets.
+  const period = useRegisterPeriodFilter();
   // Suppliers list strictly sourced from master supplier directory
   const availableSuppliers = suppliers && suppliers.length > 0 ? suppliers : [];
 
@@ -170,8 +175,8 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
   const [vendorFilter, setVendorFilter] = useState('ALL');
   // Register date range on the bill date (canonical AD values; DateField
   // converts BS picks). Empty bound = open-ended.
-  const [billDateFromAD, setBillDateFromAD] = useState('');
-  const [billDateToAD, setBillDateToAD] = useState('');
+  const billDateFromAD = period.from;
+  const billDateToAD = period.to;
   // Server-side paged fetch state: the register asks /api/purchase-invoices
   // for one page of filtered rows instead of filtering the whole prop array.
 
@@ -803,13 +808,14 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
               }));
             }}
             hasActiveFilters={
-              Boolean(searchQuery) || vendorFilter !== 'ALL' || Boolean(billDateFromAD) || Boolean(billDateToAD)
+              Boolean(searchQuery) ||
+              vendorFilter !== 'ALL' ||
+              !period.isDefault
             }
             onClearAll={() => {
               setSearchQuery('');
               setVendorFilter('ALL');
-              setBillDateFromAD('');
-              setBillDateToAD('');
+              period.clearToFiscalYear();
             }}
             filterChildren={
               <>
@@ -831,15 +837,19 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                 <PeriodRangeField
                   from={billDateFromAD}
                   to={billDateToAD}
-                  onChange={(range) => {
-                    setBillDateFromAD(range.from);
-                    setBillDateToAD(range.to);
-                  }}
+                  onChange={(range) => period.applyNow(range)}
                   label="Bill date (AD)"
                   startAriaLabel="Purchase bills date from"
                   endAriaLabel="Purchase bills date to"
                   requireEnd={false}
                   mode={dateMode}
+                />
+                <BsPeriodPicker
+                  enabled={period.dualDateEnabled}
+                  months={period.bsMonths}
+                  fiscalYear={period.bsFiscalYear}
+                  selection={period.pickerSelection}
+                  onSelect={period.selectBsPeriod}
                 />
               </>
             }

@@ -7,12 +7,18 @@
  * ever moved the register it sat in.
  *
  * What a register needs instead is the periods a Nepali fiscal year actually
- * has: a BS month, a BS quarter (Shrawan-Ashadh, not January-December) and a BS
- * fiscal year. Applying one is a shortcut over the manual range, never a mode:
- * the selection resolves to its AD bounds through the shared rule and those
- * bounds are written into the date fields, so the range stays visible, stays
- * editable, and stays the default way to read a report. Typing a range in
- * `PeriodRangeField` replaces the preset.
+ * has: a BS month and a BS quarter (Shrawan-Ashadh, not January-December).
+ * Applying one is a shortcut over the manual range, never a mode: the selection
+ * resolves to its AD bounds through the shared rule and those bounds are
+ * written into the date fields, so the range stays visible, stays editable, and
+ * stays the default way to read a report. Typing a range in `PeriodRangeField`
+ * replaces the preset.
+ *
+ * The fiscal year is not offered here. The header bar owns it for the whole
+ * session, and every register follows that one choice; a second fiscal-year
+ * dropdown could disagree with the header and divide the app into two truths.
+ * The options are therefore the twelve months and four quarters of the header's
+ * year, and each option's label is just the month/quarter name.
  *
  * Every option comes from the seeded `bs_months` dimension passed in, so a
  * month or quarter the calendar cannot cover is never offered.
@@ -34,6 +40,11 @@ export interface BsPeriodPickerProps {
   /** The applied preset; its kind marks which select is active. */
   selection: PeriodSelection;
   onSelect: (next: PeriodSelection) => void;
+  /**
+   * The header's fiscal year as the dimension labels it (`2082-83`). The
+   * picker offers only this year's months and quarters.
+   */
+  fiscalYear?: string;
 }
 
 export const BsPeriodPicker: React.FC<BsPeriodPickerProps> = ({
@@ -41,24 +52,25 @@ export const BsPeriodPicker: React.FC<BsPeriodPickerProps> = ({
   months,
   selection,
   onSelect,
+  fiscalYear,
 }) => {
   const monthId = useId();
   const quarterId = useId();
-  const fiscalYearId = useId();
   if (!enabled || months.length === 0) return null;
 
-  const options = bsPeriodOptions(months);
+  const options = bsPeriodOptions(months, fiscalYear);
+  if (options.months.length === 0) return null;
+
   /** The BS value of one preset kind ('') — an AD selection matches none. */
-  const valueOf = (wanted: 'BS_MONTH' | 'BS_QUARTER' | 'BS_FISCAL_YEAR'): string => {
+  const valueOf = (wanted: 'BS_MONTH' | 'BS_QUARTER'): string => {
     if (selection.kind === 'BS_MONTH') return wanted === 'BS_MONTH' ? selection.value : '';
     if (selection.kind === 'BS_QUARTER') return wanted === 'BS_QUARTER' ? selection.value : '';
-    if (selection.kind === 'BS_FISCAL_YEAR') return wanted === 'BS_FISCAL_YEAR' ? selection.value : '';
     return '';
   };
 
   return (
     <div className="flex flex-wrap items-end gap-2" role="group" aria-label="Nepali period presets">
-      <div className="w-40 shrink-0">
+      <div className="w-36 shrink-0">
         <label className={LABEL_CLASS} htmlFor={monthId}>
           BS month
         </label>
@@ -99,30 +111,6 @@ export const BsPeriodPicker: React.FC<BsPeriodPickerProps> = ({
         >
           <option value="">Select a quarter…</option>
           {options.quarters.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="w-44 shrink-0">
-        <label className={LABEL_CLASS} htmlFor={fiscalYearId}>
-          BS fiscal year
-        </label>
-        <select
-          id={fiscalYearId}
-          aria-label="BS fiscal year"
-          className={SELECT_CLASS}
-          value={valueOf('BS_FISCAL_YEAR')}
-          onChange={(event) => {
-            const value = event.target.value;
-            if (!value) return;
-            onSelect({ kind: 'BS_FISCAL_YEAR', value });
-          }}
-        >
-          <option value="">Select a fiscal year…</option>
-          {options.fiscalYears.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>

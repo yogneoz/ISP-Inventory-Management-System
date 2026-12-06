@@ -249,9 +249,11 @@ export function filterFiscalYears(fiscalYears: FiscalYear[]): FiscalYear[] {
   return fiscalYears.filter((fy) => {
     if (fy.isClosed) return true;
     if (fy.isCurrent) return true;
-    if (fy.startDateAD && fy.endDateAD) {
-      return todayStr >= fy.startDateAD && todayStr <= fy.endDateAD;
-    }
+    // A year that has STARTED belongs in the switcher even when it is still
+    // open: an ended-but-unclosed year is exactly the one an operator needs to
+    // open in order to close it. Only an open year that has not begun is
+    // hidden, so the list never advertises a period with no possible entries.
+    if (fy.startDateAD) return todayStr >= fy.startDateAD;
     return false;
   });
 }

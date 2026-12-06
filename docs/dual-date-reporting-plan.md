@@ -253,8 +253,9 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   and resolves to AD bounds with the same `resolveReportingWindow` the server runs, so the client
   does no calendar arithmetic. A BS selection deliberately sends **no** `from`/`to` of its own:
   the API refuses two periods in one request (`CONFLICTING_WINDOW`).
-- `client/src/components/common/BsPeriodPicker.tsx` — the BS month, quarter and fiscal-year presets,
-  offered only from the seeded `GET /api/accounting/bs-months` dimension. It renders `null` when
+- `client/src/components/common/BsPeriodPicker.tsx` — the BS month and quarter presets for the
+  header's fiscal year (12 month names, 4 quarters; no second fiscal-year selector), offered only
+  from the seeded `GET /api/accounting/bs-months` dimension. It renders `null` when
   `dual_date_enabled = false`. **It draws no calendar switch** (2026-12-05): the app already has
   exactly one, the BS/AD pill in the header that sets `SessionContext.dateMode` and that every
   screen follows, and the register-local AD ⇄ BS toggle Phase 3 first shipped was a second control

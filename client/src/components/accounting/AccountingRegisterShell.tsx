@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type {
   BsMonthRow,
   ReportingWindow,
@@ -28,6 +28,7 @@ import {
   type PeriodRange,
 } from '../common/PeriodRangeField';
 import { useTabActive } from '../common/KeepMounted';
+import { useFiscalYearScope } from '../../hooks/useFiscalYearScope';
 import type { NavTab } from '../layout/Sidebar';
 import {
   readReportFilterUrl,
@@ -90,6 +91,8 @@ export interface AccountingScope {
   dualDateEnabled: boolean;
   /** The seeded BS months the picker offers (empty for an AD-only tenant). */
   bsMonths: BsMonthRow[];
+  /** The header's fiscal year in `bs_months` spelling (`2082-83`). */
+  bsFiscalYear: string;
   /** The applied BS preset, or null for a plain AD range. */
   selection: PeriodSelection | null;
   selectBsPeriod: (next: PeriodSelection) => void;
@@ -136,7 +139,12 @@ export function useAccountingScope(
   currentUser?: User | null,
   options: AccountingScopeOptions = {}
 ): AccountingScope {
-  const defaultFrom = options.defaultFrom || '';
+  // The header bar's fiscal year is the default period for every register.
+  // A screen may still pass its own opening date (a statement that starts at
+  // the year boundary), but it no longer has to: the controller supplies one.
+  const fiscalYearScope = useFiscalYearScope();
+  const defaultFrom = options.defaultFrom || fiscalYearScope.defaultFrom;
+  const defaultTo = fiscalYearScope.defaultTo;
   const dualDateEnabled = options.dualDateEnabled === true;
   const bsMonths = options.bsMonths ?? NO_BS_MONTHS;
   const scopedBranches = useMemo(
@@ -165,7 +173,7 @@ export function useAccountingScope(
   const range = usePeriodRangeFilter(
     {
       from: urlScope().fromDate || defaultFrom,
-      to: urlScope().toDate || todayAD,
+      to: urlScope().toDate || defaultTo,
     },
     { requireEnd: true }
   );
@@ -239,6 +247,20 @@ export function useAccountingScope(
     if (defaultFrom) range.seedFrom(defaultFrom);
   }, [defaultFrom, range.seedFrom]);
 
+  // Switching the fiscal year in the header is a scope change, not a hint: the
+  // register moves to that year's window and drops any month/quarter preset
+  // from the previous year, which would otherwise name a period it no longer
+  // offers. The first render is skipped so a shared link keeps its own range.
+  const fiscalYearId = fiscalYearScope.fiscalYear?.id || '';
+  const lastFiscalYearId = useRef(fiscalYearId);
+  useEffect(() => {
+    if (lastFiscalYearId.current === fiscalYearId) return;
+    lastFiscalYearId.current = fiscalYearId;
+    if (!fiscalYearId || !defaultFrom || !defaultTo) return;
+    setSelection(null);
+    applyRangeNow({ from: defaultFrom, to: defaultTo });
+  }, [fiscalYearId, defaultFrom, defaultTo, applyRangeNow]);
+
   // Publish the APPLIED scope. The period is written as it stands — "from"
   // empty means inception on every screen, and "to" is the as-of date the
   // report is about — because a param omitted as "this screen's default" reads
@@ -307,6 +329,7 @@ export function useAccountingScope(
     asOfQuery,
     dualDateEnabled,
     bsMonths,
+    bsFiscalYear: fiscalYearScope.bsFiscalYear,
     selection,
     selectBsPeriod,
     selectionWindow,
@@ -399,6 +422,7 @@ export const AccountingRegisterShell: React.FC<{
     periodPending,
     dualDateEnabled,
     bsMonths,
+    bsFiscalYear,
     selection,
     selectBsPeriod,
     selectionWindow,
@@ -489,6 +513,7 @@ export const AccountingRegisterShell: React.FC<{
               <BsPeriodPicker
                 enabled
                 months={bsMonths}
+                fiscalYear={bsFiscalYear}
                 selection={pickerSelection}
                 onSelect={selectBsPeriod}
               />
@@ -516,18 +541,21 @@ export const AccountingRegisterShell: React.FC<{
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {periodWindow.label}
                     </span>
-                    {periodWindow.bsRangeLabel ? (
-                      <>
-                        {` · ${periodWindow.bsRangeLabel}`} ·{' '}
-                        <span className="tabular-nums text-slate-600 dark:text-slate-300">
-                          {periodWindow.fromAd} → {periodWindow.toAd} AD
-                        </span>
-                      </>
-                    ) : (
+                    {periodWindow.label.includes('→') ? (
                       // An AD window's label already IS its bounds, so printing
                       // them again read as "2026-07-17 → 2026-12-05 · 2026-07-17
                       // → 2026-12-05 AD" with a dangling separator between.
                       ' AD'
+                    ) : (
+                      <>
+                        {periodWindow.bsRangeLabel && periodWindow.bsRangeLabel !== periodWindow.label
+                          ? ` · ${periodWindow.bsRangeLabel}`
+                          : ''}
+                        {' · '}
+                        <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                          {periodWindow.fromAd} → {periodWindow.toAd} AD
+                        </span>
+                      </>
                     )}
                     .
                   </>

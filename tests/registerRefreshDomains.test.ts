@@ -1485,7 +1485,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // the existing branch-scoped lookup endpoint.
     'finance/DepreciationRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview'],
     'finance/FixedAssetRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview', 'lookupFixedAsset'],
-    'finance/VatRegister.tsx': [],
+    'finance/VatRegister.tsx': ['getPurchaseInvoices'],
     'inventory/BranchStockTracking.tsx': [],
     'inventory/ExportStock.tsx': ['getCustomerDeviceExport', 'getCustomerDevicePage'],
     // CSV alignment (product-group round): the importer validates each row's

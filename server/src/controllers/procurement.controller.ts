@@ -388,7 +388,7 @@ try {
 
 /** Forwarded from procurement.routes.ts (get_purchaseInvoices). */
 export async function get_purchaseInvoices(req: any, res: Response): Promise<any> {
-const { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD, page, pageSize, all, cursor, limit } = req.query;
+const { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD, vatType, page, pageSize, all, cursor, limit } = req.query;
   // Paged mode: ?page=N (optional pageSize) returns an envelope with the page
   // slice, the filtered total, per-payment-status counts, and the taxable/VAT/
   // grand/unpaid sums for the register KPIs. ?all=1 returns every filtered row
@@ -402,7 +402,7 @@ const { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD, page, pa
     return res.status(400).json({ code: 'INVALID_CURSOR', message: 'The purchase-invoice cursor is invalid. Reload the register and retry.' });
   }
   const wantsPaged = page !== undefined || pageSize !== undefined || all === '1' || wantsCursor;
-  const wantsFiltering = wantsPaged || paymentStatus || supplier || query || dateFromAD || dateToAD;
+  const wantsFiltering = wantsPaged || paymentStatus || supplier || query || dateFromAD || dateToAD || vatType;
   if (getPgConnected()) {
     try {
       if (!wantsFiltering) {
@@ -412,7 +412,7 @@ const { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD, page, pa
         const allRows = await pgPool.query(list.sql, list.params as any[]);
         return res.json(allRows.rows);
       }
-      const opts = { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD };
+      const opts = { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD, vatType };
       if (wantsCursor && all !== '1') {
         const size = keysetLimit(limit, 50, 500);
         const aggQ = buildPurchaseInvoiceAggregateQuery(opts);
@@ -1925,18 +1925,11 @@ export async function post_purchaseReturns(req: any, res: Response): Promise<any
 
     // C1: totals are recomputed from line primitives; client aggregates ignored.
     const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile));
-    const targetBranchId = req.body.branchId || branches[0]?.id || 'WH001';
     const retDate = req.body.returnDateAD || req.body.returnDateAd || businessDateAD();
     // BS dates are mandatory: derive from bs_day_records for the return's
     // own AD date; 400 when unseeded.
     const prReturnDateBS = await bsDateOr400(res, retDate);
     if (!prReturnDateBS) return;
-    const returnNumber = await resolveDocumentNumber({
-      provided: req.body.returnNumber,
-      docType: 'DN',
-      branchId: targetBranchId,
-      dateAd: retDate,
-    });
 
     // PostgreSQL first: a stale mirror invoice must never gate a return or
     // supply its item lines (bootstrap-trim step 5 applies to returns too).
@@ -1957,6 +1950,27 @@ export async function post_purchaseReturns(req: any, res: Response): Promise<any
       invoiceRow = { ...invoiceRow, ...r.rows[0] };
       if (invoiceRow.items && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
     }
+
+    // A return reverses one document at ITS branch. "All Branches" is a view,
+    // never a posting branch, and a return posted at another branch would
+    // restore that branch's stock and post the debit note there instead of
+    // where the bill was recognised. Take the branch from the bill when the body
+    // omits it; refuse a body value that contradicts it.
+    const requestedBranchId = String(req.body.branchId || '');
+    const invoiceBranchId = String(invoiceRow.branchId || '');
+    if (requestedBranchId === 'ALL') {
+      return res.status(400).json({ message: 'A purchase return must name the branch that received the original bill; "All Branches" is a view, not a posting branch.' });
+    }
+    if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
+      return res.status(400).json({ message: `Purchase return branch ${requestedBranchId} does not match the original bill's branch ${invoiceBranchId}. Post the return at the receiving branch.` });
+    }
+    const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
+    const returnNumber = await resolveDocumentNumber({
+      provided: req.body.returnNumber,
+      docType: 'DN',
+      branchId: targetBranchId,
+      dateAd: retDate,
+    });
 
     const newRet: any = {
       id: req.body.id || `pr-${Date.now()}`,

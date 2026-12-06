@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStockOperationsCtx } from './StockOperationsContext';
 import {
   ConsumableIssueItem,
@@ -38,9 +38,17 @@ export const ConsumablesRegisterPanel: React.FC = () => {
   // FilterCard owns the keystroke draft; an export clicked before the debounce
   // applies must use the text the operator can see, not the previous search.
   const searchDraftRef = useRef<string | null>(null);
-  const [consumableRegisterBranch, setConsumableRegisterBranch] = useState(() =>
-    selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : branches[0]?.id || 'ALL'
-  );
+  // The header owns the branch scope: this register opens on it (the
+  // consolidated ALL view included) and follows it when it changes. Seeding the
+  // first branch would narrow an "All Branches" header without saying so.
+  const [consumableRegisterBranch, setConsumableRegisterBranch] = useState(selectedBranchId || 'ALL');
+  const lastHeaderConsumableBranch = useRef(selectedBranchId || 'ALL');
+  useEffect(() => {
+    const next = selectedBranchId || 'ALL';
+    if (lastHeaderConsumableBranch.current === next) return;
+    lastHeaderConsumableBranch.current = next;
+    setConsumableRegisterBranch(next);
+  }, [selectedBranchId]);
   const [consumableRegisterStatus, setConsumableRegisterStatus] = useState('ALL');
   // One issue-date field: the register reads the applied range only, so a date
   // edit changes nothing until Query applies it.
@@ -221,12 +229,12 @@ export const ConsumablesRegisterPanel: React.FC = () => {
               onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
               fetchPreview={fetchConsumablePreview}
               hasActiveFilters={
-                Boolean(consumableRegisterQuery) || consumableRegisterBranch !== 'ALL' || consumableRegisterStatus !== 'ALL' ||
+                Boolean(consumableRegisterQuery) || consumableRegisterBranch !== (selectedBranchId || 'ALL') || consumableRegisterStatus !== 'ALL' ||
                 Boolean(consumableRegisterDateFrom) || Boolean(consumableRegisterDateTo)
               }
               onClearAll={() => {
                 setConsumableRegisterQuery('');
-                setConsumableRegisterBranch('ALL');
+                setConsumableRegisterBranch(selectedBranchId || 'ALL');
                 setConsumableRegisterStatus('ALL');
                 issueRange.reset();
               }}

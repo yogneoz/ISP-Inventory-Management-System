@@ -363,7 +363,7 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
       },
       {
         id: 'vat-register',
-        operationName: 'View VAT Tax Register',
+        operationName: 'View Purchase VAT Register',
         description: 'Audit purchase VAT tax credits, vendor tax invoices, and IRD reporting',
         permissions: DEFAULT_PERMISSIONS_MATRIX['vat-register'],
       },

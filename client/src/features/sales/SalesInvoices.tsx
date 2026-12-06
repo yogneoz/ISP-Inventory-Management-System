@@ -21,7 +21,8 @@ import {
   Printer,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../components/common/PeriodRangeField';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { formCardClass } from '../../components/common/FormCard';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
 import { CustomerPicker } from '../../components/common/CustomerPicker';
@@ -29,6 +30,7 @@ import { FilterCard } from '../../components/common/FilterCard';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { RegisterLoadError } from '../../components/common/RegisterLoadError';
 import { DocumentLetterhead } from '../../components/common/DocumentLetterhead';
 import { useDialog } from '../../components/common/DialogProvider';
@@ -211,6 +213,11 @@ export function buildSalesInvoiceExportRows(
       documentStatus: invoice.status === 'CANCELLED' ? 'Cancelled' : 'Posted',
       paymentStatus: invoice.paymentStatus || '',
       paymentMethod,
+      // Invoice-level tax figures, repeated on each line so the export carries
+      // the same Taxable / VAT / Grand Total columns the register shows.
+      taxableAmount: invoice.taxableAmount ?? 0,
+      vatAmount: invoice.vatAmount ?? 0,
+      grandTotal: invoice.grandTotal ?? 0,
     };
     const items: Array<SalesInvoiceItem | null> = invoice.items && invoice.items.length > 0
       ? invoice.items
@@ -355,14 +362,16 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
-  const defaultBranchFilter =
-    (selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : '') ||
-    selectableBranches[0]?.id ||
-    'ALL';
-  const [branchFilter, setBranchFilter] = useState(defaultBranchFilter);
+  // The register opens on the header's branch scope — a concrete branch, or
+  // the consolidated ALL view the header shows. It must never fall back to the
+  // first branch: that silently narrowed an "All Branches" header to the
+  // headquarters rows and under-reported the period.
+  const [branchFilter, setBranchFilter] = useState(selectedBranchId || 'ALL');
   const [query, setQuery] = useState('');
-  // One period field: the list reads only when Query applies the draft.
-  const invoiceRange = usePeriodRangeFilter({ from: '', to: '' });
+  // The header bar owns the fiscal year. This controller turns it into the
+  // register's default range, follows the header when it changes, and offers
+  // that year's BS month/quarter presets over the same range.
+  const invoiceRange = useRegisterPeriodFilter();
   // FilterCard owns the keystroke draft; an export clicked before the debounce
   // applies must use the text the operator can see, not the previous search.
   const searchDraftRef = useRef<string | null>(null);
@@ -375,6 +384,17 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
     );
     if (match) setBranchId(match.id);
   }, [selectedBranchId, selectableBranches]);
+
+  // A header branch switch is a scope change: the register must move with it.
+  // Comparing against the last header value (instead of listening to every
+  // render) keeps a local narrowing the operator picked in the filter card.
+  const lastHeaderBranchFilter = useRef(selectedBranchId || 'ALL');
+  useEffect(() => {
+    const next = selectedBranchId || 'ALL';
+    if (lastHeaderBranchFilter.current === next) return;
+    lastHeaderBranchFilter.current = next;
+    setBranchFilter(next);
+  }, [selectedBranchId]);
 
   // Credit terms are master data; the create form needs the list to show the
   // invoice's due date before it is posted. A failed read leaves the form
@@ -1090,6 +1110,9 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
           { label: 'Unit Price', key: 'unitPrice', formatter: (value) => Number(value || 0).toFixed(2) },
           { label: 'Tax', key: 'taxAmount', formatter: (value) => Number(value || 0).toFixed(2) },
           { label: 'Line Total', key: 'lineTotal', formatter: (value) => Number(value || 0).toFixed(2) },
+          { label: 'Taxable', key: 'taxableAmount', formatter: (value) => Number(value || 0).toFixed(2) },
+          { label: `${getDefaultTaxRate()}% VAT`, key: 'vatAmount', formatter: (value) => Number(value || 0).toFixed(2) },
+          { label: 'Grand Total', key: 'grandTotal', formatter: (value) => Number(value || 0).toFixed(2) },
           { label: 'Seller Warranty Coverage', key: 'sellerWarrantyCoverage' },
           { label: 'Seller Warranty Expiry (AD)', key: 'sellerWarrantyEndDateAD' },
           { label: 'Seller Warranty Expiry (BS)', key: 'sellerWarrantyEndDateBS' },
@@ -1643,8 +1666,16 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
             searchValue={query}
             onSearchApply={setQuery}
             onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
-            onClearAll={() => { setBranchFilter(defaultBranchFilter); setQuery(''); invoiceRange.reset(); }}
-            hasActiveFilters={branchFilter !== defaultBranchFilter || !!query || !!invoiceRange.from || !!invoiceRange.to}
+            onClearAll={() => {
+              setBranchFilter(selectedBranchId || 'ALL');
+              setQuery('');
+              invoiceRange.clearToFiscalYear();
+            }}
+            hasActiveFilters={
+              branchFilter !== (selectedBranchId || 'ALL') ||
+              !!query ||
+              !invoiceRange.isDefault
+            }
             filterChildren={
               <>
                 <div className="w-56">
@@ -1667,10 +1698,17 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                       invoiceRange.setFrom(next.from);
                       invoiceRange.setTo(next.to);
                     }}
-                    onApply={invoiceRange.apply}
+                    onApply={invoiceRange.applyPeriod}
                     pending={invoiceRange.pending}
                   />
                 </div>
+                <BsPeriodPicker
+                  enabled={invoiceRange.dualDateEnabled}
+                  months={invoiceRange.bsMonths}
+                  fiscalYear={invoiceRange.bsFiscalYear}
+                  selection={invoiceRange.pickerSelection}
+                  onSelect={invoiceRange.selectBsPeriod}
+                />
               </>
             }
           />
@@ -1695,6 +1733,8 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Seller warranty</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Taxable</th>
+                  <th className="px-4 py-3 text-right">{getDefaultTaxRate()}% VAT</th>
                   <th className="px-4 py-3 text-right">Grand Total</th>
                   <th className="px-4 py-3" />
                 </tr>
@@ -1716,6 +1756,8 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                         inv.paymentStatus
                       )}
                     </td>
+                    <td className="px-4 py-2 text-right">{formatMoney(inv.taxableAmount)}</td>
+                    <td className="px-4 py-2 text-right">{formatMoney(inv.vatAmount)}</td>
                     <td className="px-4 py-2 text-right">{formatMoney(inv.grandTotal)}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       <button className="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400" title="View"
@@ -1738,7 +1780,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                   </tr>
                 ))}
                 {pageRows.length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">No sales invoices yet.</td></tr>
+                  <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-500">No sales invoices yet.</td></tr>
                 )}
               </tbody>
             </table>

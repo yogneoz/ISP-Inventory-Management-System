@@ -53,3 +53,12 @@ export function useScope(): ScopeContextValue {
   }
   return context;
 }
+
+/**
+ * The same value for hooks that must also work outside the provider (a screen
+ * mounted alone in a test). Features still read the scope through their props
+ * or through a hook in `hooks/`, never this context directly.
+ */
+export function useScopeOptional(): ScopeContextValue | null {
+  return useContext(ScopeContext) ?? null;
+}

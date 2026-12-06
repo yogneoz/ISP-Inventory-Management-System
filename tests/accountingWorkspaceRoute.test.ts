@@ -1681,7 +1681,9 @@ test('P&L comparative mode works in normal, T-format and trading views', async (
       getBootstrapState: async () => bootstrapWithTab('accounting-profit-loss'),
       getProfitAndLoss: async (query: any) => {
         calls.push(query);
-        if (query.from) return prior;
+        // The current statement now follows the header's FY window and therefore
+        // carries a `from` date too; only the comparative window is the prior.
+        if (query.from === '2026-03-30' && query.to === '2026-07-16') return prior;
         return query.to === '2026-11-03' ? { ...profitAndLoss, to: '2026-11-03' } : profitAndLoss;
       },
     })

@@ -279,10 +279,14 @@ function runPhase(files, label, extraArgs = []) {
     });
     child.on('error', (error) => {
       console.error(error);
-      resolve({ code: 1, output: '' });
+      resolve({ code: 1, signal: null, output: '' });
     });
-    child.on('close', (code) => {
-      resolve({ code: code ?? 1, output: Buffer.concat([...out, ...err]).toString('utf8') });
+    child.on('close', (code, signal) => {
+      resolve({
+        code: code ?? 1,
+        signal: signal ?? null,
+        output: Buffer.concat([...out, ...err]).toString('utf8'),
+      });
     });
   });
 }
@@ -292,6 +296,18 @@ const readCount = (output, pattern) => {
   const match = stripAnsi(output).match(pattern);
   return match ? Number(match[1]) : null;
 };
+
+/**
+ * `tsx --test` can exit 0 even when its own summary says `fail 1` (observed on
+ * an assertion failure and on a suite file that throws during import). The
+ * summary is therefore the source of truth for a phase, not only the child
+ * status. A phase killed by a signal is a failure even if no summary was
+ * written.
+ */
+const phaseFailureCount = (phase) =>
+  readCount(phase.output, /ℹ fail (\d+)/) ?? readCount(phase.output, /# fail (\d+)/) ?? 0;
+const phaseFailed = (phase) =>
+  phase.code !== 0 || Boolean(phase.signal) || phaseFailureCount(phase) > 0;
 
 /**
  * Duration measurement across the two phases: the reporter writes its table at
@@ -352,8 +368,8 @@ for (const phase of phases) {
   totals.skipped += readCount(phase.output, /ℹ skipped (\d+)/) ?? readCount(phase.output, /# skipped (\d+)/) ?? 0;
 }
 
-const failedPhase = phases.find((phase) => phase.code !== 0);
-if (failedPhase || unreadable) {
+const failedPhase = phases.find(phaseFailed);
+if (failedPhase || unreadable || totals.fail > 0) {
   runDbHygiene('cleanup');
   annotateFailures(phases.map((phase) => phase.output).join('\n'));
   if (unreadable) {
@@ -361,7 +377,12 @@ if (failedPhase || unreadable) {
       'docs-count gate: could not read the suite size from the test runner output — refusing to skip the gate.'
     );
   }
-  process.exit(failedPhase ? failedPhase.code : 1);
+  if (failedPhase && failedPhase.code === 0 && phaseFailureCount(failedPhase) > 0) {
+    console.error(
+      `test runner: ${phaseFailureCount(failedPhase)} test(s) failed while the child process exited 0; failing the run.`
+    );
+  }
+  process.exit(failedPhase && failedPhase.code !== 0 ? failedPhase.code : 1);
 }
 
 if (shard) {
@@ -376,7 +397,7 @@ if (shard) {
     `test shard ${shard}: ${summary.tests} tests (${summary.pass} pass, ${summary.fail} fail, ${summary.skipped} skipped)`
   );
   runDbHygiene('cleanup');
-  process.exit(0);
+  process.exit(summary.fail > 0 ? 1 : 0);
 }
 
 const gate = spawnSync(npxCmd, ['tsx', 'scripts/docsTestCounts.ts', String(totals.tests)], {

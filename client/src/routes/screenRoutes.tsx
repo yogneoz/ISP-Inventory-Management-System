@@ -1297,8 +1297,9 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     )),
     screenRoute('vat-register', (
         <VatRegister
-          invoices={purchaseInvoices}
+          selectedBranchId={selectedBranchId}
           dateMode={dateMode}
+          sseRefreshKey={registerRefresh.purchaseInvoices}
         />
     )),
     screenRoute('vat-return', (
