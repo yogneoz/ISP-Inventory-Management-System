@@ -1912,7 +1912,7 @@ CREATE TABLE IF NOT EXISTS gl_accounts (
     posting_role VARCHAR(40) CHECK (posting_role IN (
         'AR_CONTROL', 'AP_CONTROL', 'CASH', 'BANK', 'INVENTORY', 'SALES', 'COGS',
         'TAX_OUTPUT', 'TAX_INPUT', 'RETAINED_EARNINGS', 'SALARY_PAYABLE', 'INTER_BRANCH_CLEARING',
-        'STOCK_EXPENSE', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
+        'STOCK_EXPENSE', 'STOCK_LOSS', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
         'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
         'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
         'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
@@ -1962,7 +1962,7 @@ ALTER TABLE gl_accounts DROP CONSTRAINT IF EXISTS gl_accounts_posting_role_check
 ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (posting_role IN (
     'AR_CONTROL', 'AP_CONTROL', 'CASH', 'BANK', 'INVENTORY', 'SALES', 'COGS',
     'TAX_OUTPUT', 'TAX_INPUT', 'RETAINED_EARNINGS', 'SALARY_PAYABLE', 'INTER_BRANCH_CLEARING',
-    'STOCK_EXPENSE', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
+    'STOCK_EXPENSE', 'STOCK_LOSS', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
     'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
     'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
     'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
@@ -6372,6 +6372,12 @@ CREATE TABLE IF NOT EXISTS employee_stock_movements (
     -- The document that issued these units (NULL for the panel/phone
     -- movements), so a reversal names exactly the rows it returns.
     custody_group_id UUID,
+    -- The cost this movement moved at (weighted average at issue, the person's
+    -- moving average at every release) and whether it posted or reversed its own
+    -- journal. A stock-operation issue keeps value_posted FALSE because that
+    -- document posts the value; see migrations/0081.
+    unit_cost NUMERIC(12, 2) CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    value_posted BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT employee_stock_loss_needs_reason
       CHECK (movement_type <> 'LOSS' OR (reason IS NOT NULL AND length(btrim(reason)) > 0)),
     CONSTRAINT employee_stock_transfer_shape CHECK (
@@ -6394,6 +6400,9 @@ CREATE INDEX IF NOT EXISTS idx_employee_stock_movements_product
 CREATE INDEX IF NOT EXISTS idx_employee_stock_movements_custody_group
   ON employee_stock_movements (custody_group_id)
   WHERE custody_group_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_employee_stock_movements_employee_type
+  ON employee_stock_movements (employee_id, product_id, branch_id, movement_type);
 
 CREATE TABLE IF NOT EXISTS employee_stock_holdings (
     employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE RESTRICT,

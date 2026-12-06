@@ -25,6 +25,7 @@ import {
   type PostingRole,
 } from '../models/accounting.repo';
 import {
+  PRODUCT_STANDARD_COST_SQL,
   STOCK_AVERAGE_COSTS_SQL,
   STOCK_SET_AVERAGE_COST_IF_ZERO_SQL,
 } from '../models/inventory.repo';
@@ -81,6 +82,27 @@ async function loadStockDefaults(client: AccountingClient): Promise<Record<strin
     );
   }
   return byRole;
+}
+
+/**
+ * The unit cost a custody issue moves at.
+ *
+ * The branch's moving weighted average is the truth; the product master's cost
+ * is a last resort for a product that branch has never stocked (the row did not
+ * exist, so no average could be materialised). Zero means "not valued", and the
+ * caller then moves units without posting a journal rather than inventing one.
+ */
+export async function resolveStockUnitCost(
+  client: AccountingClient,
+  branchId: string,
+  productId: string
+): Promise<number> {
+  const averages = await loadStockAverageCosts(client, branchId, [productId]);
+  const average = Number(averages.get(productId) || 0);
+  if (average > 0) return roundMoney(average);
+  const row = (await client.query(PRODUCT_STANDARD_COST_SQL, [productId])).rows[0];
+  const standard = Number(row?.costPrice || 0);
+  return standard > 0 ? roundMoney(standard) : 0;
 }
 
 export interface StockValueMovement {

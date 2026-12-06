@@ -2294,6 +2294,9 @@ try {
                 workOrderId: String(req.body.workOrderId || '').trim() || null,
                 reason: `${newOp.reason} (${newOp.referenceNumber})`,
                 actor: stockActor(req) || 'system',
+                // The operation posts STOCK_OPERATION below; custody must not
+                // post a second journal for the same units.
+                postValue: false,
               },
               newOp.custodyGroupId
             );
@@ -2837,6 +2840,9 @@ export async function post_reverseConsumable(req: any, res: Response): Promise<a
                 workOrderId: null,
                 reason: `Reversal of ${op.referenceNumber}: ${reason}`,
                 actor: reversedBy,
+                // reverseStockOperationJournal() unwinds the document's journal
+                // by source; a custody journal here would reverse it twice.
+                postValue: false,
               },
               String(op.custodyGroupId)
             );

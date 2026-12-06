@@ -22,6 +22,9 @@ import {
   transferCustodySerialsInDb,
 } from '../services/serialCustody.service';
 import { installHeldAssetAtCustomer, type InstallHeldAssetResult } from '../services/custodyInstall.service';
+import { postStockValueJournal, resolveStockUnitCost } from '../services/stockPosting.service';
+import { postCustodyLossJournal } from '../services/custodyPosting.service';
+import { roundMoney } from '../utils/money';
 import { AR_INSERT_SQL, arInsertParams } from './misc.repo';
 import type { ApprovalRequest } from '../../../client/src/types';
 
@@ -110,7 +113,7 @@ const MOVEMENT_SELECT = `
          m.branch_id, b.name AS branch_name, m.movement_type, m.quantity,
          m.work_order_id, w.work_order_no, m.reason, m.actor,
          m.counterparty_employee_id, ce.name AS counterparty_name,
-         m.transfer_group_id, m.custody_group_id, m.created_at
+         m.transfer_group_id, m.custody_group_id, m.unit_cost, m.value_posted, m.created_at
     FROM employee_stock_movements m
     JOIN employees e ON e.id = m.employee_id
     JOIN products p ON p.id = m.product_id
@@ -297,6 +300,41 @@ async function restoreBranchStock(client: any, productId: string, branchId: stri
 }
 
 /**
+ * The moving-average cost of the units a person still holds for one product.
+ *
+ * Every movement records the cost it moved at, so what is left in custody is the
+ * signed sum of those values over the signed quantity. A partial return therefore
+ * reverses the same value the issue posted, and a second partial return cannot
+ * reuse the first one's cost the way a FIFO walk over the issue rows would.
+ */
+async function custodyUnitCost(
+  client: any,
+  input: { employeeId: string; productId: string; branchId: string }
+): Promise<number> {
+  const row = (
+    await client.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN movement_type IN ('ISSUE', 'TRANSFER_IN') THEN quantity ELSE 0 END)
+           - SUM(CASE WHEN movement_type IN ('RETURN', 'CONSUME', 'LOSS', 'TRANSFER_OUT') THEN quantity ELSE 0 END), 0)::int AS quantity,
+         COALESCE(SUM(CASE WHEN movement_type IN ('ISSUE', 'TRANSFER_IN') THEN quantity * COALESCE(unit_cost, 0) ELSE 0 END)
+           - SUM(CASE WHEN movement_type IN ('RETURN', 'CONSUME', 'LOSS', 'TRANSFER_OUT') THEN quantity * COALESCE(unit_cost, 0) ELSE 0 END), 0)::numeric AS value
+       FROM employee_stock_movements
+      WHERE employee_id = $1 AND product_id = $2 AND branch_id = $3`,
+      [input.employeeId, input.productId, input.branchId]
+    )
+  ).rows[0];
+  const quantity = Number(row?.quantity || 0);
+  const value = Number(row?.value || 0);
+  if (quantity <= 0 || !(value > 0)) return 0;
+  return roundMoney(value / quantity);
+}
+
+/** Marks the movement whose journal was just posted from it. */
+async function markMovementValuePosted(client: any, movementId: string | number): Promise<void> {
+  await client.query('UPDATE employee_stock_movements SET value_posted = TRUE WHERE id = $1', [movementId]);
+}
+
+/**
  * Appends one movement, then rebuilds the projection from the log.
  *
  * The projection is the signed sum of the movements (`ISSUE` adds, the other
@@ -318,13 +356,17 @@ async function appendMovement(
     counterpartyEmployeeId?: string | null;
     transferGroupId?: string | null;
     custodyGroupId?: string | null;
+    /** The cost this movement moved at; NULL when the units had no value. */
+    unitCost?: number | null;
+    /** TRUE when this movement posted or reversed a journal of its own. */
+    valuePosted?: boolean;
   }
 ): Promise<EmployeeStockMovementRow> {
   const inserted = await client.query(
     `INSERT INTO employee_stock_movements
        (employee_id, product_id, branch_id, movement_type, quantity, work_order_id, reason, actor,
-        counterparty_employee_id, transfer_group_id, custody_group_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        counterparty_employee_id, transfer_group_id, custody_group_id, unit_cost, value_posted)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING id`,
     [
       input.employeeId,
@@ -338,6 +380,8 @@ async function appendMovement(
       input.counterpartyEmployeeId || null,
       input.transferGroupId || null,
       input.custodyGroupId || null,
+      input.unitCost ?? null,
+      input.valuePosted === true,
     ]
   );
 
@@ -398,6 +442,13 @@ export interface MovementInput {
    * serial purely as the work order's ONT tag.
    */
   strictSerials?: boolean;
+  /**
+   * false when the caller has already posted (or owns) the value journal for
+   * these units: a stock operation posts STOCK_OPERATION itself, and its
+   * reversal reverses that document. Default true — the panel and the phone own
+   * nothing else, so custody must post.
+   */
+  postValue?: boolean;
 }
 
 /** The day a custody move is stamped with in the register's history. */
@@ -444,6 +495,7 @@ export async function issueEmployeeStockInTransaction(
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
   if (input.workOrderId) await assertWorkOrderInBranch(client, input.workOrderId, input.branchId);
+  const unitCost = await resolveStockUnitCost(client, input.branchId, input.productId);
   await consumeBranchStock(client, input.productId, input.branchId, input.quantity);
   const movement = await appendMovement(client, {
     ...input,
@@ -451,7 +503,25 @@ export async function issueEmployeeStockInTransaction(
     workOrderId: input.workOrderId || null,
     reason: input.reason || null,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
+  // Value follows the issue document. A stock operation already posted its own
+  // journal (and reverses it by source), so it passes postValue:false and the
+  // operation stays the only place that expense lives.
+  if (input.postValue !== false) {
+    const journal = await postStockValueJournal(client, {
+      branchId: input.branchId,
+      journalDateAD: custodyDateAD(),
+      sourceType: 'CUSTODY_ISSUE',
+      sourceId: `movement:${movement.id}`,
+      memo: `Custody issue to ${input.employeeId}${input.reason ? ` — ${input.reason}` : ''}`,
+      // Signed quantity: negative removes the units from branch stock.
+      movements: [{ productId: input.productId, quantity: -input.quantity, unitCost }],
+      actor: input.actor,
+    });
+    if (journal) await markMovementValuePosted(client, movement.id);
+  }
   // A serialised unit follows the quantity: the register must say the person
   // holds it, or the van and My Stock would disagree about the same device.
   const serials = await issueCustodySerialsInDb(client, {
@@ -480,14 +550,31 @@ export async function returnEmployeeStockInTransaction(
 ): Promise<EmployeeStockMovementRow> {
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
+  const unitCost = await custodyUnitCost(client, input);
   const movement = await appendMovement(client, {
     ...input,
     type: 'RETURN',
     workOrderId: input.workOrderId || null,
     reason: input.reason || null,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
   await restoreBranchStock(client, input.productId, input.branchId, input.quantity);
+  // The shelf is worth what the units left it worth, so the return reverses the
+  // issue's expense instead of silently leaving inventory and the ledger apart.
+  if (input.postValue !== false && unitCost > 0) {
+    const journal = await postStockValueJournal(client, {
+      branchId: input.branchId,
+      journalDateAD: custodyDateAD(),
+      sourceType: 'CUSTODY_RETURN',
+      sourceId: `movement:${movement.id}`,
+      memo: `Custody return from ${input.employeeId}${input.reason ? ` — ${input.reason}` : ''}`,
+      movements: [{ productId: input.productId, quantity: input.quantity, unitCost }],
+      actor: input.actor,
+    });
+    if (journal) await markMovementValuePosted(client, movement.id);
+  }
   // The units are back on the shelf, so the register says IN_STOCK again and the
   // holder is cleared — a returned device must be sellable and deployable.
   const serials = await releaseCustodySerialsInDb(client, {
@@ -519,12 +606,17 @@ export async function consumeEmployeeStockInTransaction(
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
   if (input.workOrderId) await assertWorkOrderInBranch(client, input.workOrderId, input.branchId);
+  // Recorded so the person's remaining custody value stays consistent, but no
+  // journal: the value was expensed when the units were issued.
+  const unitCost = await custodyUnitCost(client, input);
   const movement = await appendMovement(client, {
     ...input,
     type: 'CONSUME',
     workOrderId: input.workOrderId || null,
     reason: input.reason || null,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
   // Installation is the one moment a unit gets a customer: it leaves the
   // technician's custody straight into CUSTOMER_ASSIGNED, which is the state the
@@ -608,6 +700,14 @@ export async function transferEmployeeStock(
     await assertProductExists(client, input.productId);
 
     const transferGroupId = crypto.randomUUID();
+    // A transfer moves custody, not value: the units never leave the branch, so
+    // no journal. The cost travels with them so the receiver's later return
+    // reverses the same value the original issue posted.
+    const unitCost = await custodyUnitCost(client, {
+      employeeId: input.fromEmployeeId,
+      productId: input.productId,
+      branchId: fromBranch,
+    });
     const from = await appendMovement(client, {
       employeeId: input.fromEmployeeId,
       productId: input.productId,
@@ -619,6 +719,8 @@ export async function transferEmployeeStock(
       actor: input.actor,
       counterpartyEmployeeId: input.toEmployeeId,
       transferGroupId,
+      unitCost,
+      valuePosted: false,
     });
     const to = await appendMovement(client, {
       employeeId: input.toEmployeeId,
@@ -631,6 +733,8 @@ export async function transferEmployeeStock(
       actor: input.actor,
       counterpartyEmployeeId: input.fromEmployeeId,
       transferGroupId,
+      unitCost,
+      valuePosted: false,
     });
     // A serialised device handed to a colleague changes holder, not state: it
     // never went back to the shelf, so it stays IN_CUSTODY (same branch).
@@ -660,13 +764,29 @@ export async function recordEmployeeStockLossInTransaction(
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
   if (input.workOrderId) await assertWorkOrderInBranch(client, input.workOrderId, input.branchId);
+  const unitCost = await custodyUnitCost(client, input);
   const movement = await appendMovement(client, {
     ...input,
     type: 'LOSS',
     workOrderId: input.workOrderId || null,
     reason,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
+  // A write-off is a reclass, not a second expense: the units were expensed at
+  // issue, so the loss only moves the value out of ordinary stock expense.
+  if (input.postValue !== false && unitCost > 0) {
+    const journal = await postCustodyLossJournal(client, {
+      branchId: input.branchId,
+      journalDateAD: custodyDateAD(),
+      sourceId: `movement:${movement.id}`,
+      memo: `Custody write-off for ${input.employeeId} — ${reason}`,
+      value: roundMoney(unitCost * input.quantity),
+      actor: input.actor,
+    });
+    if (journal) await markMovementValuePosted(client, movement.id);
+  }
   // The units are never coming back, so the register says so instead of leaving
   // them looking held by a person who no longer has them.
   const serials = await releaseCustodySerialsInDb(client, {
@@ -765,6 +885,8 @@ export async function auditEmployeeStock(input: {
             workOrderId: null,
             reason: auditReason,
             actor: input.actor,
+            unitCost: await resolveStockUnitCost(client, input.branchId, item.productId),
+            valuePosted: false,
           })
         );
       } else {
@@ -778,6 +900,12 @@ export async function auditEmployeeStock(input: {
             workOrderId: null,
             reason: auditReason,
             actor: input.actor,
+            unitCost: await custodyUnitCost(client, {
+              employeeId: input.employeeId,
+              productId: item.productId,
+              branchId: input.branchId,
+            }),
+            valuePosted: false,
           })
         );
       }

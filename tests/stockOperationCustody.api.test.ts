@@ -318,6 +318,15 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(doc.rows[0].employee_id, EMP);
     assert.equal(doc.rows[0].custody_group_id, issuedGroupId);
     assert.equal(doc.rows[0].status, 'LOGGED');
+
+    // One document, one journal. The operation posts STOCK_OPERATION itself, so
+    // the custody writer must not have posted a second one for the same units.
+    const custodyJournals = await pool!.query(
+      `SELECT count(*)::int AS n FROM gl_journals
+        WHERE branch_id = $1 AND source_type IN ('CUSTODY_ISSUE', 'CUSTODY_RETURN', 'CUSTODY_LOSS')`,
+      [BR]
+    );
+    assert.equal(custodyJournals.rows[0].n, 0, 'the operation journal is the only one for these units');
   });
 
   test('a typed name without an employee is refused and writes nothing', async () => {
