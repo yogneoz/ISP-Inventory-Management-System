@@ -24,8 +24,12 @@ is the plan, not a second source of truth.
   mutation wrappers, bootstrap state behind `BootstrapDataProvider`) and both
   per-employee stock custody slices (the holdings/movements ledger with its API
   and panels, then offboarding refusing completion while stock is held). Its
-  three undecided Part B items — transfer, loss approval, serial-level custody —
-  are parked with triggers in [parked.md](parked.md). Kept in place rather than
+  Part B follow-ups did not all stay parked: custody transfer shipped with an
+  endpoint, a screen and a stated cross-branch refusal, and serial-level custody
+  shipped on 2026-11-26. [parked.md](parked.md) carries those corrections, the
+  one remaining loss-approval decision, and the open findings the 2026-12-06
+  custody audit added ([H1–H6](../docs/inventory-custody-audit-2026-12-06.md)).
+  Kept in place rather than
   moved to `done/` because the Round 15 note links to it:
   [2026-11-19-app-structure-and-employee-stock/README.md](2026-11-19-app-structure-and-employee-stock/README.md).
 - **Field capture (2026-11-19) — first slice delivered**: technician work orders
