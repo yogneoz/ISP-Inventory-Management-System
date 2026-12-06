@@ -648,6 +648,22 @@ docker run -d \
 
 ---
 
+## 🧪 Test database isolation
+
+`npm test` never uses the application's `DATABASE_URL`. The runner resolves a
+separate database in one place (`scripts/testDatabaseUrl.mjs`):
+
+1. `TEST_DATABASE_URL`, when set, is used as-is.
+2. Otherwise it derives `<database>_test` on the same server (for example
+   `inventory_db` → `inventory_db_test`), creates it when missing, and applies
+   `scripts/schema.sql` plus the bundled BS calendar.
+
+A URL that names the development database is refused before any test starts,
+and `server/db.ts` applies the same refusal at import time, so a bare
+`npx tsx --test` cannot reach the dev database either. Export
+`TEST_DATABASE_URL` only when the test database lives on a different server;
+each run prints the database it chose.
+
 ## 🛠️ Operational Commands Reference
 
 | Action | Command |
@@ -655,7 +671,7 @@ docker run -d \
 | **Development Server** | `npm run dev` |
 | **Redis Preflight** *(required before a production boot: PING, version, read/write round trip)* | `npm run check:redis` |
 | **Type Check & Lint** | `npm run lint` |
-| **Unit Tests** | `npm test` |
+| **Unit Tests** | `npm test` *(runs on the isolated test database below)* |
 | **Repo-Layer Guard (no SQL in controllers)** | `npm run check:no-inline-sql` |
 | **Branch-Predicate Guard (partitioned tables)** | `npm run check:branch-predicates` |
 | **Read-Model Queue (pending / replay / rebuild + verify)** | `npm run read-models:pending` · `npm run read-models:flush` · `npm run read-models:rebuild -- --stock --verify` |

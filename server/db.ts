@@ -21,6 +21,7 @@ import {
 } from './src/db/readRouting';
 import { setPgConnected } from './src/state/runtimeState';
 import { assertTestLedgerPurgeBypass } from './src/db/ledgerPurgeBypass';
+import { assertTestDatabaseIsolation } from './src/db/testDatabaseIsolation';
 
 // dotenv's contract is "the real environment wins", which is right for every
 // knob but PORT: this workstation's shell exports an ambient `PORT=0` ("any
@@ -91,6 +92,11 @@ dbBreaker.onChange((event) => {
 // option, so its teardown cannot remove the journals it posted and the next run
 // fails on balances it never created. Refuse at import, before any query.
 assertTestLedgerPurgeBypass();
+
+// A test file must also never point at the database .env declares for the
+// application: the suite truncates and closes periods. The runner hands every
+// test process its own database; this refuses a run that skipped the runner.
+assertTestDatabaseIsolation(process.env, process.argv, envFile.DATABASE_URL);
 
 export let realPoolInstance: any = null;
 

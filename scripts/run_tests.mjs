@@ -35,6 +35,8 @@ import dotenv from 'dotenv';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import { shardFilesFor } from './testShardPlan.mjs';
 import { partitionDbExclusive } from './testDbExclusive.mjs';
+import { resolveTestDatabaseUrl } from './testDatabaseUrl.mjs';
+import { ensureTestDatabase } from './testDatabase.mjs';
 const root = path.resolve(__dirname, '..');
 
 // The suite itself loads .env via dotenv; this runner must do the same before
@@ -45,6 +47,55 @@ dotenv.config({ path: path.join(root, '.env'), quiet: true });
 const isWindows = process.platform === 'win32';
 const npxCmd = isWindows ? 'npx.cmd' : 'npx';
 const spawnEnv = { ...process.env, NODE_ENV: 'test' };
+
+/**
+ * The suite runs against its OWN database. The URL is resolved here and nowhere
+ * else: TEST_DATABASE_URL when set, otherwise `<database>_test` derived from
+ * DATABASE_URL. A URL that names the .env development database is refused, and
+ * the resolved test URL — never the development one — is what every phase, the
+ * hygiene snapshots and the docs gate receive.
+ */
+const declaredEnv =
+  dotenv.config({ path: path.join(root, '.env'), processEnv: {}, quiet: true }).parsed ?? {};
+let testDatabase;
+try {
+  testDatabase = resolveTestDatabaseUrl({
+    testUrl: process.env.TEST_DATABASE_URL,
+    devUrl: process.env.DATABASE_URL,
+    envFileDevUrl: declaredEnv.DATABASE_URL,
+  });
+} catch (error) {
+  console.error(`\ntest runner: ${error.message}\n`);
+  process.exit(2);
+}
+
+const prepared = await ensureTestDatabase(testDatabase.url).catch((error) => {
+  console.error(`\ntest runner: could not prepare the test database.\n${error.message}\n`);
+  process.exit(2);
+});
+console.log(
+  `test database: ${testDatabase.databaseName} (${testDatabase.source})` +
+    (prepared.databaseCreated ? ' — created' : '') +
+    (prepared.schemaApplied ? ' — schema applied from scripts/schema.sql' : '')
+);
+
+if (prepared.needsCalendar) {
+  console.log('test database: seeding the bundled BS calendar (scripts/seedShardCalendar.ts)');
+  const seed = spawnSync(npxCmd, ['tsx', 'scripts/seedShardCalendar.ts'], {
+    cwd: root,
+    shell: isWindows,
+    env: {
+      ...spawnEnv,
+      DATABASE_URL: withLedgerPurgeBypass(testDatabase.url),
+      TEST_DATABASE_URL: testDatabase.url,
+    },
+    stdio: 'inherit',
+  });
+  if (seed.status !== 0) {
+    console.error('test runner: the test database calendar seed failed; refusing to run the suite.');
+    process.exit(seed.status ?? 2);
+  }
+}
 
 /**
  * CI runs the suite in isolated matrix runners. Node's --test-shard partitions
@@ -142,7 +193,12 @@ function withLedgerPurgeBypass(connectionString) {
   }
 }
 
-spawnEnv.DATABASE_URL = withLedgerPurgeBypass(spawnEnv.DATABASE_URL);
+spawnEnv.DATABASE_URL = withLedgerPurgeBypass(testDatabase.url);
+// server/db.ts compares these two at import; they must name the same database.
+spawnEnv.TEST_DATABASE_URL = testDatabase.url;
+if (spawnEnv.DATABASE_WRITE_URL) {
+  spawnEnv.DATABASE_WRITE_URL = withLedgerPurgeBypass(testDatabase.url);
+}
 
 /**
  * Demo-master hygiene. Suites seed the demo branch/fiscal-year master

@@ -35,6 +35,7 @@ export const DB_EXCLUSIVE_FILES = [
   'tests/budgetVariance.api.test.ts', // closes the periods it compares
   'tests/cashFlowForecast.api.test.ts', // closes a period before forecasting
   'tests/disasterRecoveryRunbook.test.ts', // runs the runbook's live-database steps
+  'tests/fixedAssetAccounting.api.test.ts', // balance reads deadlock with a neighbour's partition DDL
   'tests/inventoryCoverage.api.test.ts', // closes a period to prove coverage stops
   'tests/lenders.api.test.ts', // closes and reopens a ledger period
   'tests/payrollAccounting.api.test.ts', // closes a period around the payroll run
