@@ -118,6 +118,7 @@ export const POSTING_ROLES: readonly PostingRole[] = [
   'SALARY_PAYABLE',
   'INTER_BRANCH_CLEARING',
   'STOCK_EXPENSE',
+  'STOCK_LOSS',
   'CPE_ASSET',
   'DUE_FROM_HO',
   'DUE_TO_HO',

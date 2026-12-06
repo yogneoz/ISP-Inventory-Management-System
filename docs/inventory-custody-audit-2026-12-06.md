@@ -38,6 +38,28 @@ Recommended shape for the plan: keep the per-technician gate as the authority; a
 add one named clearance operation instead of widening `consumable-issue-reverse`; close the
 separation-date and branch-transfer bypasses; keep team rollups strictly read-only.
 
+## 0. Delivered (2026-12-06)
+
+Every finding in this note was implemented in the approved plan
+([worklist/2026-12-06-custody-clearance](../worklist/2026-12-06-custody-clearance/README.md)),
+one commit per phase, without weakening a gate:
+
+| Finding | What shipped | Commit |
+|---|---|---|
+| **F1/F2** | Panel issue, return and loss post value through one writer (`custodyPosting.service.ts`): issue expenses, return reverses the exact FIFO issue cost, loss reclassifies `Stock Loss / Stock Expense` via `STOCK_LOSS`; stock operations keep their own journal (`postValue:false`), so nothing double-posts | `7632b11` |
+| **F6** | Panel issue on a serial-tracked product requires one serial per unit (`SERIAL_COUNT_MISMATCH`); stock operations keep their lenient count and record `serialsHandled` | `7a6fd9e` |
+| **H1** | The derived custody read returns `deviceSerials` from `serial_log IN_CUSTODY`, and completion refuses units **or** serials under the one `EMPLOYEE_STOCK_HELD` code | `f274d9e` |
+| **H5** | `PATCH /api/employees/:id` with a separation date reads custody in its own transaction and refuses | `6b05ae6` |
+| **H2/H3** | Transfer creation and approval refuse while stock or serials are held; the custody read is branch-scopable and reports `otherBranchUnits`/`otherBranchSerials` instead of hiding them | `7e12cd2` |
+| **H4** | `custody-clearance` operation (HR/branch/inventory managers); `/return` and `/consume` accept it, audited `CLEAR_EMPLOYEE_STOCK_CUSTODY` | `09c2043` |
+| **F5 + CUST-LOSS + P8** | `/consume` requires a work order or a reason; `/loss` also needs `custody-clearance` (the panel reports); completion refuses a pending `CUSTODY_LOSS` claim (`CUSTODY_LOSS_OPEN`) rather than cancelling it | `402c168` |
+| **F3 + F7 remainder** | Read-only `GET /api/employee-stock/departments` rollup, plus `serialInCustodyWithoutHolding` and `holdingAtAbandonedBranch` detectors rendered on the tie-out screen | `26cd294` |
+| **F6 (web)** | Work-order completion on the web consumes custody in the same transaction as the close, with the phone's optional serial evidence | `61d2fb5` |
+
+The two rules the plan set are now enforced in code and tests: a department is
+never a holder (the rollup is read-only and gates nothing), and the offboarding
+refusal keeps naming the individual, the product and the unit count.
+
 ## 1. What "HR offboarding" is in this codebase
 
 One entity pair — `hr_lifecycle_checklists` + `hr_lifecycle_checklist_items` — with a derived
@@ -346,8 +368,8 @@ code wins, so it stands as written.
 
 ## Appendix — the inventory findings this note continues (F1–F7)
 
-Recorded from the 2026-12-06 pass over the stock chain (route → controller → repo/SQL → journal),
-unchanged here.
+Recorded from the 2026-12-06 pass over the stock chain (route → controller → repo/SQL → journal).
+The findings are quoted as written; their delivery is in §0 above.
 
 - **F1 — Two issue paths, one of them invisible to the books.** Stock reaches a technician either as
   a `CONSUMABLE_ISSUE` stock operation (with a journal) or through the custody panel
@@ -372,3 +394,6 @@ unchanged here.
   direction; this is the mechanism behind H1.
 - **F7 — The reconciliation exists but is not surfaced.** `custodyTieOut` compares the projection,
   the signed movement log and the branch shelf per `(employee, product, branch)`; no screen calls it.
+  **Delivered 2026-12-06:** `EquipmentCustody.tsx` renders the tie-out, and the response now carries
+  two detectors the arithmetic cannot see — a serial `IN_CUSTODY` with no holding, and a holding in a
+  branch its holder has left.

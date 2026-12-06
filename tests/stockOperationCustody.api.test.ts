@@ -619,6 +619,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
       productId: CPE,
       quantity: 1,
       deviceSerials: [CPE_SN_1],
+      reason: 'Replaced during the install',
     });
     assert.equal(refused.status, 409, JSON.stringify(refused.json));
     assert.equal(refused.json.code, 'SERIAL_NOT_IN_CUSTODY', 'an installed unit is not in anyone\u2019s custody');

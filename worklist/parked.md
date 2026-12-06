@@ -30,28 +30,29 @@ The custody findings: [inventory-custody-audit-2026-12-06.md](../docs/inventory-
 | **C4** | One hydration entry point (`hydrate()`/`refresh()`) | **Parked** | A second `bootstrap/local` caller appears, or a screen bypasses the slice gate. |
 | **SN-1** | Split `SESSION_NOTES.md` by year under `docs/session-notes/` | **Done** (2026-10-27, Round 3 close) — see [docs/session-notes/](../docs/session-notes/README.md) | — executed; the root keeps only the current state and index |
 | **CUST-TRANSFER** | Moving employee stock custody between people or branches | **Implemented, and narrower than this row assumed (corrected 2026-12-06).** `POST /api/employee-stock/transfer` (`stock-out`) moves units person-to-person inside one branch as a paired `TRANSFER_OUT`/`TRANSFER_IN`, and `client/src/features/inventory/EquipmentCustody.tsx` calls it. A cross-branch move is a named 409 — return to the source shelf, then issue from the destination — so "no endpoint or UI", as this row said on 2026-11-20, was already false; see [employee stock custody](2026-11-19-app-structure-and-employee-stock/README.md) | Reopen only if custody must cross a branch without a shelf return; that changes what `inventory_stock` means, not just the endpoint. The remaining gap is the **employee** branch transfer (audit H2), tracked under [open custody work](#open-custody-work-not-parked) |
-| **CUST-LOSS** | Whether a write-off loss must pass the workflow-approval queue, and who may approve it | **Partly answered by shipped code (corrected 2026-12-06).** A holder reports through `POST /api/employee-stock/loss-report` (`stock-out`), which writes a `PENDING` `CUSTODY_LOSS` request and moves nothing; approving it executes the write-off and requires `custody-writeoff` + `stock-deploy` (`server/src/controllers/misc.controller.ts`). A manager can still post `POST /api/employee-stock/loss` directly, so "the approval gate is not [enforced]" no longer describes the code | One decision left: remove the direct `/loss` route so every write-off passes the queue, or keep it for corrections and say so. The approver is no longer undecided |
+| **CUST-LOSS** | Whether a write-off loss must pass the workflow-approval queue, and who may approve it | **Partly answered by shipped code (corrected 2026-12-06).** A holder reports through `POST /api/employee-stock/loss-report` (`stock-out`), which writes a `PENDING` `CUSTODY_LOSS` request and moves nothing; approving it executes the write-off and requires `custody-writeoff` + `stock-deploy` (`server/src/controllers/misc.controller.ts`). A manager can still post `POST /api/employee-stock/loss` directly, so "the approval gate is not [enforced]" no longer describes the code | **Decided 2026-12-06:** keep `/loss` for corrections and say so — it now also requires `custody-clearance`, and the panel's loss action reports into the queue instead of writing off (D2). The approver is no longer undecided |
 | **CUST-SERIAL** | Serial-level custody (a specific device following a person, not a quantity) | **Shipped 2026-11-26 — closed as a decision.** `serial_log.status = 'IN_CUSTODY'` with `holder_employee_id` (migration 0060), `server/src/services/serialCustody.service.ts`, `employee_stock_movement_serials`, and the job-completion install path; documented in [serial-register-audit.md §6f](../docs/serial-register-audit.md). This row was written before that slice landed and no longer describes the code | Closed. What remains is not a rebuild but the audit's **H1** — the HR offboarding gate reads only `employee_stock_holdings`, so clearance can complete while a serial is still in custody ([inventory-custody-audit-2026-12-06.md](../docs/inventory-custody-audit-2026-12-06.md)) |
 | **STOCK-2** | A paged `inventory_stock` read (+ a stock overview endpoint for the shell badge and notifications) | **NO-GO today, GO-on-evidence** (2026-10-27, [STOCK-2](done/2026-10-27-round-5/STOCK-2.md)) | A real login's `stock` slice measures **≥ 1 MiB gzip** in the target deployment, or an ALL-scope catalogue well past ~5,000 products makes the client-side filter the bottleneck. Re-measure the row width first — the band is ≈ 143–164 B raw / 15–27 B gzip per row, and the demo DB cannot answer it. |
 
-## Open custody work (not parked)
+## Custody work from the 2026-12-06 audit — delivered
 
 The 2026-12-06 custody audit
 ([inventory-custody-audit-2026-12-06.md](../docs/inventory-custody-audit-2026-12-06.md)) found
-open work inside the surface the rows above describe. These are not "do not reopen"
-decisions: each has a named next step, and leaving them out would let this file read as if
-custody were finished.
+open work inside the surface the rows above describe. It was implemented in the approved plan
+([2026-12-06-custody-clearance](2026-12-06-custody-clearance/README.md)), one commit per phase,
+and nothing in this list is open:
 
-| ID | Finding | Severity | Next step |
-|---|---|---|---|
-| **CUST-H1** | HR offboarding never reads `serial_log`, so clearance completes while a device is still in the leaver's custody | High | Make holdings and serials move together (fix F6), then extend the derived custody check to serials |
-| **CUST-H2** | Approving an employee branch transfer moves `employees.branch_id` only; a holding left under the old branch cannot be returned through any endpoint, so the checklist blocks for good | High | Refuse the transfer while stock is held, migrate the custody, or allow a cross-branch clearance |
-| **CUST-H3** | The offboarding custody read is employee-wide while the permission is branch-scoped | Medium | Scope the read to the checklist branch, or permission the cross-branch read deliberately |
-| **CUST-H4** | The role that signs completion does not hold the permission that performs the return the gate demands | High | Add a `custody-clearance` operation (fix F4) instead of widening `consumable-issue-reverse` |
-| **CUST-H5** | `PATCH /api/employees/:id` with a separation date deactivates the employee and the login without reading custody | High | Gate the separation write on the same check, or require an audited acknowledgement |
-| **CUST-H6** | A pending `CUSTODY_LOSS` claim does not block completion | Low | Treat an open claim as a pending item, or cancel it in the completion transaction |
+| ID | Finding | Delivered |
+|---|---|---|
+| **CUST-H1** | HR offboarding never reads `serial_log` | Serials and units move together (F6), and the derived custody check returns `deviceSerials`; completion refuses on either (`f274d9e`) |
+| **CUST-H2** | A branch transfer leaves custody unclearable | Creation and approval refuse while stock or serials are held, naming the return-first remedy (`7e12cd2`) |
+| **CUST-H3** | Employee-wide read behind a branch-scoped permission | The read is branch-scopable and reports units/serials held elsewhere (`7e12cd2`) |
+| **CUST-H4** | The signing role cannot perform the return the gate demands | `custody-clearance` operation added; `/return` and `/consume` accept it, audited (`09c2043`) |
+| **CUST-H5** | The separation write ignores custody | `PATCH /api/employees/:id` reads custody in its transaction and refuses (`6b05ae6`) |
+| **CUST-H6** | A pending loss claim does not block completion | Completion refuses `CUSTODY_LOSS_OPEN`; the claim is decided, never cancelled at exit (`402c168`) |
 
-The inventory-side findings (F1–F7) are in that audit's appendix and are not repeated here.
+The inventory-side findings (F1, F2, F3, F5, F6, F7) are in that audit's appendix and are
+delivered there in §0 of the same note.
 
 ## Why STOCK-2 is a conditional NO-GO
 

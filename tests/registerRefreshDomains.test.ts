@@ -1521,6 +1521,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // from on mount, plus the two movements between people. Both writes reuse
     // the employee-stock routes the panel and the phone already call.
     'inventory/EquipmentCustody.tsx': [
+      'getCustodyDepartments',
       'getCustodyEmployees',
       'getCustodyTieOut',
       'getEmployeeStockHoldings',

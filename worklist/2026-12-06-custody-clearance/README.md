@@ -1,6 +1,7 @@
 # Custody clearance — unified implementation plan (2026-12-06)
 
-Status: **approved** (D1–D6 and the Phase 8 refusal rule accepted 2026-12-06). One
+Status: **delivered** (2026-12-06) — approved as D1–D6 plus the Phase 8 refusal rule,
+then implemented one commit per phase; see [Delivered](#delivered) at the end. One
 commit per phase. Architecture is locked: **per-technician custody, with
 department/supervisor rollups as read-only reporting.** A department is never a
 holder, and a rollup number is never compared with zero to release a checklist.
@@ -80,3 +81,25 @@ Value follows the **issue document**, and one writer posts it:
 - Every new branch-scoped read is registered with `check:branch-predicates`.
 - Each phase lands with its tests; the next phase starts only after the previous
   one is green and committed.
+
+## Delivered
+
+Every phase landed with its tests and a clean tree. Commits, in order:
+
+| Phase | Commit | Subject |
+|---|---|---|
+| plan | `622abe2` | Approval of the custody-clearance plan |
+| 1–2 | `7632b11` | Custody value: one writer, `STOCK_LOSS`, FIFO cost |
+| 3 | `7a6fd9e` | Panel issue requires one serial per unit |
+| 4 | `f274d9e` | Offboarding sees serials, one `EMPLOYEE_STOCK_HELD` gate |
+| 5 | `6b05ae6` | Separation write reads custody |
+| 6 | `7e12cd2` | Transfers refuse held custody; branch-scoped read |
+| 7 | `09c2043` | `custody-clearance` operation and audit |
+| 8 | `402c168` | Consume evidence, gated `/loss`, open claim blocks exit |
+| 9 | `26cd294` | Department rollup, drift detectors |
+| 10 | `61d2fb5` | Web completion consumes custody |
+| 11 | this commit | Audit note, parked rows, this file, session note, gates |
+
+Rules the plan set and the code now holds: a department is never a holder, a rollup
+never releases a checklist, and every refusal names the individual, the product and
+the unit count.
