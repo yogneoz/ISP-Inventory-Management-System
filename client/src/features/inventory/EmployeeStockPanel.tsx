@@ -78,7 +78,9 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
   // Writing a unit off against a person is a manager's operation. The holder
   // only reports it, and the report becomes a pending approval that a manager
   // executes — so a technician can never clear their own custody.
-  const canWriteOff = isOperationAllowed('custody-writeoff', user?.role);
+  // D2: a loss is reported and approved. The panel no longer offers a direct
+  // write-off, even to a manager who can execute one from the approval queue.
+
   // Filing a claim on held stock is a stock control (`stock-out`), the same
   // operation the server requires — a read-only auditor never sees the action.
   const canReport = isOperationAllowed('stock-out', user?.role);
@@ -90,8 +92,7 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
   const allowedActions = useMemo(() => {
     const actions: Action[] = [];
     if (canDeploy) actions.push('issue');
-    if (canWriteOff) actions.push('loss');
-    else if (canReport) actions.push('report');
+    if (canReport) actions.push('report');
     // The holder clears their own stock; HR and managers clear it for someone
     // else with `custody-clearance` (audited server-side).
     if (
@@ -101,7 +102,7 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
       actions.push('return', 'consume');
     }
     return actions;
-  }, [user?.role, canWriteOff, canReport, canDeploy]);
+  }, [user?.role, canReport, canDeploy]);
 
   const [holdings, setHoldings] = useState<EmployeeStockHolding[]>([]);
   const [assets, setAssets] = useState<EmployeeCustodyAsset[]>([]);
@@ -192,6 +193,11 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
     }
     if ((action === 'loss' || action === 'report') && !reason.trim()) {
       setError('A loss needs a reason.');
+      return;
+    }
+    // F5: the server refuses a consume with neither a work order nor a reason.
+    if (action === 'consume' && !reason.trim()) {
+      setError('Name the work order or a reason for a consume: an unexplained release cannot be reconciled.');
       return;
     }
     const serials = parseSerials();

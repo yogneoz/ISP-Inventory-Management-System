@@ -27,7 +27,7 @@ import { logAuditEvent } from '../services/audit.service';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
-import { readEmployeeStockCustody } from '../models/employeeStock.repo';
+import { openCustodyLossClaim, readEmployeeStockCustody } from '../models/employeeStock.repo';
 import { isAccountingDate, isUniqueViolation } from '../services/accounting.service';
 import { collectCpeFixedAsset } from '../services/cpeAssetLifecycle.service';
 import { resolveBsDateForLedger } from '../utils/bsDate';
@@ -594,6 +594,21 @@ export async function post_hrLifecycleComplete(req: any, res: Response): Promise
           `${held.join(', and ')} ${custody.units > 0 && custody.units === 1 ? 'is' : 'are'} still issued to this ` +
             'employee. Return the equipment from My Stock (or the employee profile) before completing offboarding.',
           { code: 'EMPLOYEE_STOCK_HELD' }
+        );
+      }
+    }
+    // P8: an open loss claim is unresolved custody. Approving it writes the
+    // units off; rejecting it leaves them held (and the gate above refuses).
+    // Either way the claim is decided before the employee leaves, never
+    // cancelled silently at exit.
+    if (header.checklistType === 'OFFBOARDING') {
+      const claim = await openCustodyLossClaim(String(header.employeeId), { client });
+      if (claim) {
+        throw new ApiError(
+          409,
+          `Custody loss report ${claim.requestNumber} is still open for this employee. ` +
+            'Approve the write-off or reject the report before completing offboarding.',
+          { code: 'CUSTODY_LOSS_OPEN' }
         );
       }
     }

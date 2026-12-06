@@ -134,6 +134,7 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
       // A write-off is the manager's custody permission; the panel's loss
       // button (and /loss) is closed to the technician who reports it.
       'custody-writeoff': { BRANCH_MANAGER: true, AUDITOR: false },
+      'custody-clearance': { BRANCH_MANAGER: true, AUDITOR: false },
       'stock-deploy': { BRANCH_MANAGER: true, AUDITOR: false },
     } as any);
 
@@ -170,7 +171,12 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     assert.equal(await branchQty(), 7, 'branch stock leaves on issue');
     assert.equal(await heldQty(), 3, 'the employee now holds the units');
 
-    const consumed = await movement(token, 'consume', { employeeId: EMPLOYEE, productId: PRODUCT, quantity: 1 });
+    const consumed = await movement(token, 'consume', {
+      employeeId: EMPLOYEE,
+      productId: PRODUCT,
+      quantity: 1,
+      reason: 'Used on a PON splitter job',
+    });
     assert.equal(consumed.status, 201, JSON.stringify(consumed.body));
     assert.equal(consumed.body.movement_type, 'CONSUME');
     assert.equal(await heldQty(), 2, 'consumed units leave custody');

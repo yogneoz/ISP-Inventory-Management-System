@@ -205,6 +205,16 @@ async function runMovement(
   if (type === 'LOSS' && !parsed.reason) {
     return res.status(400).json({ message: 'A loss needs a reason.', code: 'REASON_REQUIRED' });
   }
+  // F5: a consumed unit leaves custody for good, so it must name where it went
+  // — the visit it was used on, or at least a reason. Without one the release
+  // cannot be reconciled to a job or explained at an audit.
+  if (type === 'CONSUME' && !parsed.workOrderId && !parsed.reason) {
+    return res.status(400).json({
+      message:
+        'A consume needs the work order it was used on or a reason: an unexplained release cannot be reconciled to a job later.',
+      code: 'EVIDENCE_REQUIRED',
+    });
+  }
   const scope = resolveBranchScope(req as any, res, req.body?.branchId);
   if (!scope) return;
   if (scope.empty) return res.status(403).json({ message: 'Forbidden: no branch is assigned to this account.' });

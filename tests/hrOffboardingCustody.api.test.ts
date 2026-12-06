@@ -109,6 +109,7 @@ describe('offboarding blocked by issued stock (API)', { skip: skipNoDb }, () => 
     await pool!.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
     await pool!.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
     await pool!.query("DELETE FROM serial_log WHERE id = 'oc-serial-1'");
+    await pool!.query('DELETE FROM approval_requests WHERE target_id = $1', [EMPLOYEE]);
 
     setUsers([HR, OUTSIDER]);
     setPermissionMatrix({
@@ -134,6 +135,7 @@ describe('offboarding blocked by issued stock (API)', { skip: skipNoDb }, () => 
       await pool.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
       await pool.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
       await pool.query("DELETE FROM serial_log WHERE id = 'oc-serial-1'");
+      await pool.query('DELETE FROM approval_requests WHERE target_id = $1', [EMPLOYEE]);
       await pool.query('DELETE FROM inventory_stock WHERE product_id = $1', [PRODUCT]);
       await pool.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
       await pool.query('DELETE FROM employees WHERE id = $1', [EMPLOYEE]);
@@ -272,6 +274,49 @@ describe('offboarding blocked by issued stock (API)', { skip: skipNoDb }, () => 
       "UPDATE serial_log SET status = 'IN_STOCK', holder_employee_id = NULL WHERE id = 'oc-serial-1'"
     );
     const completed = await post(`/api/hr/lifecycle-checklists/${serialChecklistId}/complete`, token, {});
+    assert.equal(completed.status, 200, JSON.stringify(completed.body));
+    assert.equal(completed.body.status, 'COMPLETED');
+  });
+
+  test('an open loss claim blocks completion until it is decided', async () => {
+    const token = issueAuthToken(HR);
+    const reported = await post('/api/employee-stock/loss-report', token, {
+      employeeId: EMPLOYEE,
+      productId: PRODUCT,
+      quantity: 1,
+      reason: 'Missing after the site visit',
+    });
+    assert.equal(reported.status, 201, JSON.stringify(reported.body));
+
+    const created = await post('/api/hr/lifecycle-checklists', token, {
+      employeeId: EMPLOYEE,
+      type: 'OFFBOARDING',
+      effectiveDateAD: '2026-12-02',
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const lossChecklistId = created.body.id;
+
+    await call(`/api/hr/lifecycle-checklists/${lossChecklistId}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'OPEN' }),
+    });
+    const detail = await call(`/api/hr/lifecycle-checklists/${lossChecklistId}`, token);
+    for (const item of detail.body.items.filter((row: any) => row.required && row.status === 'PENDING')) {
+      const done = await post(`/api/hr/lifecycle-checklists/${lossChecklistId}/items/${item.id}/complete`, token, {});
+      assert.equal(done.status, 200, JSON.stringify(done.body));
+    }
+
+    const refused = await post(`/api/hr/lifecycle-checklists/${lossChecklistId}/complete`, token, {});
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal(refused.body.code, 'CUSTODY_LOSS_OPEN', 'the claim is decided, not cancelled at exit');
+    const open = await checklistRow(lossChecklistId);
+    assert.equal(open.status, 'OPEN');
+
+    await pool!.query(
+      "UPDATE approval_requests SET status = 'REJECTED' WHERE target_id = $1 AND status = 'PENDING'",
+      [EMPLOYEE]
+    );
+    const completed = await post(`/api/hr/lifecycle-checklists/${lossChecklistId}/complete`, token, {});
     assert.equal(completed.status, 200, JSON.stringify(completed.body));
     assert.equal(completed.body.status, 'COMPLETED');
   });

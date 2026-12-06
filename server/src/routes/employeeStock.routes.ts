@@ -82,10 +82,15 @@ export function registerEmployeeStockRoutes(app: Express) {
   // Writing a unit off against a person is a manager's decision, not the
   // holder's: `custody-writeoff` is false for FIELD_TECHNICIAN and FRONT_DESK, so
   // the technician who dropped a unit can only report it (below).
+  // D2: the route stays for a correction, but it is no longer the way a loss is
+  // raised — the panel reports (`/loss-report`) and a manager approves. Clearing
+  // custody on someone else's behalf is `custody-clearance`, so a technician
+  // cannot self-execute a write-off even if a matrix grants the write-off cell.
   app.post(
     '/api/employee-stock/loss',
     requirePermission('stock-deploy'),
     requirePermission('custody-writeoff'),
+    requirePermission('custody-clearance'),
     async (req, res, next) => {
       post_employeeStockLoss(req as any, res as any, next).catch(next);
     }

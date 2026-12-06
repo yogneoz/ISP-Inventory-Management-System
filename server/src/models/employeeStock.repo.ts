@@ -1203,6 +1203,29 @@ export async function installEmployeeCustodyAsset(input: {
  * The row carries the product, quantity and serials so the approver executes
  * exactly what was reported, not a fresh guess from the screen.
  */
+/**
+ * The employee's open write-off claim, if one is waiting (P8).
+ *
+ * A reported loss is a claim against the holder: it is resolved by an approval
+ * (the write-off) or a rejection. Either way the employee's custody is not
+ * settled while it sits PENDING, so the exit gate refuses until it is decided
+ * rather than letting the units leave unresolved.
+ */
+export async function openCustodyLossClaim(
+  employeeId: string,
+  options: { client?: any } = {}
+): Promise<{ id: string; requestNumber: string } | null> {
+  const runner = options.client || pgPool;
+  const result = await runner.query(
+    `SELECT id, request_number FROM approval_requests
+      WHERE type = 'CUSTODY_LOSS' AND target_id = $1 AND status = 'PENDING'
+      ORDER BY requested_at_ad DESC LIMIT 1`,
+    [employeeId]
+  );
+  const row = result.rows[0];
+  return row ? { id: String(row.id), requestNumber: String(row.request_number) } : null;
+}
+
 export async function reportEmployeeStockLoss(input: {
   employeeId: string;
   branchId: string;

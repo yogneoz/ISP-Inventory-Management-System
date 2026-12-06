@@ -159,6 +159,7 @@ describe('custody value journals (API)', { skip: skipNoDb }, () => {
       'stock-out': { BRANCH_MANAGER: true },
       'consumable-issue-reverse': { BRANCH_MANAGER: true },
       'custody-writeoff': { BRANCH_MANAGER: true },
+      'custody-clearance': { BRANCH_MANAGER: true },
     } as any);
 
     const app = createApp();
