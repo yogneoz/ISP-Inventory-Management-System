@@ -15,6 +15,7 @@
  * payroll silently.
  */
 import { businessDateAD } from '../../../shared/businessDate';
+import { readEmployeeStockCustody } from '../models/employeeStock.repo';
 import crypto from 'crypto';
 import type { Response } from 'express';
 import { rememberSessionVersion } from '../state/sessionVersion';
@@ -806,6 +807,38 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
       Boolean(nextSeparationDateAD) && nextSeparationDateAD! <= todayAd();
     const requestedActive = typeof req.body?.isActive === 'boolean' ? req.body.isActive : null;
     const nextActive = separated && requestedActive !== true ? false : requestedActive;
+    // CUST-H5: a separation date deactivates the employee and suspends the linked
+    // login. Doing that while units are still in their custody strands the stock
+    // with a person the system no longer treats as employed, and the offboarding
+    // checklist that owns the return is a different document. The same read the
+    // completion gate uses refuses this update, inside this transaction, so the
+    // separation date is either written with a clean ledger or not at all.
+    if (separated && nextActive === false) {
+      const custody = await readEmployeeStockCustody(id, { client, forUpdate: true });
+      const heldSerials = custody.deviceSerials.length;
+      if (custody.units > 0 || heldSerials > 0) {
+        const held: string[] = [];
+        if (custody.units > 0) {
+          held.push(
+            `${custody.units} unit${custody.units === 1 ? '' : 's'} across ${custody.items} ` +
+              `product${custody.items === 1 ? '' : 's'}`
+          );
+        }
+        if (heldSerials > 0) {
+          held.push(
+            `${heldSerials} serialised device${heldSerials === 1 ? '' : 's'} ` +
+              `(${custody.deviceSerials.map((row) => row.device_serial).join(', ')})`
+          );
+        }
+        throw new ApiError(
+          409,
+          `${held.join(', and ')} ${custody.units > 0 && custody.units === 1 ? 'is' : 'are'} still issued to ` +
+            'this employee. Clear the custody from My Stock (or the employee profile) before recording the ' +
+            'separation date.',
+          { code: 'EMPLOYEE_STOCK_HELD' }
+        );
+      }
+    }
     let updated = (
       await client.query(EMPLOYEE_UPDATE_SQL, [
         id,
