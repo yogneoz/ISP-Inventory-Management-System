@@ -196,12 +196,25 @@ export interface EmployeeStockCustodyProduct {
   quantity: number;
 }
 
+export interface EmployeeStockCustodySerial {
+  device_serial: string;
+  product_id: string | null;
+  product_name: string;
+}
+
 export interface EmployeeStockCustody {
   /** Distinct products with a non-zero holding. */
   items: number;
   /** Total units across those holdings. */
   units: number;
   products: EmployeeStockCustodyProduct[];
+  /**
+   * Serialised units the register says this person holds, read from
+   * `serial_log` rather than the holdings projection. A device is custody in its
+   * own right: the register is what names the unit, so an offboarding that only
+   * counted quantity would release a technician who still has the hardware.
+   */
+  deviceSerials: EmployeeStockCustodySerial[];
 }
 
 /**
@@ -234,10 +247,25 @@ export async function readEmployeeStockCustody(
     product_name: row.product_name,
     quantity: Number(row.quantity),
   }));
+  const serialRows = await runner.query(
+    `SELECT s.device_serial, s.product_id, COALESCE(p.name, s.product_name, s.device_serial) AS product_name
+       FROM serial_log s
+       LEFT JOIN products p ON p.id = s.product_id
+      WHERE s.holder_employee_id = $1 AND s.status = 'IN_CUSTODY'
+      ORDER BY COALESCE(p.name, s.product_name) ASC, s.device_serial ASC
+      ${options.forUpdate ? 'FOR UPDATE OF s' : ''}`,
+    [employeeId]
+  );
+  const deviceSerials: EmployeeStockCustodySerial[] = serialRows.rows.map((row: any) => ({
+    device_serial: String(row.device_serial),
+    product_id: row.product_id ? String(row.product_id) : null,
+    product_name: String(row.product_name),
+  }));
   return {
     items: products.length,
     units: products.reduce((sum, row) => sum + row.quantity, 0),
     products,
+    deviceSerials,
   };
 }
 

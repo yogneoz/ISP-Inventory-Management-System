@@ -108,6 +108,7 @@ describe('offboarding blocked by issued stock (API)', { skip: skipNoDb }, () => 
     await pool!.query('DELETE FROM hr_lifecycle_checklists WHERE employee_id = $1', [EMPLOYEE]);
     await pool!.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
     await pool!.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
+    await pool!.query("DELETE FROM serial_log WHERE id = 'oc-serial-1'");
 
     setUsers([HR, OUTSIDER]);
     setPermissionMatrix({
@@ -132,6 +133,7 @@ describe('offboarding blocked by issued stock (API)', { skip: skipNoDb }, () => 
       await pool.query('DELETE FROM hr_lifecycle_checklists WHERE employee_id = $1', [EMPLOYEE]);
       await pool.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
       await pool.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
+      await pool.query("DELETE FROM serial_log WHERE id = 'oc-serial-1'");
       await pool.query('DELETE FROM inventory_stock WHERE product_id = $1', [PRODUCT]);
       await pool.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
       await pool.query('DELETE FROM employees WHERE id = $1', [EMPLOYEE]);
@@ -225,5 +227,52 @@ describe('offboarding blocked by issued stock (API)', { skip: skipNoDb }, () => 
     assert.equal(row.status, 'COMPLETED');
     assert.ok(row.completed_at);
     assert.equal(row.completed_by, 'oc-hr@example.com');
+  });
+
+  test('a serialised device alone blocks offboarding, and the register releases it', async () => {
+    const token = issueAuthToken(HR);
+    // The register names the unit, so it is custody even when the quantity
+    // projection holds nothing (a device issued before F6, or a transfer).
+    await pool!.query(
+      `INSERT INTO serial_log
+         (id, device_serial, product_id, product_name, branch_id, holder_employee_id, status, source_type)
+       VALUES ('oc-serial-1', 'OC-SN-1', $1, 'ONT to return', $2, $3, 'IN_CUSTODY', 'CUSTODY_ISSUE')
+       ON CONFLICT (id, created_at) DO UPDATE
+         SET status = 'IN_CUSTODY', holder_employee_id = $3`,
+      [PRODUCT, BRANCH, EMPLOYEE]
+    );
+
+    const created = await post('/api/hr/lifecycle-checklists', token, {
+      employeeId: EMPLOYEE,
+      type: 'OFFBOARDING',
+      effectiveDateAD: '2026-12-01',
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const serialChecklistId = created.body.id;
+    assert.equal(created.body.custody.units, 0, 'no quantity holding');
+    assert.equal(created.body.custody.deviceSerials.length, 1, 'the register is read too');
+    assert.equal(created.body.custody.deviceSerials[0].device_serial, 'OC-SN-1');
+
+    await call(`/api/hr/lifecycle-checklists/${serialChecklistId}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'OPEN' }),
+    });
+    const detail = await call(`/api/hr/lifecycle-checklists/${serialChecklistId}`, token);
+    for (const item of detail.body.items.filter((row: any) => row.required && row.status === 'PENDING')) {
+      const done = await post(`/api/hr/lifecycle-checklists/${serialChecklistId}/items/${item.id}/complete`, token, {});
+      assert.equal(done.status, 200, JSON.stringify(done.body));
+    }
+
+    const refused = await post(`/api/hr/lifecycle-checklists/${serialChecklistId}/complete`, token, {});
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal(refused.body.code, 'EMPLOYEE_STOCK_HELD');
+    assert.match(refused.body.message, /OC-SN-1/, 'the message names the device');
+
+    await pool!.query(
+      "UPDATE serial_log SET status = 'IN_STOCK', holder_employee_id = NULL WHERE id = 'oc-serial-1'"
+    );
+    const completed = await post(`/api/hr/lifecycle-checklists/${serialChecklistId}/complete`, token, {});
+    assert.equal(completed.status, 200, JSON.stringify(completed.body));
+    assert.equal(completed.body.status, 'COMPLETED');
   });
 });
