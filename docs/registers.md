@@ -138,7 +138,11 @@ Fixes in this change:
 
 - Sales Invoices, Returns and the Consumables register now open on the header's
   scope (`ALL` included) and follow a header branch switch, the same way
-  Purchase Bills already did;
+  Purchase Bills already did. The Consumables register also seeds its issue-date
+  range from the header fiscal year: the server refuses a large-table read that
+  carries neither a branch nor a bounded range (`SCOPE_REQUIRED`), so under an
+  "All Branches" header an empty range made the first load a 400. Clearing the
+  filters restores that year window instead of clearing the range to nothing;
 - the Returns form only ever holds a concrete branch, follows the header until
   an invoice is chosen, then takes the invoice's own branch, and refuses to
   submit a consolidated or mismatched branch;

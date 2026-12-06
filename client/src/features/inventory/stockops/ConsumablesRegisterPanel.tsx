@@ -9,6 +9,7 @@ import { useKeysetPager } from '../../../hooks/useKeysetPager';
 import { useKeysetPageView } from '../../../hooks/useKeysetPageView';
 import { DateField } from '../../../components/DateField';
 import { PeriodRangeField, usePeriodRangeFilter } from '../../../components/common/PeriodRangeField';
+import { useFiscalYearScope } from '../../../hooks/useFiscalYearScope';
 import { FilterCard } from '../../../components/common/FilterCard';
 import { RegisterLoadError } from '../../../components/common/RegisterLoadError';
 import { formatNPR } from '../../../utils/nprFormat';
@@ -52,9 +53,46 @@ export const ConsumablesRegisterPanel: React.FC = () => {
   const [consumableRegisterStatus, setConsumableRegisterStatus] = useState('ALL');
   // One issue-date field: the register reads the applied range only, so a date
   // edit changes nothing until Query applies it.
-  const issueRange = usePeriodRangeFilter({ from: '', to: '' });
+  //
+  // The range opens on the header fiscal year's window rather than on nothing.
+  // The server refuses a large-table read that carries neither a branch nor a
+  // bounded range (SCOPE_REQUIRED), and an "All Branches" header names no
+  // branch -- so an empty initial range made this register's first load a 400
+  // and the screen an error card. Seeding the year is what makes the first
+  // request servable; switching the header year moves the window, the same way
+  // the other registers follow it.
+  const fiscalYear = useFiscalYearScope();
+  const issueRange = usePeriodRangeFilter({
+    from: fiscalYear.defaultFrom,
+    to: fiscalYear.defaultTo,
+  });
+  const { applyNow: applyIssueRange } = issueRange;
+  // The header resolves its year a render or two after this tab mounts: the
+  // id arrives before the fiscal-year list does, so the panel can see a
+  // chosen year whose window is still empty. Follow the WINDOW, not the id --
+  // adopt the first real one, and move with it when the header year changes,
+  // as long as the operator has not typed a range of their own.
+  const seededIssueWindow = useRef({ from: fiscalYear.defaultFrom, to: fiscalYear.defaultTo });
+  useEffect(() => {
+    const next = { from: fiscalYear.defaultFrom, to: fiscalYear.defaultTo };
+    const last = seededIssueWindow.current;
+    if (next.from === last.from && next.to === last.to) return;
+    const untouched =
+      (issueRange.from === '' && issueRange.to === '') ||
+      (issueRange.from === last.from && issueRange.to === last.to);
+    seededIssueWindow.current = next;
+    if (!next.from || !next.to || !untouched) return;
+    applyIssueRange(next);
+  }, [fiscalYear.defaultFrom, fiscalYear.defaultTo, issueRange.from, issueRange.to, applyIssueRange]);
   const consumableRegisterDateFrom = issueRange.from;
   const consumableRegisterDateTo = issueRange.to;
+  // No request until the APPLIED range is bounded: half a window is not a
+  // scope, and the server refuses that read (SCOPE_REQUIRED). The applied
+  // range -- not the header window -- is what the fetch sends, so gating on it
+  // closes the commit where the header window has just resolved but the seeded
+  // range has not landed in state yet. The register shows its loading count for
+  // the few frames this takes instead of an error card.
+  const issueScopeReady = Boolean(consumableRegisterDateFrom && consumableRegisterDateTo);
   const [consumableRegisterExpandedId, setConsumableRegisterExpandedId] = useState<string | null>(null);
 
   // Reverse a logged consumable issue (guarded by 'consumable-issue-reverse').
@@ -175,6 +213,7 @@ export const ConsumablesRegisterPanel: React.FC = () => {
 
   const consumablePager = useKeysetPager({
     fetchPage: fetchConsumablePage,
+    enabled: issueScopeReady,
     resetKey: [
       consumableRegisterBranch,
       consumableRegisterStatus,
@@ -236,7 +275,13 @@ export const ConsumablesRegisterPanel: React.FC = () => {
                 setConsumableRegisterQuery('');
                 setConsumableRegisterBranch(selectedBranchId || 'ALL');
                 setConsumableRegisterStatus('ALL');
-                issueRange.reset();
+                // Clearing the filters must not clear the period: an unbounded
+                // read is a 400 (SCOPE_REQUIRED) under an ALL-branch header, so
+                // this returns to the header year's window.
+                applyIssueRange({
+                  from: seededIssueWindow.current.from,
+                  to: seededIssueWindow.current.to,
+                });
               }}
               filterChildren={
                 <>
