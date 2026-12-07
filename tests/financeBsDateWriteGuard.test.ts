@@ -290,9 +290,10 @@ describe('finance dual-date guard: INSERT columns must pair AD business dates wi
  *
  * A Nepal install keeps the mandatory rule: the BS half is derived for the
  * operation's own AD date and an unseeded day refuses the write. An
- * international install (dual_date_enabled = FALSE) has no BS calendar to
- * consult, so the same write must succeed and leave the marker the readers
- * already understand — never a guessed date, never a blocked operation.
+ * international install (dual_date_enabled = FALSE) hides BS from the UI and
+ * exports, but does not change what is STORED: a day bs_day_records covers
+ * still gets its real BS value, and only a genuine miss falls back to the
+ * marker — never a guessed date, never a blocked operation.
  */
 describe('dual-date switch: the BS gate follows the company calendar', () => {
   const emptyCalendar = { query: async () => ({ rows: [] }) };
@@ -342,7 +343,37 @@ describe('dual-date switch: the BS gate follows the company calendar', () => {
     assert.equal(res.body.bsDateMissing, true);
   });
 
-  test('an international tenant stores the marker instead of refusing the write', async () => {
+  test('an international tenant still stores the BS date the calendar covers', async () => {
+    setCompanyCalendarSettings({
+      dualDateEnabled: false,
+      defaultCalendar: 'AD',
+      businessTimeZone: 'Europe/London',
+    });
+    try {
+      // dual_date_enabled is a display/export toggle, not a statement that a day
+      // has no BS equivalent: a covered day is stored with its real BS value.
+      assert.equal(await bsDateOrThrow('2026-12-03', seededDay), '2083-08-17 BS');
+      assert.equal(await bsDateOrThrow('2026-12-03T09:30:00.000Z', seededDay), '2083-08-17 BS');
+      assert.equal(await resolveBsDateForLedger('2026-12-03', seededDay), '2083-08-17 BS');
+      assert.equal(resolveBsDateForLedgerSync('2026-12-03'), '2083-08-17 BS');
+      const res = {
+        statusCode: 200,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json() {
+          return this;
+        },
+      };
+      assert.equal(await bsDateOr400(res, '2026-12-03'), '2083-08-17 BS');
+      assert.equal(res.statusCode, 200, 'a covered day never produces a 400');
+    } finally {
+      resetCompanyCalendarSettings();
+    }
+  });
+
+  test('an international tenant still stores the marker, not a 400, for an unseeded day', async () => {
     setCompanyCalendarSettings({
       dualDateEnabled: false,
       defaultCalendar: 'AD',
@@ -350,7 +381,6 @@ describe('dual-date switch: the BS gate follows the company calendar', () => {
     });
     try {
       assert.equal(await bsDateOrThrow('2035-06-01', emptyCalendar), BS_NOT_SEEDED);
-      assert.equal(await bsDateOrThrow('2035-06-01', seededDay), BS_NOT_SEEDED);
       assert.equal(await resolveBsDateForLedger('2035-06-01', emptyCalendar), BS_NOT_SEEDED);
       assert.equal(resolveBsDateForLedgerSync('2035-06-01'), BS_NOT_SEEDED);
       const res = {

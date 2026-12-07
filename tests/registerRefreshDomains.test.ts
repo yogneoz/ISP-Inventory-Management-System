@@ -1513,6 +1513,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'fetchFieldWorkOrderEvidenceContent',
       'getCustodyEmployees',
       'getCustomers',
+      'getFieldWorkOrder',
       'getFieldWorkOrderEvidence',
       'getFieldWorkOrders',
       'postFieldWorkOrderEvidence',

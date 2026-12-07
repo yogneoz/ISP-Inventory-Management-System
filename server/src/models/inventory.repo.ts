@@ -1141,14 +1141,14 @@ export function buildCustomerDeviceOverviewQuery(opts: CustomerDeviceQueryOption
 export const CDR_DUPLICATE_CHECK_SQL = `SELECT
            CASE
              WHEN UPPER(TRIM(device_serial)) = $2 THEN 'device_serial'
-             WHEN UPPER(TRIM(pon_serial)) = $3 THEN 'pon_serial'
+             WHEN ($3 <> '' AND UPPER(TRIM(pon_serial)) = $3) THEN 'pon_serial'
              ELSE 'mac_address'
            END AS field,
            device_serial AS "deviceSerial"
          FROM customer_device_records
          WHERE id <> $1 AND (
            UPPER(TRIM(device_serial)) = $2
-           OR UPPER(TRIM(pon_serial)) = $3
+           OR ($3 <> '' AND UPPER(TRIM(pon_serial)) = $3)
            OR ($4 <> '' AND (
              UPPER(TRIM(COALESCE(mac_address, ''))) = UPPER(TRIM($4))
              OR ($4 ~ '^[0-9A-F]{12}$' AND

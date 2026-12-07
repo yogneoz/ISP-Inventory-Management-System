@@ -190,10 +190,12 @@ Therefore:
   the write reaches the trigger. Before the first journal it is an ordinary setting, so an
   install is configured once during setup and never re-based mid-ledger.
 - **An international tenant (`dual_date_enabled = FALSE`) never blocks on the calendar.**
-  `bsDateOrThrow`/`bsDateOr400` and the ledger resolvers return the `BS not seeded` marker
-  instead of throwing, so a date outside the seeded 2078–2085 BS table still posts. The marker
-  (not `NULL` or `''`) is deliberate: several columns are `NOT NULL` with a `CHECK (… <> '')`,
-  and every reader already treats the marker as "not a date" via `isBsDateMissing`.
+  `bsDateOrThrow`/`bsDateOr400` and the ledger resolvers look the day up first and return its
+  real `YYYY-MM-DD BS` value whenever `bs_day_records` covers it; the switch decides only what
+  happens on a miss — the `BS not seeded` marker instead of throwing, so a date outside the
+  seeded 2078–2085 BS table still posts. The marker (not `NULL` or `''`) is deliberate: several
+  columns are `NOT NULL` with a `CHECK (… <> '')`, and every reader already treats the marker as
+  "not a date" via `isBsDateMissing`.
 
 The screen says so: choosing a non-Nepal zone is allowed for display and shows an inline note
   that business dates and the BS calendar remain Asia/Kathmandu. If a future install genuinely
@@ -212,8 +214,9 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
 - `server/src/config/companyCalendar.ts` — the in-memory settings holder the write guards read
   (a leaf module, so `utils/bsDate.ts` never imports application state);
   `state/runtimeState.ts` is its only writer.
-- `server/src/utils/bsDate.ts` — `bsDateOrThrow`, `bsDateOr400` and both ledger resolvers honour
-  `dual_date_enabled` (§9.3). `tests/financeBsDateWriteGuard.test.ts` pins both modes.
+- `server/src/utils/bsDate.ts` — `bsDateOrThrow`, `bsDateOr400` and both ledger resolvers resolve
+  the BS day first and honour `dual_date_enabled` only on a miss (§9.3).
+  `tests/financeBsDateWriteGuard.test.ts` pins both modes.
 - `shared/bsReporting.ts` — the pure resolver and the canonical query ordering. The project has
   no Zod dependency, so the "schema" is a hand-written parser with typed error codes
   (`ReportingWindowError.code`) rather than a new package.
@@ -410,7 +413,9 @@ them, and a later phase may not quietly reverse one.
   dual-date reporting is on.
 - An international tenant (`dual_date_enabled = false`) hides every BS label, picker and export
   column and forces the effective calendar to `AD`.
-- Write guards follow the switch: with dual dates on, an unseeded `bs_day_records` row still
+- The switch is a display/export concern, not a storage one: a day `bs_day_records` covers is
+  stored with its real BS value in both modes, so turning dual dates back on shows correct
+  history. It decides only the miss: with dual dates on, an unseeded `bs_day_records` row still
   refuses the write with the seeding instructions; with dual dates off, the write proceeds and
   the `*_bs` column receives the `BS not seeded` marker (non-empty, because several columns
   CHECK `<> ''`, and recognised as "not a date" by `isBsDateMissing`).

@@ -285,6 +285,11 @@ CREATE TABLE IF NOT EXISTS products (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 0082: item codes are allocated from one sequence. A blank code on create is
+-- never invented from a clock or a random number: the product group's prefix
+-- plus this number is the only auto-assigned form.
+CREATE SEQUENCE IF NOT EXISTS item_code_seq;
+
 -- ==========================================
 -- 7. Inventory Stock Table
 -- ==========================================
@@ -4363,6 +4368,21 @@ CREATE INDEX IF NOT EXISTS idx_categories_demo ON categories(id) WHERE is_demo =
 
 -- Products indexes
 CREATE INDEX IF NOT EXISTS idx_products_sku ON products(sku);
+-- 0082: 'adp001' and 'ADP001' are the same item code. The index expression is
+-- the write path's normalisation (trim + upper), so no path can create a twin.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_products_sku_normalized ON products (upper(btrim(sku)));
+-- 0083: 'CON-1' is the same item code as the generator's 'CON-000001'. Same
+-- expression as itemCodeComparisonKey (server/src/services/itemCode.service.ts):
+-- trim + upper, plus a purely numeric tail padded back to six digits, so a
+-- direct INSERT/UPDATE cannot create the twin the API refuses.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_products_item_code_twin ON products ((
+  CASE
+    WHEN upper(btrim(sku)) ~ '.+-[0-9]{1,5}$'
+      THEN regexp_replace(upper(btrim(sku)), '-[0-9]+$', '') || '-' ||
+           lpad(substring(upper(btrim(sku)) from '[0-9]+$'), 6, '0')
+    ELSE upper(btrim(sku))
+  END
+));
 CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_products_group ON products(product_group);

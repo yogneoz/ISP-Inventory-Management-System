@@ -254,6 +254,11 @@ export async function getFieldWorkOrders(params: { branchId?: string; status?: s
   return fetchJson(`/api/field-work-orders${suffix ? `?${suffix}` : ''}`);
 }
 
+/** One order, for the reload after a stale write was refused. */
+export async function getFieldWorkOrder(id: string): Promise<any> {
+  return fetchJson(`/api/field-work-orders/${id}`);
+}
+
 export async function createFieldWorkOrder(input: Record<string, any>): Promise<any> {
   return fetchJson('/api/field-work-orders', { method: 'POST', body: JSON.stringify(input) });
 }

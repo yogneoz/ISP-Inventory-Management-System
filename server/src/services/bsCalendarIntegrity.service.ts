@@ -44,6 +44,8 @@ import {
   BS_INTEGRITY_DAY_RECORDS_SELECT_SQL,
   BS_INTEGRITY_BS_COLUMNS_SQL,
   BS_INTEGRITY_ALL_COLUMNS_SQL,
+  BS_INTEGRITY_PARTITION_CHILD_TABLES_SQL,
+  BS_INTEGRITY_APPEND_ONLY_TABLES_SQL,
   BS_INTEGRITY_DAY_RELABEL_SQL,
   BS_INTEGRITY_FISCAL_YEARS_SELECT_SQL,
   BS_INTEGRITY_FY_LINK_CLEAR_SQL,
@@ -126,6 +128,13 @@ export interface BsIntegrityFinding {
   fixable: boolean;
   /** What Fix does, shown on the button; absent when not fixable. */
   fixAction?: string;
+  /**
+   * The correct value IS derivable, but this table refuses UPDATE (append-only),
+   * so it is manual review rather than something --apply can write.
+   */
+  manualReview?: boolean;
+  /** Why a derivable finding cannot be applied automatically. */
+  reviewReason?: string;
   yearBS?: number;
   target?: string;
   targetId?: string;
@@ -146,7 +155,10 @@ export interface BsIntegritySummary {
   /** "*_bs" values inspected by the stored-date sweep (section C). */
   storedBsValuesChecked: number;
   total: number;
+  /** Derivables --apply can actually write. */
   fixable: number;
+  /** Derivables that need a reviewed migration (append-only tables). */
+  manualReview: number;
   errors: number;
   warnings: number;
 }
@@ -189,6 +201,29 @@ export function parseBsDate(raw: unknown): string | null {
   const match = String(raw ?? '').trim().replace(/\s*BS$/i, '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (!match) return null;
   return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+}
+
+/**
+ * The calendar day an AD sibling column holds.
+ *
+ * node-pg hands back a JS Date for DATE/TIMESTAMP/TIMESTAMPTZ columns and a
+ * string for text ones, so both are accepted: an instant is read in the business
+ * zone (the zone todayBs() used to write the label), while a bare YYYY-MM-DD is
+ * already a calendar date. The sweep used to run `String(value).split('T')[0]`,
+ * which turned a Date into "Fri Dec 04 2026 01:27:25 GM" — a key the patro map
+ * can never hold, so every timestamptz-sibling finding was reported as "AD
+ * sibling is outside the patro data" even when the day was seeded.
+ */
+export function adSiblingDay(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+    const parsed = new Date(text);
+    return Number.isNaN(parsed.getTime()) ? null : businessDateAD(parsed);
+  }
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : businessDateAD(date);
 }
 
 /**
@@ -458,9 +493,35 @@ export async function auditBsCalendar(
   const allCols: Array<{ table_name: string; column_name: string }> = (
     await client.query(BS_INTEGRITY_ALL_COLUMNS_SQL)
   ).rows;
+  // A partitioned table is listed once as the parent and once per child. The
+  // parent's query already returns the children's rows, so sweeping a child too
+  // reported the same physical row twice (audit_logs + audit_logs_202612
+  // doubled every audit finding). Only the parent is swept.
+  const partitionChildren = new Set(
+    (await client.query(BS_INTEGRITY_PARTITION_CHILD_TABLES_SQL)).rows.map((row) =>
+      String(row.table_name).replace(/^public\./, '')
+    )
+  );
+  // Append-only tables refuse UPDATE (reject_audit_log_mutation). Their findings
+  // still carry the correct expected value, but they are manual review: counting
+  // them as fixable made --apply promise writes the trigger would reject.
+  //
+  // DECIDED (owner, 2026-12-07): dual_date_enabled is a display/export toggle,
+  // never a statement that a day has no BS equivalent. The resolvers now derive
+  // the BS label for every date bs_day_records covers, whichever mode the
+  // company is in (utils/bsDate.ts), so no NEW row can be born with the
+  // `BS not seeded` marker. Rows written before that change — the immutable
+  // audit_logs ones included — stay exactly as they are: append-only, and
+  // reported here as manual review rather than quietly ignored.
+  const appendOnlyTables = new Set(
+    (await client.query(BS_INTEGRITY_APPEND_ONLY_TABLES_SQL)).rows.map((row) =>
+      String(row.table_name).replace(/^public\./, '')
+    )
+  );
   let storedBsChecked = 0;
 
   for (const { table_name: table, column_name: column } of bsCols) {
+    if (partitionChildren.has(table)) continue;
     if (!allCols.some((c) => c.table_name === table && c.column_name === 'id')) continue;
     const rows: Array<{ id: any; value: any }> = (
       await client.query(bsIntegrityValueRowsSql(table, column))
@@ -472,6 +533,7 @@ export async function auditBsCalendar(
       .map((c) => c.column_name)
       .filter((c) => c === base || c === `${base}_ad` || c === base.replace(/_date$/, '_date_ad'));
     const adColumn = adSiblings.find((c) => c.endsWith('_ad')) || adSiblings[0] || null;
+    const appendOnly = appendOnlyTables.has(table);
 
     for (const row of rows) {
       const iso = parseBsDate(row.value);
@@ -479,7 +541,7 @@ export async function auditBsCalendar(
       const adValue = adColumn
         ? (await client.query(bsIntegrityAdValueSql(table, adColumn), [row.id])).rows[0]?.value
         : null;
-      const adIso = adValue ? String(adValue).split('T')[0] : null;
+      const adIso = adSiblingDay(adValue);
       const derived = adIso ? patro.byAd.get(adIso)?.bsDate : undefined;
       findings.push({
         id: `bsvalue:${table}.${column}:${row.id}`,
@@ -487,15 +549,20 @@ export async function auditBsCalendar(
         severity: 'error',
         title: `${table}.${column} holds a date the patro does not have`,
         detail: derived
-          ? `Row ${row.id} stores ${row.value}; its own AD date ${adIso} is ${derived} BS.`
+          ? `Row ${row.id} stores ${row.value}; its own AD date ${adIso} is ${derived} BS.` +
+            (appendOnly
+              ? ` ${table} is append-only, so the correction needs a reviewed migration (--apply never rewrites these rows).`
+              : '')
           : `Row ${row.id} stores ${row.value}, which is not a day the patro has` +
             (adColumn
               ? ` and its AD sibling ${adColumn} (${adIso ?? 'null'}) is outside the patro data.`
               : ' and the table has no AD column to derive from.'),
         current: String(row.value),
         expected: derived ? `${derived} BS` : null,
-        fixable: Boolean(derived),
-        fixAction: derived ? `Set ${column} from ${adColumn}` : undefined,
+        fixable: Boolean(derived) && !appendOnly,
+        manualReview: Boolean(derived) && appendOnly,
+        reviewReason: appendOnly && derived ? 'append-only table' : undefined,
+        fixAction: derived && !appendOnly ? `Set ${column} from ${adColumn}` : undefined,
         target: `${table}.${column}`,
         targetId: String(row.id),
       });
@@ -658,6 +725,7 @@ export async function auditBsCalendar(
   }
 
   const fixable = findings.filter((f) => f.fixable).length;
+  const manualReview = findings.filter((f) => f.manualReview).length;
   const provisionalYears = dbYears
     .filter((y) => y.isProvisional || !patro.yearsSet.has(y.yearBS))
     .map((y) => y.yearBS)
@@ -677,6 +745,7 @@ export async function auditBsCalendar(
       storedBsValuesChecked: storedBsChecked,
       total: findings.length,
       fixable,
+      manualReview,
       errors: findings.filter((f) => f.severity === 'error').length,
       warnings: findings.filter((f) => f.severity === 'warning').length,
     },
@@ -706,6 +775,11 @@ export async function applyBsCalendarFixes(
     for (const id of wanted) {
       const finding = before.findings.find((f) => f.id === id);
       if (!finding) skipped.push({ id, reason: 'finding no longer exists' });
+      else if (finding.manualReview)
+        skipped.push({
+          id,
+          reason: `${finding.reviewReason ?? 'append-only table'} — fix it with a reviewed migration`,
+        });
       else if (!finding.fixable) skipped.push({ id, reason: 'not derivable from the patro data — fix it by hand' });
     }
   }

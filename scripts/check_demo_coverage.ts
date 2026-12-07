@@ -180,7 +180,7 @@ const INTENTIONALLY_EMPTY: Array<{ tables: string[]; reason: string }> = [
   {
     tables: ['idempotency_keys', 'read_model_outbox', 'accounting_outbox', 'integration_inbox',
       'integration_delivery_attempts', 'document_sequence_daily', 'fiscal_year_balances',
-      'gl_opening_balance_slots', 'external_refs', 'stock_consumption_events'],
+      'gl_opening_balance_slots', 'external_refs', 'stock_consumption_events', 'permission_epoch'],
     reason: 'Runtime work queues and sequence counters. They are filled by the operation that needs them, not by a dataset.',
   },
   {
@@ -195,6 +195,30 @@ const INTENTIONALLY_EMPTY: Array<{ tables: string[]; reason: string }> = [
     tables: ['api_key_audit_logs', 'document_number_retirements', 'mobile_sync_rejections',
       'user_preferences', 'app_settings', 'schema_migrations'],
     reason: 'Audit trails, retired document numbers, rejected sync payloads and per-user UI preferences: each row is evidence of something a person or client did, so seeding one would be a false record.',
+  },
+  {
+    tables: ['asset_lifecycle_events'],
+    reason: 'A row is an intent staged by a field action (install, swap, return, write-off) and reviewed by an approver; only that path writes one. Seeding a queued event would fake a request nobody raised, and applying a CAPITALIZE event posts the acquisition journal.',
+  },
+  {
+    tables: ['cheque_instruments'],
+    reason: 'A row is a cheque document the office captured by hand or from the credit sale or purchase it arrived with. The demo dataset raises no cheque, so seeding one would put a cheque number in the register that was never issued or received.',
+  },
+  {
+    tables: ['fixed_asset_depreciation_postings'],
+    reason: 'A row is the per-asset claim a monthly depreciation run writes before its journal, so a repeat run posts nothing twice. Seeding one would claim depreciation was posted for a period without the journal that has to stand beside it.',
+  },
+  {
+    tables: ['party_reconciliation_sessions', 'party_reconciliation_lines'],
+    reason: 'A session snapshots the posted subledger for one party and period when an operator starts a reconciliation, and its lines are that copy. Seeding one would claim a reconciliation was performed and freeze figures nobody reconciled.',
+  },
+  {
+    tables: ['product_price_history'],
+    reason: 'A row records one price change with the old value, the new value and who made it. The demo seeds the current price and no earlier one, so seeding history would invent a price the register never applied.',
+  },
+  {
+    tables: ['vat_returns'],
+    reason: 'A row is a filed return: filing stores the figures and the ledger tie-out that were filed, and nothing rewrites them. Seeding one would claim a filing, acknowledgement number and all, that the tax office never received.',
   },
 ];
 

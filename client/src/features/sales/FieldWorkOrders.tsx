@@ -30,6 +30,8 @@ type WorkOrder = {
   notes: string;
   completion_notes: string | null;
   completed_at: string | null;
+  /** Optimistic-concurrency version: writes echo it so a stale copy is refused. */
+  row_version?: number;
 };
 
 interface FieldWorkOrdersProps {
@@ -66,6 +68,17 @@ const stampOf = (value: string): string => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 };
 
+/**
+ * The 409 the server tags as a version refusal, or null for any other failure.
+ * `fetchJson` attaches the parsed body, so the code survives the boundary
+ * instead of being pattern-matched out of prose.
+ */
+const staleVersionOf = (err: any): { rowVersion: number | null } | null => {
+  const body = err?.body || err;
+  if (body?.code !== 'STALE_VERSION') return null;
+  return { rowVersion: typeof body.rowVersion === 'number' ? body.rowVersion : null };
+};
+
 /** The browser reads the file the way the phone does: a base64 payload. */
 const readFileAsBase64 = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -80,6 +93,12 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
   const [subscribers, setSubscribers] = React.useState<Array<Record<string, any>>>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  // A write refused because the row moved on while this form was open.
+  const [stale, setStale] = React.useState<{
+    id: string;
+    workOrderNo: string;
+    rowVersion: number | null;
+  } | null>(null);
   const [statusFilter, setStatusFilter] = React.useState('');
   const [dialog, setDialog] = React.useState<'create' | 'assign' | 'complete' | null>(null);
   const [active, setActive] = React.useState<WorkOrder | null>(null);
@@ -113,6 +132,7 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
   const load = React.useCallback(async () => {
     setLoading(true);
     setError(null);
+    setStale(null);
     try {
       const data = await api.getFieldWorkOrders({
         branchId: selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : undefined,
@@ -125,6 +145,31 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
       setLoading(false);
     }
   }, [selectedBranchId, statusFilter]);
+
+  /**
+   * The conflict path: read the current copy of just this order, so `active`
+   * carries the version the server is actually on. The form is untouched — the
+   * user's own words are what the next save re-applies.
+   */
+  const reloadStaleOrder = React.useCallback(async (id: string) => {
+    try {
+      const fresh = await api.getFieldWorkOrder(id);
+      if (fresh) {
+        setActive(fresh);
+        setRows((prev) => prev.map((row) => (row.id === fresh.id ? fresh : row)));
+      }
+    } catch {
+      // Keep the banner: the list is still the fallback read.
+    }
+  }, []);
+
+  /** The banner's button: reload the order it names, then the list. */
+  const refreshAfterStale = async () => {
+    const id = stale?.id;
+    setStale(null);
+    if (id) await reloadStaleOrder(id);
+    await load();
+  };
 
   React.useEffect(() => { void load(); }, [load, refreshKey]);
 
@@ -294,6 +339,7 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
         await api.assignFieldWorkOrder(active.id, {
           technicianId: form.technicianId || undefined,
           technicianName: selectedTechnicianName || form.technicianName || undefined,
+          ...(typeof active.row_version === 'number' ? { rowVersion: active.row_version } : {}),
         });
       } else if (dialog === 'complete' && active) {
         await api.completeFieldWorkOrder(active.id, {
@@ -302,11 +348,25 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
           routerSerial: form.routerSerial || undefined,
           ipAddress: form.ipAddress || undefined,
           planName: form.planName || undefined,
+          ...(typeof active.row_version === 'number' ? { rowVersion: active.row_version } : {}),
         });
       }
       setDialog(null);
       await load();
     } catch (err: any) {
+      const refusal = staleVersionOf(err);
+      if (refusal) {
+        const staleId = active?.id || '';
+        setStale({
+          id: staleId,
+          workOrderNo: active?.work_order_no || String(active?.id || 'this order'),
+          rowVersion: refusal.rowVersion,
+        });
+        // The dialog, its kind and every field stay exactly as the user left
+        // them; only `active` is replaced with the reloaded copy.
+        if (staleId) await reloadStaleOrder(staleId);
+        return;
+      }
       setError(err?.message || 'The work order could not be saved.');
     } finally {
       setBusy(false);
@@ -367,6 +427,25 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
       </div>
 
       {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
+
+      {stale && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+        >
+          <span>
+            Work order {stale.workOrderNo} changed since you opened it
+            {stale.rowVersion === null ? '' : ` (now at version ${stale.rowVersion})`}. Your entries are kept — saving
+            again applies them to the current copy.
+          </span>
+          <button
+            className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-sm font-medium text-amber-800"
+            onClick={() => void refreshAfterStale()}
+          >
+            Refresh
+          </button>
+        </div>
+      )}
 
       <div className="bg-white dark:bg-[#0f1218] overflow-x-auto rounded-xl border border-slate-200">
         <table className="min-w-full text-sm">
@@ -574,6 +653,14 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
             <h2 className="text-base font-semibold text-slate-800">
               {dialog === 'create' ? 'New work order' : dialog === 'assign' ? 'Assign technician' : 'Complete visit'}
             </h2>
+
+            {stale && active && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                This order changed while you were editing it. You are now looking at version{' '}
+                {typeof active.row_version === 'number' ? active.row_version : 'unknown'} — your entries are kept, so
+                saving again applies them to the current copy.
+              </p>
+            )}
 
             {dialog === 'create' && (
               <>

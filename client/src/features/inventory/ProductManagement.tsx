@@ -35,7 +35,6 @@ import {
   CheckCircle2,
   Printer,
   TrendingDown,
-  Lock,
   Wrench,
   Download,
   FileSpreadsheet,
@@ -177,6 +176,9 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
   const [vendorWarrantyMonths, setVendorWarrantyMonths] = useState<number>(12);
   const [sellerWarrantyMonths, setSellerWarrantyMonths] = useState<number>(12);
   const [warrantyError, setWarrantyError] = useState<string>('');
+  // A save the API refused (duplicate item code, a permission the role
+  // lacks) keeps the form open with the reason beside the fields.
+  const [saveError, setSaveError] = useState<string>('');
 
   // Server-driven catalog and category options (never bootstrap slices)
   const [catalog, setCatalog] = useState<Product[]>([]);
@@ -291,7 +293,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
     const filename = isAllStock ? 'All_Available_Stock_Matrix' : 'Product_Master_Catalog';
 
     const columns = [
-      { key: 'sku', label: 'Product Code / SKU' },
+      { key: 'sku', label: 'Item Code' },
       { key: 'barcode', label: 'Barcode' },
       { key: 'name', label: 'Product Name' },
       { key: 'productGroup', label: 'Product Group', formatter: (val: string) => val || '—' },
@@ -357,6 +359,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
     setVendorWarrantyMonths(12);
     setSellerWarrantyMonths(12);
     setWarrantyError('');
+    setSaveError('');
     setIsModalOpen(true);
   };
 
@@ -378,7 +381,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
     }
     setEditingProduct(p);
     setSku(p.sku);
-    setBarcode(p.barcode || p.sku);
+    setBarcode(p.barcode || '');
     setName(p.name);
     setCategory(p.category || '');
     setProductGroup(p.productGroup || activeProductGroups()[0]?.name || '');
@@ -396,6 +399,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
     setVendorWarrantyMonths(p.vendorWarrantyMonths ?? 12);
     setSellerWarrantyMonths(p.sellerWarrantyMonths ?? 12);
     setWarrantyError('');
+    setSaveError('');
     setIsModalOpen(true);
   };
 
@@ -426,7 +430,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
     const payload: Partial<Product> = {
       sku,
-      barcode: barcode || sku,
+      barcode: barcode.trim() || null,
       name,
       category,
       productGroup,
@@ -455,10 +459,19 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
           }),
     };
 
-    if (editingProduct) {
-      await onUpdateProduct(editingProduct.id, payload);
-    } else {
-      await onCreateProduct(payload as Omit<Product, 'id'>);
+    // A refused save is not an unhandled rejection: the operator keeps the
+    // form and the reason (the API has also toasted it), rather than a modal
+    // that silently refuses to close.
+    setSaveError('');
+    try {
+      if (editingProduct) {
+        await onUpdateProduct(editingProduct.id, payload);
+      } else {
+        await onCreateProduct(payload as Omit<Product, 'id'>);
+      }
+    } catch (err: any) {
+      setSaveError(err?.message || 'The product could not be saved.');
+      return;
     }
     // Re-read this tab's catalog so the saved row (or its edit) is visible
     // immediately, without waiting for a branch switch or tab re-activation.
@@ -534,7 +547,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
         title={mode === 'product-master' ? 'Product Master Page' : 'All Available Stock Inventory'}
         description={
           mode === 'product-master'
-            ? 'Master SKU catalog specification: Product Code, Barcode, Fixed Asset Depreciation settings, Category, UoM, Pricing, VAT %, and Reorder levels.'
+            ? 'Product item specification: Item Code, Barcode, Fixed Asset Depreciation settings, Category, UoM, Pricing, VAT %, and Reorder levels.'
             : 'Live multi-branch inventory stock overview: on-hand balances, warehouse locations, and zero-stock filters.'
         }
         icon={<Package className="h-5 w-5 text-indigo-500 dark:text-indigo-400" />}
@@ -568,12 +581,12 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
               return (
                 <button
-                  title="Create new product SKU"
+                  title="Create a new product item"
                   onClick={openCreateModal}
                   className="flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 cursor-pointer shadow-md transition-all"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>Add New Product SKU</span>
+                  <span>Add New Product Item</span>
                 </button>
               );
             })()}
@@ -761,7 +774,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                         </div>
                         <div className="text-[10px] text-slate-500 font-mono flex items-center gap-1 mt-0.5">
                           <Barcode className="h-3 w-3 text-slate-400" />
-                          <span>{p.barcode || p.sku}</span>
+                          <span>{p.barcode || '—'}</span>
                         </div>
                       </td>
                       <td className="px-2.5 py-1.5">
@@ -909,7 +922,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
               <div className="p-5 space-y-4">
                 <div className="text-xs space-y-1 print:hidden">
                   <div className="font-bold text-sm text-indigo-600 dark:text-indigo-400">
-                    Product Code: {printingProduct.sku}
+                    Item Code: {printingProduct.sku}
                   </div>
                   <div className="font-semibold text-slate-800 dark:text-slate-200">
                     {printingProduct.name}
@@ -963,7 +976,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
                       <div className="my-1.5">
                         <Code39BarcodeSVG
-                          code={printingProduct.sku || printingProduct.barcode}
+                          code={printingProduct.sku || printingProduct.barcode || ''}
                           height={45}
                           barWidth={1.8}
                           showText={true}
@@ -1068,13 +1081,13 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
           <ModalPanel
-            label={editingProduct ? 'Edit Product SKU Specification' : 'Create New Product SKU'}
+            label={editingProduct ? 'Edit Product Item' : 'Create New Product Item'}
             onClose={() => setIsModalOpen(false)}
             className={`w-full max-w-lg rounded-2xl shadow-2xl border overflow-hidden my-8 bg-white border-slate-200 text-slate-700 dark:bg-[#0f1218] dark:border-slate-800 dark:text-slate-300`}
           >
             <div className={`flex items-center justify-between border-b p-4 border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/50`}>
               <h3 className={`font-bold text-sm text-slate-900 dark:text-white`}>
-                {editingProduct ? 'Edit Product SKU Specification' : 'Create New Product SKU'}
+                {editingProduct ? 'Edit Product Item' : 'Create New Product Item'}
               </h3>
               <button
                 type="button"
@@ -1088,70 +1101,36 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
             <form onSubmit={handleSubmit} className="p-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-semibold opacity-80">
-                      Product Code (SKU)
-                    </label>
-                    {editingProduct && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                        <Lock className="h-3 w-3" />
-                        <span>Locked</span>
-                      </span>
-                    )}
-                  </div>
+                  <label className="block text-[11px] font-semibold opacity-80 mb-1">
+                    Item Code
+                  </label>
                   <input
                     type="text"
-                    required
-                    readOnly={!!editingProduct}
-                    disabled={!!editingProduct}
                     value={sku}
-                    onChange={(e) => {
-                      if (editingProduct) return;
-                      const val = e.target.value;
-                      setSku(val);
-                      setBarcode(val);
-                    }}
-                    placeholder="e.g. ADP001"
-                    title={editingProduct ? 'Product SKU code is immutable once created' : 'Enter unique product SKU'}
-                    className={`w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:border-indigo-500 ${editingProduct ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed opacity-80 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:cursor-not-allowed dark:opacity-80' : 'border-slate-300 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}
+                    onChange={(e) => setSku(e.target.value)}
+                    placeholder="Blank = next code, e.g. CPE-000123"
+                    title="Leave blank to assign the next item code for this product group. Every change is audited."
+                    className="w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:border-indigo-500 border-slate-300 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   />
-                  {editingProduct && (
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      SKU Code is permanent and cannot be modified.
-                    </p>
-                  )}
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Optional on create, editable later; changes are audited.
+                  </p>
                 </div>
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-semibold opacity-80">
-                      Barcode
-                    </label>
-                    {editingProduct && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                        <Lock className="h-3 w-3" />
-                        <span>Locked</span>
-                      </span>
-                    )}
-                  </div>
+                  <label className="block text-[11px] font-semibold opacity-80 mb-1">
+                    Barcode (optional)
+                  </label>
                   <input
                     type="text"
-                    required
-                    readOnly={!!editingProduct}
-                    disabled={!!editingProduct}
                     value={barcode}
-                    onChange={(e) => {
-                      if (editingProduct) return;
-                      setBarcode(e.target.value);
-                    }}
-                    placeholder="e.g. ADP001"
-                    title={editingProduct ? 'Barcode is linked to SKU and cannot be altered' : 'Enter barcode'}
-                    className={`w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:border-indigo-500 ${editingProduct ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed opacity-80 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:cursor-not-allowed dark:opacity-80' : 'border-slate-300 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}
+                    onChange={(e) => setBarcode(e.target.value)}
+                    placeholder="e.g. 890102938104"
+                    title="Optional vendor barcode. The scanner matches this or the item code."
+                    className="w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:border-indigo-500 border-slate-300 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   />
-                  {editingProduct && (
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      Barcode matches product SKU identifier.
-                    </p>
-                  )}
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Never copied from the item code.
+                  </p>
                 </div>
               </div>
 
@@ -1467,6 +1446,15 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                 />
               </div>
 
+              {saveError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300"
+                >
+                  {saveError}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
@@ -1537,9 +1525,9 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                       onChange={(e) => setBulkQtyMode(e.target.value as any)}
                       className={`w-full rounded-lg border px-2.5 py-1.5 font-semibold focus:outline-none bg-white border-slate-300 text-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200`}
                     >
-                      <option value="ONE_PER_SKU">1 Label per SKU (Catalog Sheet)</option>
+                      <option value="ONE_PER_SKU">1 Label per Item Code (Catalog Sheet)</option>
                       <option value="STOCK_QTY">Match Inventory Stock Qty</option>
-                      <option value="CUSTOM">Custom Copies per SKU</option>
+                      <option value="CUSTOM">Custom Copies per Item Code</option>
                     </select>
                     {bulkQtyMode === 'CUSTOM' && (
                       <input
@@ -1630,7 +1618,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                           {/* Code 39 Barcode Vector SVG */}
                           <div className="my-1 flex justify-center w-full">
                             <Code39BarcodeSVG
-                              code={lbl.product.sku || lbl.product.barcode}
+                              code={lbl.product.sku || lbl.product.barcode || ''}
                               height={bulkColumns === 4 ? 36 : 42}
                               barWidth={bulkColumns === 4 ? 1.5 : 1.7}
                               showText={true}

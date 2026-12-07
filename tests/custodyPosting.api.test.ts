@@ -75,10 +75,15 @@ async function stockQty(): Promise<number> {
 }
 
 async function journals(sourceType: string) {
+  // Journal ids are `glj-<uuid>`, so ORDER BY id is a random order: the
+  // assertions below talk about "the first return" and "the second return" by
+  // position. Order by the movement the journal was posted from (its id is the
+  // serial), which is creation order by construction.
   const { rows } = await pool!.query(
     `SELECT id, source_id, status FROM gl_journals
       WHERE source_type = $1 AND branch_id = $2
-      ORDER BY id`,
+      ORDER BY NULLIF(split_part(source_id, ':', 2), '')::bigint NULLS LAST,
+               created_at, id`,
     [sourceType, BRANCH]
   );
   return rows;

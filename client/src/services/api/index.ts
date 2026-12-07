@@ -427,6 +427,7 @@ export const api = {
   // Sales Invoices & Returns
   getSalesInvoices: sales.getSalesInvoices,
   getFieldWorkOrders: sales.getFieldWorkOrders,
+  getFieldWorkOrder: sales.getFieldWorkOrder,
   createFieldWorkOrder: sales.createFieldWorkOrder,
   assignFieldWorkOrder: sales.assignFieldWorkOrder,
   completeFieldWorkOrder: sales.completeFieldWorkOrder,

@@ -83,7 +83,7 @@ try {
   const { report } = result;
   console.log('=== findings ===');
   for (const finding of report.findings) {
-    const mark = finding.fixable ? 'FIXABLE' : 'REPORT ';
+    const mark = finding.fixable ? 'FIXABLE' : finding.manualReview ? 'MANUAL ' : 'REPORT ';
     console.log(`  [${mark}] ${finding.severity === 'error' ? '!' : '~'} ${finding.title}`);
     console.log(`            ${finding.detail}`);
     if (finding.expected) console.log(`            expected: ${finding.expected}`);
@@ -100,7 +100,10 @@ try {
   console.log(`  stored "*_bs" values checked:  ${report.summary.storedBsValuesChecked}`);
   console.log(`  findings:                      ${report.summary.total} (${report.summary.errors} error, ${report.summary.warnings} warning)`);
   console.log(`  derivable (fixable):           ${report.summary.fixable}`);
-  console.log(`  reported, never guessed:       ${report.summary.total - report.summary.fixable}`);
+  console.log(`  manual review (append-only):   ${report.summary.manualReview}`);
+  console.log(
+    `  reported, never guessed:       ${report.summary.total - report.summary.fixable - report.summary.manualReview}`
+  );
 
   if (APPLY) {
     if (result.applied.length > 0) await client.query('COMMIT');

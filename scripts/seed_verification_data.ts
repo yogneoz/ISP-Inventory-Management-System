@@ -24,6 +24,7 @@ import {
 } from './seed/applyVerificationSeed';
 import { buildVerificationDataset, checkDatasetInvariants } from './seed/verificationDataset';
 import { applyDemoModuleFixtures } from './seed/demoModuleFixtures';
+import { BS_MONTHS_REBUILD_SQL } from '../server/src/models/admin.repo';
 
 dotenv.config({ quiet: true } as any);
 
@@ -100,6 +101,18 @@ async function main() {
     console.log('🌱 Seeding demo module screens (budgets, operations, HR, settings)...');
     const moduleSummary = await applyDemoModuleFixtures(client, dataset);
     Object.assign(summary, moduleSummary);
+
+    // `bs_months` is DERIVED from the `bs_day_records` this dataset just wrote,
+    // and every calendar write in the app runs `rebuild_bs_months()`. Skipping
+    // it left a freshly seeded database with 1,095 BS days and an empty month
+    // dimension, so a report that resolves a BS month had nothing to resolve
+    // against — the same gap scripts/seedShardCalendar.ts closes for CI shards.
+    await client.query(BS_MONTHS_REBUILD_SQL);
+    const bsMonths = (await client.query('SELECT count(*)::int AS n FROM bs_months')).rows[0] as { n: number };
+    if (bsMonths.n === 0) {
+      throw new Error('seed: bs_day_records were written but rebuild_bs_months() produced no bs_months rows');
+    }
+    summary.bs_months = bsMonths.n;
     console.log(`✅ Seeded: ${JSON.stringify(summary)}`);
     console.log(`🔑 Login accounts: superadmin@example.com … auditor@example.com (password Demo@123)`);
 

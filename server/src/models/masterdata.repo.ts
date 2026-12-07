@@ -178,7 +178,7 @@ export const PRODUCT_UPSERT_SQL = `INSERT INTO products (id, sku, barcode, name,
 
 export function productUpsertParams(p: Record<string, any>): unknown[] {
   return [
-    p.id, p.sku, p.barcode, p.name, p.category, p.productGroup, p.unit,
+    p.id, p.sku, p.barcode || null, p.name, p.category, p.productGroup, p.unit,
     p.costPrice, p.sellingPrice, p.taxRate, p.minReorderLevel,
     p.requiresSerialTracking, p.trackingType, p.description,
     warrantyMonths(p.vendorWarrantyMonths), warrantyMonths(p.sellerWarrantyMonths), p.status,
@@ -227,7 +227,8 @@ export function productUpdateParams(
   // operator may have renamed or retired.
   return [
     p.sku,
-    p.barcode || '',
+    // Optional: a blank barcode is NULL, never a copy of the item code.
+    p.barcode || null,
     p.name,
     p.category,
     p.productGroup,

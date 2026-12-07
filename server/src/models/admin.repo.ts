@@ -665,6 +665,33 @@ export function bsIntegrityAdValueSql(table: string, adColumn: string): string {
   return `SELECT ${adColumn} AS value FROM ${table} WHERE id = $1`;
 }
 
+/**
+ * The physical partitions of every partitioned table in `public`.
+ *
+ * The "*_bs" sweep reads information_schema, which lists a partitioned parent
+ * AND each of its children. Querying the parent already returns every
+ * partition's rows, so a child scanned as well reported the same physical row
+ * twice (audit_logs + audit_logs_202612 doubled every audit finding). The engine
+ * skips the children and reports/targets the parent.
+ */
+export const BS_INTEGRITY_PARTITION_CHILD_TABLES_SQL = `SELECT c.relname AS table_name
+  FROM pg_class c
+  JOIN pg_inherits i ON i.inhrelid = c.oid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'`;
+
+/**
+ * Tables whose rows the append-only guards forbid UPDATEing
+ * (reject_audit_log_mutation). A finding on one of them can still be correct,
+ * but nothing may claim it is automatic work: the trigger would reject the
+ * UPDATE and abort the transaction carrying every other fix.
+ */
+export const BS_INTEGRITY_APPEND_ONLY_TABLES_SQL = `SELECT DISTINCT pg_partition_root(c.oid)::regclass::text AS table_name
+  FROM pg_trigger t
+  JOIN pg_class c ON c.oid = t.tgrelid
+  WHERE NOT t.tgisinternal
+    AND t.tgfoid = 'reject_audit_log_mutation'::regproc`;
+
 /** Writes one corrected BS value (the value is always bound). */
 export function bsIntegritySetBsValueSql(table: string, column: string): string {
   return `UPDATE ${table} SET ${column} = $2 WHERE id = $1`;
