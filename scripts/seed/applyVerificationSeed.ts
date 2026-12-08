@@ -191,14 +191,14 @@ export async function applyVerificationSeed(client: any, dataset: VerificationDa
   // The wipe preserves the BS calendar, but a database built from
   // scripts/schema.sql alone starts with none: gl_periods' BS columns are then
   // NOT NULL with nothing to fill them from, and every dated write fails. Seed
-  // the years the two fiscal years span from the same bundled calendar the
-  // server boots with, then point their days at the fiscal years below.
+  // the WHOLE bundled calendar the server boots with — every year the patro
+  // reference verifies, not only the ones the two demo fiscal years span — then
+  // point their days at the fiscal years below. A partial calendar made a
+  // freshly seeded demo database fail `npm run audit:bs-dates` with 1,800+
+  // missing patro day rows, because the sweep compares the table to the patro.
   const bsByAdDate = new Map<string, string>();
-  const insideSeededFiscalYear = (ad: string) =>
-    dataset.fiscalYears.some((fy) => ad >= fy.startDateAD && ad <= fy.endDateAD);
   for (const year of DEFAULT_BS_YEARS_SERVER) {
     const records = buildBsDayRecordsForYear(year.yearBS, year.daysInMonths, year.startAD);
-    if (!records.some((record) => insideSeededFiscalYear(record.adDate))) continue;
     await client.query(
       `INSERT INTO bs_calendar_years (year_bs, days_in_months, start_ad)
        VALUES ($1, $2::int[], $3::date) ON CONFLICT (year_bs) DO NOTHING`,

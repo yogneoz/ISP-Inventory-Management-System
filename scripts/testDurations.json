@@ -261,6 +261,10 @@
       "durationMs": 485
     },
     {
+      "file": "tests/bsFiscalYearLink.guard.test.ts",
+      "durationMs": 3100
+    },
+    {
       "file": "tests/bsLedgerSummary.integration.test.ts",
       "durationMs": 17297
     },
