@@ -319,6 +319,10 @@ function tsxCliPath() {
   return tsxCli;
 }
 
+function connectionStringFor(config) {
+  return `postgres://${encodeURIComponent(config.user)}:${encodeURIComponent(config.password)}@${config.host}:${config.port}/${config.database}`;
+}
+
 function runSchemaReset(keepData) {
   // Wipe + schema.sql + the whole migration ledger, in one transaction, before
   // any row exists. A recorder that stops partway now rolls the wipe and the
@@ -335,6 +339,9 @@ function runSchemaReset(keepData) {
       POSTGRES_DB: DB_CONFIG.database,
       POSTGRES_USER: DB_CONFIG.user,
       POSTGRES_PASSWORD: DB_CONFIG.password,
+      // Pin every child to the database this command guards and prints. A child that
+      // fell back to DATABASE_URL from .env reset the default database instead.
+      DATABASE_URL: connectionStringFor(DB_CONFIG),
     },
   });
 }
@@ -353,6 +360,9 @@ function runReferenceCalendarSeeder() {
       POSTGRES_DB: DB_CONFIG.database,
       POSTGRES_USER: DB_CONFIG.user,
       POSTGRES_PASSWORD: DB_CONFIG.password,
+      // Pin every child to the database this command guards and prints. A child that
+      // fell back to DATABASE_URL from .env reset the default database instead.
+      DATABASE_URL: connectionStringFor(DB_CONFIG),
     },
   });
 }
@@ -369,6 +379,9 @@ function runDatasetSeeder() {
       POSTGRES_DB: DB_CONFIG.database,
       POSTGRES_USER: DB_CONFIG.user,
       POSTGRES_PASSWORD: DB_CONFIG.password,
+      // Pin every child to the database this command guards and prints. A child that
+      // fell back to DATABASE_URL from .env reset the default database instead.
+      DATABASE_URL: connectionStringFor(DB_CONFIG),
     },
   });
 }

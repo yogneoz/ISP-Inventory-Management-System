@@ -28,7 +28,10 @@ import { resetSchema } from './seed/resetSchema';
 dotenv.config({ quiet: true });
 
 function connectionString(): string {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  // An explicit POSTGRES_DB names the one database this command may touch. `setup:pg`
+  // always sets it; DATABASE_URL in .env still points at the default database, so
+  // honouring DATABASE_URL first let a reset aimed at a throwaway wipe inventory_db.
+  if (!process.env.POSTGRES_DB && process.env.DATABASE_URL) return process.env.DATABASE_URL;
   const user = process.env.POSTGRES_USER || 'inventory_user';
   const password = process.env.POSTGRES_PASSWORD || 'securepassword';
   const host = process.env.POSTGRES_HOST || 'localhost';
