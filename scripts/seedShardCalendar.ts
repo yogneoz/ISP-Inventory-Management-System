@@ -17,16 +17,17 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { seedBsCalendar } from './seed/bsCalendarSeed';
 import { ensureReferenceData } from '../tests/fixtures/referenceData';
+import { resolveDbTarget } from './dbTarget.mjs';
 
 dotenv.config({ quiet: true });
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
-  console.error('seed-shard-calendar: DATABASE_URL is required');
+const target = resolveDbTarget();
+if (target.source === 'defaults') {
+  console.error('seed-shard-calendar: DATABASE_URL (or POSTGRES_DB) is required');
   process.exit(2);
 }
 
-const pool = new pg.Pool({ connectionString, max: 2 });
+const pool = new pg.Pool({ connectionString: target.connectionString, max: 2 });
 try {
   await ensureReferenceData(pool);
   const result = await seedBsCalendar(pool);

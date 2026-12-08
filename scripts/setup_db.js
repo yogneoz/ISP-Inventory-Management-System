@@ -30,17 +30,21 @@ import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import pg from 'pg';
 import dotenv from 'dotenv';
+import { assertCurrentDatabase, describeTarget, resolveDbTarget } from './dbTarget.mjs';
 
 dotenv.config({ quiet: true });
 
 const { Pool } = pg;
 
+// The ONE resolver: this command never computes a target of its own, and
+// neither may any child it spawns.
+const TARGET = resolveDbTarget();
 const DB_CONFIG = {
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-  database: process.env.POSTGRES_DB || 'inventory_db',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
+  host: TARGET.host,
+  port: TARGET.port,
+  database: TARGET.database,
+  user: TARGET.user,
+  password: TARGET.password,
 };
 
 const IS_MAIN =
@@ -277,7 +281,7 @@ export function evaluateDestructiveGuard({
 }
 
 async function tryConnect(retries = 3, delayMs = 1500) {
-  const pool = new Pool({ ...DB_CONFIG, connectionTimeoutMillis: 4000 });
+  const pool = new Pool({ connectionString: TARGET.connectionString, connectionTimeoutMillis: 4000 });
   for (let attempt = 1; attempt <= retries; attempt += 1) {
     try {
       await pool.query('SELECT 1');
@@ -319,8 +323,18 @@ function tsxCliPath() {
   return tsxCli;
 }
 
-function connectionStringFor(config) {
-  return `postgres://${encodeURIComponent(config.user)}:${encodeURIComponent(config.password)}@${config.host}:${config.port}/${config.database}`;
+// Every child inherits the ONE resolved target — name, credentials and the
+// connection string — so no child can re-resolve a different database.
+function childEnv() {
+  return {
+    ...process.env,
+    POSTGRES_HOST: TARGET.host,
+    POSTGRES_PORT: String(TARGET.port),
+    POSTGRES_DB: TARGET.database,
+    POSTGRES_USER: TARGET.user,
+    POSTGRES_PASSWORD: TARGET.password,
+    DATABASE_URL: TARGET.connectionString,
+  };
 }
 
 function runSchemaReset(keepData) {
@@ -332,17 +346,7 @@ function runSchemaReset(keepData) {
   if (keepData) args.push('--keep-data');
   execFileSync(process.execPath, args, {
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      POSTGRES_HOST: DB_CONFIG.host,
-      POSTGRES_PORT: String(DB_CONFIG.port),
-      POSTGRES_DB: DB_CONFIG.database,
-      POSTGRES_USER: DB_CONFIG.user,
-      POSTGRES_PASSWORD: DB_CONFIG.password,
-      // Pin every child to the database this command guards and prints. A child that
-      // fell back to DATABASE_URL from .env reset the default database instead.
-      DATABASE_URL: connectionStringFor(DB_CONFIG),
-    },
+    env: childEnv(),
   });
 }
 
@@ -353,17 +357,7 @@ function runReferenceCalendarSeeder() {
   const args = [tsxCliPath(), path.join('scripts', 'seedBsCalendar.ts')];
   execFileSync(process.execPath, args, {
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      POSTGRES_HOST: DB_CONFIG.host,
-      POSTGRES_PORT: String(DB_CONFIG.port),
-      POSTGRES_DB: DB_CONFIG.database,
-      POSTGRES_USER: DB_CONFIG.user,
-      POSTGRES_PASSWORD: DB_CONFIG.password,
-      // Pin every child to the database this command guards and prints. A child that
-      // fell back to DATABASE_URL from .env reset the default database instead.
-      DATABASE_URL: connectionStringFor(DB_CONFIG),
-    },
+    env: childEnv(),
   });
 }
 
@@ -372,17 +366,7 @@ function runDatasetSeeder() {
   const args = [tsxCliPath(), path.join('scripts', 'seed_verification_data.ts'), '--keep-data', '--skip-schema'];
   execFileSync(process.execPath, args, {
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      POSTGRES_HOST: DB_CONFIG.host,
-      POSTGRES_PORT: String(DB_CONFIG.port),
-      POSTGRES_DB: DB_CONFIG.database,
-      POSTGRES_USER: DB_CONFIG.user,
-      POSTGRES_PASSWORD: DB_CONFIG.password,
-      // Pin every child to the database this command guards and prints. A child that
-      // fell back to DATABASE_URL from .env reset the default database instead.
-      DATABASE_URL: connectionStringFor(DB_CONFIG),
-    },
+    env: childEnv(),
   });
 }
 
@@ -403,6 +387,17 @@ async function runSetup(keepData) {
       console.error('   Connection details:', JSON.stringify({ ...DB_CONFIG, password: '***' }));
       process.exit(1);
     }
+  }
+
+  // The server itself must agree with the resolved target before anything is
+  // destroyed: a mismatch refuses here, with nothing wiped.
+  try {
+    const reached = await assertCurrentDatabase(pool, TARGET, { label: 'setup target' });
+    console.log(`✅ Server reports ${reached.reached}; current_database() matches the target.`);
+  } catch (assertErr) {
+    console.error(`❌ ${assertErr.message}`);
+    await pool.end().catch(() => {});
+    process.exit(1);
   }
 
   await pool.end().catch(() => {});
@@ -438,7 +433,7 @@ async function main() {
 
   console.log('------------------------------------------------------------------');
   console.log('🛠️  Automated PostgreSQL Setup Engine');
-  console.log(`🎯 Target: ${DB_CONFIG.user}@${DB_CONFIG.host}:${DB_CONFIG.port}/${DB_CONFIG.database}`);
+  console.log(`🎯 Target: ${describeTarget(TARGET)}`);
   console.log('------------------------------------------------------------------');
 
   await runSetup(guard.keepData);

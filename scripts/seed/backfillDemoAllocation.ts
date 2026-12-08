@@ -13,10 +13,11 @@ import {
   buildDemoFinanceFixtures,
 } from './demoFinanceFixtures';
 import { buildVerificationDataset } from './verificationDataset';
+import { resolveDbTarget } from '../dbTarget.mjs';
 
 dotenv.config({ quiet: true } as any);
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const pool = new pg.Pool({ connectionString: resolveDbTarget().connectionString });
 const client = await pool.connect();
 try {
   await client.query('BEGIN');

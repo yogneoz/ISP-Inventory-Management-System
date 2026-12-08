@@ -19,6 +19,7 @@
 // ============================================================================
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { describeTarget, resolveDbTarget } from './dbTarget.mjs';
 
 dotenv.config({ quiet: true } as any);
 
@@ -207,16 +208,10 @@ const INTENTIONALLY_EMPTY: Array<{ tables: string[]; reason: string }> = [
   },
 ];
 
-const DB_CONFIG = {
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-  database: process.env.POSTGRES_DB || 'inventory_db',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
-};
+const TARGET = resolveDbTarget();
 
 async function main(): Promise<void> {
-  const pool = new pg.Pool({ ...DB_CONFIG, connectionTimeoutMillis: 8000 });
+  const pool = new pg.Pool({ connectionString: TARGET.connectionString, connectionTimeoutMillis: 8000 });
   const client = await pool.connect();
   const failures: string[] = [];
   const covered = new Set<string>();
@@ -229,7 +224,7 @@ async function main(): Promise<void> {
       ).rows.map((row: any) => row.table_name as string)
     );
 
-    console.log(`\nDemo dataset coverage — ${DB_CONFIG.user}@${DB_CONFIG.host}:${DB_CONFIG.port}/${DB_CONFIG.database}`);
+    console.log(`\nDemo dataset coverage — ${describeTarget(TARGET)}`);
     for (const domain of DOMAINS) {
       console.log(`\n${domain.name}`);
       for (const [table, minimum] of domain.tables) {

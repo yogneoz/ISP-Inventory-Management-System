@@ -13,24 +13,19 @@
 import dotenv from 'dotenv';
 import pg from 'pg';
 import { assertBsCalendarReady, seedBsCalendar } from './seed/bsCalendarSeed';
+import { describeTarget, resolveDbTarget } from './dbTarget.mjs';
 
 dotenv.config({ quiet: true } as any);
 
-const DB_CONFIG = {
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-  database: process.env.POSTGRES_DB || 'inventory_db',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
-};
+const TARGET = resolveDbTarget();
 
 async function main() {
   console.log('------------------------------------------------------------------');
   console.log('📅 BS reference calendar seeder');
-  console.log(`🎯 Target: ${DB_CONFIG.user}@${DB_CONFIG.host}:${DB_CONFIG.port}/${DB_CONFIG.database}`);
+  console.log(`🎯 Target: ${describeTarget(TARGET)}`);
   console.log('------------------------------------------------------------------');
 
-  const pool = new pg.Pool({ ...DB_CONFIG, connectionTimeoutMillis: 8000 });
+  const pool = new pg.Pool({ connectionString: TARGET.connectionString, connectionTimeoutMillis: 8000 });
   const client = await pool.connect();
   try {
     const result = await seedBsCalendar(client);

@@ -25,18 +25,13 @@ import {
 import { buildVerificationDataset, checkDatasetInvariants } from './seed/verificationDataset';
 import { applyDemoModuleFixtures } from './seed/demoModuleFixtures';
 import { assertBsCalendarReady } from './seed/bsCalendarSeed';
+import { assertCurrentDatabase, describeTarget, resolveDbTarget } from './dbTarget.mjs';
 
 dotenv.config({ quiet: true } as any);
 
 const { Pool } = pg;
 
-const DB_CONFIG = {
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-  database: process.env.POSTGRES_DB || 'inventory_db',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
-};
+const TARGET = resolveDbTarget();
 
 const KEEP_DATA = process.argv.includes('--keep-data');
 const SKIP_SCHEMA = process.argv.includes('--skip-schema');
@@ -53,12 +48,14 @@ async function main() {
 
   console.log('------------------------------------------------------------------');
   console.log('🧪 Verification dataset seeder');
-  console.log(`🎯 Target: ${DB_CONFIG.user}@${DB_CONFIG.host}:${DB_CONFIG.port}/${DB_CONFIG.database}`);
+  console.log(`🎯 Target: ${describeTarget(TARGET)}`);
   console.log('------------------------------------------------------------------');
 
-  const pool = new Pool({ ...DB_CONFIG, connectionTimeoutMillis: 8000 });
+  const pool = new Pool({ connectionString: TARGET.connectionString, connectionTimeoutMillis: 8000 });
   const client = await pool.connect();
   try {
+    const reached = await assertCurrentDatabase(client, TARGET, { label: 'seed target' });
+    console.log(`✅ Server reports ${reached.reached}; current_database() matches the target.`);
     const schemaSql = fs.readFileSync(path.join(process.cwd(), 'scripts', 'schema.sql'), 'utf8');
     let wiped: string[] = [];
     let applied: string[] = [];
