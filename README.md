@@ -402,12 +402,24 @@ Run these after an import correction or database migration, preferably during a 
 
 To recreate the demo database from scratch, drop/recreate `inventory_db`, then run `npm run setup:pg -- --force --skip-backup-check` (the database is deliberately disposable).
 
+The Nepali BS calendar is **reference data, not demo data**. It is written by one
+command — `npm run seed:bs-calendar`, which batch-upserts the whole bundled patro
+(8 years, 2,922 day rows) and rebuilds `bs_months` — and `npm run seed:verify`
+refuses to run without it instead of writing calendar rows itself. `npm run
+setup:pg` runs the reference step for you; on a database that already has data,
+seed the calendar once and the demo reset then leaves those three tables exactly
+as they are (`npm run seed:bs-calendar`, or Administration → BS Calendar Utility).
+
 ### What the Verification Dataset Covers
 
 `npm run seed:verify` (and the setup script that calls it) writes **one** dataset
 that every module reads: two fiscal years, four branches, nine demo accounts,
 80 customers, 25 products, purchases/sales/receipts with a full double-entry
-ledger, CPE and warranty registers, damage, stock operations, purchase orders,
+ledger, an 18-unit CPE estate whose device and PON serials are the units the
+register actually sold, 25 warranty coverages with a 10-claim RMA timeline,
+price history, a cheque register, party reconciliation sessions copied from the
+posted subledger, asset lifecycle events waiting for review, damage, stock
+operations, purchase orders,
 returns, shipments, budgets and budget history, cost-centre allocations, the
 month-end close checklist, HR (org masters, payroll, attendance, leave,
 recruitment, performance, lifecycle), permissions, and — as of the demo-dataset
@@ -689,6 +701,7 @@ each run prints the database it chose.
 | **Bootstrap Payload Measurement** *(server must be running)* | `npm run measure:bootstrap` |
 | **Write-Latency Benchmark** *(server must be running; `BASE_URL` and `C` select the target and concurrency; `--arm before\|after\|both` prints the cold-pool and warm-pool columns from one run, pairing `before` with a server booted `PG_WARM_POOL=0` and `--skip-b`, e.g. `BASE_URL=http://localhost:3100 C=50 npm run bench:write -- --arm both`)* | `npm run bench:write` |
 | **Catalog Round-Trip Proof** *(server running against a PgBouncer; counts PostgreSQL round trips at the pooler with `SHOW STATS`, `POOLER_ADMIN_PORT` selects the admin port)* | `npm run verify:catalog-roundtrips` |
+| **BS Reference Calendar** *(reference data; the demo seed refuses to run without it)* | `npm run seed:bs-calendar` |
 | **Full Reset & Verification Seed** | `npm run seed:verify` |
 | **PM2 Process Status** | `pm2 status` |
 | **View Server Logs** | `pm2 logs enterprise-erp` |
@@ -1030,7 +1043,7 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   with the BS calendar utility so the ~270 kB gz library downloads only on first
   use). Rarely-used screens use `React.lazy` + `Suspense`.
 - **CI gates** (`.github/workflows/ci.yml`, on every push/PR): typecheck →
-  full 3233-test suite against PostgreSQL 18 **and Redis 7** service containers
+  full 3236-test suite against PostgreSQL 18 **and Redis 7** service containers
   (zero DB or Redis skips; the two unconditional skips are Windows-only
   real-signal checks, which CI runs, and the live-drain check runs under
   `LIVE_DRAIN_REQUIRE_REAL_SIGNAL=1` so its preconditions cannot silently skip it) →

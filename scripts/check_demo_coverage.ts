@@ -54,7 +54,7 @@ const DOMAINS: Domain[] = [
     tables: [
       ['products', 25], ['product_groups', 5], ['categories', 4], ['uom', 5],
       ['inventory_stock', 80], ['branch_stock_balances', 80], ['fixed_assets', 8],
-      ['fiscal_year_opening_stock', 80],
+      ['fiscal_year_opening_stock', 80], ['product_price_history', 24],
     ],
   },
   {
@@ -62,7 +62,8 @@ const DOMAINS: Domain[] = [
     tables: [
       ['sales_invoices', 50], ['serial_log', 50], ['transaction_logs', 50],
       ['customer_payments', 10], ['sales_returns', 1], ['vendor_payments', 5],
-      ['payment_settlements', 1],
+      ['payment_settlements', 1], ['cheque_instruments', 6],
+      ['party_reconciliation_sessions', 1], ['party_reconciliation_lines', 3],
     ],
   },
   {
@@ -82,8 +83,8 @@ const DOMAINS: Domain[] = [
   {
     name: 'Field service & proof of work',
     tables: [
-      ['field_work_orders', 6], ['field_work_order_evidence', 4], ['customer_device_records', 6],
-      ['warranty_coverages', 9], ['warranty_claims', 4], ['warranty_claim_events', 8],
+      ['field_work_orders', 6], ['field_work_order_evidence', 4], ['customer_device_records', 18],
+      ['warranty_coverages', 21], ['warranty_claims', 10], ['warranty_claim_events', 16],
     ],
   },
   {
@@ -100,7 +101,7 @@ const DOMAINS: Domain[] = [
       ['gl_budget_versions', 1], ['gl_budget_allocation_profiles', 1], ['gl_budget_allocation_lines', 10],
       ['gl_party_period_balances', 50], ['gl_period_balances', 100], ['gl_recurring_templates', 2],
       ['gl_recurring_template_lines', 4], ['gl_cash_flow_manual_inputs', 2], ['daily_cash_closes', 4],
-      ['approval_requests', 4], ['document_identity_registry', 50],
+      ['approval_requests', 4], ['document_identity_registry', 50], ['asset_lifecycle_events', 3],
     ],
   },
   {
@@ -197,24 +198,8 @@ const INTENTIONALLY_EMPTY: Array<{ tables: string[]; reason: string }> = [
     reason: 'Audit trails, retired document numbers, rejected sync payloads and per-user UI preferences: each row is evidence of something a person or client did, so seeding one would be a false record.',
   },
   {
-    tables: ['asset_lifecycle_events'],
-    reason: 'A row is an intent staged by a field action (install, swap, return, write-off) and reviewed by an approver; only that path writes one. Seeding a queued event would fake a request nobody raised, and applying a CAPITALIZE event posts the acquisition journal.',
-  },
-  {
-    tables: ['cheque_instruments'],
-    reason: 'A row is a cheque document the office captured by hand or from the credit sale or purchase it arrived with. The demo dataset raises no cheque, so seeding one would put a cheque number in the register that was never issued or received.',
-  },
-  {
     tables: ['fixed_asset_depreciation_postings'],
     reason: 'A row is the per-asset claim a monthly depreciation run writes before its journal, so a repeat run posts nothing twice. Seeding one would claim depreciation was posted for a period without the journal that has to stand beside it.',
-  },
-  {
-    tables: ['party_reconciliation_sessions', 'party_reconciliation_lines'],
-    reason: 'A session snapshots the posted subledger for one party and period when an operator starts a reconciliation, and its lines are that copy. Seeding one would claim a reconciliation was performed and freeze figures nobody reconciled.',
-  },
-  {
-    tables: ['product_price_history'],
-    reason: 'A row records one price change with the old value, the new value and who made it. The demo seeds the current price and no earlier one, so seeding history would invent a price the register never applied.',
   },
   {
     tables: ['vat_returns'],

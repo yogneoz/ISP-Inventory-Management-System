@@ -17,6 +17,7 @@ import { applyDemoIntegrationFixtures, buildDemoIntegrationFixtures } from './de
 import { applyDemoRegisterFixtures, buildDemoRegisterFixtures } from './demoRegisterFixtures';
 import { applyDemoSelfServiceFixtures, buildDemoSelfServiceFixtures } from './demoSelfServiceFixtures';
 import { applyDemoCoverageFixtures, buildDemoCoverageFixtures } from './demoCoverageFixtures';
+import { applyDemoDepthFixtures, buildDemoDepthFixtures } from './demoDepthFixtures';
 
 export interface DemoModuleFixtures {
   finance: ReturnType<typeof buildDemoFinanceFixtures>;
@@ -28,6 +29,7 @@ export interface DemoModuleFixtures {
   registers: ReturnType<typeof buildDemoRegisterFixtures>;
   selfService: ReturnType<typeof buildDemoSelfServiceFixtures>;
   coverage: ReturnType<typeof buildDemoCoverageFixtures>;
+  depth: ReturnType<typeof buildDemoDepthFixtures>;
 }
 
 export function buildDemoModuleFixtures(dataset: VerificationDataset): DemoModuleFixtures {
@@ -41,6 +43,7 @@ export function buildDemoModuleFixtures(dataset: VerificationDataset): DemoModul
     registers: buildDemoRegisterFixtures(dataset),
     selfService: buildDemoSelfServiceFixtures(dataset),
     coverage: buildDemoCoverageFixtures(dataset),
+    depth: buildDemoDepthFixtures(dataset),
   };
 }
 
@@ -58,5 +61,6 @@ export async function applyDemoModuleFixtures(
     ...(await applyDemoRegisterFixtures(client, dataset)),
     ...(await applyDemoSelfServiceFixtures(client, dataset)),
     ...(await applyDemoCoverageFixtures(client, dataset)),
+    ...(await applyDemoDepthFixtures(client, dataset)),
   };
 }

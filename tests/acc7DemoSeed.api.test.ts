@@ -14,6 +14,7 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { createThrowawayDatabase, dropThrowawayDatabase, type ThrowawayDatabase } from './fixtures/throwawayDatabase';
 import { runSchemaMigrations } from '../server/src/boot/migrations';
+import { seedBsCalendar } from '../scripts/seed/bsCalendarSeed';
 import { applyVerificationSeed } from '../scripts/seed/applyVerificationSeed';
 import { buildVerificationDataset } from '../scripts/seed/verificationDataset';
 
@@ -63,6 +64,9 @@ describe('ACC-7 demo seed', { skip: skipNoDb }, () => {
     } finally {
       client.release();
     }
+    // Reference calendar first: the demo seeder refuses a database without it
+    // and never writes one itself.
+    await seedBsCalendar(demo.pool as any);
   });
 
   after(async () => {

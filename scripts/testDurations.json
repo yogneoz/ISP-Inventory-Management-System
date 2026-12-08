@@ -265,6 +265,10 @@
       "durationMs": 3100
     },
     {
+      "file": "tests/demoSeedCalendar.guard.test.ts",
+      "durationMs": 18294
+    },
+    {
       "file": "tests/bsLedgerSummary.integration.test.ts",
       "durationMs": 17297
     },

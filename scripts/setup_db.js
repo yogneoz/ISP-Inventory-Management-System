@@ -339,7 +339,26 @@ function runSchemaReset(keepData) {
   });
 }
 
+function runReferenceCalendarSeeder() {
+  // The BS calendar is reference data, not demo data: it is seeded by its own
+  // command, with the same batched writer `npm run seed:bs-calendar` runs. The
+  // demo seeder refuses to start until this has happened.
+  const args = [tsxCliPath(), path.join('scripts', 'seedBsCalendar.ts')];
+  execFileSync(process.execPath, args, {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      POSTGRES_HOST: DB_CONFIG.host,
+      POSTGRES_PORT: String(DB_CONFIG.port),
+      POSTGRES_DB: DB_CONFIG.database,
+      POSTGRES_USER: DB_CONFIG.user,
+      POSTGRES_PASSWORD: DB_CONFIG.password,
+    },
+  });
+}
+
 function runDatasetSeeder() {
+  runReferenceCalendarSeeder();
   const args = [tsxCliPath(), path.join('scripts', 'seed_verification_data.ts'), '--keep-data', '--skip-schema'];
   execFileSync(process.execPath, args, {
     stdio: 'inherit',

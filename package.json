@@ -53,6 +53,7 @@
     "check:redis": "node scripts/check_redis.mjs",
     "audit:bs-dates": "tsx scripts/audit_bs_calendar_dates.ts",
     "verify:fresh-install": "node scripts/verify_fresh_install.mjs",
+    "seed:bs-calendar": "tsx scripts/seedBsCalendar.ts",
     "seed:verify": "tsx scripts/seed_verification_data.ts",
     "check:demo-coverage": "tsx scripts/check_demo_coverage.ts"
   },

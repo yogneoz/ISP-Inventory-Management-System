@@ -24,7 +24,7 @@ import {
 } from './seed/applyVerificationSeed';
 import { buildVerificationDataset, checkDatasetInvariants } from './seed/verificationDataset';
 import { applyDemoModuleFixtures } from './seed/demoModuleFixtures';
-import { BS_MONTHS_REBUILD_SQL } from '../server/src/models/admin.repo';
+import { assertBsCalendarReady } from './seed/bsCalendarSeed';
 
 dotenv.config({ quiet: true } as any);
 
@@ -67,6 +67,11 @@ async function main() {
     // and the ledger is recorded BEFORE the first row is inserted. Seeding first
     // is what leaves rows an older migration's CHECK rejects, and the database
     // then cannot boot; a failure here rolls all three steps back instead.
+    // Reference data first, and before the wipe: the calendar is not this
+    // seeder's to create, and a database without it cannot accept a single dated
+    // row. Refusing here leaves every row the database already has in place.
+    await assertBsCalendarReady(client);
+
     await client.query('BEGIN');
     try {
       if (!KEEP_DATA) wiped = await wipeOperationalData(client);
@@ -102,15 +107,12 @@ async function main() {
     const moduleSummary = await applyDemoModuleFixtures(client, dataset);
     Object.assign(summary, moduleSummary);
 
-    // `bs_months` is DERIVED from the `bs_day_records` this dataset just wrote,
-    // and every calendar write in the app runs `rebuild_bs_months()`. Skipping
-    // it left a freshly seeded database with 1,095 BS days and an empty month
-    // dimension, so a report that resolves a BS month had nothing to resolve
-    // against — the same gap scripts/seedShardCalendar.ts closes for CI shards.
-    await client.query(BS_MONTHS_REBUILD_SQL);
+    // `bs_months` is DERIVED from `bs_day_records` by the reference seeder; this
+    // dataset never writes a calendar row, so it only reports what the calendar
+    // already carries — it never rebuilds or fills the month dimension itself.
     const bsMonths = (await client.query('SELECT count(*)::int AS n FROM bs_months')).rows[0] as { n: number };
     if (bsMonths.n === 0) {
-      throw new Error('seed: bs_day_records were written but rebuild_bs_months() produced no bs_months rows');
+      throw new Error('seed: bs_months is empty — run `npm run seed:bs-calendar` so the calendar rows exist');
     }
     summary.bs_months = bsMonths.n;
     console.log(`✅ Seeded: ${JSON.stringify(summary)}`);
