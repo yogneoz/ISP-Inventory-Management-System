@@ -12,6 +12,7 @@
  * applies scripts/schema.sql only when the schema is absent, and reports whether
  * the bundled BS calendar still needs seeding.
  */
+import { withDatabase } from './dbTarget.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +27,7 @@ export async function ensureTestDatabase(url) {
   const name = decodeURIComponent(target.pathname.replace(/^\/+/, ''));
   if (!name) throw new Error(`the resolved test database URL names no database: ${url}`);
 
-  const adminUrl = new URL(url);
-  adminUrl.pathname = '/postgres';
+  const adminUrl = new URL(withDatabase(url, 'postgres'));
   const admin = new pg.Client({
     connectionString: adminUrl.toString(),
     connectionTimeoutMillis: 5000,

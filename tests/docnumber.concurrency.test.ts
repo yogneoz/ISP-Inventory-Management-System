@@ -13,6 +13,7 @@
  * reachable the tests are skipped, so environments without a database (CI,
  * demo mode) stay green — this is an integration proof, not a unit test.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -27,12 +28,10 @@ const PARALLEL_CALLERS = 24; // well above pg's default pool max of 10, so queue
 
 /** Parse DATABASE_URL and swap the database for the throwaway one. */
 function testDbUrl(): string | null {
-  const base = process.env.DATABASE_URL;
+  const base = testDatabaseConnectionString();
   if (!base) return null;
   try {
-    const u = new URL(base);
-    u.pathname = `/${TEST_DB}`;
-    return u.toString();
+        return withDatabase(base, TEST_DB);
   } catch {
     return null;
   }
@@ -46,8 +45,7 @@ describe('doc-number concurrency against real PostgreSQL', () => {
   before(async () => {
     const url = testDbUrl();
     if (!url) return;
-    const adminUrl = new URL(url);
-    adminUrl.pathname = '/postgres';
+    const adminUrl = new URL(withDatabase(url, 'postgres'));
     try {
       adminPool = new pg.Pool({ connectionString: adminUrl.toString(), max: 2, connectionTimeoutMillis: 2000 });
       const probe = await adminPool.query('SELECT 1');

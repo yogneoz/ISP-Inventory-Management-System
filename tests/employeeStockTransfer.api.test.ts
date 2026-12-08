@@ -17,6 +17,7 @@
  *      transfers does not hold `hr-employee-view`), stays branch-scoped, and
  *      is refused to a role without the custody view.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,8 +34,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }

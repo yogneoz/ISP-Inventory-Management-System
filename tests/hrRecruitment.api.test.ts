@@ -7,6 +7,7 @@
  * cannot read or write another branch. Resume bytes are uploaded through the
  * raw-body route and read back byte-for-byte.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -22,9 +23,9 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
+  if (testDatabaseConnectionString()) {
     pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: testDatabaseConnectionString() ?? undefined,
       max: 4,
       connectionTimeoutMillis: 2000,
     });

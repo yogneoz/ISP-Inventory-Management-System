@@ -102,6 +102,115 @@ export function resolveDbTarget(env = process.env) {
   };
 }
 
+/**
+ * The target the RUNNING APPLICATION uses.
+ *
+ * The app's contract is the opposite of the setup commands', and deliberately
+ * so: DATABASE_WRITE_URL (the SCALE-3 split) wins, then DATABASE_URL, and only
+ * then POSTGRES_*. A setup command must protect a database nobody named; the
+ * server must use the URL the deployment configured, even while an operator has
+ * POSTGRES_DB exported for a seeding command. Both rules live here so that no
+ * other file has to decide either one.
+ */
+export function resolveRuntimeTarget(env = process.env) {
+  const writeUrl = (env.DATABASE_WRITE_URL || '').trim();
+  const readUrl = (env.DATABASE_URL || '').trim();
+  const urlText = writeUrl || readUrl;
+  const configured = Boolean(
+    urlText || (env.POSTGRES_HOST || '').trim() || (env.POSTGRES_DB || '').trim()
+  );
+
+  if (urlText) {
+    const url = new URL(urlText);
+    const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+    if (!database) {
+      throw new Error('DATABASE_URL names no database; add the database to the URL.');
+    }
+    return {
+      host: url.hostname,
+      port: url.port ? Number.parseInt(url.port, 10) : TARGET_DEFAULTS.port,
+      database,
+      user: decodeURIComponent(url.username) || TARGET_DEFAULTS.user,
+      password: decodeURIComponent(url.password) || TARGET_DEFAULTS.password,
+      connectionString: urlText,
+      source: writeUrl ? 'DATABASE_WRITE_URL' : 'DATABASE_URL',
+      configured,
+    };
+  }
+
+  const parts = {
+    host: (env.POSTGRES_HOST || '').trim() || TARGET_DEFAULTS.host,
+    port: Number.parseInt(env.POSTGRES_PORT || String(TARGET_DEFAULTS.port), 10),
+    database: (env.POSTGRES_DB || '').trim() || TARGET_DEFAULTS.database,
+    user: (env.POSTGRES_USER || '').trim() || TARGET_DEFAULTS.user,
+    password: env.POSTGRES_PASSWORD || TARGET_DEFAULTS.password,
+  };
+  return {
+    ...parts,
+    connectionString: connectionStringFor(parts),
+    source: configured ? 'POSTGRES_*' : 'defaults',
+    configured,
+  };
+}
+
+/**
+ * The database a disposable-database harness may use, or null when none is
+ * configured. Same precedence as the resolver — an explicit POSTGRES_DB wins —
+ * but "nothing configured" stays visible instead of falling back to a real
+ * database, because a test must skip rather than connect somewhere accidental.
+ */
+export function testDatabaseConnectionString(env = process.env) {
+  // Deliberately DATABASE_URL only, and deliberately NOT the destructive-command
+  // precedence: a harness has always used the URL the runner handed it, and .env
+  // carries a POSTGRES_DB that would otherwise redirect every throwaway at the
+  // application database.
+  const url = (env.DATABASE_URL || '').trim();
+  return url || null;
+}
+
+/** True when a harness has a database it may attempt at all. */
+export function hasConfiguredDatabase(env = process.env) {
+  return Boolean(
+    (env.DATABASE_URL || '').trim() ||
+      (env.POSTGRES_HOST || '').trim() ||
+      (env.POSTGRES_DB || '').trim() ||
+      (env.POSTGRES_USER || '').trim()
+  );
+}
+
+/**
+ * Point this process — and every server it spawns — at `url`.
+ *
+ * The explicit POSTGRES_DB is cleared, because it outranks DATABASE_URL: without
+ * this, a harness that switched to a throwaway could still hand its child the
+ * application database the ambient environment named.
+ */
+export function pointDatabaseAt(url) {
+  process.env.DATABASE_URL = url;
+  delete process.env.POSTGRES_DB;
+}
+
+/** Replace the database in a connection string, keeping host, credentials and options. */
+export function withDatabase(connectionString, database) {
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
+/**
+ * Assign POSTGRES_* values. An environment fixture — a test proving a closed
+ * port fails closed — never a way to choose a target: the keys are validated so
+ * this cannot be used to inject a connection string.
+ */
+export function setTargetEnvironment(values) {
+  for (const [key, value] of Object.entries(values)) {
+    if (!/^POSTGRES_(HOST|PORT|DB|USER|PASSWORD)$/.test(key)) {
+      throw new Error(`setTargetEnvironment refuses to set ${key}`);
+    }
+    process.env[key] = value;
+  }
+}
+
 /** `user@host:port/database (from SOURCE)` — what the command prints before it writes. */
 export function describeTarget(target) {
   return `${target.user}@${target.host}:${target.port}/${target.database} (from ${target.source})`;

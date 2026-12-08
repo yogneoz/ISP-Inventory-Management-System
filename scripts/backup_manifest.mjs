@@ -9,6 +9,7 @@
  *
  * Required connection: DATABASE_URL, or POSTGRES_HOST/PORT/DB/USER/PASSWORD.
  */
+import { testDatabaseConnectionString, resolveDbTarget } from './dbTarget.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -34,12 +35,12 @@ for (const required of ['output', 'database', 'file', 'created-at', 'bytes', 'sh
 }
 
 const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL || undefined,
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: Number.parseInt(process.env.POSTGRES_PORT || '5432', 10),
-  database: process.env.POSTGRES_DB || 'inventory_db',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
+  connectionString: testDatabaseConnectionString() || undefined,
+  host: resolveDbTarget().host,
+  port: resolveDbTarget().port,
+  database: resolveDbTarget().database,
+  user: resolveDbTarget().user,
+  password: resolveDbTarget().password,
   max: 1,
   connectionTimeoutMillis: 10_000,
 });

@@ -9,13 +9,14 @@
  * helper instead: it drops and recreates a named database, applies
  * scripts/schema.sql and nothing else, and returns a pool pointed at it.
  *
- * The caller must set `process.env.DATABASE_URL` to the returned `url` BEFORE
+ * The caller must set `testDatabaseConnectionString()` to the returned `url` BEFORE
  * dynamically importing `server/src/app` (db.ts builds its pool at module
  * load), and must end `db.realPoolInstance` before dropping the database.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
+import { testDatabaseConnectionString, withDatabase } from '../../scripts/dbTarget.mjs';
 
 const SCHEMA_SQL_PATH = path.resolve('scripts/schema.sql');
 
@@ -27,11 +28,9 @@ export interface ThrowawayDatabase {
   url: string;
 }
 
-/** Parse DATABASE_URL and swap the database name. */
+/** Swap the database name on a resolved connection string (host, credentials and options survive). */
 export function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+  return withDatabase(baseUrl, dbName);
 }
 
 function assertDbName(dbName: string): void {
@@ -41,10 +40,17 @@ function assertDbName(dbName: string): void {
 }
 
 export async function createThrowawayDatabase(
-  baseUrl: string,
+  baseUrl: string | null,
   dbName: string
 ): Promise<ThrowawayDatabase> {
   assertDbName(dbName);
+  // Null means the environment named no database at all: fail with the fixture's
+  // own message instead of connecting to a default that nobody chose.
+  if (!baseUrl) {
+    throw new Error(
+      'throwawayDatabase: no database target is configured (set DATABASE_URL or POSTGRES_DB)'
+    );
+  }
   const url = withDbName(baseUrl, dbName);
   const adminPool = new pg.Pool({
     connectionString: withDbName(baseUrl, 'postgres'),

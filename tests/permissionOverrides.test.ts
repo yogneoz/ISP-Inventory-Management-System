@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Per-user permission overrides — phase 1 (docs/permission-overrides-plan.md).
@@ -395,10 +396,10 @@ describe('per-user permission override API', () => {
   const accountantToken = issueAuthToken(ACCOUNTANT);
 
   before(async () => {
-    if (!process.env.DATABASE_URL) return;
+    if (!testDatabaseConnectionString()) return;
     try {
       pool = new pg.Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: testDatabaseConnectionString() ?? undefined,
         max: 2,
         connectionTimeoutMillis: 2000,
       });

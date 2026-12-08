@@ -25,6 +25,7 @@
  * It reports what it could not remove instead, and the caller keeps its own
  * exit status.
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import fs from 'node:fs';
 import pg from 'pg';
 import dotenv from 'dotenv';
@@ -49,7 +50,7 @@ if ((mode !== 'snapshot' && mode !== 'cleanup') || !snapshotPath) {
   process.exit(2);
 }
 
-const connectionString = process.env.DATABASE_URL;
+const connectionString = testDatabaseConnectionString();
 if (!connectionString) {
   console.error('test-hygiene: DATABASE_URL is required');
   process.exit(2);

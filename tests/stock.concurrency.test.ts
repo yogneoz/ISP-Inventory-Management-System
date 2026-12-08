@@ -18,6 +18,7 @@
  * the application database is never touched; teardown drops it. Skips when
  * no PostgreSQL is reachable (CI, demo mode) — integration proof, not unit.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -79,13 +80,11 @@ describe('stock-write concurrency against real PostgreSQL (C3 locking)', () => {
   let dbReachable = false;
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     try {
-      const adminUrl = new URL(base);
-      adminUrl.pathname = '/postgres';
-      const testUrl = new URL(base);
-      testUrl.pathname = `/${TEST_DB}`;
+      const adminUrl = new URL(withDatabase(base, 'postgres'));
+      const testUrl = new URL(withDatabase(base, TEST_DB));
       adminPool = new pg.Pool({ connectionString: adminUrl.toString(), max: 2, connectionTimeoutMillis: 2000 });
       const probe = await adminPool.query('SELECT 1');
       dbReachable = probe.rowCount === 1;

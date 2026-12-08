@@ -17,6 +17,7 @@
  *   node scripts/check_restore_drill.mjs [--backup <file>] [--no-manifest]
  *        [--json] [--keep-scratch] [--boot]
  */
+import { resolveDbTarget, testDatabaseConnectionString, withDatabase } from './dbTarget.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,13 +67,13 @@ const quoteIdent = (value) => `"${String(value).replace(/"/g, '""')}"`;
 const quoteLiteral = (value) => `'${String(value).replace(/'/g, "''")}'`;
 
 function sourceConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL };
+  if (testDatabaseConnectionString()) return { connectionString: testDatabaseConnectionString() ?? undefined };
   return {
-    host: process.env.POSTGRES_HOST || 'localhost',
-    port: Number.parseInt(process.env.POSTGRES_PORT || '5432', 10),
-    database: process.env.POSTGRES_DB || 'inventory_db',
-    user: process.env.POSTGRES_USER || 'inventory_user',
-    password: process.env.POSTGRES_PASSWORD || 'securepassword',
+    host: resolveDbTarget().host,
+    port: resolveDbTarget().port,
+    database: resolveDbTarget().database,
+    user: resolveDbTarget().user,
+    password: resolveDbTarget().password,
   };
 }
 
@@ -82,11 +83,10 @@ function adminConfig() {
 }
 
 function targetUrl(name) {
-  if (process.env.DATABASE_URL) {
+  const base = testDatabaseConnectionString();
+  if (base) {
     try {
-      const url = new URL(process.env.DATABASE_URL);
-      url.pathname = `/${name}`;
-      return url.toString();
+            return withDatabase(base, name);
     } catch {
       throw preflight('DATABASE_URL is not a valid PostgreSQL URL.');
     }
@@ -95,7 +95,7 @@ function targetUrl(name) {
 }
 
 function targetEnv(name) {
-  if (process.env.DATABASE_URL) return { ...process.env };
+  if (testDatabaseConnectionString()) return { ...process.env };
   return { ...process.env, PGDATABASE: name };
 }
 

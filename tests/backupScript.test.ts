@@ -7,6 +7,7 @@
  * against the live catalogue, the mkdir lock, dry-run, strict config failure,
  * encrypted round-trips (passphrase and recipient-only), and retention.
  */
+import { testDatabaseConnectionString, resolveDbTarget } from '../scripts/dbTarget.mjs';
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,12 +37,12 @@ let liveTableCount = 0;
 let dbReachable = false;
 try {
   const pool = new pg.Pool({
-    connectionString: process.env.DATABASE_URL || undefined,
-    host: process.env.POSTGRES_HOST || 'localhost',
-    port: Number.parseInt(process.env.POSTGRES_PORT || '5432', 10),
-    database: process.env.POSTGRES_DB || 'inventory_db',
-    user: process.env.POSTGRES_USER || 'inventory_user',
-    password: process.env.POSTGRES_PASSWORD || 'securepassword',
+    connectionString: testDatabaseConnectionString() || undefined,
+    host: resolveDbTarget().host,
+    port: resolveDbTarget().port,
+    database: resolveDbTarget().database,
+    user: resolveDbTarget().user,
+    password: resolveDbTarget().password,
     max: 1,
     connectionTimeoutMillis: 3000,
   });

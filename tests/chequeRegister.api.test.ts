@@ -13,6 +13,7 @@
  *   3. SCOPE — the branch filter isolates a branch, a branch-bound user cannot
  *      widen or read another branch, and gl-view gates the read.
  */
+import { testDatabaseConnectionString, pointDatabaseAt } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -29,8 +30,8 @@ const FROM = '2026-08-01';
 const TO = '2027-01-31';
 
 let appDbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -163,10 +164,10 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
   }
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     throwaway = await createThrowawayDatabase(base, TEST_DB);
-    process.env.DATABASE_URL = throwaway.url;
+    pointDatabaseAt(throwaway.url);
     ensureBs = (await import('./fixtures/referenceData')).ensureBsDayRecords;
     const { createApp, registerAllRoutes } = await import('../server/src/app');
     const { realPoolInstance, ensurePostgresConnection } = await import('../server/db');

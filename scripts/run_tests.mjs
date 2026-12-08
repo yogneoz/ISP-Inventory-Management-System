@@ -25,6 +25,7 @@
  * prints `::error` annotations per failing test plus a job-summary table. The
  * exit status stays the suite's own.
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
@@ -61,7 +62,7 @@ let testDatabase;
 try {
   testDatabase = resolveTestDatabaseUrl({
     testUrl: process.env.TEST_DATABASE_URL,
-    devUrl: process.env.DATABASE_URL,
+    devUrl: testDatabaseConnectionString(),
     envFileDevUrl: declaredEnv.DATABASE_URL,
   });
 } catch (error) {

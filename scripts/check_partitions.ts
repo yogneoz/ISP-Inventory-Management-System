@@ -22,6 +22,7 @@
  * It never detaches or drops a partition: retention/archival is a deliberate
  * operator action, not a side effect of a health check.
  */
+import { hasConfiguredDatabase, resolveDbTarget, testDatabaseConnectionString } from './dbTarget.mjs';
 import 'dotenv/config';
 import pg from 'pg';
 import {
@@ -86,19 +87,19 @@ async function main(): Promise<void> {
     monthsAhead: intArg('--months-ahead', 3),
   };
 
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString && !process.env.POSTGRES_HOST) {
+  const connectionString = testDatabaseConnectionString();
+  if (!connectionString && !hasConfiguredDatabase()) {
     console.error('check:partitions — set DATABASE_URL (or POSTGRES_HOST) to reach PostgreSQL.');
     process.exit(2);
   }
 
   const pool = new pg.Pool({
     connectionString: connectionString || undefined,
-    host: process.env.POSTGRES_HOST || 'localhost',
-    port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-    database: process.env.POSTGRES_DB || 'inventory_db',
-    user: process.env.POSTGRES_USER || 'inventory_user',
-    password: process.env.POSTGRES_PASSWORD || 'securepassword',
+    host: resolveDbTarget().host,
+    port: resolveDbTarget().port,
+    database: resolveDbTarget().database,
+    user: resolveDbTarget().user,
+    password: resolveDbTarget().password,
     max: 1,
     connectionTimeoutMillis: 5000,
   });

@@ -1,3 +1,5 @@
+import { withDatabase } from './dbTarget.mjs';
+
 /**
  * The ONE place a test database URL is resolved.
  *
@@ -56,8 +58,7 @@ export function deriveTestDatabaseUrl(devUrl) {
   const next = current.endsWith(TEST_DATABASE_SUFFIX)
     ? `${current}_run`
     : `${current}${TEST_DATABASE_SUFFIX}`;
-  url.pathname = `/${next}`;
-  return { url: url.toString(), databaseName: next };
+  return { url: withDatabase(url.toString(), next), databaseName: next };
 }
 
 const INSTRUCTIONS = [

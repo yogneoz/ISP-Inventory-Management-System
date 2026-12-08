@@ -11,6 +11,7 @@
  *   4. an API key that is not bound to a partner is refused;
  *   5. every ingest leaves an inbox row, accepted or refused.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -27,12 +28,12 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
+  if (testDatabaseConnectionString()) {
     // A waiting checkout must fail loudly rather than stall the suite: with the
     // delivery test running alongside the app's own pool, an exhausted pool used
     // to hang the whole file with no output at all.
     pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: testDatabaseConnectionString() ?? undefined,
       max: 10,
       connectionTimeoutMillis: 5000,
       statement_timeout: 20000,

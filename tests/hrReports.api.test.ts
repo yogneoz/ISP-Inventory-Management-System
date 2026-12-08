@@ -17,6 +17,7 @@
  *   6. payroll cost, overtime and SSF/TDS filing read only stored
  *      POSTED/PAID run-line snapshots, never a draft or a re-derived estimate.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -32,9 +33,9 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
+  if (testDatabaseConnectionString()) {
     pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: testDatabaseConnectionString() ?? undefined,
       max: 4,
       connectionTimeoutMillis: 2000,
     });

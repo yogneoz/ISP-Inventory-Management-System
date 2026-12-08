@@ -13,6 +13,7 @@
  *   3. an employee holding nothing is not blocked (the guard is not a blanket
  *      refusal).
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -34,8 +35,8 @@ const PRODUCT = 'SG-TEST-PROD';
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -79,8 +80,8 @@ describe('a separation date cannot bypass custody (API)', { skip: skipNoDb }, ()
     );
     await pool!.query(
       `INSERT INTO employees (id, employee_code, name, branch_id) VALUES
-         ($1, 'SG-EMP-1', 'Leaving Tech', $3),
-         ($2, 'SG-EMP-2', 'Staying Tech', $3)
+         ($1, 'SG-SEP-1', 'Leaving Tech', $3),
+         ($2, 'SG-SEP-2', 'Staying Tech', $3)
        ON CONFLICT (id) DO NOTHING`,
       [EMPLOYEE, FREE_EMPLOYEE, BRANCH]
     );

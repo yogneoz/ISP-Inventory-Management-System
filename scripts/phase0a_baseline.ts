@@ -12,6 +12,7 @@
  * Run with `npm run bench:phase0a`. The throwaway database is dropped unless
  * PHASE0A_KEEP_DB=1 is set. Results are written to docs/performance/.
  */
+import { pointDatabaseAt, testDatabaseConnectionString, withDatabase } from './dbTarget.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -22,7 +23,7 @@ dotenv.config();
 const ROOT = path.resolve('.');
 const SCHEMA_SQL = fs.readFileSync(path.join(ROOT, 'scripts', 'schema.sql'), 'utf8');
 const OUTPUT_DIR = path.join(ROOT, 'docs', 'performance');
-const BASE_URL = process.env.DATABASE_URL || '';
+const BASE_URL = testDatabaseConnectionString() || '';
 const DB_NAME = process.env.PHASE0A_DB || 'inventory_phase0a_baseline';
 const CUSTOMER_COUNT = Number(process.env.PHASE0A_CUSTOMERS || 100_000);
 const KEEP_DB = process.env.PHASE0A_KEEP_DB === '1';
@@ -34,9 +35,7 @@ if (!Number.isInteger(CUSTOMER_COUNT) || CUSTOMER_COUNT < 1) {
 }
 
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 function round(value: number): number {
@@ -166,7 +165,7 @@ async function main() {
     // Point the app's pool at the throwaway database before loading runtime
     // state, then use the same CACHE_LOADS list the server hydrates at boot and
     // refreshes after a write.
-    process.env.DATABASE_URL = targetUrl;
+    pointDatabaseAt(targetUrl);
     dbModule = await import('../server/db');
     const runtime = await import('../server/src/state/runtimeState');
 

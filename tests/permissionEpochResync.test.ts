@@ -23,6 +23,7 @@
  * service the controller calls, and publishes NOTHING: that is the lost message,
  * not a stubbed fan-out.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -54,8 +55,8 @@ let ready = false;
 let runner: (sql: string) => Promise<{ rows: any[] }>;
 
 try {
-  if (process.env.DATABASE_URL) {
-    const db = await createThrowawayDatabase(process.env.DATABASE_URL, TEST_DB);
+  if (testDatabaseConnectionString()) {
+    const db = await createThrowawayDatabase(testDatabaseConnectionString(), TEST_DB);
     pool = db.pool;
     adminPool = db.adminPool;
     runner = (sql) => pool!.query(sql);

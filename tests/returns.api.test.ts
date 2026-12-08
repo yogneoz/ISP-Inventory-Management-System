@@ -22,6 +22,7 @@
  * (createApp + registerAllRoutes) against real PostgreSQL. Skips without a
  * reachable PostgreSQL (DATABASE_URL).
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -35,8 +36,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 2, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }

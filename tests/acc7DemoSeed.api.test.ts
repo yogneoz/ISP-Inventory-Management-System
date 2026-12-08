@@ -6,6 +6,7 @@
  * custody accounts, party books, a real control difference, an unlinked
  * subledger row, a PSP settlement/fee row and a full close checklist.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,8 +26,8 @@ const schemaSql = fs.readFileSync(path.join(process.cwd(), 'scripts/schema.sql')
 const migrationsDir = path.join(process.cwd(), 'scripts', 'migrations');
 
 let dbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -57,7 +58,7 @@ describe('ACC-7 demo seed', { skip: skipNoDb }, () => {
   let demo: ThrowawayDatabase | null = null;
 
   before(async () => {
-    demo = await createThrowawayDatabase(process.env.DATABASE_URL!, DEMO_DB);
+    demo = await createThrowawayDatabase(testDatabaseConnectionString()!, DEMO_DB);
     const client = await demo.pool.connect();
     try {
       await runSchemaMigrations(client as any, { baselineSql: schemaSql, migrationsDir });

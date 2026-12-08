@@ -21,7 +21,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import pg from 'pg';
 import dotenv from 'dotenv';
 import {
@@ -274,6 +274,35 @@ describe('single-sourced target resolution', () => {
         `${file} must import the shared resolver`
       );
     }
+  });
+
+  test('no file outside scripts/dbTarget.mjs derives a database target', () => {
+    // The invariant, checked against the whole tracked repository rather than a
+    // list of files somebody remembered to update: the resolver module is the
+    // only place a target may come from, including every disposable-database
+    // harness. A new test file that reads the connection URL straight from the
+    // environment fails here.
+    const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' })
+      .split('\n')
+      .filter(Boolean)
+      .filter((file) => /\.(ts|tsx|js|mjs)$/.test(file))
+      .filter((file) => !file.startsWith('mobile-expo/'))
+      .filter((file) => file !== 'scripts/dbTarget.mjs');
+
+    const envTargetRead = /process\.env\.(?:POSTGRES_(?:HOST|PORT|DB|USER|PASSWORD)|DATABASE_URL)\b/;
+    const offenders = tracked.filter((file) => {
+      const text = fs.readFileSync(file, 'utf8');
+      return envTargetRead.test(text);
+    });
+    assert.deepEqual(offenders, [], 'these files read a database target from the environment');
+
+    // A local withDbName-style helper may delegate to the resolver; it may not
+    // parse and rebuild a connection string of its own.
+    const handBuilt = tracked.filter((file) => {
+      const text = fs.readFileSync(file, 'utf8');
+      return /function withDbName\(/.test(text) && !/return withDatabase\(/.test(text);
+    });
+    assert.deepEqual(handBuilt, [], 'these files hand-build admin connection strings');
   });
 
   test('the destructive path asserts current_database() before it wipes', () => {

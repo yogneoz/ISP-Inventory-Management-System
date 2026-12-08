@@ -3,6 +3,7 @@
  * scratch PostgreSQL databases. No database client or restore command is
  * mocked; every assertion is read from the database or the CLI output.
  */
+import { resolveDbTarget, testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,13 +34,11 @@ const hasTool = (cmd: string): boolean =>
 const skipTools = hasTool(PG_DUMP) && hasTool(PG_RESTORE) ? false : 'needs pg_dump and pg_restore on PATH';
 const skipGpg = hasTool('gpg') ? false : 'needs gpg for the encoded-artifact preflight test';
 
-const baseUrl = process.env.DATABASE_URL || '';
+const baseUrl = testDatabaseConnectionString() || '';
 function adminUrl(): string | undefined {
   if (!baseUrl) return undefined;
   try {
-    const url = new URL(baseUrl);
-    url.pathname = '/postgres';
-    return url.toString();
+        return withDatabase(baseUrl, 'postgres');
   } catch {
     return undefined;
   }
@@ -47,11 +46,11 @@ function adminUrl(): string | undefined {
 
 const adminPool = new pg.Pool({
   connectionString: adminUrl(),
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: Number.parseInt(process.env.POSTGRES_PORT || '5432', 10),
+  host: resolveDbTarget().host,
+  port: resolveDbTarget().port,
   database: 'postgres',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
+  user: resolveDbTarget().user,
+  password: resolveDbTarget().password,
   max: 1,
   connectionTimeoutMillis: 3000,
 });
@@ -296,9 +295,7 @@ function copyArtifact(dir: string, withManifest = true): string {
 function restoredUrl(name: string): string | undefined {
   const url = adminUrl();
   if (!url) return undefined;
-  const parsed = new URL(url);
-  parsed.pathname = `/${name}`;
-  return parsed.toString();
+    return withDatabase(url, name);
 }
 
 async function exists(name: string): Promise<boolean> {

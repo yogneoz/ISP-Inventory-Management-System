@@ -15,6 +15,7 @@
  * The throwaway database is dropped afterwards; the application and test
  * databases are never touched.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,13 +31,11 @@ const MIGRATION_SQL = fs.readFileSync(
   path.join(ROOT, 'scripts', 'migrations', '0083_item_code_twin_index.sql'),
   'utf8'
 );
-const BASE_URL = process.env.DATABASE_URL;
+const BASE_URL = testDatabaseConnectionString();
 const DB_NAME = 'inventory_item_code_twin_test';
 
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 function quoteIdent(name: string): string {

@@ -1,3 +1,4 @@
+import { resolveRuntimeTarget } from '../scripts/dbTarget.mjs';
 import pg from 'pg';
 import dotenv from 'dotenv';
 import { intFromEnv, resolveDeclaredPort, strictIntFromEnv } from './src/utils/envGuard';
@@ -153,15 +154,18 @@ export function buildPoolConfig(): {
  */
 export const DATABASE_WRITE_URL = resolveReadRouting().writeUrl;
 
-if (process.env.DATABASE_URL || process.env.DATABASE_WRITE_URL || process.env.POSTGRES_HOST) {
+// The app's own precedence (write URL, then DATABASE_URL, then POSTGRES_*)
+// lives in the one resolver module, next to the setup commands' rules.
+const runtimeTarget = resolveRuntimeTarget();
+if (runtimeTarget.configured) {
   const { statementTimeoutMs, ...poolConfig } = buildPoolConfig();
   realPoolInstance = new RealPgPool({
     connectionString: DATABASE_WRITE_URL || undefined,
-    host: process.env.POSTGRES_HOST || 'localhost',
-    port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-    database: process.env.POSTGRES_DB || 'inventory_db',
-    user: process.env.POSTGRES_USER || 'inventory_user',
-    password: process.env.POSTGRES_PASSWORD || 'securepassword',
+    host: runtimeTarget.host,
+    port: runtimeTarget.port,
+    database: runtimeTarget.database,
+    user: runtimeTarget.user,
+    password: runtimeTarget.password,
     ...poolConfig,
   });
 }

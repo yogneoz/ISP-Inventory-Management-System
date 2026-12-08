@@ -17,6 +17,7 @@
  * environments without a database (CI, demo mode) stay green — this is an
  * integration guard, not a unit test.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -73,7 +74,7 @@ describe('schema.sql vs live database drift guard', () => {
   let dbReachable = false;
 
   before(async () => {
-    const url = process.env.DATABASE_URL;
+    const url = testDatabaseConnectionString();
     if (!url) return;
     try {
       pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 2000 });

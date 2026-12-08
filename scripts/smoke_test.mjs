@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { resolveDbTarget } from './dbTarget.mjs';
 /**
  * Automated API smoke test — verifies a RUNNING server + live database.
  *
@@ -98,11 +99,11 @@ async function connectDb() {
   try {
     const pg = await import('pg');
     const pool = new pg.default.Pool({
-      host: process.env.POSTGRES_HOST || 'localhost',
-      port: Number(process.env.POSTGRES_PORT || 5432),
-      user: process.env.POSTGRES_USER || 'inventory_user',
-      password: process.env.POSTGRES_PASSWORD || 'securepassword',
-      database: process.env.POSTGRES_DB || 'inventory_db',
+      host: resolveDbTarget().host,
+      port: resolveDbTarget().port,
+      user: resolveDbTarget().user,
+      password: resolveDbTarget().password,
+      database: resolveDbTarget().database,
       connectionTimeoutMillis: 3000,
     });
     await pool.query('SELECT 1');

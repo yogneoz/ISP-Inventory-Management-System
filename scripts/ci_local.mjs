@@ -30,6 +30,7 @@
  * fresh-install check does the same. The test job applies the suite to the
  * database in DATABASE_URL, exactly like `npm test`.
  */
+import { testDatabaseConnectionString, withDatabase } from './dbTarget.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -185,13 +186,7 @@ function runStep(s, env = {}) {
 }
 
 function baseDatabaseUrl() {
-  return process.env.DATABASE_URL || '';
-}
-
-function withDatabase(url, name) {
-  const parsed = new URL(url);
-  parsed.pathname = `/${name}`;
-  return parsed.toString();
+  return testDatabaseConnectionString() || '';
 }
 
 /** Create the job's throwaway database from scripts/schema.sql; returns its URL. */

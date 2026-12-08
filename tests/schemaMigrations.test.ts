@@ -20,6 +20,7 @@
  * itself installs, so a role or subledger type added to `schema.sql` later lands
  * in the seed and a narrowing migration fails here before it reaches an install.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,7 +33,7 @@ dotenv.config();
 
 const ROOT = path.resolve('.');
 const SCHEMA_SQL = fs.readFileSync(path.join(ROOT, 'scripts', 'schema.sql'), 'utf8');
-const BASE_URL = process.env.DATABASE_URL;
+const BASE_URL = testDatabaseConnectionString();
 const TEST_DB = 'inventory_schema_migrations_test';
 const ADOPT_DB = 'inventory_schema_migrations_adopt_test';
 const REPLAY_DB = 'inventory_schema_migrations_replay_test';
@@ -40,9 +41,7 @@ const MIGRATIONS_DIR = path.join(ROOT, 'tests', `.tmp-migrations-${process.pid}`
 const REAL_MIGRATIONS_DIR = path.join(ROOT, 'scripts', 'migrations');
 
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 interface ConstraintShape {

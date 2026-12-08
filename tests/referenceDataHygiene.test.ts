@@ -17,6 +17,7 @@
  *      place — that is what keeps a CI shard, or an install whose master
  *      predates the run, untouched by the runner's clean-up.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -36,7 +37,7 @@ describe('demo-master clean-up', () => {
   let throwaway: ThrowawayDatabase | null = null;
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     throwaway = await createThrowawayDatabase(base, TEST_DB);
     await ensureDemoBranches(throwaway.pool);

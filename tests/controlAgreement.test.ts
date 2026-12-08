@@ -26,6 +26,7 @@
  * A throwaway database, not the shared one: the company-wide assertion is only
  * meaningful if no other suite's fixtures are posting into it concurrently.
  */
+import { testDatabaseConnectionString, pointDatabaseAt } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -59,8 +60,8 @@ const PAYROLL_SSF = 550;
 // A cheap reachability probe decides whether the suite runs at all; the
 // throwaway database itself is created inside before().
 let appDbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -175,15 +176,15 @@ describe('control-account agreement across every posting path (throwaway Postgre
   }
 
   before(async () => {
-    if (!process.env.DATABASE_URL) return;
+    if (!testDatabaseConnectionString()) return;
     const today = businessDateAD();
 
     // Everything below reads DATABASE_URL at module load (db.ts builds its pool
     // there), so the throwaway database has to exist before the server modules
     // are imported.
     const { createThrowawayDatabase } = await import('./fixtures/throwawayDatabase');
-    db = await createThrowawayDatabase(process.env.DATABASE_URL, TEST_DB);
-    process.env.DATABASE_URL = db!.url;
+    db = await createThrowawayDatabase(testDatabaseConnectionString(), TEST_DB);
+    pointDatabaseAt(db!.url);
     pool = db!.pool;
 
     const { ensureReferenceData, ensureBsDayRecords } = await import('./fixtures/referenceData');
@@ -299,12 +300,12 @@ describe('control-account agreement across every posting path (throwaway Postgre
 
   after(async () => {
     if (closeServer) await closeServer();
-    if (process.env.DATABASE_URL) {
+    if (testDatabaseConnectionString()) {
       const { setPermissionMatrix } = await import('../server/src/state/runtimeState');
       setPermissionMatrix({});
     }
     if (pool) await pool.end().catch(() => undefined);
-    if (process.env.DATABASE_URL) {
+    if (testDatabaseConnectionString()) {
       const { realPoolInstance } = await import('../server/db');
       if (realPoolInstance) await realPoolInstance.end().catch(() => undefined);
     }

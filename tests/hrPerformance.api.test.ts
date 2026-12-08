@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Phase 4 performance API — real HTTP + PostgreSQL.
@@ -24,9 +25,9 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
+  if (testDatabaseConnectionString()) {
     pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: testDatabaseConnectionString() ?? undefined,
       max: 4,
       connectionTimeoutMillis: 2000,
     });

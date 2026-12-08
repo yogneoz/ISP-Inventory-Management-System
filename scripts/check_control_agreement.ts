@@ -32,6 +32,7 @@
  * What it is not: a lock. It observes the committed ledger; it cannot stop a
  * posting that is in flight while it reads.
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
@@ -241,7 +242,7 @@ export async function main(): Promise<number> {
   }
   if (options.done) return 0;
 
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = testDatabaseConnectionString();
   if (!connectionString) {
     process.stderr.write('check:control-agreement: DATABASE_URL is not set, so there is no ledger to check.\n');
     return 2;

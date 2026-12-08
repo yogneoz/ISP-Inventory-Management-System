@@ -10,6 +10,7 @@
  *     rows are inserted between pages returns every pre-existing row exactly
  *     once — no duplicate and no skipped row.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import dotenv from 'dotenv';
@@ -162,11 +163,11 @@ describe('SCALE-2 keyset cursor contract', () => {
 
 describe('SCALE-2 concurrent inserts do not duplicate or skip rows', () => {
   let client: pg.Client | null = null;
-  const skipNoDb = !process.env.DATABASE_URL && 'needs a reachable PostgreSQL';
+  const skipNoDb = !testDatabaseConnectionString() && 'needs a reachable PostgreSQL';
 
   before(async () => {
-    if (!process.env.DATABASE_URL) return;
-    client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    if (!testDatabaseConnectionString()) return;
+    client = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined });
     await client.connect();
     await client.query('SELECT 1');
     await client.query('DROP TABLE IF EXISTS scale2_keyset_probe');

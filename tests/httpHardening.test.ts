@@ -12,6 +12,7 @@
  * No database needed — the routes exercised are /api/health and a probe
  * route with an authenticated-only POST, both DB-independent.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -30,8 +31,8 @@ dotenv.config();
 // everywhere and guards the limit even in CI.
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    const probe = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    const probe = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 1, connectionTimeoutMillis: 2000 });
     await probe.query('SELECT 1');
     dbReachable = true;
     await probe.end();

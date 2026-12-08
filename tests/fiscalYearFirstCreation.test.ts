@@ -27,6 +27,7 @@
  * not failed — when PostgreSQL is unreachable, like the repo's other
  * integration suites.
  */
+import { pointDatabaseAt, testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -52,9 +53,7 @@ const SUPER_USER = {
 
 /** Parse DATABASE_URL and swap the database for the throwaway one. */
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 function fakeRes() {
@@ -106,7 +105,7 @@ describe('first fiscal year creation unblocks the app (post-demo-clear journey)'
   }
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     const throwawayUrl = withDbName(base, TEST_DB);
     try {
@@ -158,7 +157,7 @@ describe('first fiscal year creation unblocks the app (post-demo-clear journey)'
 
     // Repoint the server at the throwaway BEFORE it is imported: db.ts builds
     // its pool from DATABASE_URL at module load.
-    process.env.DATABASE_URL = throwawayUrl;
+    pointDatabaseAt(throwawayUrl);
     const { createApp, registerAllRoutes } = await import('../server/src/app');
     // Establish the precondition the running app always has — a reachable pool —
     // because the guarded pgPool throws "PostgreSQL is not connected" until
@@ -225,7 +224,7 @@ describe('first fiscal year creation unblocks the app (post-demo-clear journey)'
     if (adminPool) await adminPool.end();
   });
 
-  test('schema-only database: bootstrap refuses and names the screen that fixes it', { skip: !process.env.DATABASE_URL }, async (t) => {
+  test('schema-only database: bootstrap refuses and names the screen that fixes it', { skip: !testDatabaseConnectionString() }, async (t) => {
     if (!dbReachable) return t.skip('PostgreSQL not reachable');
     const empty = await dbPool!.query('SELECT count(*)::int AS n FROM fiscal_years');
     assert.equal(empty.rows[0].n, 0, 'this case must start from a database with no fiscal years at all');
@@ -240,7 +239,7 @@ describe('first fiscal year creation unblocks the app (post-demo-clear journey)'
     );
   });
 
-  test('the FIRST year created becomes current, and the next bootstrap loads', { skip: !process.env.DATABASE_URL }, async (t) => {
+  test('the FIRST year created becomes current, and the next bootstrap loads', { skip: !testDatabaseConnectionString() }, async (t) => {
     if (!dbReachable) return t.skip('PostgreSQL not reachable');
     // The Nepali fiscal year runs Shrawan 1 -> Ashadh end, so this period is
     // 2084-04-01 BS .. 2085-03-31 BS (Ashadh 2085 has 31 days).
@@ -265,7 +264,7 @@ describe('first fiscal year creation unblocks the app (post-demo-clear journey)'
     assert.equal(bootstrap.json?.financialSummary?.currentFiscalYear, '2084-85');
   });
 
-  test('a SECOND year never steals the active flag', { skip: !process.env.DATABASE_URL }, async (t) => {
+  test('a SECOND year never steals the active flag', { skip: !testDatabaseConnectionString() }, async (t) => {
     if (!dbReachable) return t.skip('PostgreSQL not reachable');
     const created = await createYear({
       code: '2085-86',
@@ -281,7 +280,7 @@ describe('first fiscal year creation unblocks the app (post-demo-clear journey)'
     assert.deepEqual(rows.rows.map((r: any) => r.code), ['2084-85'], 'exactly one year stays active');
   });
 
-  test('an overlapping period is still refused, naming the year it would overlap', { skip: !process.env.DATABASE_URL }, async (t) => {
+  test('an overlapping period is still refused, naming the year it would overlap', { skip: !testDatabaseConnectionString() }, async (t) => {
     if (!dbReachable) return t.skip('PostgreSQL not reachable');
     const res = await createYear({
       code: '2084-85-B',

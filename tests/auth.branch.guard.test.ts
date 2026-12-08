@@ -23,6 +23,7 @@
  * requirePostgres and follow the skip-without-DB convention (see the CI
  * lesson block in SESSION_NOTES.md).
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -37,8 +38,8 @@ dotenv.config();
 let dbReachable = false;
 let probe: pg.Pool | null = null;
 try {
-  if (process.env.DATABASE_URL) {
-    probe = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    probe = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 2, connectionTimeoutMillis: 2000 });
     await probe.query('SELECT 1');
     dbReachable = true;
   }

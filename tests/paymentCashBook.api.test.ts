@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Payment documents → ledger → cash book, driven through the real HTTP routes
@@ -51,8 +52,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -646,7 +647,7 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
 
     // The suite's own pool carries the test-runner cleanup bypass. This client
     // deliberately drops it, so it behaves like an application connection.
-    const url = new URL(process.env.DATABASE_URL!);
+    const url = new URL(testDatabaseConnectionString()!);
     url.searchParams.delete('options');
     const raw = new pg.Client({ connectionString: url.toString() });
     await raw.connect();

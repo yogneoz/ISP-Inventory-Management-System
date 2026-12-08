@@ -13,6 +13,7 @@
  *
  * The per-IP key uses the socket address, so each test run is isolated.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -30,8 +31,8 @@ dotenv.config();
 // which 503s without a reachable database — skip in DB-less environments.
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    const probe = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    const probe = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 1, connectionTimeoutMillis: 2000 });
     await probe.query('SELECT 1');
     dbReachable = true;
     await probe.end();

@@ -13,6 +13,7 @@
  *   2. a ledger stopped behind a validation CHECK is completed after the wipe,
  *      because the wipe runs before migrations replay.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,16 +31,14 @@ dotenv.config();
 
 const ROOT = path.resolve('.');
 const SCHEMA_SQL = fs.readFileSync(path.join(ROOT, 'scripts', 'schema.sql'), 'utf8');
-const BASE_URL = process.env.DATABASE_URL;
+const BASE_URL = testDatabaseConnectionString();
 const ATOMIC_DB = 'inventory_schema_reset_atomic_test';
 const REPAIR_DB = 'inventory_schema_reset_repair_test';
 const ATOMIC_DIR = path.join(ROOT, 'tests', `.tmp-reset-atomic-${process.pid}`);
 const REPAIR_DIR = path.join(ROOT, 'tests', `.tmp-reset-repair-${process.pid}`);
 
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 let admin: pg.Client | null = null;

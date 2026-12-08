@@ -8,6 +8,7 @@
  *
  * These tests own throwaway databases and never touch the application database.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,7 +25,7 @@ dotenv.config();
 
 const ROOT = path.resolve('.');
 const SCHEMA_SQL = fs.readFileSync(path.join(ROOT, 'scripts', 'schema.sql'), 'utf8');
-const BASE_URL = process.env.DATABASE_URL;
+const BASE_URL = testDatabaseConnectionString();
 const TEST_DB = 'inventory_fiscal_year_current_test';
 
 const FY = (id: string, start: string, end: string, isCurrent: boolean, isClosed = false) => ({
@@ -44,9 +45,7 @@ const SEEDED = [
 ];
 
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 let admin: pg.Client | null = null;

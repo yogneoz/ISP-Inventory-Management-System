@@ -18,6 +18,7 @@
  *   - the model reproduces `ACCOUNT_BALANCE_ROWS_SQL` for the same period window
  *     — the ledger is the definition, the model is the projection.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -53,8 +54,8 @@ let adminPool: pg.Pool | null = null;
 let ready = false;
 
 try {
-  if (process.env.DATABASE_URL) {
-    const db = await createThrowawayDatabase(process.env.DATABASE_URL, TEST_DB);
+  if (testDatabaseConnectionString()) {
+    const db = await createThrowawayDatabase(testDatabaseConnectionString(), TEST_DB);
     pool = db.pool;
     adminPool = db.adminPool;
 

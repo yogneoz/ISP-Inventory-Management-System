@@ -22,6 +22,7 @@
  *  3. On a schema-only database the seeder refuses before writing a single demo
  *     row, naming `npm run seed:bs-calendar`.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -44,8 +45,8 @@ const REFERENCE_DB = 'inventory_bs_seed_guard_test';
 const SCHEMA_ONLY_DB = 'inventory_bs_seed_guard_empty_test';
 
 let dbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -97,7 +98,7 @@ describe('demo seeding against the reference BS calendar', { skip: skipNoDb }, (
   let schemaOnly: ThrowawayDatabase | null = null;
 
   before(async () => {
-    reference = await createThrowawayDatabase(process.env.DATABASE_URL!, REFERENCE_DB);
+    reference = await createThrowawayDatabase(testDatabaseConnectionString()!, REFERENCE_DB);
   });
 
   after(async () => {
@@ -175,7 +176,7 @@ describe('demo seeding against the reference BS calendar', { skip: skipNoDb }, (
   });
 
   test('a schema-only database is refused before a single demo row is written', async () => {
-    schemaOnly = await createThrowawayDatabase(process.env.DATABASE_URL!, SCHEMA_ONLY_DB);
+    schemaOnly = await createThrowawayDatabase(testDatabaseConnectionString()!, SCHEMA_ONLY_DB);
 
     const empty = await readBsCalendarCounts(schemaOnly.pool as any);
     assert.deepEqual(empty, { years: 0, days: 0, months: 0 }, 'the throwaway starts with no calendar at all');
