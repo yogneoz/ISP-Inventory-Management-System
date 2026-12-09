@@ -1810,11 +1810,12 @@ fails with the old 503 body on the pre-fix code.
 
 Dependency policy (the full register, with the proof that each pin still changes
 resolution, is in §15.11a): `package.json` `overrides` pin `uuid@^11.1.1` (exceljs
-transitive), `qs@6.16.0` (express/body-parser transitive) and `source-map-js@^1.2.2`
+transitive), `qs@^6.17.1` (the direct dependency both `express` and `body-parser` resolve through) and `source-map-js@^1.2.2`
 (@tailwindcss/vite + postcss transitive — GHSA-68fv-2mgg-jv7q, which reached
 CI's `--omit=dev` gate because tailwindcss/vite is a PRODUCTION dependency);
-`npm audit` reports 0 vulnerabilities in both scopes. An override is the fix here,
-not a dependency bump: the vulnerable package is nobody's direct dependency. If you
+`npm audit` reports 0 vulnerabilities in both scopes. For uuid and source-map-js an
+override is the fix, not a dependency bump: the vulnerable package is nobody's
+direct dependency. If you
 add a dependency, run `npm audit` locally — CI will fail the push otherwise, and a
 newly *published* advisory turns the gate red on a main nobody touched (exactly how
 this one arrived: the test step had been failing ahead of it since run 84, so the
@@ -1883,8 +1884,8 @@ the upgrade and delete the row.
 | `exceljs > unzipper` | exceljs 4.4.0 → `unzipper@^0.10.11` | the zip path-traversal advisory, fixed in 0.12.4 | `^0.12.5` | active | exceljs declares unzipper ^0.12 | 2026-12-09 |
 | `source-map-js` | @tailwindcss/node, postcss and css-tree all ask `^1.2.1` | GHSA-68fv-2mgg-jv7q (source-map-js < 1.2.2), and tailwindcss/vite is a production dependency | `^1.2.2` | inert | on the next lockfile refresh: every parent already allows 1.2.2, so delete the line and keep the resolved version | 2026-12-09 |
 | `glob` | rimraf 3.0.2 → `glob@^7.1.3`, archiver-utils → `^7.1.4` | the command-injection advisory against glob < 10 | `^14.0.6` | active | rimraf 4+ (it drops glob) or archiver asks >= 14 | 2026-12-09 |
-| `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.16.0` | active | express asks >= 6.16.1 | 2026-12-09 |
-| `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.16.0` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor | 2026-12-09 |
+| `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.17.1` | active | express asks >= 6.16.1 | 2026-12-09 |
+| `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.17.1` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor | 2026-12-09 |
 | `@expo/fingerprint > minimatch` | expo 58 → @expo/fingerprint → `minimatch@^10.2.6` | the two 10.x ReDoS advisories (see the paragraph above) | `^11.0.12` | active | @expo/fingerprint declares minimatch >= 11 | 2026-12-09 |
 
 <!-- override-register:end -->
@@ -1916,7 +1917,7 @@ still a major behind is an oversight; add it or take it.
 | Express 4 → 5 | `express` is a production dependency at `^4.21.2` (resolved 4.22.3). Every controller error path, router mount and `req.query` shape is written against 4, and 5 changes all three — the suite is the proof, and it must be green on the branch, not in the pull request. | server / API layer | a 4.x advisory arrives with no 4.x patch, or a new route needs a 5.x-only feature |
 | Vite 6 → 7 | `vite` is declared in both `dependencies` and `devDependencies` at `^6.2.3` (resolved 6.4.5). `@vitejs/plugin-react@5.2.0` already supports 7, so the risk is in this repo's build: the bundle budget and the boot-timing gate both measure the production bundle. | build / tooling | plugin-react drops Vite 6, or bundle-budget plus boot-timing pass on 7 in a branch |
 | `@vitejs/plugin-react` 5 → 6 | The root build is on Vite 6 (resolved 6.4.5) and plugin-react 6 declares `vite@^8.0.0` as its peer, so the bump cannot install here at all — PR #10 failed `npm ci` with `ERESOLVE`. `.github/dependabot.yml` ignores the major so the same pull request is not reopened every month. | build / tooling | the root moves to Vite 8, or plugin-react 6 accepts Vite 6 or 7 |
-| TypeScript 5.8 (root) vs 6.0 (app) | Two compilers: `~5.8.2` typechecks `server/`, `client/` and `tests/`; `~6.0.3` typechecks `mobile-expo`. The `mobile-expo` job runs the app's own tsc, so neither side can break the other by surprise — which also means a root bump is not urgent. | types / tooling | a root type needs 6, or TypeScript 6 changes a type the root relies on — then both move in one commit |
+| TypeScript 5.8 (root) vs 7.0 (app) | Two compilers, one major apart, and that gap is now intentional. `~5.8.2` typechecks `server/`, `client/` and `tests/`; the app moved to `~7.0.2` on 2026-12-09 when PR #15 merged, on the strength of the app's own tsc inside the `mobile-expo` job, so the app no longer constrains the root. The root stays on 5.8 until a root type or a root dependency needs a major; moving it is its own commit, with its own green suite. | types / tooling | a root type or a root dependency needs TypeScript 6 or later, or a 5.8-only type blocks a root package |
 | React range: root `^19.0.1` vs app `19.3.0` | Both trees resolve `react@19.3.0` today, but the root allows a minor the app's exact pin forbids, and `@types/react` differs (`^19.2.18` vs `~19.3.0`). A hook type that exists on one side only would appear there first. | client / app | react-native's peer range moves, or a type error appears on one side only — then pin the app to the root's minor |
 
 ### 15.12 Source Guards — every screen's fetch surface is pinned
