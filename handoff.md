@@ -1810,11 +1810,12 @@ fails with the old 503 body on the pre-fix code.
 
 Dependency policy (the full register, with the proof that each pin still changes
 resolution, is in §15.11a): `package.json` `overrides` pin `uuid@^11.1.1` (exceljs
-transitive), `qs@6.16.0` (express/body-parser transitive) and `source-map-js@^1.2.2`
+transitive), `qs@^6.17.1` (the direct dependency both `express` and `body-parser` resolve through) and `source-map-js@^1.2.2`
 (@tailwindcss/vite + postcss transitive — GHSA-68fv-2mgg-jv7q, which reached
 CI's `--omit=dev` gate because tailwindcss/vite is a PRODUCTION dependency);
-`npm audit` reports 0 vulnerabilities in both scopes. An override is the fix here,
-not a dependency bump: the vulnerable package is nobody's direct dependency. If you
+`npm audit` reports 0 vulnerabilities in both scopes. For uuid and source-map-js an
+override is the fix, not a dependency bump: the vulnerable package is nobody's
+direct dependency. If you
 add a dependency, run `npm audit` locally — CI will fail the push otherwise, and a
 newly *published* advisory turns the gate red on a main nobody touched (exactly how
 this one arrived: the test step had been failing ahead of it since run 84, so the
@@ -1883,8 +1884,8 @@ the upgrade and delete the row.
 | `exceljs > unzipper` | exceljs 4.4.0 → `unzipper@^0.10.11` | the zip path-traversal advisory, fixed in 0.12.4 | `^0.12.5` | active | exceljs declares unzipper ^0.12 | 2026-12-09 |
 | `source-map-js` | @tailwindcss/node, postcss and css-tree all ask `^1.2.1` | GHSA-68fv-2mgg-jv7q (source-map-js < 1.2.2), and tailwindcss/vite is a production dependency | `^1.2.2` | inert | on the next lockfile refresh: every parent already allows 1.2.2, so delete the line and keep the resolved version | 2026-12-09 |
 | `glob` | rimraf 3.0.2 → `glob@^7.1.3`, archiver-utils → `^7.1.4` | the command-injection advisory against glob < 10 | `^14.0.6` | active | rimraf 4+ (it drops glob) or archiver asks >= 14 | 2026-12-09 |
-| `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.16.0` | active | express asks >= 6.16.1 | 2026-12-09 |
-| `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.16.0` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor | 2026-12-09 |
+| `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.17.1` | active | express asks >= 6.16.1 | 2026-12-09 |
+| `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.17.1` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor | 2026-12-09 |
 | `@expo/fingerprint > minimatch` | expo 58 → @expo/fingerprint → `minimatch@^10.2.6` | the two 10.x ReDoS advisories (see the paragraph above) | `^11.0.12` | active | @expo/fingerprint declares minimatch >= 11 | 2026-12-09 |
 
 <!-- override-register:end -->
