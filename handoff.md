@@ -1763,6 +1763,17 @@ this order:
    happen yet, and the trigger that reopens it. Never hide one with `|| true`,
    `continue-on-error`, or by narrowing the audit scope.
 
+The Expo app carries one scoped override of its own: `minimatch` is pinned to
+`^11.0.12` for `@expo/fingerprint` alone. Two advisories reach it through the
+`^10.2.6` range expo 58 asks for, and no 10.x release is patched — 11.0.8 is the
+first. The proof is the call surface fingerprint actually uses (`new
+Minimatch(pattern, opts)`, `.match`, `.pattern`, `.negate`) run over fingerprint's
+own `DEFAULT_IGNORE_PATHS` under 10.2.6 and 11.0.12: identical decisions on every
+pattern. The override can go when `@expo/fingerprint` declares minimatch >= 11
+itself — the fingerprint in expo 58.1.2 (0.22.0) still asks for `^10.2.6`, so an
+SDK bump would not have removed it. `cross-spawn` needed no override: `npm audit
+fix` moved it 7.0.6 -> 7.1.2 inside the `^7.0.6` range its parents already ask for.
+
 ### 15.12 Source Guards — every screen's fetch surface is pinned
 
 The staleness class of bug this codebase kept hitting (a register that fetches its own
