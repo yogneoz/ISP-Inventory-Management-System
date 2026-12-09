@@ -1746,6 +1746,23 @@ newly *published* advisory turns the gate red on a main nobody touched (exactly 
 this one arrived: the test step had been failing ahead of it since run 84, so the
 audit gate was never reached until the fixtures fixed the suite).
 
+Advisory response rule. The push gate stays `--omit=dev` on purpose, so the full
+`npm audit` runs weekly instead: `dependency-audit.yml` (Mondays 04:41 UTC)
+audits the root tree with dev dependencies and `mobile-expo`'s lockfile, which
+is a second package the root audit cannot see. It may go red on a week nobody
+committed anything — that is the week it earns its run. For any advisory, in
+this order:
+
+1. **Upgrade** to a release past it. This is the preferred answer and the only
+   one that stays fixed by itself. `npm audit fix` may do it; `--force` may not,
+   when it downgrades a package to escape the advisory.
+2. **Override** only when the vulnerable package is not a direct dependency,
+   and only after exercising its real consumer in this repo. Write down the
+   consumer, the advisory, and the condition that lets the override go.
+3. **Record** it in `worklist/parked.md`: the advisory, why (1) and (2) cannot
+   happen yet, and the trigger that reopens it. Never hide one with `|| true`,
+   `continue-on-error`, or by narrowing the audit scope.
+
 ### 15.12 Source Guards — every screen's fetch surface is pinned
 
 The staleness class of bug this codebase kept hitting (a register that fetches its own

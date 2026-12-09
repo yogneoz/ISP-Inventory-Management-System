@@ -1,0 +1,54 @@
+name: Dependency audit
+
+# The static-checks job gates on `npm audit --omit=dev` on purpose: a newly
+# published advisory must not turn a push on someone else's branch red. The cost
+# of that choice is the ws advisory, which sat in the dev tree for weeks because
+# no gate ran the audit without --omit=dev. Dev dependencies are not inert here
+# — they run tsc, vite, esbuild and every test on every machine and every job.
+#
+# This job is the other half of that trade: the full audit, dev dependencies
+# included, once a week and on demand. It is allowed to fail on a week nobody
+# committed anything, which is exactly when it is useful.
+#
+# The Expo app is a second package with its own lockfile, so the root audit says
+# nothing about it. It is audited from its lockfile alone: installing Expo's tree
+# (hundreds of megabytes) proves nothing an audit needs.
+on:
+  schedule:
+    # 04:41 UTC on Monday. Off the hour on purpose: GitHub's scheduler is busiest
+    # at :00 and queues (then drops) runs it cannot start promptly. Monday puts
+    # the result in the same working week as the restore drill (03:00) and the
+    # monthly Dependabot batch is reviewed against it.
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One audit at a time; a queued manual run supersedes nothing, so let it wait.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  full-audit:
+    name: full audit, dev dependencies and the Expo app included
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+      # npm ci is what makes this the tree the lockfile describes; the audit
+      # itself reads package-lock.json, so no `|| true` and no continue-on-error.
+      - run: npm ci
+      - name: Full audit at the root, dev dependencies included
+        run: npm audit
+      # No install in the Expo app: audit reads its lockfile, and the tree is
+      # large enough to need a reason. The version pinned there is audited as
+      # written, which is the version a phone would ship.
+      - name: Full audit of the Expo app's lockfile, dev dependencies included
+        working-directory: mobile-expo
+        run: npm audit --package-lock-only
