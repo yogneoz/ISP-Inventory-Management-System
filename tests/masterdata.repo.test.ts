@@ -79,7 +79,7 @@ describe('productUpdateParams', () => {
     const p = { sku: 'SKU-1', name: 'Router', category: 'CPE', productGroup: 'Product Item' };
     const params = productUpdateParams(p, 'prod-1');
     assert.deepEqual(params, [
-      'SKU-1', '', 'Router', 'CPE', 'Product Item', 'Pcs',
+      'SKU-1', null, 'Router', 'CPE', 'Product Item', 'Pcs',
       0, 0, 13, 5, false, 'QUANTITY_ONLY', '', 'ACTIVE', 12, 12,
       null, null, null, null,
       'prod-1',

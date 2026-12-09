@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * WTY-2 warranty coverage API — live HTTP against real PostgreSQL.
@@ -42,8 +43,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 2, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }

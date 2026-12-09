@@ -171,7 +171,7 @@ const USER_GUIDES: UserGuide[] = [
       'Income allocation shows where posted income went — cost of sales, operating expenses, other expenses and the net result. The margin chips put each figure in context.',
       'Cash movement charts monthly cash-book receipts and payments; use the net movement rather than gross turnover when judging liquidity.',
       'Receivables & payables aging shows overdue and 90+ balances. Ledger controls marks the balance sheet, cash flow and AR/AP tie-outs. Open the linked register when a control differs.',
-      'VAT: Finance & Accounting → VAT Sales & Purchase Register shows claimable input tax credit from purchase invoices for the selected fiscal year.',
+      'VAT: Finance & Accounting → Purchase VAT Register (Input Tax) shows claimable input tax credit from purchase invoices for the header\'s fiscal year. Output tax is on the Sales Invoices register; the monthly VAT Return reconciles both sides.',
       'Depreciation: the Depreciation Register computes SLM/WDV per asset from its placed-in-service date; the Tax Depreciation Schedule shows the yearly amounts.',
     ],
     result: 'A current, ledger-backed finance view with the same control totals as the statutory statements; VAT input tax and depreciation schedules remain one click away.',

@@ -44,7 +44,9 @@ import {
   BS_CALENDAR_YEAR_UPSERT_SQL,
   BS_DAY_RECORD_UPSERT_SQL,
   BS_INTEGRITY_ALL_COLUMNS_SQL,
+  BS_INTEGRITY_APPEND_ONLY_TABLES_SQL,
   BS_INTEGRITY_BS_COLUMNS_SQL,
+  BS_INTEGRITY_PARTITION_CHILD_TABLES_SQL,
   BS_INTEGRITY_CURRENT_FY_SELECT_SQL,
   BS_INTEGRITY_CURRENT_FY_SET_SQL,
   BS_INTEGRITY_DAY_RECORDS_SELECT_SQL,
@@ -94,7 +96,13 @@ interface FakeState {
     is_current: boolean;
     is_provisional?: boolean;
   }>;
-  storedBs: Record<string, { table: string; column: string; id: string; value: string; ad: string | null }>;
+  storedBs: Record<string, { table: string; column: string; id: string; value: string; ad: string | Date | null }>;
+  /** Overrides the sweep's table/column list (defaults to BS_COLUMNS). */
+  bsColumns?: Array<{ table_name: string; column_name: string }>;
+  /** Partition children the fake reports for the de-duplication rule. */
+  partitionChildren?: string[];
+  /** Tables the fake reports as append-only. */
+  appendOnlyTables?: string[];
   writes: string[];
 }
 
@@ -118,8 +126,14 @@ function makeFake(state: FakeState): IntegrityClient {
       state.writes.push(sql.replace(/\s+/g, ' ').trim().slice(0, 40));
       if (sql === BS_CALENDAR_YEARS_SELECT_SQL) return { rows: state.years };
       if (sql === BS_INTEGRITY_DAY_RECORDS_SELECT_SQL) return { rows: state.days };
-      if (sql === BS_INTEGRITY_BS_COLUMNS_SQL) return { rows: BS_COLUMNS };
+      if (sql === BS_INTEGRITY_BS_COLUMNS_SQL) return { rows: state.bsColumns ?? BS_COLUMNS };
       if (sql === BS_INTEGRITY_ALL_COLUMNS_SQL) return { rows: ALL_COLUMNS };
+      if (sql === BS_INTEGRITY_PARTITION_CHILD_TABLES_SQL) {
+        return { rows: (state.partitionChildren ?? []).map((table) => ({ table_name: table })) };
+      }
+      if (sql === BS_INTEGRITY_APPEND_ONLY_TABLES_SQL) {
+        return { rows: (state.appendOnlyTables ?? []).map((table) => ({ table_name: table })) };
+      }
       if (sql === BS_INTEGRITY_FISCAL_YEARS_SELECT_SQL) return { rows: state.fiscalYears };
       if (sql === bsIntegrityValueRowsSql('documents', 'invoice_date_bs')) {
         return { rows: Object.values(state.storedBs).filter((r) => r.table === 'documents').map((r) => ({ id: r.id, value: r.value })) };
@@ -500,6 +514,60 @@ describe('BS calendar integrity — findings', () => {
     assert.equal(state.storedBs['documents:d1'].value, '2100-13-01 BS', 'the unnamed finding is untouched');
     const after = await auditBsCalendar(fake, OPTS);
     assert.ok(after.findings.some((f) => f.id === result.skipped.find((s) => s.id)?.id || f.kind === 'stored_bs_value'));
+  });
+
+  test('a timestamptz AD sibling resolves through the patro map, not a Date string', async () => {
+    const state = healthyState();
+    // audit_logs.timestamp_ad is a timestamptz: node-pg hands back a Date, and
+    // the sweep used to stringify it as "Fri Dec 04 2026 01:27:25 GM".
+    state.storedBs['documents:d1'].value = 'BS not seeded';
+    state.storedBs['documents:d1'].ad = new Date('2043-04-14T01:27:25.741Z');
+
+    const report = await auditBsCalendar(makeFake(state), OPTS);
+    const finding = report.findings.find((f) => f.targetId === 'd1')!;
+    assert.equal(finding.expected, `${PATRO_DAYS[0].bsDate} BS`);
+    assert.equal(finding.fixable, true, 'the day is in the patro map, so the value is derivable');
+    assert.ok(finding.detail.includes('2043-04-14'));
+    assert.ok(!finding.detail.includes('outside the patro data'), finding.detail);
+  });
+
+  test('a derivable value on an append-only table is manual review, never --apply work', async () => {
+    const state = healthyState();
+    state.storedBs['documents:d1'].value = 'BS not seeded';
+    state.appendOnlyTables = ['documents'];
+
+    const fake = makeFake(state);
+    const report = await auditBsCalendar(fake, OPTS);
+    const finding = report.findings.find((f) => f.targetId === 'd1')!;
+    assert.equal(finding.expected, `${PATRO_DAYS[0].bsDate} BS`, 'the correct value is still reported');
+    assert.equal(finding.fixable, false, 'the append-only trigger rejects UPDATE');
+    assert.equal(finding.manualReview, true);
+    assert.ok(finding.detail.includes('append-only'), finding.detail);
+    assert.equal(report.summary.fixable, 0);
+    assert.equal(report.summary.manualReview, 1);
+
+    const apply = await applyBsCalendarFixes(fake, undefined, OPTS);
+    assert.equal(apply.applied.length, 0, 'nothing is written for manual-review findings');
+    assert.equal(state.storedBs['documents:d1'].value, 'BS not seeded');
+
+    const named = await applyBsCalendarFixes(fake, [finding.id], OPTS);
+    assert.equal(named.applied.length, 0);
+    assert.match(String(named.skipped[0]?.reason), /append-only/);
+  });
+
+  test('a partitioned parent and its child report each physical row once', async () => {
+    const state = healthyState();
+    state.storedBs['documents:d1'].value = 'BS not seeded';
+    // information_schema lists the parent AND the child; the parent's query
+    // already returns the child's rows.
+    state.bsColumns = [...BS_COLUMNS, { table_name: 'documents_204310', column_name: 'invoice_date_bs' }];
+    state.partitionChildren = ['documents_204310'];
+
+    const report = await auditBsCalendar(makeFake(state), OPTS);
+    const d1 = report.findings.filter((f) => f.kind === 'stored_bs_value' && f.targetId === 'd1');
+    assert.equal(d1.length, 1, 'one physical row, one finding');
+    assert.equal(d1[0].target, 'documents.invoice_date_bs', 'the finding targets the parent table');
+    assert.equal(report.summary.storedBsValuesChecked, 2, 'only the parent tables are swept');
   });
 });
 

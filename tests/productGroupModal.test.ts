@@ -64,7 +64,7 @@ function findButton(container: HTMLElement, pattern: RegExp): HTMLButtonElement 
 /** The modal overlay, scoped so the page's own filter selects never match. */
 function modalOf(container: HTMLElement): HTMLElement {
   const heading = [...container.querySelectorAll('h3')].find((node) =>
-    /Create New Product SKU|Edit Product SKU Specification/.test(node.textContent || '')
+    /Create New Product Item|Edit Product Item/.test(node.textContent || '')
   );
   assert.ok(heading, 'the product modal must be open');
   const modal = heading.closest('.fixed') as HTMLElement | null;
@@ -125,7 +125,7 @@ describe('product modal is database-linked', () => {
   test('groups come from the managed table and every unit/group field is single-sourced', async () => {
     const tree = await mountScreen();
     try {
-      const add = findButton(tree.container, /Add New Product SKU/);
+      const add = findButton(tree.container, /Add New Product Item/);
       assert.ok(add, 'a Super Admin must see the add button');
       inAct(() => add!.click());
       await settle();

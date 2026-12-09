@@ -11,6 +11,7 @@
  *
  * Usage: npx tsx scripts/reconcile_migration_checksums.ts
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
@@ -102,10 +103,10 @@ function checksum(sql: string): string {
 }
 
 async function main(): Promise<void> {
-  if (!process.env.DATABASE_URL) {
+  if (!testDatabaseConnectionString()) {
     throw new Error('DATABASE_URL is not set.');
   }
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined });
   const client = await pool.connect();
   try {
     const recorded = await client.query(

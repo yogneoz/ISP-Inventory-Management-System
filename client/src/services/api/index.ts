@@ -64,6 +64,7 @@ export type {
   CustodyEmployee,
   CustodyInstallResult,
   EmployeeCustodyAsset,
+  CustodyDepartmentRollup,
   CustodyTieOut,
   CustodyTieOutRow,
   EmployeeStockHolding,
@@ -426,6 +427,7 @@ export const api = {
   // Sales Invoices & Returns
   getSalesInvoices: sales.getSalesInvoices,
   getFieldWorkOrders: sales.getFieldWorkOrders,
+  getFieldWorkOrder: sales.getFieldWorkOrder,
   createFieldWorkOrder: sales.createFieldWorkOrder,
   assignFieldWorkOrder: sales.assignFieldWorkOrder,
   completeFieldWorkOrder: sales.completeFieldWorkOrder,
@@ -442,6 +444,7 @@ export const api = {
   reportCustodyLoss: sales.reportCustodyLoss,
   getCustodyEmployees: sales.getCustodyEmployees,
   getCustodyTieOut: sales.getCustodyTieOut,
+  getCustodyDepartments: sales.getCustodyDepartments,
   auditEmployeeStock: sales.auditEmployeeStock,
   transferEmployeeStock: sales.transferEmployeeStock,
   createSalesInvoice: sales.createSalesInvoice,

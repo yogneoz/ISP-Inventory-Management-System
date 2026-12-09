@@ -17,41 +17,22 @@
  */
 import 'dotenv/config';
 import pg from 'pg';
+import { resolveDbTarget } from './dbTarget.mjs';
 import { applyBsCalendarFixes, auditBsCalendar } from '../server/src/services/bsCalendarIntegrity.service';
 
 const APPLY = process.argv.includes('--apply');
 const DETAIL_LIMIT = 12;
 
 /**
- * Connection resolution. An explicit POSTGRES_DB (the same variable the seeder
- * and the server read) WINS over DATABASE_URL: passing both to pg lets the
- * connection string's database win silently, so `POSTGRES_DB=other
- * npm run audit:bs-dates -- --apply` would have written to the application
- * database while printing nothing to say so. The resolved target is printed
- * from the server itself, so the operator always sees which database is being
- * audited — or corrected.
+ * Connection resolution lives in scripts/dbTarget.mjs — the same resolver the
+ * setup and seeding commands use: an explicit POSTGRES_DB WINS over
+ * DATABASE_URL, so `POSTGRES_DB=other npm run audit:bs-dates -- --apply` can
+ * never write to the application database while printing nothing to say so.
+ * The resolved target is printed from the server itself, so the operator always
+ * sees which database is being audited — or corrected.
  */
-const EXPLICIT_DB = process.env.POSTGRES_DB;
-const pool = new pg.Pool(
-  EXPLICIT_DB
-    ? {
-        host: process.env.POSTGRES_HOST || 'localhost',
-        port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-        database: EXPLICIT_DB,
-        user: process.env.POSTGRES_USER || 'inventory_user',
-        password: process.env.POSTGRES_PASSWORD || 'securepassword',
-        connectionTimeoutMillis: 4000,
-      }
-    : {
-        connectionString: process.env.DATABASE_URL || undefined,
-        host: process.env.POSTGRES_HOST || 'localhost',
-        port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-        database: 'inventory_db',
-        user: process.env.POSTGRES_USER || 'inventory_user',
-        password: process.env.POSTGRES_PASSWORD || 'securepassword',
-        connectionTimeoutMillis: 4000,
-      }
-);
+const target = resolveDbTarget();
+const pool = new pg.Pool({ connectionString: target.connectionString, connectionTimeoutMillis: 4000 });
 
 const client = await pool.connect();
 try {
@@ -62,7 +43,7 @@ try {
   ).rows[0];
   console.log(
     `Auditing ${target.host}:${target.port}/${target.db}${APPLY ? ' (APPLY)' : ''}` +
-      `${EXPLICIT_DB ? ' [POSTGRES_DB]' : ' [DATABASE_URL]'}\n`
+      ` [${target.source}]\n`
   );
 
   if (APPLY) await client.query('BEGIN');
@@ -83,7 +64,7 @@ try {
   const { report } = result;
   console.log('=== findings ===');
   for (const finding of report.findings) {
-    const mark = finding.fixable ? 'FIXABLE' : 'REPORT ';
+    const mark = finding.fixable ? 'FIXABLE' : finding.manualReview ? 'MANUAL ' : 'REPORT ';
     console.log(`  [${mark}] ${finding.severity === 'error' ? '!' : '~'} ${finding.title}`);
     console.log(`            ${finding.detail}`);
     if (finding.expected) console.log(`            expected: ${finding.expected}`);
@@ -100,7 +81,10 @@ try {
   console.log(`  stored "*_bs" values checked:  ${report.summary.storedBsValuesChecked}`);
   console.log(`  findings:                      ${report.summary.total} (${report.summary.errors} error, ${report.summary.warnings} warning)`);
   console.log(`  derivable (fixable):           ${report.summary.fixable}`);
-  console.log(`  reported, never guessed:       ${report.summary.total - report.summary.fixable}`);
+  console.log(`  manual review (append-only):   ${report.summary.manualReview}`);
+  console.log(
+    `  reported, never guessed:       ${report.summary.total - report.summary.fixable - report.summary.manualReview}`
+  );
 
   if (APPLY) {
     if (result.applied.length > 0) await client.query('COMMIT');

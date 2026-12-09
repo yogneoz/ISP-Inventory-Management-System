@@ -308,9 +308,13 @@ client, server, seeder and DB), `businessDate.ts`, `billTerms.ts`,
 - `tests/fixtures/referenceData.ts` provisions the chart, fiscal year and BS
   dates; importing it at module top binds the pool — load it lazily when a suite
   must control its own database.
-- `DATABASE_URL` for the full suite needs
-  `?options=-c%20inventory.allow_ledger_purge%3Don`; a full run is ~25 min.
-- Suite total is pinned: currently **3,073** tests.
+- The full suite runs on its OWN database: `TEST_DATABASE_URL` when set,
+  otherwise `<database>_test` derived from `DATABASE_URL` (created and
+  schema-applied by `scripts/run_tests.mjs`). A URL naming the `.env`
+  development database is refused by the runner and at `server/db.ts` import.
+  The runner appends `?options=-c%20inventory.allow_ledger_purge%3Don`; a full
+  run is ~25 min.
+- Suite total is pinned: currently **3,169** tests.
 
 ---
 

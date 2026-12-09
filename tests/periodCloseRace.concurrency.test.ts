@@ -34,6 +34,7 @@
  * This runs in its own throwaway database: a closed period left behind is
  * visible to every suite that reads a company-wide statement.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -73,8 +74,8 @@ let adminPool: pg.Pool | null = null;
 let ready = false;
 
 try {
-  if (process.env.DATABASE_URL) {
-    const db = await createThrowawayDatabase(process.env.DATABASE_URL, TEST_DB);
+  if (testDatabaseConnectionString()) {
+    const db = await createThrowawayDatabase(testDatabaseConnectionString(), TEST_DB);
     pool = db.pool;
     adminPool = db.adminPool;
 

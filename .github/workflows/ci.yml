@@ -2,24 +2,36 @@ name: CI
 
 on:
   push:
-    branches: ['**']
-    # A markdown-only change skips the workflow, with one exception: the two
-    # contract documents are markdown the gates actually read. check:contract-parity
-    # diffs docs/contracts/*.md against the registered routes and the fields their
-    # controllers produce, so a commit that edits only a contract document must
-    # still run it. A field added there for the phone or the portal is a promise
-    # nobody in this repo can see broken. (`paths-ignore` cannot express
-    # "everything markdown except X" — the `paths` list with a `!` exclusion and a
-    # later re-include is the documented form, and order decides.)
+    # Push runs cover main: the merge result has to be proved on the branch that
+    # deploys. A branch is already covered by its pull_request run, and `['**']`
+    # here started a second suite for the same SHA — the concurrency group then
+    # cancelled one copy, which left a required check name with a cancelled run
+    # beside its green one and held the pull request at "blocked".
+    branches: ['main']
+    # A markdown-only change skips the workflow, with two exceptions: markdown the
+    # gates actually read. check:contract-parity diffs docs/contracts/*.md against
+    # the registered routes and the fields their controllers produce, so a commit
+    # that edits only a contract document must still run it. docs-count-gate reads
+    # README.md, handoff.md and SESSION_NOTES.md for current-state test counts, so a
+    # commit that edits only those must still run it too — otherwise the gate's own
+    # inputs skip the gate. (`paths-ignore` cannot express "everything markdown
+    # except X" — the `paths` list with a `!` exclusion and a later re-include is
+    # the documented form, and order decides.)
     paths:
       - '**'
       - '!**.md'
       - 'docs/contracts/**'
+      - 'README.md'
+      - 'handoff.md'
+      - 'SESSION_NOTES.md'
   pull_request:
     paths:
       - '**'
       - '!**.md'
       - 'docs/contracts/**'
+      - 'README.md'
+      - 'handoff.md'
+      - 'SESSION_NOTES.md'
   # R3 (docs/erp-invariant-review-2026-11-29.md): a restore that is only
   # exercised on demand is a belief. Weekly, the restore-drill job below replays
   # a real backup and asserts the invariants the manifest cannot see, then boots
@@ -34,15 +46,14 @@ on:
 permissions:
   contents: read
 
-# A superseded push to the same ref cancels its predecessor. Six matrix shards
+# A superseded run on the same ref cancels its predecessor. Six matrix shards
 # plus the dependent docs-count gate is the expensive part of this workflow, and
 # without this every intermediate commit on a branch ran the whole thing to
 # completion while nobody was waiting for it.
 concurrency:
-  # head_ref is set on pull_request events and empty on push, so a branch's push
-  # run and its pull_request run share one group: opening or updating the PR
-  # cancels the duplicate instead of running the same commit twice. Two pushes to
-  # the same ref cancel too; the newest commit is the one whose result is read.
+  # One group per ref: head_ref names the branch on a pull_request event, and
+  # ref_name names it on a push to main. A newer commit in that group cancels the
+  # run it supersedes, so the result read is always the newest commit's.
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
@@ -53,8 +64,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -87,11 +98,176 @@ jobs:
       # shards; this fails on both before a single shard starts.
       - name: Enforce the duration-balanced shard plan
         run: npm run check:shard-plan
+      # An import that resolves only because npm hoisted it into node_modules is
+      # not a dependency: nothing upgrades or audits it, and the next override or
+      # lockfile change takes it away (the rimraf incident, 387c6b1). See
+      # scripts/check_imports_declared.ts.
+      - name: Enforce that every import names a declared dependency
+        run: npm run check:imports-declared
+      # A shard runs its files as parallel processes against ONE database, so two
+      # suites that insert the same hard-coded business key collide on a UNIQUE
+      # constraint — in a file nobody in the change touched. See
+      # scripts/check_test_fixtures.ts.
+      - name: Enforce that no two suites insert the same business key
+        run: npm run check:test-fixtures
+      # An override is the one dependency decision with no version to review: the
+      # same block pins a patched release, a version its parents already allow, or
+      # a package nothing resolves. handoff.md §15.11 records why each exists; this
+      # checks the record against the lockfile in both directions. See
+      # scripts/check_overrides.ts.
+      - name: Enforce that every dependency override is a recorded decision
+        run: npm run check:overrides
+      # The Node version is named in four places — .nvmrc, engines.node, the
+      # Dockerfile and every workflow — and each is valid on its own, so a bump
+      # that updates one and forgets the rest passes every other gate. See
+      # scripts/check_toolchain_agreement.ts.
+      - name: Enforce one Node version across .nvmrc, engines, Dockerfile and CI
+        run: npm run check:toolchain
+      # The local runner exists so a change can be validated without a token; a
+      # runner whose steps drift from this file reports a green the workflow
+      # would not give. tests/ciLocal.test.ts pins the job list and the
+      # local→workflow direction; this is the other direction, which is the one
+      # that rots silently. See scripts/check_ci_parity.ts.
+      - name: Enforce that ci:local runs the same steps as this workflow
+        run: npm run check:ci-parity
+      # A key committed once is in the history forever. The patterns are the
+      # high-signal ones (PEM blocks, provider prefixes), not an entropy
+      # heuristic, so ordinary source cannot trip it. See
+      # scripts/check_secrets.ts.
+      - name: Enforce that no tracked file carries a credential
+        run: npm run check:secrets
       # npm audit exits non-zero when vulnerabilities are found; gating on
       # --omit=dev covers the deployable dependency surface (dev tooling
       # advisories are surfaced in local audits but do not block the build).
       - name: Fail on npm audit vulnerabilities (production deps)
         run: npm audit --omit=dev
+
+  # Every other job runs on ubuntu-latest, and this repository is developed on
+  # Windows and WSL: path case, CRLF and backslash separators break only on
+  # Windows. The same typecheck and the same source guards run here with no
+  # database — the part of the suite a platform cannot change. A gate that only
+  # ever ran on Linux is a gate that has not met the developer's machine.
+  static-checks-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run check:no-inline-sql
+      - run: npm run check:no-raw-dialogs
+      - run: npm run check:branch-predicates
+      - run: npm run check:audit-await
+      - run: npm run check:contract-parity
+      - run: npm run check:shard-plan
+      - run: npm run check:imports-declared
+      - run: npm run check:test-fixtures
+      - run: npm run check:overrides
+      - run: npm run check:toolchain
+      - run: npm run check:ci-parity
+      - run: npm run check:secrets
+
+  # The Expo app is a second package: its own manifest, its own lockfile and its
+  # own TypeScript (6.0 there, 5.8 at the root), so the root typecheck compiles
+  # none of it while every screen a technician uses lives in it. No database and
+  # no native toolchain are needed for that proof — install and typecheck, which
+  # is the part of a phone build this repository can actually run.
+  mobile-expo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile-expo/package-lock.json
+      - run: npm --prefix mobile-expo ci
+      # The app's own compiler, from its own node_modules: npx at the root would
+      # compile Expo sources with the root's TypeScript.
+      - run: npm --prefix mobile-expo run typecheck
+
+  # The Dockerfile is what a release runs, and nothing built it. The tag was
+  # pinned in the December 2026 toolchain work and no gate proved the file still
+  # builds, that the runner stage carries what the server needs, or that the
+  # image boots at all: a deleted base tag, a COPY of a path that moved, or a
+  # production dependency missing from the runner stage ships silently. The
+  # image is booted against the same service containers every other job uses,
+  # and /api/health is the proof that it serves — not that the process started.
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: inventory_user
+          POSTGRES_PASSWORD: securepassword
+          POSTGRES_DB: inventory_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inventory_user -d inventory_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      # The image runs with NODE_ENV=production, which refuses to start without
+      # Redis — so the service is part of the proof, not an option.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
+      AUTH_TOKEN_SECRET: ci-test-only-secret-do-not-use-in-production
+      REDIS_URL: redis://127.0.0.1:6379
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image from the Dockerfile a release uses
+        run: docker build --tag inventory-ci:${{ github.sha }} .
+      # Host networking so the container reaches the service containers on
+      # 127.0.0.1 exactly as a deployment reaches its database. The database is
+      # empty: the server applies scripts/schema.sql on boot, which is the same
+      # fresh-install path the build job proves.
+      - name: Boot the image and wait for /api/health
+        run: |
+          docker run --detach --name inventory-ci \
+            --network host \
+            --env DATABASE_URL="$DATABASE_URL" \
+            --env AUTH_TOKEN_SECRET="$AUTH_TOKEN_SECRET" \
+            --env REDIS_URL="$REDIS_URL" \
+            --env PORT=3000 \
+            inventory-ci:${{ github.sha }}
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:3000/api/health > /tmp/health.json; then
+              echo "the image answered /api/health:"
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "the image did not answer /api/health within 120 s" >&2
+          docker logs inventory-ci >&2
+          exit 1
+      - name: Container logs
+        if: always()
+        run: docker logs inventory-ci || true
+      - name: Stop the container
+        if: always()
+        run: docker rm --force inventory-ci || true
 
   # Worklist A2: the partition window is a maintenance task that runs on elapsed
   # time, so the daily proof lives in partition-alarm.yml. This job runs the same
@@ -121,8 +297,8 @@ jobs:
       DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -175,8 +351,8 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -303,6 +479,10 @@ jobs:
 
     env:
       DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
+      # This shard's database is ephemeral and schema-only: it IS the test
+      # database. Naming it explicitly stops the local runner from deriving and
+      # provisioning a second database inside CI.
+      TEST_DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
       # Test-only signing secret. Without it every test process that imports
       # server/src/middleware/auth.ts logs "AUTH_TOKEN_SECRET is not set — using
       # an ephemeral in-memory secret" — a warning about a DEPLOYMENT's secret
@@ -328,12 +508,12 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # ACC-7's upgrade test compares the current schema with the prior
           # released schema via `git show <commit>:scripts/schema.sql`.
           fetch-depth: 0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -362,7 +542,7 @@ jobs:
           TEST_SUMMARY_PATH: test-summary-${{ matrix.shard }}.json
       - name: Upload shard totals
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-summary-${{ matrix.shard }}
           path: test-summary-${{ matrix.shard }}.json
@@ -379,11 +559,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-summary-*
           path: test-summaries
@@ -466,8 +646,8 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379
       AUTH_TOKEN_SECRET: ci-test-only-secret-do-not-use-in-production
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm

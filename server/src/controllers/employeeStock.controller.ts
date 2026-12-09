@@ -21,10 +21,14 @@ import { resolveBranchScope } from './accounting.controller';
 import { businessDateAD } from '../../../shared/businessDate';
 import { SerialCustodyRefusal } from '../services/serialCustody.service';
 import { CustodyInstallRefusal } from '../services/custodyInstall.service';
+import { logAuditEvent } from '../services/audit.service';
+import { effectivePermission } from '../services/permissionOverrides.service';
+import { permissionMatrix, userPermissionOverrides, userPermissionSetGrants } from '../app';
 import {
   EmployeeStockRefusal,
   auditEmployeeStock,
   consumeEmployeeStock,
+  custodyDepartmentRollup,
   custodyTieOut,
   employeeBranchId,
   installEmployeeCustodyAsset,
@@ -74,6 +78,7 @@ function refusalStatus(code: EmployeeStockRefusal['code']): number {
       return 409;
     case 'REASON_REQUIRED':
     case 'SAME_EMPLOYEE':
+    case 'SERIAL_COUNT_MISMATCH':
       return 400;
     default:
       return 400;
@@ -120,6 +125,22 @@ export async function get_employeeStockEmployees(req: Request, res: Response): P
   if (!scope) return;
   if (scope.empty) return res.status(403).json({ message: 'Forbidden: no branch is assigned to this account.' });
   const rows = await listCustodyEmployees(readableBranchIds(scope));
+  res.set('Cache-Control', 'private, no-store');
+  res.json(rows);
+}
+
+/**
+ * GET /api/employee-stock/departments — custody grouped by department.
+ *
+ * Read-only reporting beside the holdings: the same `employee-stock-view` gate
+ * and the same branch scope, so a branch manager sees their branch's rollup and
+ * head office sees every branch. Nothing writes here.
+ */
+export async function get_employeeStockDepartments(req: Request, res: Response): Promise<any> {
+  const scope = resolveBranchScope(req as any, res);
+  if (!scope) return;
+  if (scope.empty) return res.status(403).json({ message: 'Forbidden: no branch is assigned to this account.' });
+  const rows = await custodyDepartmentRollup({ branchIds: readableBranchIds(scope) });
   res.set('Cache-Control', 'private, no-store');
   res.json(rows);
 }
@@ -201,6 +222,16 @@ async function runMovement(
   if (type === 'LOSS' && !parsed.reason) {
     return res.status(400).json({ message: 'A loss needs a reason.', code: 'REASON_REQUIRED' });
   }
+  // F5: a consumed unit leaves custody for good, so it must name where it went
+  // — the visit it was used on, or at least a reason. Without one the release
+  // cannot be reconciled to a job or explained at an audit.
+  if (type === 'CONSUME' && !parsed.workOrderId && !parsed.reason) {
+    return res.status(400).json({
+      message:
+        'A consume needs the work order it was used on or a reason: an unexplained release cannot be reconciled to a job later.',
+      code: 'EVIDENCE_REQUIRED',
+    });
+  }
   const scope = resolveBranchScope(req as any, res, req.body?.branchId);
   if (!scope) return;
   if (scope.empty) return res.status(403).json({ message: 'Forbidden: no branch is assigned to this account.' });
@@ -231,6 +262,28 @@ async function runMovement(
           : type === 'CONSUME'
             ? await consumeEmployeeStock(input)
             : await recordEmployeeStockLoss(input);
+    // F4: a clearance the actor performs on someone else's behalf is audited.
+    // The holder moving their own stock needs no extra row (the ledger has it),
+    // and they are exactly the callers who hold `consumable-issue-reverse`; a
+    // `custody-clearance` caller cannot, which is what identifies the case.
+    if (
+      (type === 'RETURN' || type === 'CONSUME') &&
+      !effectivePermission(
+        (req as any).user,
+        'consumable-issue-reverse',
+        permissionMatrix,
+        userPermissionOverrides,
+        userPermissionSetGrants
+      )
+    ) {
+      await logAuditEvent(
+        req,
+        'CLEAR_EMPLOYEE_STOCK_CUSTODY',
+        'INVENTORY',
+        `Cleared ${movement.quantity} unit(s) of ${parsed.productId} from ${parsed.employeeId}'s custody (${type.toLowerCase()})`,
+        branchId
+      );
+    }
     res.set('Cache-Control', 'private, no-store');
     res.status(201).json(movement);
   } catch (error) {

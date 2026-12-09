@@ -9,6 +9,7 @@
  * the replay contract, and schema parity with a database built fresh from
  * `scripts/schema.sql` plus every migration.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -27,8 +28,8 @@ const PRIOR_DB = 'inventory_acc7_prior_test';
 const FRESH_DB = 'inventory_acc7_fresh_test';
 
 let dbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -136,7 +137,7 @@ describe('ACC-7 existing-install upgrade', { skip: skipNoDb }, () => {
   let fresh: ThrowawayDatabase | null = null;
 
   before(async () => {
-    const base = process.env.DATABASE_URL!;
+    const base = testDatabaseConnectionString()!;
     prior = await createThrowawayDatabase(base, PRIOR_DB);
     fresh = await createThrowawayDatabase(base, FRESH_DB);
   });

@@ -48,6 +48,7 @@
  * throwaway URL is derived by swapping its database name and CREATE/DROP happen
  * over the `postgres` database, exactly like scripts/verify_fresh_install.mjs.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -111,9 +112,7 @@ const tsxCli = (() => {
 
 /** Parse a PostgreSQL URL and swap in another database name. */
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 function delay(ms: number): Promise<void> {
@@ -360,7 +359,7 @@ describe('live drain on the real server entry', () => {
     // Nothing to prepare for a test that will not run (the platform skip) — the
     // test body is what reports the platform precondition when CI demands it.
     if (!POSIX_SIGNALS) return;
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) {
       if (REQUIRE_REAL_RUN) {
         unmetPrecondition('DATABASE_URL is not set', 'the real boot has no database to connect to');

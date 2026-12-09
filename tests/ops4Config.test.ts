@@ -23,6 +23,7 @@
  * DB_BUSY) is identical. That the role setting is what production uses, and that
  * a new connection inherits it, is proven in tests/pgbouncerReadiness.test.ts.
  */
+import { testDatabaseConnectionString, pointDatabaseAt } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -48,14 +49,15 @@ const { ensureRoleStatementTimeout } = await import('../server/src/db/statementT
 // The option is APPENDED: under scripts/run_tests.mjs these startup options also
 // carry the ledger-purge bypass, and overwriting the parameter would drop it,
 // leaving this file's fixtures unable to remove the journals they posted.
-if (process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('statement_timeout')) {
-  const scoped = new URL(process.env.DATABASE_URL);
+const configuredUrl = testDatabaseConnectionString();
+if (configuredUrl && !configuredUrl.includes('statement_timeout')) {
+  const scoped = new URL(configuredUrl);
   const existing = scoped.searchParams.get('options') || '';
   scoped.searchParams.set(
     'options',
     `${existing ? `${existing} ` : ''}-c statement_timeout=1000`
   );
-  process.env.DATABASE_URL = scoped.toString();
+  pointDatabaseAt(scoped.toString());
 }
 
 const db = await import('../server/db');
@@ -121,7 +123,7 @@ describe('OPS-4 strict config', () => {
       {
         ...process.env,
         DATABASE_URL:
-          process.env.DATABASE_URL ||
+          testDatabaseConnectionString() ||
           'postgres://inventory_user:securepassword@127.0.0.1:5432/inventory_db',
         PG_STATEMENT_TIMEOUT_MS: 'not-a-number',
       }
@@ -206,6 +208,9 @@ describe('OPS-4 real statement timeout', () => {
     delete env.PG_STATEMENT_TIMEOUT_MS;
     // The child must see the role, not this file's per-connection 1s.
     if (env.DATABASE_URL) env.DATABASE_URL = env.DATABASE_URL.replace(/[?&]options=[^&]*/, '');
+    // The child eval below runs in its own process, so it cannot call the resolver;
+    // hand it the same URL under a name of its own.
+    env.OPS4_DATABASE_URL = env.DATABASE_URL ?? '';
     const result = await runChild(
       [
         '--import',
@@ -214,11 +219,11 @@ describe('OPS-4 real statement timeout', () => {
         "import('./server/db.ts').then(async ({ buildPoolConfig }) => {" +
           " const pg = (await import('pg')).default;" +
           " const { ensureRoleStatementTimeout } = await import('./server/src/db/statementTimeout.ts');" +
-          " const c = new pg.Client({ connectionString: process.env.DATABASE_URL });" +
+          " const c = new pg.Client({ connectionString: process.env.OPS4_DATABASE_URL });" +
           ' await c.connect();' +
           ' const ms = buildPoolConfig().statementTimeoutMs;' +
           ' await ensureRoleStatementTimeout(c, ms, () => {});' +
-          ' const fresh = new pg.Client({ connectionString: process.env.DATABASE_URL });' +
+          ' const fresh = new pg.Client({ connectionString: process.env.OPS4_DATABASE_URL });' +
           ' await fresh.connect();' +
           " const r = await fresh.query('SHOW statement_timeout');" +
           " console.log('STATEMENT_TIMEOUT=' + r.rows[0].statement_timeout);" +
@@ -231,7 +236,7 @@ describe('OPS-4 real statement timeout', () => {
 
     // Leave the role at the application default; this file's own connections
     // carry their 1s through DATABASE_URL and are unaffected.
-    const cleanUrl = String(process.env.DATABASE_URL).replace(/[?&]options=[^&]*/, '');
+    const cleanUrl = String(testDatabaseConnectionString()).replace(/[?&]options=[^&]*/, '');
     const restore = new pgModule.Client({ connectionString: cleanUrl });
     await restore.connect();
     try {

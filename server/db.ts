@@ -1,3 +1,4 @@
+import { resolveRuntimeTarget } from '../scripts/dbTarget.mjs';
 import pg from 'pg';
 import dotenv from 'dotenv';
 import { intFromEnv, resolveDeclaredPort, strictIntFromEnv } from './src/utils/envGuard';
@@ -21,6 +22,7 @@ import {
 } from './src/db/readRouting';
 import { setPgConnected } from './src/state/runtimeState';
 import { assertTestLedgerPurgeBypass } from './src/db/ledgerPurgeBypass';
+import { assertTestDatabaseIsolation } from './src/db/testDatabaseIsolation';
 
 // dotenv's contract is "the real environment wins", which is right for every
 // knob but PORT: this workstation's shell exports an ambient `PORT=0` ("any
@@ -92,6 +94,11 @@ dbBreaker.onChange((event) => {
 // fails on balances it never created. Refuse at import, before any query.
 assertTestLedgerPurgeBypass();
 
+// A test file must also never point at the database .env declares for the
+// application: the suite truncates and closes periods. The runner hands every
+// test process its own database; this refuses a run that skipped the runner.
+assertTestDatabaseIsolation(process.env, process.argv, envFile.DATABASE_URL);
+
 export let realPoolInstance: any = null;
 
 /**
@@ -147,15 +154,18 @@ export function buildPoolConfig(): {
  */
 export const DATABASE_WRITE_URL = resolveReadRouting().writeUrl;
 
-if (process.env.DATABASE_URL || process.env.DATABASE_WRITE_URL || process.env.POSTGRES_HOST) {
+// The app's own precedence (write URL, then DATABASE_URL, then POSTGRES_*)
+// lives in the one resolver module, next to the setup commands' rules.
+const runtimeTarget = resolveRuntimeTarget();
+if (runtimeTarget.configured) {
   const { statementTimeoutMs, ...poolConfig } = buildPoolConfig();
   realPoolInstance = new RealPgPool({
     connectionString: DATABASE_WRITE_URL || undefined,
-    host: process.env.POSTGRES_HOST || 'localhost',
-    port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-    database: process.env.POSTGRES_DB || 'inventory_db',
-    user: process.env.POSTGRES_USER || 'inventory_user',
-    password: process.env.POSTGRES_PASSWORD || 'securepassword',
+    host: runtimeTarget.host,
+    port: runtimeTarget.port,
+    database: runtimeTarget.database,
+    user: runtimeTarget.user,
+    password: runtimeTarget.password,
     ...poolConfig,
   });
 }

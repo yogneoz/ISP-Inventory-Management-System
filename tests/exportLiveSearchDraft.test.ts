@@ -50,6 +50,10 @@ const EXPORTS: ExportCase[] = [
     uses: ['query: (searchDraftRef.current ?? query).trim() || undefined,'],
   },
   {
+    file: 'sales/ReturnsRegister.tsx',
+    uses: ['query: (searchDraftRef.current ?? query).trim() || undefined,'],
+  },
+  {
     file: 'sales/CustomerMasterDirectory.tsx',
     uses: ['query: (searchDraftRef.current ?? searchQuery).trim() || undefined,'],
   },
@@ -90,7 +94,7 @@ const EXPORTS: ExportCase[] = [
   },
   {
     file: 'finance/VatRegister.tsx',
-    uses: ['filterInvoices(searchDraftRef.current ?? searchQuery)'],
+    uses: ['exportRows(searchDraftRef.current ?? searchQuery)'],
   },
   {
     file: 'finance/VendorOpeningBalances.tsx',

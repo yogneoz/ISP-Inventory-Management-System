@@ -77,8 +77,9 @@ const DIMENSION: BsMonthRow[] = MONTHS.map(([bsYear, bsMonth, adDate, adEndDate,
   adDate,
   adEndDate,
   bsEndDate: `${bsYear}-${String(bsMonth).padStart(2, '0')}-30`,
-  bsMonthName: NAMES[bsMonth - 1],
-  bsMonthNameNp: NAMES[bsMonth - 1],
+  // bsMonth is 1-based (1 = Baisakh); NAMES starts at Shrawan (month 4).
+  bsMonthName: NAMES[(bsMonth + 8) % 12],
+  bsMonthNameNp: NAMES[(bsMonth + 8) % 12],
   fiscalYear: '2082-83',
   quarter,
 }));
@@ -179,16 +180,26 @@ describe('dual-date period controls — resolved window', () => {
     assert.equal(periodSelectionWindow({ kind: 'AD', from: '', to: '' }, DIMENSION), null);
   });
 
-  test('the picker offers only the seeded months, quarters and fiscal years', () => {
-    const options = bsPeriodOptions(DIMENSION);
+  test('the picker offers the twelve months and four quarters of the header year', () => {
+    const options = bsPeriodOptions(DIMENSION, '2082-83');
     assert.equal(options.months.length, 12);
     assert.equal(options.months[0].value, '2082-04');
+    assert.equal(options.months[0].label, 'Shrawan', 'the label is the month name — the header names the year');
+    assert.equal(options.months[11].label, 'Ashad');
     assert.deepEqual(
       options.quarters.map((option) => option.value),
       ['2082-Q1', '2082-Q2', '2082-Q3', '2083-Q4'],
       'a quarter is named by the BS year its first month falls in'
     );
-    assert.deepEqual(options.fiscalYears, [{ value: '2082-83', label: 'FY 2082-83 BS' }]);
+    assert.equal(options.quarters.length, 4);
+    assert.equal(options.quarters[0].label, 'Q1 · Shrawan–Ashwin');
+    const fallback = bsPeriodOptions(DIMENSION, '2081-82');
+    assert.deepEqual(
+      fallback.months.map((option) => option.value),
+      options.months.map((option) => option.value),
+      'a year the dimension does not carry falls back to the newest seeded year, never to invented months'
+    );
+    assert.equal(bsPeriodOptions(DIMENSION).months.length, 12, 'no label still offers one year, not every seeded row');
   });
 });
 
@@ -198,6 +209,7 @@ describe('dual-date period controls — the picker', () => {
       h(BsPeriodPicker, {
         enabled: true,
         months: DIMENSION,
+        fiscalYear: '2082-83',
         selection: { kind: 'AD', from: '', to: '' } as PeriodSelection,
         onSelect: () => {},
       })
@@ -210,9 +222,10 @@ describe('dual-date period controls — the picker', () => {
       );
       assert.ok(tree.container.querySelector('select[aria-label="BS month"]'), 'the month preset is offered');
       assert.ok(tree.container.querySelector('select[aria-label="BS quarter"]'), 'so is the quarter preset');
-      assert.ok(
+      assert.equal(
         tree.container.querySelector('select[aria-label="BS fiscal year"]'),
-        'and the fiscal-year preset'
+        null,
+        'the header year is the one fiscal-year control; the register does not repeat it'
       );
     } finally {
       tree.unmount();
@@ -225,6 +238,7 @@ describe('dual-date period controls — the picker', () => {
       h(BsPeriodPicker, {
         enabled: true,
         months: DIMENSION,
+        fiscalYear: '2082-83',
         selection: { kind: 'AD', from: '', to: '' } as PeriodSelection,
         onSelect: (next: PeriodSelection) => picked.push(next),
       })
@@ -235,14 +249,13 @@ describe('dual-date period controls — the picker', () => {
       ).map((option) => (option as HTMLOptionElement).value);
       assert.ok(monthOptions.includes('2082-04'), 'the seeded month is offered');
       assert.ok(!monthOptions.includes('2070-01'), 'an unseeded month is not');
+      assert.equal(monthOptions.length, 13, 'twelve months plus the placeholder');
 
       chooseOption(tree.container, 'BS month', '2082-09');
       chooseOption(tree.container, 'BS quarter', '2082-Q3');
-      chooseOption(tree.container, 'BS fiscal year', '2082-83');
       assert.deepEqual(picked, [
         { kind: 'BS_MONTH', value: '2082-09' },
         { kind: 'BS_QUARTER', value: '2082-Q3' },
-        { kind: 'BS_FISCAL_YEAR', value: '2082-83' },
       ]);
     } finally {
       tree.unmount();
@@ -254,6 +267,7 @@ describe('dual-date period controls — the picker', () => {
       h(BsPeriodPicker, {
         enabled: false,
         months: DIMENSION,
+        fiscalYear: '2082-83',
         selection: { kind: 'AD', from: '', to: '' } as PeriodSelection,
         onSelect: () => {},
       })
@@ -290,6 +304,7 @@ describe('dual-date period controls — the register shell', () => {
     asOfQuery: { to: '2026-11-21' },
     dualDateEnabled: true,
     bsMonths: DIMENSION,
+    bsFiscalYear: '2082-83',
     selection: null,
     selectBsPeriod: () => {},
     selectionWindow: null,

@@ -402,12 +402,24 @@ Run these after an import correction or database migration, preferably during a 
 
 To recreate the demo database from scratch, drop/recreate `inventory_db`, then run `npm run setup:pg -- --force --skip-backup-check` (the database is deliberately disposable).
 
+The Nepali BS calendar is **reference data, not demo data**. It is written by one
+command — `npm run seed:bs-calendar`, which batch-upserts the whole bundled patro
+(8 years, 2,922 day rows) and rebuilds `bs_months` — and `npm run seed:verify`
+refuses to run without it instead of writing calendar rows itself. `npm run
+setup:pg` runs the reference step for you; on a database that already has data,
+seed the calendar once and the demo reset then leaves those three tables exactly
+as they are (`npm run seed:bs-calendar`, or Administration → BS Calendar Utility).
+
 ### What the Verification Dataset Covers
 
 `npm run seed:verify` (and the setup script that calls it) writes **one** dataset
 that every module reads: two fiscal years, four branches, nine demo accounts,
 80 customers, 25 products, purchases/sales/receipts with a full double-entry
-ledger, CPE and warranty registers, damage, stock operations, purchase orders,
+ledger, an 18-unit CPE estate whose device and PON serials are the units the
+register actually sold, 25 warranty coverages with a 10-claim RMA timeline,
+price history, a cheque register, party reconciliation sessions copied from the
+posted subledger, asset lifecycle events waiting for review, damage, stock
+operations, purchase orders,
 returns, shipments, budgets and budget history, cost-centre allocations, the
 month-end close checklist, HR (org masters, payroll, attendance, leave,
 recruitment, performance, lifecycle), permissions, and — as of the demo-dataset
@@ -648,6 +660,22 @@ docker run -d \
 
 ---
 
+## 🧪 Test database isolation
+
+`npm test` never uses the application's `DATABASE_URL`. The runner resolves a
+separate database in one place (`scripts/testDatabaseUrl.mjs`):
+
+1. `TEST_DATABASE_URL`, when set, is used as-is.
+2. Otherwise it derives `<database>_test` on the same server (for example
+   `inventory_db` → `inventory_db_test`), creates it when missing, and applies
+   `scripts/schema.sql` plus the bundled BS calendar.
+
+A URL that names the development database is refused before any test starts,
+and `server/db.ts` applies the same refusal at import time, so a bare
+`npx tsx --test` cannot reach the dev database either. Export
+`TEST_DATABASE_URL` only when the test database lives on a different server;
+each run prints the database it chose.
+
 ## 🛠️ Operational Commands Reference
 
 | Action | Command |
@@ -655,7 +683,7 @@ docker run -d \
 | **Development Server** | `npm run dev` |
 | **Redis Preflight** *(required before a production boot: PING, version, read/write round trip)* | `npm run check:redis` |
 | **Type Check & Lint** | `npm run lint` |
-| **Unit Tests** | `npm test` |
+| **Unit Tests** | `npm test` *(runs on the isolated test database below)* |
 | **Repo-Layer Guard (no SQL in controllers)** | `npm run check:no-inline-sql` |
 | **Branch-Predicate Guard (partitioned tables)** | `npm run check:branch-predicates` |
 | **Read-Model Queue (pending / replay / rebuild + verify)** | `npm run read-models:pending` · `npm run read-models:flush` · `npm run read-models:rebuild -- --stock --verify` |
@@ -673,6 +701,7 @@ docker run -d \
 | **Bootstrap Payload Measurement** *(server must be running)* | `npm run measure:bootstrap` |
 | **Write-Latency Benchmark** *(server must be running; `BASE_URL` and `C` select the target and concurrency; `--arm before\|after\|both` prints the cold-pool and warm-pool columns from one run, pairing `before` with a server booted `PG_WARM_POOL=0` and `--skip-b`, e.g. `BASE_URL=http://localhost:3100 C=50 npm run bench:write -- --arm both`)* | `npm run bench:write` |
 | **Catalog Round-Trip Proof** *(server running against a PgBouncer; counts PostgreSQL round trips at the pooler with `SHOW STATS`, `POOLER_ADMIN_PORT` selects the admin port)* | `npm run verify:catalog-roundtrips` |
+| **BS Reference Calendar** *(reference data; the demo seed refuses to run without it)* | `npm run seed:bs-calendar` |
 | **Full Reset & Verification Seed** | `npm run seed:verify` |
 | **PM2 Process Status** | `pm2 status` |
 | **View Server Logs** | `pm2 logs enterprise-erp` |
@@ -1014,7 +1043,7 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   with the BS calendar utility so the ~270 kB gz library downloads only on first
   use). Rarely-used screens use `React.lazy` + `Suspense`.
 - **CI gates** (`.github/workflows/ci.yml`, on every push/PR): typecheck →
-  full 3166-test suite against PostgreSQL 18 **and Redis 7** service containers
+  full 3301-test suite against PostgreSQL 18 **and Redis 7** service containers
   (zero DB or Redis skips; the two unconditional skips are Windows-only
   real-signal checks, which CI runs, and the live-drain check runs under
   `LIVE_DRAIN_REQUIRE_REAL_SIGNAL=1` so its preconditions cannot silently skip it) →
@@ -1023,6 +1052,13 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   (headless Chrome: the splash must cover the lazy fallback and shell spinner on a
   cold reload, and a warm reload must paint cached bootstrap without the spinner)
   → `npm audit --omit=dev` (fails on any production-dependency advisory).
+  A separate `docker-build` job builds the `Dockerfile` a release uses and
+  boots the image against the same service containers; it passes only when
+  `/api/health` answers, so a base tag that disappeared or a `COPY` of a path
+  that moved fails on the push instead of at a deploy.
+  A `static-checks-windows` job runs the typecheck and the source guards on
+  `windows-latest`, and `check:secrets` refuses a tracked file that holds a
+  credential-shaped string (a PEM key block or a provider token).
 - **CI failures report themselves**: the suite runs against a database created
   from `scripts/schema.sql` alone, so each suite provisions the reference data it
   needs (`tests/fixtures/referenceData.ts`); a failing run prints a GitHub

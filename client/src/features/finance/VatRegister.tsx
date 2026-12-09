@@ -1,12 +1,19 @@
 import React, { useRef, useState } from 'react';
-import { PurchaseInvoice, CompanyProfile } from '../../types';
+import { PurchaseInvoice } from '../../types';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
+import { api } from '../../services/api';
 import { DocumentLetterhead } from '../../components/common/DocumentLetterhead';
 import { FilterCard } from '../../components/common/FilterCard';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { PageHeader } from '../../components/common/PageHeader';
+import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
+import { RegisterLoadError } from '../../components/common/RegisterLoadError';
+import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import {
   Receipt,
   FileSpreadsheet,
@@ -15,18 +22,36 @@ import {
   DollarSign,
   Percent,
 } from 'lucide-react';
-import { useClientPagination, TablePagination } from '../../components/common/TablePagination';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
 interface VatRegisterProps {
-  invoices: PurchaseInvoice[];
+  selectedBranchId: string;
   dateMode: 'BS' | 'AD';
+  /** SSE refresh token for purchase invoices (the register is keep-mounted). */
+  sseRefreshKey?: number;
 }
 
+interface VatSums {
+  taxable: number;
+  vat: number;
+  grand: number;
+  unpaid: number;
+}
+
+interface VatPageMeta {
+  sums: VatSums;
+  totalItems: number;
+}
+
+const EMPTY_SUMS: VatSums = { taxable: 0, vat: 0, grand: 0, unpaid: 0 };
+
+type VatTypeFilter = 'ALL' | 'TAXABLE' | '0%';
+
 export const VatRegister: React.FC<VatRegisterProps> = ({
-  invoices,
+  selectedBranchId,
   dateMode,
+  sseRefreshKey = 0,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { companyProfile, suppliers } = useBootstrapData();
@@ -41,49 +66,81 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
       rows.find((row) => row.name === invoice.supplierName);
     return (match?.panVatNumber || '').trim();
   };
-  const missingSupplierPan =
-    (invoices || []).filter((inv) => (inv.vatAmount ?? 0) > 0 && !supplierPanOf(inv)).length;
   const [searchQuery, setSearchQuery] = useState('');
+  // The header bar owns the fiscal year; the register follows its window and
+  // offers that year's BS month/quarter presets. A preset is a shortcut over
+  // the range, never a second fiscal-year control.
+  const period = useRegisterPeriodFilter();
   // FilterCard owns the keystroke draft; an export clicked before the debounce
   // applies must use the text the operator can see, not the previous search.
   const searchDraftRef = useRef<string | null>(null);
   // 'TAXABLE' is the rate-agnostic token for "has input VAT"; its label always
   // renders the company-configured rate instead of a hard-coded 13%.
-  const [vatTypeFilter, setVatTypeFilter] = useState<'ALL' | 'TAXABLE' | '0%'>('ALL');
+  const [vatTypeFilter, setVatTypeFilter] = useState<VatTypeFilter>('ALL');
 
-  const filterInvoices = (searchTerm: string) => (invoices || []).filter((inv) => {
-    const matchesSearch =
-      !searchTerm ||
-      inv.invoiceNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inv.supplierName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inv.vendorBillNumber?.toLowerCase().includes(searchTerm.toLowerCase());
+  const vatType = vatTypeFilter === 'TAXABLE' ? 'TAXABLE' : vatTypeFilter === '0%' ? 'ZERO' : undefined;
 
-    const vatAmt = inv.vatAmount ?? 0;
-    if (vatTypeFilter === 'TAXABLE') return matchesSearch && vatAmt > 0;
-    if (vatTypeFilter === '0%') return matchesSearch && vatAmt === 0;
-
-    return matchesSearch;
+  // The SAME paged source and filters as Purchase Bills: a window's totals are
+  // the endpoint's aggregate over that window, not a bootstrap slice that could
+  // silently truncate.
+  const vatPager = useKeysetPager<PurchaseInvoice, VatPageMeta>({
+    fetchPage: async (cursor) => {
+      const page: any = await api.getPurchaseInvoices({
+        branchId: selectedBranchId !== 'ALL' ? selectedBranchId : undefined,
+        query: searchQuery.trim() || undefined,
+        dateFromAD: period.from || undefined,
+        dateToAD: period.to || undefined,
+        vatType,
+        cursor,
+        limit: 25,
+      });
+      return {
+        items: page.items || page.data || [],
+        nextCursor: page.nextCursor ?? null,
+        hasMore: Boolean(page.hasMore),
+        meta: {
+          sums: page.sums || EMPTY_SUMS,
+          totalItems: Number(page.totalItems ?? 0),
+        },
+      };
+    },
+    resetKey: [
+      selectedBranchId,
+      searchQuery,
+      vatTypeFilter,
+      period.from,
+      period.to,
+    ].join('|'),
+    refreshKey: sseRefreshKey,
   });
 
-  const filteredInvoices = filterInvoices(searchQuery);
+  const rows = vatPager.rows;
+  const sums = vatPager.meta?.sums || EMPTY_SUMS;
+  const totalItems = vatPager.meta?.totalItems ?? rows.length;
+  const missingSupplierPan =
+    rows.filter((inv) => (inv.vatAmount ?? 0) > 0 && !supplierPanOf(inv)).length;
 
-  const totalTaxableAmount = filteredInvoices.reduce(
-    (sum, inv) => sum + ((inv.taxableAmount ?? inv.subtotalAmount ?? 0) - (inv.totalDiscount ?? 0)),
-    0
-  );
-  const totalVatAmount = filteredInvoices.reduce((sum, inv) => sum + (inv.vatAmount ?? 0), 0);
-  const totalGrandAmount = filteredInvoices.reduce((sum, inv) => sum + (inv.grandTotal ?? 0), 0);
+  const exportRows = async (searchTerm: string): Promise<PurchaseInvoice[]> => {
+    const page: any = await api.getPurchaseInvoices({
+      branchId: selectedBranchId !== 'ALL' ? selectedBranchId : undefined,
+      query: searchTerm.trim() || undefined,
+      dateFromAD: period.from || undefined,
+      dateToAD: period.to || undefined,
+      vatType,
+      all: true,
+    });
+    return page.items || page.data || (Array.isArray(page) ? page : []);
+  };
 
-  const vatPagination = useClientPagination(filteredInvoices, 15, [searchQuery, vatTypeFilter]);
-
-  const handleExportCSV = () => {
-    const data = filterInvoices(searchDraftRef.current ?? searchQuery).map((inv) => ({
+  const handleExportCSV = async () => {
+    const exported = await exportRows(searchDraftRef.current ?? searchQuery);
+    const data = exported.map((inv) => ({
       InvoiceNumber: inv.invoiceNumber,
       DateAD: inv.invoiceDateAD,
       DateBS: inv.invoiceDateBS,
       SupplierName: inv.supplierName,
       SupplierPAN: supplierPanOf(inv),
-      TaxableSubtotal: (inv.taxableAmount ?? inv.subtotalAmount ?? 0) - (inv.totalDiscount ?? 0),
+      TaxableSubtotal: inv.taxableAmount ?? 0,
       VAT13Percent: inv.vatAmount ?? 0,
       GrandTotal: inv.grandTotal ?? 0,
       PaymentStatus: inv.paymentStatus,
@@ -111,9 +168,9 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
       {/* Company letterhead — print/export only (hidden on screen) */}
       <DocumentLetterhead
         companyProfile={companyProfile}
-        title="Value Added Tax (VAT) Register"
-        subtitle={`IRD Nepal Tax compliant Purchase VAT Ledger, ${getDefaultTaxRate()}% input tax deduction register, and supplier PAN records.${
-          missingSupplierPan > 0 ? ` ${missingSupplierPan} document(s) have no supplier PAN on file.` : ''
+        title="Purchase VAT Register (Input Tax)"
+        subtitle={`IRD Nepal Tax compliant Purchase VAT Ledger, ${getDefaultTaxRate()}% input tax deduction register, and supplier PAN records. Output tax is in the Sales Invoices register; the monthly VAT Return reconciles both sides.${
+          missingSupplierPan > 0 ? ` ${missingSupplierPan} document(s) on this page have no supplier PAN on file.` : ''
         }`}
       />
 
@@ -121,8 +178,8 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
           description lives only here; the print letterhead keeps its own
           print-only subtitle. */}
       <PageHeader
-        title="Value Added Tax (VAT) Register"
-        description={`IRD Nepal Tax compliant Purchase VAT Ledger, ${getDefaultTaxRate()}% input tax deduction register, and supplier PAN records.`}
+        title="Purchase VAT Register (Input Tax)"
+        description={`IRD Nepal Tax compliant input-VAT ledger from purchase bills, ${getDefaultTaxRate()}% input tax deduction, and supplier PAN records. Output VAT lives in the Sales Invoices register; the monthly VAT Return reconciles both sides.`}
         icon={<Receipt className="h-5 w-5 text-indigo-500" />}
         actionsClassName="items-center"
         actions={
@@ -155,22 +212,22 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
                 label: 'TOTAL TAXABLE PURCHASE',
                 icon: <DollarSign className="h-3.5 w-3.5" />,
                 tone: 'text-emerald-500 dark:text-emerald-400',
-                value: formatNPR(totalTaxableAmount),
+                value: formatNPR(sums.taxable),
                 hint: `Subtotal before ${getDefaultTaxRate()}% VAT calculation`,
               },
               {
                 label: `${getDefaultTaxRate()}% INPUT VAT CREDIT`,
                 icon: <Percent className="h-3.5 w-3.5" />,
                 tone: 'text-indigo-500 dark:text-indigo-400',
-                value: formatNPR(totalVatAmount),
+                value: formatNPR(sums.vat),
                 hint: 'Claimable Input Tax Credit from Purchase Invoices',
               },
               {
                 label: 'GROSS INVOICE VALUE',
                 icon: <FileSpreadsheet className="h-3.5 w-3.5" />,
                 tone: 'text-amber-500 dark:text-amber-400',
-                value: formatNPR(totalGrandAmount),
-                hint: `Total Purchase Cost including VAT (${filteredInvoices.length} Invoices)`,
+                value: formatNPR(sums.grand),
+                hint: `Total Purchase Cost including VAT (${totalItems} Invoices)`,
               },
             ]}
           />
@@ -179,11 +236,44 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
         searchValue={searchQuery}
         onSearchApply={setSearchQuery}
         onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
-        hasActiveFilters={Boolean(searchQuery) || vatTypeFilter !== 'ALL'}
+        hasActiveFilters={
+          Boolean(searchQuery) ||
+          vatTypeFilter !== 'ALL' ||
+          !period.isDefault
+        }
         onClearAll={() => {
           setSearchQuery('');
           setVatTypeFilter('ALL');
+          period.clearToFiscalYear();
         }}
+        filterChildren={
+          <>
+            <div className="min-w-fit">
+              <PeriodRangeField
+                mode={dateMode}
+                label="Invoice date"
+                startAriaLabel="VAT register invoice date from"
+                endAriaLabel="VAT register invoice date to"
+                requireEnd={false}
+                from={period.draft.from}
+                to={period.draft.to}
+                onChange={(next) => {
+                  period.setFrom(next.from);
+                  period.setTo(next.to);
+                }}
+                onApply={period.applyPeriod}
+                pending={period.pending}
+              />
+            </div>
+            <BsPeriodPicker
+              enabled={period.dualDateEnabled}
+              months={period.bsMonths}
+              fiscalYear={period.bsFiscalYear}
+              selection={period.pickerSelection}
+              onSelect={period.selectBsPeriod}
+            />
+          </>
+        }
         rightChildren={
           <div className="flex items-center gap-2">
             <button
@@ -208,6 +298,16 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
         }
       />
 
+      {vatPager.error && (
+        <RegisterLoadError
+          subject="this page of purchase tax invoices"
+          message={vatPager.error}
+          hasCachedRows={rows.length > 0}
+          loading={vatPager.loading}
+          onRetry={vatPager.reload}
+        />
+      )}
+
       {/* Tax Invoice Table */}
       <div
         className={`rounded-2xl border overflow-hidden bg-white border-slate-200 dark:bg-slate-900/40 dark:border-slate-800`}
@@ -229,15 +329,17 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-              {filteredInvoices.length === 0 ? (
+              {rows.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
-                    No purchase tax invoices matching your filter criteria.
+                    {vatPager.loading
+                      ? 'Loading purchase tax invoices…'
+                      : 'No purchase tax invoices matching your filter criteria.'}
                   </td>
                 </tr>
               ) : (
-                vatPagination.pagedItems.map((inv) => {
-                  const taxable = (inv.taxableAmount ?? inv.subtotalAmount ?? 0) - (inv.totalDiscount ?? 0);
+                rows.map((inv) => {
+                  const taxable = inv.taxableAmount ?? 0;
                   const vat = inv.vatAmount ?? 0;
                   const grand = inv.grandTotal ?? 0;
                   return (
@@ -288,28 +390,25 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
                   Total Tax Register Balance:
                 </td>
                 <td className={`px-2.5 py-1.5 text-right font-mono text-emerald-600 dark:text-emerald-400`}>
-                  {formatNPR(totalTaxableAmount)}
+                  {formatNPR(sums.taxable)}
                 </td>
                 <td className={`px-2.5 py-1.5 text-right font-mono text-indigo-600 dark:text-indigo-400`}>
-                  {formatNPR(totalVatAmount)}
+                  {formatNPR(sums.vat)}
                 </td>
                 <td className="px-2.5 py-1.5 text-right font-mono">
-                  {formatNPR(totalGrandAmount)}
+                  {formatNPR(sums.grand)}
                 </td>
                 <td></td>
               </tr>
             </tfoot>
           </table>
         </div>
-        <TablePagination
-          page={vatPagination.page}
-          pageCount={vatPagination.pageCount}
-          totalItems={vatPagination.totalItems}
-          rangeStart={vatPagination.rangeStart}
-          rangeEnd={vatPagination.rangeEnd}
-          pageSize={vatPagination.pageSize}
-          onPageChange={vatPagination.setPage}
-          onPageSizeChange={vatPagination.setPageSize}
+        <KeysetLoadMore
+          loaded={rows.length}
+          hasMore={vatPager.hasMore}
+          loadingMore={vatPager.loadingMore}
+          onLoadMore={vatPager.loadMore}
+          scopeError={vatPager.scopeError ? vatPager.error : ''}
           className="mt-1"
         />
       </div>

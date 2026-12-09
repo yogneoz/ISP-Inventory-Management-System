@@ -94,8 +94,12 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
 
       if (cols.length < 3) continue;
 
-      const sku = cols[0] || `INV-${Math.floor(100000 + Math.random() * 900000)}`;
-      const barcode = cols[1] || `890${Math.floor(100000000 + Math.random() * 900000000)}`;
+      // A missing code or barcode is not a licence to invent one. A blank code
+      // is allocated on save by the one shared generator (sequence number +
+      // product-group prefix) and a blank barcode stays NULL, so the import can
+      // never again contribute a random `INV-######` code or a fake EAN.
+      const sku = cols[0] || '';
+      const barcode = cols[1] || '';
       const name = cols[2] || 'Imported Stock Item';
       const rawGrp = (cols[3] || 'Product Item').toLowerCase();
       const category = cols[4] || 'General Inventory';
@@ -148,16 +152,20 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
       );
       const targetBranchId = matchingBranch ? matchingBranch.id : branches[0]?.id || 'ALL';
 
-      const isDuplicateSku = existingSkus.has((sku || '').toLowerCase());
-      let isValid = Boolean(sku && name && costPrice >= 0 && productGroup);
+      // Only a supplied code can match an existing product; a blank one is
+      // allocated at save time and therefore always creates a new item.
+      const isDuplicateSku = Boolean(sku) && existingSkus.has(sku.toLowerCase());
+      let isValid = Boolean(name && costPrice >= 0 && productGroup);
       // Say exactly what the save will add to master data, so a typo in the CSV
       // cannot quietly create a category nobody looked at.
       const creates: string[] = [];
       if (category && !knownCategories.has(category.toLowerCase())) creates.push(`category "${category}"`);
       if (unit && !knownUnits.has(unit.toLowerCase())) creates.push(`unit "${unit}"`);
       let notes = isDuplicateSku
-        ? 'Existing SKU detected (will update the existing product)'
-        : 'New SKU ready to insert';
+        ? 'Existing item code detected (will update the existing product)'
+        : sku
+          ? 'New item code ready to insert'
+          : 'No item code supplied — the next sequence code for its group is assigned on save';
       if (creates.length > 0) notes += ` · will create ${creates.join(' and ')}`;
       if (!name) notes = 'Missing Product Name';
       if (!productGroup) notes = 'No active product group is configured';
@@ -240,9 +248,10 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
         // The preview promises an update for an existing SKU. Posting it to
         // createProduct would insert a new id and trip UNIQUE(sku), so route it
         // to the existing product's update instead.
-        const existing = row.isDuplicate
-          ? products.find((p) => (p.sku || '').toLowerCase() === row.sku.toLowerCase())
-          : undefined;
+        const existing =
+          row.isDuplicate && row.sku
+            ? products.find((p) => (p.sku || '').toLowerCase() === row.sku.toLowerCase())
+            : undefined;
         if (existing && onUpdateProduct) {
           await onUpdateProduct(existing.id, payload);
           updatedCount++;
@@ -253,7 +262,7 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
       }
 
       if (onRefreshData) onRefreshData();
-      setImportSuccessMessage(`Import complete: ${createdCount} new products added, ${updatedCount} existing SKUs updated!`);
+      setImportSuccessMessage(`Import complete: ${createdCount} new products added, ${updatedCount} existing item codes updated!`);
       setParsedRows([]);
       setSelectedFileName(null);
     } catch (err: any) {
@@ -268,7 +277,7 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
       {/* Header — shared PageHeader (single h2 per screen rule) */}
       <PageHeader
         title="Import Stock Data"
-        description="Upload stock spreadsheet template directly. Automatically detects existing SKUs and updates product details without creating duplicate copies."
+        description="Upload stock spreadsheet template directly. Automatically detects existing item codes and updates product details without creating duplicate copies."
         icon={<UploadCloud className="h-5 w-5 text-indigo-500" />}
         actions={
           <>
@@ -356,10 +365,10 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
             <div className="mt-4 p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-950 bg-indigo-50/50 dark:bg-indigo-950/30 text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5">
               <div className="font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>Smart Duplicate SKU Protection</span>
+                <span>Smart Duplicate Item Code Protection</span>
               </div>
               <p>
-                If a row contains an existing SKU, the system will update cost price, selling price, and category without creating duplicate copies.
+                If a row contains an existing item code, the system will update cost price, selling price, and category without creating duplicate copies.
               </p>
             </div>
           </div>
@@ -399,7 +408,7 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
             <table className="w-full text-left text-xs border-collapse">
               <thead className={`sticky top-0 z-20 font-bold text-[10px] tracking-wider border-b bg-slate-100 text-slate-700 border-slate-200 dark:bg-[#12161f] dark:text-slate-400 dark:border-slate-800`}>
                 <tr>
-                  <th className="px-2.5 py-1.5">SKU / Name</th>
+                  <th className="px-2.5 py-1.5">Item Code / Name</th>
                   <th className="px-2.5 py-1.5">Group & Category</th>
                   <th className="px-2.5 py-1.5 text-right">Cost / Sell (NPR)</th>
                   <th className="px-2.5 py-1.5 text-center">Initial Qty</th>
@@ -417,7 +426,7 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
                   parsedRows.map((row, idx) => (
                     <tr key={idx} className={`transition-colors hover:bg-slate-200 dark:hover:bg-slate-800/40`}>
                       <td className="p-2.5">
-                        <div className={`font-mono font-bold text-indigo-600 dark:text-indigo-400 text-[11px]`}>{row.sku}</div>
+                        <div className={`font-mono font-bold text-indigo-600 dark:text-indigo-400 text-[11px]`}>{row.sku || 'auto'}</div>
                         <div className="font-semibold text-slate-900 dark:text-white line-clamp-1">{row.name}</div>
                       </td>
                       <td className="p-2.5 text-[11px]">

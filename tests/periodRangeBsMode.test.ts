@@ -134,6 +134,7 @@ describe('PeriodRangeField — BS mode follows the header calendar', () => {
       asOfQuery: { to: '2026-11-21' },
       dualDateEnabled: false,
       bsMonths: [],
+      bsFiscalYear: '',
       selection: null,
       selectBsPeriod: () => {},
       selectionWindow: null,

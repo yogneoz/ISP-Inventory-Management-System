@@ -10,6 +10,7 @@
  *   1 — the repair finished but DEFAULT still reports rows (should be impossible);
  *   2 — bad invocation, no database, or the repair refused/rolled back.
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import 'dotenv/config';
 import pg from 'pg';
 import { repairDefaultPartitions } from '../server/src/boot/journalPartitionRepair';
@@ -17,7 +18,7 @@ import { repairLogDefaultPartitions } from '../server/src/boot/logPartitions';
 
 const apply = process.argv.includes('--apply');
 
-const connectionString = process.env.DATABASE_URL;
+const connectionString = testDatabaseConnectionString();
 if (!connectionString) {
   console.error('repair:partitions — set DATABASE_URL to reach PostgreSQL.');
   process.exit(2);

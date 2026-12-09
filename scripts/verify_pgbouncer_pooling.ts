@@ -27,6 +27,7 @@
  * `C:\Program Files\PgBouncer\pgbouncer.exe`; this script uses that path when
  * `PGBOUNCER_BIN` is not set.
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import 'dotenv/config';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -55,7 +56,7 @@ function pgbouncerBinary(): string {
 }
 
 function databaseUrl(): URL {
-  const raw = process.env.DATABASE_URL;
+  const raw = testDatabaseConnectionString();
   if (!raw) fail('DATABASE_URL is not set');
   const url = new URL(raw);
   if (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {

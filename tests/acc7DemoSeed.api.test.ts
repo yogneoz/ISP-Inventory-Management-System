@@ -6,6 +6,7 @@
  * custody accounts, party books, a real control difference, an unlinked
  * subledger row, a PSP settlement/fee row and a full close checklist.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,6 +15,7 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { createThrowawayDatabase, dropThrowawayDatabase, type ThrowawayDatabase } from './fixtures/throwawayDatabase';
 import { runSchemaMigrations } from '../server/src/boot/migrations';
+import { seedBsCalendar } from '../scripts/seed/bsCalendarSeed';
 import { applyVerificationSeed } from '../scripts/seed/applyVerificationSeed';
 import { buildVerificationDataset } from '../scripts/seed/verificationDataset';
 
@@ -24,8 +26,8 @@ const schemaSql = fs.readFileSync(path.join(process.cwd(), 'scripts/schema.sql')
 const migrationsDir = path.join(process.cwd(), 'scripts', 'migrations');
 
 let dbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -56,13 +58,16 @@ describe('ACC-7 demo seed', { skip: skipNoDb }, () => {
   let demo: ThrowawayDatabase | null = null;
 
   before(async () => {
-    demo = await createThrowawayDatabase(process.env.DATABASE_URL!, DEMO_DB);
+    demo = await createThrowawayDatabase(testDatabaseConnectionString()!, DEMO_DB);
     const client = await demo.pool.connect();
     try {
       await runSchemaMigrations(client as any, { baselineSql: schemaSql, migrationsDir });
     } finally {
       client.release();
     }
+    // Reference calendar first: the demo seeder refuses a database without it
+    // and never writes one itself.
+    await seedBsCalendar(demo.pool as any);
   });
 
   after(async () => {

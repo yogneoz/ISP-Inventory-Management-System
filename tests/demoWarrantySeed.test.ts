@@ -13,6 +13,7 @@
  * The clear-order guarantee (warranty_coverages cleared before the tables it
  * references) is asserted in tests/admin.repo.test.ts.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,8 +32,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 2, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }

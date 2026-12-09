@@ -276,6 +276,13 @@ export function stockLockForUpdateParams(items: Array<{ productId: string }>, br
 }
 
 /**
+ * The product master's cost, used only when a branch has never carried the
+ * product and therefore has no weighted average to value a custody issue at.
+ */
+export const PRODUCT_STANDARD_COST_SQL = `SELECT COALESCE(cost_price, 0)::numeric AS "costPrice"
+FROM products WHERE id = $1`;
+
+/**
  * Weighted-average unit cost for the (product, branch) pairs a stock document
  * is about to move. Read inside the same transaction as the movement, after
  * the row lock, so the journal and the stock ledger use one cost basis.
@@ -1134,14 +1141,14 @@ export function buildCustomerDeviceOverviewQuery(opts: CustomerDeviceQueryOption
 export const CDR_DUPLICATE_CHECK_SQL = `SELECT
            CASE
              WHEN UPPER(TRIM(device_serial)) = $2 THEN 'device_serial'
-             WHEN UPPER(TRIM(pon_serial)) = $3 THEN 'pon_serial'
+             WHEN ($3 <> '' AND UPPER(TRIM(pon_serial)) = $3) THEN 'pon_serial'
              ELSE 'mac_address'
            END AS field,
            device_serial AS "deviceSerial"
          FROM customer_device_records
          WHERE id <> $1 AND (
            UPPER(TRIM(device_serial)) = $2
-           OR UPPER(TRIM(pon_serial)) = $3
+           OR ($3 <> '' AND UPPER(TRIM(pon_serial)) = $3)
            OR ($4 <> '' AND (
              UPPER(TRIM(COALESCE(mac_address, ''))) = UPPER(TRIM($4))
              OR ($4 ~ '^[0-9A-F]{12}$' AND

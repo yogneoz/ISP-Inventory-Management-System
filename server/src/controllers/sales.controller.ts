@@ -898,18 +898,11 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
 
     // C1: totals are recomputed from line primitives; client aggregates ignored.
     const totals = computeBillTotals(items);
-    const targetBranchId = req.body.branchId || branches[0]?.id || 'WH001';
     const retDate = req.body.returnDateAD || req.body.returnDateAd || businessDateAD();
     // BS dates are mandatory: derive from bs_day_records for the return's
     // own AD date; 400 when unseeded.
     const srReturnDateBS = await bsDateOr400(res, retDate);
     if (!srReturnDateBS) return;
-    const returnNumber = await resolveDocumentNumber({
-      provided: req.body.returnNumber,
-      docType: 'CN',
-      branchId: targetBranchId,
-      dateAd: retDate,
-    });
 
     let invoiceRow: any = salesInvoices.find((i) => i.id === originalRef || i.invoiceNumber === originalRef);
     if (!invoiceRow && getPgConnected()) {
@@ -925,6 +918,27 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
       invoiceRow = { ...invoiceRow, ...r.rows[0] };
       if (invoiceRow.items && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
     }
+
+    // A return reverses one document at ITS branch. "All Branches" is a view,
+    // never a posting branch, and a return posted at another branch would
+    // restock that branch and post the credit note there instead of where the
+    // sale was recognised. Take the branch from the invoice when the body omits
+    // it; refuse a body value that contradicts it.
+    const requestedBranchId = String(req.body.branchId || '');
+    const invoiceBranchId = String(invoiceRow.branchId || '');
+    if (requestedBranchId === 'ALL') {
+      return res.status(400).json({ message: 'A sales return must name the branch that issued the original invoice; "All Branches" is a view, not a posting branch.' });
+    }
+    if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
+      return res.status(400).json({ message: `Sales return branch ${requestedBranchId} does not match the original invoice's branch ${invoiceBranchId}. Post the return at the issuing branch.` });
+    }
+    const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
+    const returnNumber = await resolveDocumentNumber({
+      provided: req.body.returnNumber,
+      docType: 'CN',
+      branchId: targetBranchId,
+      dateAd: retDate,
+    });
 
     // Return serials: shape first (count per unit, no duplicates), then the
     // register (exists, product, original invoice, expected state) and hydrate

@@ -42,6 +42,7 @@
  * written by this file, and a stale calendar in it cannot mask a generator
  * disagreement.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -72,18 +73,16 @@ const TEST_DB = 'inventory_bs_mirror_test';
 
 /** Parse DATABASE_URL and swap the database for the throwaway one. */
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 // Reachability is decided before the tests are collected, so `skip` is honest
 // (a skip option is evaluated when test() is called, not when before() runs).
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
+  if (testDatabaseConnectionString()) {
     const probe = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: testDatabaseConnectionString() ?? undefined,
       max: 1,
       connectionTimeoutMillis: 2000,
     });
@@ -161,7 +160,7 @@ describe('AD → BS conversion is a function (one BS date per AD date)', () => {
   let pool: pg.Pool | null = null; // the throwaway calendar database
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base || !dbReachable) return;
 
     adminPool = new pg.Pool({

@@ -22,6 +22,7 @@
  * endpoints are called. Rows only where the DB is reachable.
  */
 
+import { resolveDbTarget } from './dbTarget.mjs';
 import fs from 'fs';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -314,11 +315,11 @@ async function main() {
   try {
     const pg = await import('pg');
     db = new pg.default.Pool({
-      host: process.env.POSTGRES_HOST || 'localhost',
-      port: Number(process.env.POSTGRES_PORT || 5432),
-      user: process.env.POSTGRES_USER || 'inventory_user',
-      password: process.env.POSTGRES_PASSWORD || 'securepassword',
-      database: process.env.POSTGRES_DB || 'inventory_db',
+      host: resolveDbTarget().host,
+      port: resolveDbTarget().port,
+      user: resolveDbTarget().user,
+      password: resolveDbTarget().password,
+      database: resolveDbTarget().database,
       connectionTimeoutMillis: 3000,
     });
     await db.query('SELECT 1');

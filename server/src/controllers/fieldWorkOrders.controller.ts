@@ -24,11 +24,14 @@ import {
   findFieldWorkOrder,
   insertFieldWorkOrder,
   listFieldWorkOrders,
+  WorkOrderVersionConflict,
 } from '../models/fieldWorkOrders.repo';
 import { withTransaction } from '../db/transactions';
 import { FIXED_ASSET_HELD_BY_SERIAL_SQL, FIXED_ASSET_LOCK_BY_ID_SQL } from '../models/inventory.repo';
 import { businessDateAD } from '../../../shared/businessDate';
 import { CustodyInstallRefusal, installHeldAssetAtCustomer } from '../services/custodyInstall.service';
+import { consumeEmployeeStockInTransaction, EmployeeStockRefusal } from '../models/employeeStock.repo';
+import { SerialCustodyRefusal } from '../services/serialCustody.service';
 import { stageAssetLifecycleEvent } from '../services/assetLifecycle.service';
 import { effectivePermission } from '../services/permissionOverrides.service';
 import { permissionMatrix, userPermissionOverrides, userPermissionSetGrants } from '../app';
@@ -81,6 +84,30 @@ function conflict(res: Response, state: string) {
   return res.status(409).json({
     message: `Work order is ${state.toLowerCase()}; only an open or assigned order can be changed.`,
   });
+}
+
+/**
+ * The 409 a stale writer gets: the row it loaded has moved on. Kept distinct
+ * from `conflict()` (a closed order) so the caller knows to refresh, not stop.
+ */
+function staleVersion(res: Response, error: WorkOrderVersionConflict) {
+  return res.status(409).json({
+    message: error.message,
+    code: error.code,
+    rowVersion: error.currentVersion,
+  });
+}
+
+/**
+ * The version a writer says it loaded. Absent means "no version check" — the
+ * web screen does not track one — while present-but-malformed is a 400, never a
+ * silently disabled check.
+ */
+function expectedRowVersion(value: unknown): number | null | undefined {
+  if (value === undefined || value === null || value === '') return null;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) return undefined;
+  return parsed;
 }
 
 export async function get_fieldWorkOrders(req: Request, res: Response): Promise<any> {
@@ -172,7 +199,22 @@ export async function patch_fieldWorkOrderAssign(req: Request, res: Response): P
   if (technicianId && !(await employeeInBranch(technicianId, existing.branch_id))) {
     return res.status(400).json({ message: 'That technician is not in this branch.' });
   }
-  const updated = await assignFieldWorkOrder(String(req.params.id), technicianId, technicianName || technicianId!);
+  const rowVersion = expectedRowVersion(req.body?.rowVersion);
+  if (rowVersion === undefined) return res.status(400).json({ message: 'rowVersion must be a positive integer.' });
+
+  let updated;
+  try {
+    updated = await assignFieldWorkOrder(
+      String(req.params.id),
+      technicianId,
+      technicianName || technicianId!,
+      null,
+      rowVersion
+    );
+  } catch (error) {
+    if (error instanceof WorkOrderVersionConflict) return staleVersion(res, error);
+    throw error;
+  }
   if (!updated) return conflict(res, existing.status);
   res.set('Cache-Control', 'private, no-store');
   res.json(updated);
@@ -190,10 +232,25 @@ export async function post_fieldWorkOrderComplete(req: Request, res: Response): 
   if (!completionNotes) {
     return res.status(400).json({ message: 'completionNotes is required to complete a visit.' });
   }
+  const rowVersion = expectedRowVersion(req.body?.rowVersion);
+  if (rowVersion === undefined) return res.status(400).json({ message: 'rowVersion must be a positive integer.' });
   // Closing a visit and installing the CPE it delivered are one act. The
   // completion and the install share a transaction, so a refused install leaves
   // the order open instead of closing a job whose device never reached the
   // customer.
+  // The units the visit used, recorded from the web exactly as the phone records
+  // them: the custody ledger is the only writer, so the van's holding and the
+  // job's consumption cannot disagree. `consumedSerials` names devices the
+  // technician expects to hold; a serial they never held is left alone rather
+  // than refusing a visit the quantity already covers (`strictSerials: false`).
+  const consumedProductId = text(req.body?.consumedProductId, 50);
+  const consumedQuantity = Math.trunc(Number(req.body?.consumedQuantity) || 0);
+  const consumedSerials = Array.isArray(req.body?.consumedSerials)
+    ? req.body.consumedSerials
+        .map((serial: any) => String(serial ?? '').trim())
+        .filter(Boolean)
+        .slice(0, 50)
+    : [];
   const installedAssetId = text(req.body?.installedAssetId, 50);
   const installedSerial = text(req.body?.installedSerial, 100);
   const completion = {
@@ -220,8 +277,29 @@ export async function post_fieldWorkOrderComplete(req: Request, res: Response): 
   let stagedEvent: any | null = null;
   try {
     const outcome = await withTransaction(async (client) => {
-      const done = await completeFieldWorkOrderInTransaction(client, String(req.params.id), completion);
+      const done = await completeFieldWorkOrderInTransaction(client, String(req.params.id), completion, rowVersion);
       if (!done) return null;
+      if (consumedProductId && consumedQuantity > 0) {
+        const consumeHolderId = String(existing.technician_id || '');
+        if (!consumeHolderId) {
+          throw new CustodyInstallRefusal(
+            409,
+            'This visit has no technician, so there is no custody the units could leave.',
+            'ASSET_NOT_HELD'
+          );
+        }
+        await consumeEmployeeStockInTransaction(client, {
+          employeeId: consumeHolderId,
+          productId: consumedProductId,
+          branchId: String(existing.branch_id),
+          quantity: consumedQuantity,
+          workOrderId: String(existing.id),
+          reason: `Work order ${existing.work_order_no || existing.id}`,
+          actor: reviewActor,
+          serials: consumedSerials,
+          strictSerials: false,
+        });
+      }
       if (!installedAssetId && !installedSerial) return { installed: null, stagedEvent: null };
       const holderId = String(existing.technician_id || '');
       if (!holderId) {
@@ -284,8 +362,17 @@ export async function post_fieldWorkOrderComplete(req: Request, res: Response): 
     installed = outcome.installed;
     stagedEvent = outcome.stagedEvent;
   } catch (error) {
+    if (error instanceof WorkOrderVersionConflict) {
+      return staleVersion(res, error);
+    }
     if (error instanceof CustodyInstallRefusal) {
       return res.status(error.status).json({ message: error.message, code: error.code });
+    }
+    if (error instanceof EmployeeStockRefusal || error instanceof SerialCustodyRefusal) {
+      // A consumption the technician cannot cover leaves the order OPEN: the
+      // completion and the release share this transaction.
+      const status = Number((error as any).status || 409);
+      return res.status(status).json({ message: error.message, code: error.code });
     }
     throw error;
   }
@@ -390,7 +477,16 @@ export async function post_fieldWorkOrderCancel(req: Request, res: Response): Pr
     return res.status(403).json({ message: 'Forbidden: this work order belongs to another branch.' });
   }
   if (!['OPEN', 'ASSIGNED'].includes(existing.status)) return conflict(res, existing.status);
-  const updated = await cancelFieldWorkOrder(String(req.params.id));
+  const rowVersion = expectedRowVersion(req.body?.rowVersion);
+  if (rowVersion === undefined) return res.status(400).json({ message: 'rowVersion must be a positive integer.' });
+
+  let updated;
+  try {
+    updated = await cancelFieldWorkOrder(String(req.params.id), rowVersion);
+  } catch (error) {
+    if (error instanceof WorkOrderVersionConflict) return staleVersion(res, error);
+    throw error;
+  }
   if (!updated) return conflict(res, existing.status);
   res.set('Cache-Control', 'private, no-store');
   res.json(updated);

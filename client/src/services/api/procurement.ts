@@ -180,7 +180,7 @@ export async function deletePurchaseOrder(id: string): Promise<{ success: boolea
 // page/all the legacy full-array shape is returned.
 export async function getPurchaseInvoices(params?: {
   branchId?: string; paymentStatus?: string; supplier?: string; query?: string;
-  dateFromAD?: string; dateToAD?: string;
+  dateFromAD?: string; dateToAD?: string; vatType?: 'TAXABLE' | 'ZERO';
   page?: number; pageSize?: number; all?: boolean; cursor?: string | null; limit?: number;
 }): Promise<PurchaseInvoice[] | { data: PurchaseInvoice[]; page: number; pageSize: number; totalItems: number; statusCounts: Record<string, number>; sums: { taxable: number; vat: number; grand: number; unpaid: number } }> {
   const search = new URLSearchParams();
@@ -190,6 +190,7 @@ export async function getPurchaseInvoices(params?: {
   if (params?.query) search.append('query', params.query);
   if (params?.dateFromAD) search.append('dateFromAD', params.dateFromAD);
   if (params?.dateToAD) search.append('dateToAD', params.dateToAD);
+  if (params?.vatType) search.append('vatType', params.vatType);
   if (params?.all) search.append('all', '1');
   if (params?.page !== undefined) {
     search.append('page', String(params.page));

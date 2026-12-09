@@ -57,6 +57,7 @@ export type PostingRole =
   | 'SALARY_PAYABLE'
   | 'INTER_BRANCH_CLEARING'
   | 'STOCK_EXPENSE'
+  | 'STOCK_LOSS'
   | 'CPE_ASSET'
   | 'DUE_FROM_HO'
   | 'DUE_TO_HO'
@@ -117,6 +118,7 @@ export const POSTING_ROLES: readonly PostingRole[] = [
   'SALARY_PAYABLE',
   'INTER_BRANCH_CLEARING',
   'STOCK_EXPENSE',
+  'STOCK_LOSS',
   'CPE_ASSET',
   'DUE_FROM_HO',
   'DUE_TO_HO',
@@ -161,6 +163,7 @@ export const NORMAL_BALANCE_BY_POSTING_ROLE: Readonly<Record<PostingRole, Normal
   SALARY_PAYABLE: 'C',
   INTER_BRANCH_CLEARING: 'D',
   STOCK_EXPENSE: 'D',
+  STOCK_LOSS: 'D',
   CPE_ASSET: 'D',
   DUE_FROM_HO: 'D',
   DUE_TO_HO: 'C',

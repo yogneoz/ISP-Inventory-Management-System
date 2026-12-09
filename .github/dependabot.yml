@@ -28,3 +28,19 @@ updates:
       npm-minor-patch:
         patterns: ['*']
         update-types: ['minor', 'patch']
+
+  # The Expo app is a separate package with a separate lockfile, so the entry
+  # above never sees it — its four advisories in December 2026 were found by the
+  # weekly audit, not by a Dependabot pull request. Same monthly batch, same
+  # grouping: an SDK bump needs the app opened, not a stream of patch PRs.
+  - package-ecosystem: npm
+    directory: '/mobile-expo'
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore'
+    groups:
+      npm-minor-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']

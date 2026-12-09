@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * LEND-1 — lender master, loan register and lender statement over real HTTP.
@@ -27,8 +28,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 3, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }

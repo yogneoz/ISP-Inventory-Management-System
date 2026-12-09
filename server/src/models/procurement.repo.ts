@@ -245,6 +245,8 @@ export interface PurchaseInvoiceQueryOptions {
   dateFromAD?: unknown;
   /** Inclusive upper bound on invoice_date_ad, AD YYYY-MM-DD. */
   dateToAD?: unknown;
+  /** Input-VAT slice: TAXABLE reads vat_amount > 0, ZERO reads vat_amount = 0. */
+  vatType?: unknown;
 }
 
 /**
@@ -279,6 +281,14 @@ export function buildPurchaseInvoiceWhere(opts: PurchaseInvoiceQueryOptions): { 
   if (typeof opts.dateToAD === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(opts.dateToAD)) {
     params.push(opts.dateToAD);
     whereSql += ` AND invoice_date_ad <= $${params.length}::date`;
+  }
+  // The Purchase VAT Register's own rate switch is a server filter so its
+  // totals come from the same aggregate as Purchase Bills, never from a
+  // truncated client slice.
+  if (opts.vatType === 'TAXABLE') {
+    whereSql += ' AND COALESCE(vat_amount, 0) > 0';
+  } else if (opts.vatType === 'ZERO') {
+    whereSql += ' AND COALESCE(vat_amount, 0) = 0';
   }
   return { whereSql, params };
 }

@@ -23,6 +23,7 @@
  *   5. a front-desk deploy straight to a customer still behaves exactly as
  *      before (customer + device row + warranty from the assignment date).
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -46,6 +47,7 @@ const CUSTOMER = 'cac-customer';
 const CUSTOMER_NAME = 'CAC Test Customer';
 const TECH = 'cac-tech';
 const PRODUCT = 'cac-product';
+const PRODUCT_QTY = 'cac-product-qty';
 const WO_WEB = 'cac0aaaa-0000-4000-8000-000000000001';
 const WO_MOBILE = 'cac0aaaa-0000-4000-8000-000000000002';
 const WO_NUMBER_WEB = 'CAC-WO-1';
@@ -63,8 +65,8 @@ const WO_NUMBER_OTHER = 'CAC-WO-3';
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -181,10 +183,10 @@ async function call(
   return { status: res.status, body: json, headers: res.headers };
 }
 
-async function stockOnHand(): Promise<number> {
+async function stockOnHand(productId: string = PRODUCT): Promise<number> {
   const row = await pool!.query(
     'SELECT quantity_on_hand FROM inventory_stock WHERE product_id = $1 AND branch_id = $2',
-    [PRODUCT, BRANCH]
+    [productId, BRANCH]
   );
   return Number(row.rows[0]?.quantity_on_hand ?? 0);
 }
@@ -302,6 +304,19 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
        VALUES ($1, $2, $3, 10, 1000, 1)`,
       [`stk-${BRANCH}-${PRODUCT}`, PRODUCT, BRANCH]
     );
+    // Quantity custody (issue, report, write-off) runs on a non-serial
+    // consumable: an anonymous unit of a serial-tracked product is exactly what
+    // F6 refuses.
+    await pool!.query(
+      `INSERT INTO products (id, name, sku, category, product_group, unit, cost_price, selling_price)
+       VALUES ($1, 'CAC Drop Cable', 'CAC-SKU-2', 'Materials', 'Product Item', 'Pcs', 100, 150)`,
+      [PRODUCT_QTY]
+    );
+    await pool!.query(
+      `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost, min_reorder_level)
+       VALUES ($1, $2, $3, 10, 100, 1)`,
+      [`stk-${BRANCH}-${PRODUCT_QTY}`, PRODUCT_QTY, BRANCH]
+    );
     for (const [index, unit] of [UNIT_WEB, UNIT_MOBILE, UNIT_COUNTER].entries()) {
       await pool!.query(
         `INSERT INTO serial_log
@@ -374,6 +389,8 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
       'stock-out': { INVENTORY_MANAGER: true, BRANCH_MANAGER: true, FIELD_TECHNICIAN: true, AUDITOR: false, FRONT_DESK: true },
       'consumable-issue-reverse': { BRANCH_MANAGER: true, INVENTORY_MANAGER: true, FIELD_TECHNICIAN: false, AUDITOR: false },
       'custody-writeoff': { INVENTORY_MANAGER: true, BRANCH_MANAGER: true, FIELD_TECHNICIAN: false, AUDITOR: false },
+      // D2: a direct write-off is a clearance, not just the write-off cell.
+      'custody-clearance': { INVENTORY_MANAGER: true, BRANCH_MANAGER: true, FIELD_TECHNICIAN: false, AUDITOR: false },
       // The deploy cell, as the matrix seeds it: the counter and the technician
       // are false, the manager and the dispatcher are true.
       'stock-deploy': {
@@ -428,7 +445,7 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
     await pool!.query('DELETE FROM document_number_retirements WHERE branch_id = $1', [BRANCH]);
     await purgeAuditLogs(pool!, 'DELETE FROM audit_logs WHERE branch_id = $1', [BRANCH]);
-    await pool!.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
+    await pool!.query('DELETE FROM products WHERE id = ANY($1::text[])', [[PRODUCT, PRODUCT_QTY]]);
     await pool!.query('DELETE FROM employees WHERE id = ANY($1::text[])', [[TECH, OTHER_TECH]]);
     await pool!.query('DELETE FROM users WHERE id = $1', [TECH_USER.id]);
     await pool!.query('DELETE FROM customer_records WHERE id = $1', [CUSTOMER]);
@@ -611,21 +628,21 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
   test('a technician cannot write off held stock; a manager can, and a report waits for one', async () => {
     const issued = await call('/api/employee-stock/issue', approverToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 2, reason: 'Van restock' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 2, reason: 'Van restock' },
     });
     assert.equal(issued.status, 201, JSON.stringify(issued.body));
     assert.equal(await heldQty(), 2);
 
     const refused = await call('/api/employee-stock/loss', techToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'Dropped' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'Dropped' },
     });
     assert.equal(refused.status, 403, JSON.stringify(refused.body));
     assert.equal(await heldQty(), 2, 'a refused write-off changes nothing');
 
     const reported = await call('/api/employee-stock/loss-report', techToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'Dropped into a drain' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'Dropped into a drain' },
     });
     assert.equal(reported.status, 201, JSON.stringify(reported.body));
     assert.equal(reported.body.status, 'PENDING');
@@ -641,7 +658,7 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
 
     const writtenOff = await call('/api/employee-stock/loss', approverToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'Water damage confirmed' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'Water damage confirmed' },
     });
     assert.equal(writtenOff.status, 201, JSON.stringify(writtenOff.body));
     assert.equal(await heldQty(), 0);
@@ -828,39 +845,39 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
   });
 
   test('a per-user grant or a permission-set grant opens deploy, and removing it closes it', async () => {
-    const before = await stockOnHand();
+    const before = await stockOnHand(PRODUCT_QTY);
 
     setUserPermissionOverrides(
       new Map([[TECH_USER.id, new Map([['stock-deploy', { effect: 'grant' as const, expiresAt: null }]])]])
     );
     const granted = await call('/api/employee-stock/issue', techToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'granted once' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'granted once' },
     });
     assert.equal(granted.status, 201, JSON.stringify(granted.body));
-    assert.equal(await stockOnHand(), before - 1, 'the granted deploy did move a unit');
+    assert.equal(await stockOnHand(PRODUCT_QTY), before - 1, 'the granted deploy did move a unit');
 
     setUserPermissionOverrides(new Map());
     const revoked = await call('/api/employee-stock/issue', techToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'after revoke' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'after revoke' },
     });
     assert.equal(revoked.status, 403, 'removing the grant closes the path again');
-    assert.equal(await stockOnHand(), before - 1, 'and the refused attempt moved nothing');
+    assert.equal(await stockOnHand(PRODUCT_QTY), before - 1, 'and the refused attempt moved nothing');
 
     // A permission set is the other matrix-adjacent grant path the resolver
     // honours; it must open the same gate for the counter, and close with it.
     setUserPermissionSetGrants(new Map([[FRONT_DESK.id, new Set(['stock-deploy'])]]));
     const deskGranted = await call('/api/employee-stock/issue', frontDeskToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'set grant' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'set grant' },
     });
     assert.equal(deskGranted.status, 201, JSON.stringify(deskGranted.body));
 
     setUserPermissionSetGrants(new Map());
     const deskRevoked = await call('/api/employee-stock/issue', frontDeskToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1 },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1 },
     });
     assert.equal(deskRevoked.status, 403, 'the set grant was the only thing opening it');
   });
@@ -868,14 +885,14 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
   test('executing a custody loss needs the deploy authority, not just the approval role', async () => {
     const issued = await call('/api/employee-stock/issue', approverToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'approval test' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'approval test' },
     });
     assert.equal(issued.status, 201, JSON.stringify(issued.body));
     const before = await heldQty();
 
     const reported = await call('/api/employee-stock/loss-report', techToken, {
       method: 'POST',
-      body: { employeeId: TECH, productId: PRODUCT, quantity: 1, reason: 'cracked casing' },
+      body: { employeeId: TECH, productId: PRODUCT_QTY, quantity: 1, reason: 'cracked casing' },
     });
     assert.equal(reported.status, 201, JSON.stringify(reported.body));
 

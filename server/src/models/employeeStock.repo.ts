@@ -22,6 +22,9 @@ import {
   transferCustodySerialsInDb,
 } from '../services/serialCustody.service';
 import { installHeldAssetAtCustomer, type InstallHeldAssetResult } from '../services/custodyInstall.service';
+import { postStockValueJournal, resolveStockUnitCost } from '../services/stockPosting.service';
+import { postCustodyLossJournal } from '../services/custodyPosting.service';
+import { roundMoney } from '../utils/money';
 import { AR_INSERT_SQL, arInsertParams } from './misc.repo';
 import type { ApprovalRequest } from '../../../client/src/types';
 
@@ -84,7 +87,8 @@ export type EmployeeStockRefusalCode =
   | 'UNKNOWN_WORK_ORDER'
   | 'REASON_REQUIRED'
   | 'SAME_EMPLOYEE'
-  | 'CROSS_BRANCH_TRANSFER';
+  | 'CROSS_BRANCH_TRANSFER'
+  | 'SERIAL_COUNT_MISMATCH';
 
 export class EmployeeStockRefusal extends Error {
   readonly code: EmployeeStockRefusalCode;
@@ -110,7 +114,7 @@ const MOVEMENT_SELECT = `
          m.branch_id, b.name AS branch_name, m.movement_type, m.quantity,
          m.work_order_id, w.work_order_no, m.reason, m.actor,
          m.counterparty_employee_id, ce.name AS counterparty_name,
-         m.transfer_group_id, m.custody_group_id, m.created_at
+         m.transfer_group_id, m.custody_group_id, m.unit_cost, m.value_posted, m.created_at
     FROM employee_stock_movements m
     JOIN employees e ON e.id = m.employee_id
     JOIN products p ON p.id = m.product_id
@@ -192,12 +196,58 @@ export interface EmployeeStockCustodyProduct {
   quantity: number;
 }
 
+export interface EmployeeStockCustodySerial {
+  device_serial: string;
+  product_id: string | null;
+  product_name: string;
+}
+
 export interface EmployeeStockCustody {
   /** Distinct products with a non-zero holding. */
   items: number;
   /** Total units across those holdings. */
   units: number;
   products: EmployeeStockCustodyProduct[];
+  /**
+   * Serialised units the register says this person holds, read from
+   * `serial_log` rather than the holdings projection. A device is custody in its
+   * register is what names the unit, so an offboarding that only
+   * counted quantity would release a technician who still has the hardware.
+   */
+  deviceSerials: EmployeeStockCustodySerial[];
+  /**
+   * Units and devices this person holds in a branch outside the requested scope
+   * (zero when the read is unscoped). A branch-scoped screen shows its own
+   * branch's custody; this count keeps the rest from becoming invisible.
+   */
+  otherBranchUnits: number;
+  otherBranchSerials: number;
+}
+
+/**
+ * The one sentence every custody refusal uses for what is still held.
+ *
+ * The verb follows the total count, not the unit count alone: one serialised
+ * device with no plain units is singular too, which the callers each got wrong
+ * when they built this sentence themselves.
+ */
+export function custodyHeldSentence(custody: EmployeeStockCustody): string {
+  const parts: string[] = [];
+  if (custody.units > 0) {
+    parts.push(
+      `${custody.units} unit${custody.units === 1 ? '' : 's'} across ${custody.items} ` +
+        `product${custody.items === 1 ? '' : 's'}`
+    );
+  }
+  const serials = custody.deviceSerials.length;
+  if (serials > 0) {
+    parts.push(
+      `${serials} serialised device${serials === 1 ? '' : 's'} ` +
+        `(${custody.deviceSerials.map((row) => row.device_serial).join(', ')})`
+    );
+  }
+  const single = custody.units + serials === 1;
+  return `${parts.join(' and ')} ${single ? 'is' : 'are'} still issued to this employee.`;
 }
 
 /**
@@ -212,17 +262,22 @@ export interface EmployeeStockCustody {
  */
 export async function readEmployeeStockCustody(
   employeeId: string,
-  options: { client?: any; forUpdate?: boolean } = {}
+  options: { client?: any; forUpdate?: boolean; branchId?: string | null } = {}
 ): Promise<EmployeeStockCustody> {
   const runner = options.client || pgPool;
+  // H3: a branch screen passes its branch and never reads another's rows; the
+  // unscoped read (completion, separation, transfer) sees everything, because
+  // those gates must refuse on custody wherever it sits.
+  const scope = options.branchId ? String(options.branchId) : null;
   const result = await runner.query(
     `SELECT h.product_id, p.sku AS product_code, p.name AS product_name, h.quantity
        FROM employee_stock_holdings h
        JOIN products p ON p.id = h.product_id
       WHERE h.employee_id = $1 AND h.quantity > 0
+        AND ($2::text IS NULL OR h.branch_id = $2)
       ORDER BY p.name ASC
       ${options.forUpdate ? 'FOR UPDATE OF h' : ''}`,
-    [employeeId]
+    [employeeId, scope]
   );
   const products: EmployeeStockCustodyProduct[] = result.rows.map((row: any) => ({
     product_id: row.product_id,
@@ -230,10 +285,43 @@ export async function readEmployeeStockCustody(
     product_name: row.product_name,
     quantity: Number(row.quantity),
   }));
+  const serialRows = await runner.query(
+    `SELECT s.device_serial, s.product_id, COALESCE(p.name, s.product_name, s.device_serial) AS product_name
+       FROM serial_log s
+       LEFT JOIN products p ON p.id = s.product_id
+      WHERE s.holder_employee_id = $1 AND s.status = 'IN_CUSTODY'
+        AND ($2::text IS NULL OR s.branch_id = $2)
+      ORDER BY COALESCE(p.name, s.product_name) ASC, s.device_serial ASC
+      ${options.forUpdate ? 'FOR UPDATE OF s' : ''}`,
+    [employeeId, scope]
+  );
+  const deviceSerials: EmployeeStockCustodySerial[] = serialRows.rows.map((row: any) => ({
+    device_serial: String(row.device_serial),
+    product_id: row.product_id ? String(row.product_id) : null,
+    product_name: String(row.product_name),
+  }));
+  const outside = await runner.query(
+    `SELECT
+       COALESCE(SUM(h.quantity), 0)::int AS units
+       FROM employee_stock_holdings h
+      WHERE h.employee_id = $1 AND h.quantity > 0
+        AND $2::text IS NOT NULL AND h.branch_id <> $2`,
+    [employeeId, scope]
+  );
+  const outsideSerials = await runner.query(
+    `SELECT count(*)::int AS serials
+       FROM serial_log s
+      WHERE s.holder_employee_id = $1 AND s.status = 'IN_CUSTODY'
+        AND $2::text IS NOT NULL AND s.branch_id <> $2`,
+    [employeeId, scope]
+  );
   return {
     items: products.length,
     units: products.reduce((sum, row) => sum + row.quantity, 0),
     products,
+    deviceSerials,
+    otherBranchUnits: Number(outside.rows[0]?.units || 0),
+    otherBranchSerials: Number(outsideSerials.rows[0]?.serials || 0),
   };
 }
 
@@ -261,6 +349,22 @@ async function assertProductExists(client: any, productId: string): Promise<void
   if (result.rows.length === 0) {
     throw new EmployeeStockRefusal('UNKNOWN_PRODUCT', 'That product does not exist.');
   }
+}
+
+/**
+ * Whether a product's units are identified by serial. Mirrors the panel's own
+ * rule (`tracking_type` other than QUANTITY_ONLY, or an explicit
+ * requires_serial_tracking flag), so the form and the ledger cannot disagree
+ * about which products must name their units.
+ */
+async function productIsSerialTracked(client: any, productId: string): Promise<boolean> {
+  const row = (
+    await client.query(
+      'SELECT COALESCE(requires_serial_tracking, FALSE) AS requires, COALESCE(tracking_type, \'QUANTITY_ONLY\') AS tracking FROM products WHERE id = $1',
+      [productId]
+    )
+  ).rows[0];
+  return Boolean(row?.requires) || String(row?.tracking) !== 'QUANTITY_ONLY';
 }
 
 async function assertWorkOrderInBranch(client: any, workOrderId: string, branchId: string): Promise<void> {
@@ -297,6 +401,41 @@ async function restoreBranchStock(client: any, productId: string, branchId: stri
 }
 
 /**
+ * The moving-average cost of the units a person still holds for one product.
+ *
+ * Every movement records the cost it moved at, so what is left in custody is the
+ * signed sum of those values over the signed quantity. A partial return therefore
+ * reverses the same value the issue posted, and a second partial return cannot
+ * reuse the first one's cost the way a FIFO walk over the issue rows would.
+ */
+async function custodyUnitCost(
+  client: any,
+  input: { employeeId: string; productId: string; branchId: string }
+): Promise<number> {
+  const row = (
+    await client.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN movement_type IN ('ISSUE', 'TRANSFER_IN') THEN quantity ELSE 0 END)
+           - SUM(CASE WHEN movement_type IN ('RETURN', 'CONSUME', 'LOSS', 'TRANSFER_OUT') THEN quantity ELSE 0 END), 0)::int AS quantity,
+         COALESCE(SUM(CASE WHEN movement_type IN ('ISSUE', 'TRANSFER_IN') THEN quantity * COALESCE(unit_cost, 0) ELSE 0 END)
+           - SUM(CASE WHEN movement_type IN ('RETURN', 'CONSUME', 'LOSS', 'TRANSFER_OUT') THEN quantity * COALESCE(unit_cost, 0) ELSE 0 END), 0)::numeric AS value
+       FROM employee_stock_movements
+      WHERE employee_id = $1 AND product_id = $2 AND branch_id = $3`,
+      [input.employeeId, input.productId, input.branchId]
+    )
+  ).rows[0];
+  const quantity = Number(row?.quantity || 0);
+  const value = Number(row?.value || 0);
+  if (quantity <= 0 || !(value > 0)) return 0;
+  return roundMoney(value / quantity);
+}
+
+/** Marks the movement whose journal was just posted from it. */
+async function markMovementValuePosted(client: any, movementId: string | number): Promise<void> {
+  await client.query('UPDATE employee_stock_movements SET value_posted = TRUE WHERE id = $1', [movementId]);
+}
+
+/**
  * Appends one movement, then rebuilds the projection from the log.
  *
  * The projection is the signed sum of the movements (`ISSUE` adds, the other
@@ -318,13 +457,17 @@ async function appendMovement(
     counterpartyEmployeeId?: string | null;
     transferGroupId?: string | null;
     custodyGroupId?: string | null;
+    /** The cost this movement moved at; NULL when the units had no value. */
+    unitCost?: number | null;
+    /** TRUE when this movement posted or reversed a journal of its own. */
+    valuePosted?: boolean;
   }
 ): Promise<EmployeeStockMovementRow> {
   const inserted = await client.query(
     `INSERT INTO employee_stock_movements
        (employee_id, product_id, branch_id, movement_type, quantity, work_order_id, reason, actor,
-        counterparty_employee_id, transfer_group_id, custody_group_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        counterparty_employee_id, transfer_group_id, custody_group_id, unit_cost, value_posted)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING id`,
     [
       input.employeeId,
@@ -338,6 +481,8 @@ async function appendMovement(
       input.counterpartyEmployeeId || null,
       input.transferGroupId || null,
       input.custodyGroupId || null,
+      input.unitCost ?? null,
+      input.valuePosted === true,
     ]
   );
 
@@ -398,6 +543,20 @@ export interface MovementInput {
    * serial purely as the work order's ONT tag.
    */
   strictSerials?: boolean;
+  /**
+   * false when the caller has already posted (or owns) the value journal for
+   * these units: a stock operation posts STOCK_OPERATION itself, and its
+   * reversal reverses that document. Default true — the panel and the phone own
+   * nothing else, so custody must post.
+   */
+  postValue?: boolean;
+  /**
+   * true when the caller's own document already validated one serial per unit
+   * and moved those rows into custody (a stock operation). The custody writer
+   * then keeps its hands off the register instead of moving the same serials
+   * twice, which the register's compare-and-set would refuse.
+   */
+  serialsHandled?: boolean;
 }
 
 /** The day a custody move is stamped with in the register's history. */
@@ -444,6 +603,24 @@ export async function issueEmployeeStockInTransaction(
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
   if (input.workOrderId) await assertWorkOrderInBranch(client, input.workOrderId, input.branchId);
+  // F6: a serialised unit enters custody by serial — the register is the only
+  // record of which device a technician is answerable for, so a quantity-only
+  // issue would leave the person holding units no register row names. Checked
+  // before the shelf moves, so a refusal writes nothing.
+  const namedSerials = custodySerials(input.serials || []);
+  if (
+    input.serialsHandled !== true &&
+    (await productIsSerialTracked(client, input.productId)) &&
+    namedSerials.length !== input.quantity
+  ) {
+    throw new EmployeeStockRefusal(
+      'SERIAL_COUNT_MISMATCH',
+      `This product is serial-tracked: name exactly ${input.quantity} device serial${
+        input.quantity === 1 ? '' : 's'
+      }, one per unit.`
+    );
+  }
+  const unitCost = await resolveStockUnitCost(client, input.branchId, input.productId);
   await consumeBranchStock(client, input.productId, input.branchId, input.quantity);
   const movement = await appendMovement(client, {
     ...input,
@@ -451,7 +628,25 @@ export async function issueEmployeeStockInTransaction(
     workOrderId: input.workOrderId || null,
     reason: input.reason || null,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
+  // Value follows the issue document. A stock operation already posted its own
+  // journal (and reverses it by source), so it passes postValue:false and the
+  // operation stays the only place that expense lives.
+  if (input.postValue !== false) {
+    const journal = await postStockValueJournal(client, {
+      branchId: input.branchId,
+      journalDateAD: custodyDateAD(),
+      sourceType: 'CUSTODY_ISSUE',
+      sourceId: `movement:${movement.id}`,
+      memo: `Custody issue to ${input.employeeId}${input.reason ? ` — ${input.reason}` : ''}`,
+      // Signed quantity: negative removes the units from branch stock.
+      movements: [{ productId: input.productId, quantity: -input.quantity, unitCost }],
+      actor: input.actor,
+    });
+    if (journal) await markMovementValuePosted(client, movement.id);
+  }
   // A serialised unit follows the quantity: the register must say the person
   // holds it, or the van and My Stock would disagree about the same device.
   const serials = await issueCustodySerialsInDb(client, {
@@ -480,14 +675,31 @@ export async function returnEmployeeStockInTransaction(
 ): Promise<EmployeeStockMovementRow> {
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
+  const unitCost = await custodyUnitCost(client, input);
   const movement = await appendMovement(client, {
     ...input,
     type: 'RETURN',
     workOrderId: input.workOrderId || null,
     reason: input.reason || null,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
   await restoreBranchStock(client, input.productId, input.branchId, input.quantity);
+  // The shelf is worth what the units left it worth, so the return reverses the
+  // issue's expense instead of silently leaving inventory and the ledger apart.
+  if (input.postValue !== false && unitCost > 0) {
+    const journal = await postStockValueJournal(client, {
+      branchId: input.branchId,
+      journalDateAD: custodyDateAD(),
+      sourceType: 'CUSTODY_RETURN',
+      sourceId: `movement:${movement.id}`,
+      memo: `Custody return from ${input.employeeId}${input.reason ? ` — ${input.reason}` : ''}`,
+      movements: [{ productId: input.productId, quantity: input.quantity, unitCost }],
+      actor: input.actor,
+    });
+    if (journal) await markMovementValuePosted(client, movement.id);
+  }
   // The units are back on the shelf, so the register says IN_STOCK again and the
   // holder is cleared — a returned device must be sellable and deployable.
   const serials = await releaseCustodySerialsInDb(client, {
@@ -519,12 +731,17 @@ export async function consumeEmployeeStockInTransaction(
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
   if (input.workOrderId) await assertWorkOrderInBranch(client, input.workOrderId, input.branchId);
+  // Recorded so the person's remaining custody value stays consistent, but no
+  // journal: the value was expensed when the units were issued.
+  const unitCost = await custodyUnitCost(client, input);
   const movement = await appendMovement(client, {
     ...input,
     type: 'CONSUME',
     workOrderId: input.workOrderId || null,
     reason: input.reason || null,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
   // Installation is the one moment a unit gets a customer: it leaves the
   // technician's custody straight into CUSTOMER_ASSIGNED, which is the state the
@@ -608,6 +825,14 @@ export async function transferEmployeeStock(
     await assertProductExists(client, input.productId);
 
     const transferGroupId = crypto.randomUUID();
+    // A transfer moves custody, not value: the units never leave the branch, so
+    // no journal. The cost travels with them so the receiver's later return
+    // reverses the same value the original issue posted.
+    const unitCost = await custodyUnitCost(client, {
+      employeeId: input.fromEmployeeId,
+      productId: input.productId,
+      branchId: fromBranch,
+    });
     const from = await appendMovement(client, {
       employeeId: input.fromEmployeeId,
       productId: input.productId,
@@ -619,6 +844,8 @@ export async function transferEmployeeStock(
       actor: input.actor,
       counterpartyEmployeeId: input.toEmployeeId,
       transferGroupId,
+      unitCost,
+      valuePosted: false,
     });
     const to = await appendMovement(client, {
       employeeId: input.toEmployeeId,
@@ -631,6 +858,8 @@ export async function transferEmployeeStock(
       actor: input.actor,
       counterpartyEmployeeId: input.fromEmployeeId,
       transferGroupId,
+      unitCost,
+      valuePosted: false,
     });
     // A serialised device handed to a colleague changes holder, not state: it
     // never went back to the shelf, so it stays IN_CUSTODY (same branch).
@@ -660,13 +889,29 @@ export async function recordEmployeeStockLossInTransaction(
   await assertEmployeeInBranch(client, input.employeeId, input.branchId);
   await assertProductExists(client, input.productId);
   if (input.workOrderId) await assertWorkOrderInBranch(client, input.workOrderId, input.branchId);
+  const unitCost = await custodyUnitCost(client, input);
   const movement = await appendMovement(client, {
     ...input,
     type: 'LOSS',
     workOrderId: input.workOrderId || null,
     reason,
     custodyGroupId,
+    unitCost,
+    valuePosted: false,
   });
+  // A write-off is a reclass, not a second expense: the units were expensed at
+  // issue, so the loss only moves the value out of ordinary stock expense.
+  if (input.postValue !== false && unitCost > 0) {
+    const journal = await postCustodyLossJournal(client, {
+      branchId: input.branchId,
+      journalDateAD: custodyDateAD(),
+      sourceId: `movement:${movement.id}`,
+      memo: `Custody write-off for ${input.employeeId} — ${reason}`,
+      value: roundMoney(unitCost * input.quantity),
+      actor: input.actor,
+    });
+    if (journal) await markMovementValuePosted(client, movement.id);
+  }
   // The units are never coming back, so the register says so instead of leaving
   // them looking held by a person who no longer has them.
   const serials = await releaseCustodySerialsInDb(client, {
@@ -765,6 +1010,8 @@ export async function auditEmployeeStock(input: {
             workOrderId: null,
             reason: auditReason,
             actor: input.actor,
+            unitCost: await resolveStockUnitCost(client, input.branchId, item.productId),
+            valuePosted: false,
           })
         );
       } else {
@@ -778,6 +1025,12 @@ export async function auditEmployeeStock(input: {
             workOrderId: null,
             reason: auditReason,
             actor: input.actor,
+            unitCost: await custodyUnitCost(client, {
+              employeeId: input.employeeId,
+              productId: item.productId,
+              branchId: input.branchId,
+            }),
+            valuePosted: false,
           })
         );
       }
@@ -804,9 +1057,39 @@ export interface CustodyTieOutRow {
   branchOnHand: number;
 }
 
+/** A device the register says a person holds with no holding to back it. */
+export interface CustodySerialDrift {
+  deviceSerial: string;
+  productId: string | null;
+  productName: string;
+  branchId: string;
+  employeeId: string;
+}
+
+/** Units held in a branch the holder no longer belongs to. */
+export interface CustodyBranchDrift {
+  employeeId: string;
+  employeeName: string;
+  productId: string;
+  productName: string;
+  branchId: string;
+  employeeBranchId: string;
+  quantity: number;
+}
+
 export interface CustodyTieOut {
   rows: CustodyTieOutRow[];
   totals: { held: number; movementSum: number; drift: number };
+  /**
+   * Drift the arithmetic cannot see (F7 remainder): the per-row tie-out only
+   * compares the log with its own projection, so a register row with no holding
+   * and a holding left in the wrong branch both tie out perfectly while being
+   * wrong. These two detectors name them.
+   */
+  detectors: {
+    serialInCustodyWithoutHolding: CustodySerialDrift[];
+    holdingAtAbandonedBranch: CustodyBranchDrift[];
+  };
 }
 
 /**
@@ -872,7 +1155,98 @@ export async function custodyTieOut(options: EmployeeStockQuery): Promise<Custod
     }),
     { held: 0, movementSum: 0, drift: 0 }
   );
-  return { rows, totals };
+  const branchIds = options.branchIds && options.branchIds.length > 0 ? options.branchIds : null;
+  const serialDrift = await pgPool.query(
+    `SELECT s.device_serial, s.product_id, COALESCE(p.name, s.product_name, s.device_serial) AS product_name,
+            s.branch_id, s.holder_employee_id
+       FROM serial_log s
+       JOIN employees e ON e.id = s.holder_employee_id
+       LEFT JOIN products p ON p.id = s.product_id
+       LEFT JOIN employee_stock_holdings h
+         ON h.employee_id = s.holder_employee_id
+        AND h.product_id = s.product_id
+        AND h.branch_id = s.branch_id
+        AND h.quantity > 0
+      WHERE s.status = 'IN_CUSTODY'
+        AND s.holder_employee_id IS NOT NULL
+        AND h.employee_id IS NULL
+        AND ($1::text[] IS NULL OR e.branch_id = ANY($1::text[]))
+      ORDER BY s.device_serial
+      LIMIT 200`,
+    [branchIds]
+  );
+  const branchDrift = await pgPool.query(
+    `SELECT h.employee_id, e.name AS employee_name, h.product_id, p.name AS product_name,
+            h.branch_id, e.branch_id AS employee_branch_id, h.quantity
+       FROM employee_stock_holdings h
+       JOIN employees e ON e.id = h.employee_id
+       JOIN products p ON p.id = h.product_id
+      WHERE h.quantity > 0
+        AND h.branch_id <> e.branch_id
+        AND ($1::text[] IS NULL OR e.branch_id = ANY($1::text[]))
+      ORDER BY e.name, p.name
+      LIMIT 200`,
+    [branchIds]
+  );
+  return {
+    rows,
+    totals,
+    detectors: {
+      serialInCustodyWithoutHolding: serialDrift.rows.map((row: any) => ({
+        deviceSerial: String(row.device_serial),
+        productId: row.product_id ? String(row.product_id) : null,
+        productName: String(row.product_name),
+        branchId: String(row.branch_id),
+        employeeId: String(row.holder_employee_id),
+      })),
+      holdingAtAbandonedBranch: branchDrift.rows.map((row: any) => ({
+        employeeId: String(row.employee_id),
+        employeeName: String(row.employee_name),
+        productId: String(row.product_id),
+        productName: String(row.product_name),
+        branchId: String(row.branch_id),
+        employeeBranchId: String(row.employee_branch_id),
+        quantity: Number(row.quantity),
+      })),
+    },
+  };
+}
+
+/** One department's custody, read-only: a rollup, never a holder. */
+export interface CustodyDepartmentRollupRow {
+  department: string;
+  holders: number;
+  products: number;
+  units: number;
+}
+
+/**
+ * Who holds what, grouped by the department on the employee master (F3).
+ *
+ * Reporting only. A department is not a custody holder and this number never
+ * gates anything: offboarding and transfers read the person's ledger, because a
+ * rollup can be right while one technician still has a device.
+ */
+export async function custodyDepartmentRollup(options: EmployeeStockQuery): Promise<CustodyDepartmentRollupRow[]> {
+  const result = await pgPool.query(
+    `SELECT COALESCE(NULLIF(btrim(e.department), ''), 'Unassigned') AS department,
+            count(DISTINCT h.employee_id)::int AS holders,
+            count(DISTINCT h.product_id)::int AS products,
+            COALESCE(SUM(h.quantity), 0)::int AS units
+       FROM employee_stock_holdings h
+       JOIN employees e ON e.id = h.employee_id
+      WHERE h.quantity > 0
+        AND ($1::text[] IS NULL OR h.branch_id = ANY($1::text[]))
+      GROUP BY 1
+      ORDER BY units DESC, department ASC`,
+    [options.branchIds && options.branchIds.length > 0 ? options.branchIds : null]
+  );
+  return result.rows.map((row: any) => ({
+    department: String(row.department),
+    holders: Number(row.holders || 0),
+    products: Number(row.products || 0),
+    units: Number(row.units || 0),
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -957,6 +1331,29 @@ export async function installEmployeeCustodyAsset(input: {
  * The row carries the product, quantity and serials so the approver executes
  * exactly what was reported, not a fresh guess from the screen.
  */
+/**
+ * The employee's open write-off claim, if one is waiting (P8).
+ *
+ * A reported loss is a claim against the holder: it is resolved by an approval
+ * (the write-off) or a rejection. Either way the employee's custody is not
+ * settled while it sits PENDING, so the exit gate refuses until it is decided
+ * rather than letting the units leave unresolved.
+ */
+export async function openCustodyLossClaim(
+  employeeId: string,
+  options: { client?: any } = {}
+): Promise<{ id: string; requestNumber: string } | null> {
+  const runner = options.client || pgPool;
+  const result = await runner.query(
+    `SELECT id, request_number FROM approval_requests
+      WHERE type = 'CUSTODY_LOSS' AND target_id = $1 AND status = 'PENDING'
+      ORDER BY requested_at_ad DESC LIMIT 1`,
+    [employeeId]
+  );
+  const row = result.rows[0];
+  return row ? { id: String(row.id), requestNumber: String(row.request_number) } : null;
+}
+
 export async function reportEmployeeStockLoss(input: {
   employeeId: string;
   branchId: string;

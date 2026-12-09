@@ -185,7 +185,8 @@ export interface Branch {
 export interface Product {
   id: string;
   sku: string;
-  barcode: string;
+  /** Optional vendor barcode. Never derived from `sku`; NULL when absent. */
+  barcode?: string | null;
   name: string;
   category: string;
   /** The product group NAME (see ProductGroup). Free-form since groups became

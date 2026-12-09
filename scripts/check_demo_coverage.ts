@@ -19,6 +19,7 @@
 // ============================================================================
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { describeTarget, resolveDbTarget } from './dbTarget.mjs';
 
 dotenv.config({ quiet: true } as any);
 
@@ -54,7 +55,7 @@ const DOMAINS: Domain[] = [
     tables: [
       ['products', 25], ['product_groups', 5], ['categories', 4], ['uom', 5],
       ['inventory_stock', 80], ['branch_stock_balances', 80], ['fixed_assets', 8],
-      ['fiscal_year_opening_stock', 80],
+      ['fiscal_year_opening_stock', 80], ['product_price_history', 24],
     ],
   },
   {
@@ -62,7 +63,8 @@ const DOMAINS: Domain[] = [
     tables: [
       ['sales_invoices', 50], ['serial_log', 50], ['transaction_logs', 50],
       ['customer_payments', 10], ['sales_returns', 1], ['vendor_payments', 5],
-      ['payment_settlements', 1],
+      ['payment_settlements', 1], ['cheque_instruments', 6],
+      ['party_reconciliation_sessions', 1], ['party_reconciliation_lines', 3],
     ],
   },
   {
@@ -82,8 +84,8 @@ const DOMAINS: Domain[] = [
   {
     name: 'Field service & proof of work',
     tables: [
-      ['field_work_orders', 6], ['field_work_order_evidence', 4], ['customer_device_records', 6],
-      ['warranty_coverages', 9], ['warranty_claims', 4], ['warranty_claim_events', 8],
+      ['field_work_orders', 6], ['field_work_order_evidence', 4], ['customer_device_records', 18],
+      ['warranty_coverages', 21], ['warranty_claims', 10], ['warranty_claim_events', 16],
     ],
   },
   {
@@ -100,7 +102,7 @@ const DOMAINS: Domain[] = [
       ['gl_budget_versions', 1], ['gl_budget_allocation_profiles', 1], ['gl_budget_allocation_lines', 10],
       ['gl_party_period_balances', 50], ['gl_period_balances', 100], ['gl_recurring_templates', 2],
       ['gl_recurring_template_lines', 4], ['gl_cash_flow_manual_inputs', 2], ['daily_cash_closes', 4],
-      ['approval_requests', 4], ['document_identity_registry', 50],
+      ['approval_requests', 4], ['document_identity_registry', 50], ['asset_lifecycle_events', 3],
     ],
   },
   {
@@ -180,7 +182,7 @@ const INTENTIONALLY_EMPTY: Array<{ tables: string[]; reason: string }> = [
   {
     tables: ['idempotency_keys', 'read_model_outbox', 'accounting_outbox', 'integration_inbox',
       'integration_delivery_attempts', 'document_sequence_daily', 'fiscal_year_balances',
-      'gl_opening_balance_slots', 'external_refs', 'stock_consumption_events'],
+      'gl_opening_balance_slots', 'external_refs', 'stock_consumption_events', 'permission_epoch'],
     reason: 'Runtime work queues and sequence counters. They are filled by the operation that needs them, not by a dataset.',
   },
   {
@@ -196,18 +198,20 @@ const INTENTIONALLY_EMPTY: Array<{ tables: string[]; reason: string }> = [
       'user_preferences', 'app_settings', 'schema_migrations'],
     reason: 'Audit trails, retired document numbers, rejected sync payloads and per-user UI preferences: each row is evidence of something a person or client did, so seeding one would be a false record.',
   },
+  {
+    tables: ['fixed_asset_depreciation_postings'],
+    reason: 'A row is the per-asset claim a monthly depreciation run writes before its journal, so a repeat run posts nothing twice. Seeding one would claim depreciation was posted for a period without the journal that has to stand beside it.',
+  },
+  {
+    tables: ['vat_returns'],
+    reason: 'A row is a filed return: filing stores the figures and the ledger tie-out that were filed, and nothing rewrites them. Seeding one would claim a filing, acknowledgement number and all, that the tax office never received.',
+  },
 ];
 
-const DB_CONFIG = {
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-  database: process.env.POSTGRES_DB || 'inventory_db',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
-};
+const TARGET = resolveDbTarget();
 
 async function main(): Promise<void> {
-  const pool = new pg.Pool({ ...DB_CONFIG, connectionTimeoutMillis: 8000 });
+  const pool = new pg.Pool({ connectionString: TARGET.connectionString, connectionTimeoutMillis: 8000 });
   const client = await pool.connect();
   const failures: string[] = [];
   const covered = new Set<string>();
@@ -220,7 +224,7 @@ async function main(): Promise<void> {
       ).rows.map((row: any) => row.table_name as string)
     );
 
-    console.log(`\nDemo dataset coverage — ${DB_CONFIG.user}@${DB_CONFIG.host}:${DB_CONFIG.port}/${DB_CONFIG.database}`);
+    console.log(`\nDemo dataset coverage — ${describeTarget(TARGET)}`);
     for (const domain of DOMAINS) {
       console.log(`\n${domain.name}`);
       for (const [table, minimum] of domain.tables) {

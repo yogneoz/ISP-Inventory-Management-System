@@ -3009,10 +3009,21 @@ export interface HrLifecycleCustodyProduct {
 }
 
 /** Live issued-stock custody for the employee on an offboarding checklist. */
+export interface HrLifecycleCustodySerial {
+  device_serial: string;
+  product_id: string | null;
+  product_name: string;
+}
+
 export interface HrLifecycleCustody {
   items: number;
   units: number;
   products: HrLifecycleCustodyProduct[];
+  /** Serialised units the register still attributes to this employee. */
+  deviceSerials: HrLifecycleCustodySerial[];
+  /** Units this employee holds in a branch outside the checklist's own. */
+  otherBranchUnits: number;
+  otherBranchSerials: number;
 }
 
 export interface HrLifecycleChecklistDetail extends HrLifecycleChecklistRecord {

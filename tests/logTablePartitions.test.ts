@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Worklist A7 — the two high-volume log tables are monthly partitions whose
@@ -31,7 +32,7 @@ import {
 } from './fixtures/throwawayDatabase';
 import { ensureLogMonthPartition, resetEnsuredLogMonths } from '../server/src/boot/logPartitions';
 
-const baseUrl = process.env.DATABASE_URL || '';
+const baseUrl = testDatabaseConnectionString() || '';
 const skipNoDb = !baseUrl && 'needs DATABASE_URL for the throwaway database';
 
 const MIGRATION = path.resolve('scripts/migrations/0032_log_table_partitions.sql');

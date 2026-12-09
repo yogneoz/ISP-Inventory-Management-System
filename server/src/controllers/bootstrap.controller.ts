@@ -5,6 +5,7 @@
  * Response bodies and status codes are preserved verbatim from the
  * original route handlers.
  */
+import { resolveRuntimeTarget } from '../../../scripts/dbTarget.mjs';
 import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 import { adoptSharedStateVersion } from '../state/bootstrapVersion';
@@ -262,10 +263,10 @@ const { branchId, fiscalYearId } = req.query;
         // PostgreSQL. See README "Paged Register Endpoints".
         postgresDatabaseStatus: {
           isConnected: true,
-          host: process.env.POSTGRES_HOST || 'localhost',
-          port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-          database: process.env.POSTGRES_DB || 'inventory_db',
-          user: process.env.POSTGRES_USER || 'inventory_user',
+          host: resolveRuntimeTarget().host,
+          port: resolveRuntimeTarget().port,
+          database: resolveRuntimeTarget().database,
+          user: resolveRuntimeTarget().user,
           engine: 'PostgreSQL Server (External/Self-Hosted)'
         },
         serverTime: new Date().toISOString(),

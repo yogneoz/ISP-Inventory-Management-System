@@ -19,9 +19,11 @@ import {
   PackageCheck,
   PackageX,
   Barcode,
+  Download,
 } from 'lucide-react';
 import { normalizeMacAddress } from '../../../../shared/macAddress';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../components/common/PeriodRangeField';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import {
   duplicateSerialSlotIndex,
   findInvoiceSerialUnit,
@@ -38,12 +40,14 @@ import { FilterCard } from '../../components/common/FilterCard';
 import { RegisterLoadError } from '../../components/common/RegisterLoadError';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { SearchPicker } from '../../components/common/SearchPicker';
 import { useDialog } from '../../components/common/DialogProvider';
 import { useDarkMode } from '../../contexts/DarkModeContext';
 import { formatMoney } from '../../utils/nprFormat';
 import { parseLineQuantity } from '../../utils/lineQuantity';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
+import { exportToCSV } from '../../utils/exportUtils';
 import { inputClass, labelClass, btnPrimary, btnGhost, filterControlClass } from '../../components/common/styleConstants';
 import { api } from '../../services/api';
 import type { RecordRoute } from '../../routes/appPaths';
@@ -144,12 +148,22 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
   recordRouteChangeRef.current = onRecordRouteChange;
 
   // Create-form state
-  const [branchId, setBranchId] = useState(selectedBranchId || branches[0]?.id || '');
+  // A return posts at ONE branch; the consolidated ALL view can never be the
+  // posting branch (it would store a document no ledger can own).
+  const [branchId, setBranchId] = useState(
+    selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : branches[0]?.id || ''
+  );
   const [invoiceRef, setInvoiceRef] = useState('');
   // The sales kind picks a full invoice row from the server search; the
   // purchase kind keeps its already-scoped bootstrap slice. One state so the
   // prefill/submit path stays identical for both.
   const [selectedSalesInvoice, setSelectedSalesInvoice] = useState<SalesInvoice | null>(null);
+  // While no original document is chosen the form's branch follows the header;
+  // once an invoice is picked its own branch wins (see applyInvoice).
+  useEffect(() => {
+    if (selectedSalesInvoice) return;
+    setBranchId(selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : branches[0]?.id || '');
+  }, [selectedBranchId, selectedSalesInvoice, branches]);
   const [retDateAD, setRetDateAD] = useState(() => new Date().toISOString().split('T')[0]);
   const [reason, setReason] = useState<(typeof REASONS)[number]>('DEFECTIVE');
   const [restockable, setRestockable] = useState(true);
@@ -157,13 +171,27 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
   const [lines, setLines] = useState<RetLine[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
-  const [branchFilter, setBranchFilter] = useState(() =>
-    selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : branches[0]?.id || 'ALL'
-  );
+  // The header owns the branch scope: open on it (the consolidated ALL view
+  // included) and follow it when it changes — never on the first branch, which
+  // would narrow an "All Branches" header without saying so.
+  const [branchFilter, setBranchFilter] = useState(selectedBranchId || 'ALL');
+  const lastHeaderBranchFilter = useRef(selectedBranchId || 'ALL');
+  useEffect(() => {
+    const next = selectedBranchId || 'ALL';
+    if (lastHeaderBranchFilter.current === next) return;
+    lastHeaderBranchFilter.current = next;
+    setBranchFilter(next);
+  }, [selectedBranchId]);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [query, setQuery] = useState('');
-  // One period field: the list reads only when Query applies the draft.
-  const returnRange = usePeriodRangeFilter({ from: '', to: '' });
+  // FilterCard owns the keystroke draft; an export clicked before the debounce
+  // must still write the search the operator can see in the box.
+  const searchDraftRef = useRef<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  // The header bar owns the fiscal year. This controller turns it into the
+  // register's default range, follows the header when it changes, and offers
+  // that year's BS month/quarter presets over the same range.
+  const returnRange = useRegisterPeriodFilter();
 
   const isPurchase = kind === 'PURCHASE';
   const docNumberLabel = isPurchase ? 'Debit Note (DN-…)' : 'Credit Note (CN-…)';
@@ -294,13 +322,15 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
    * sales event lands while the field is open.
    */
   const searchSalesInvoices = useCallback(async (q: string): Promise<SalesInvoice[]> => {
+    // Search the header's scope: an invoice can be returned at its own branch
+    // even while the header is consolidating every branch.
     const envelope = await api.getSalesInvoices({
-      branchId: branchId !== 'ALL' ? branchId : undefined,
+      branchId: selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : undefined,
       query: q,
       limit: 20,
     });
     return Array.isArray(envelope) ? envelope : envelope.items || envelope.data;
-  }, [branchId]);
+  }, [selectedBranchId]);
 
   const applyInvoice = (inv: PurchaseInvoice | SalesInvoice) => {
     setInvoiceRef(inv.id);
@@ -451,6 +481,14 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
     setFormError('');
     const validLines = lines.filter((l) => l.productId && (Number(l.quantity) || 0) > 0);
     if (!selectedInvoice) { setFormError('Select the original invoice to return against.'); return; }
+    if (!branchId || branchId === 'ALL') {
+      setFormError('Pick the branch that issued the original document — "All Branches" is a view, not a posting branch.');
+      return;
+    }
+    if (branchId !== selectedInvoice.branchId) {
+      setFormError('A return must post at the branch that issued the original document.');
+      return;
+    }
     if (validLines.length === 0) { setFormError('Add at least one item with a quantity.'); return; }
     const over = validLines.find((l) => (Number(l.quantity) || 0) > l.maxQty);
     if (over) {
@@ -569,6 +607,81 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
   const branchName = (id: string) => branches.find((b) => b.id === id)?.name || id;
   const partyName = (r: any) => (isPurchase ? r.supplierName : r.customerName) || '—';
 
+  /**
+   * Exports the filtered register, not just the loaded page. The server's
+   * `all=1` read applies the same branch/status/query/date filters as the
+   * cursor page; the file carries both dates and the same Taxable / VAT /
+   * Grand Total columns the table shows.
+   */
+  const handleExportCSV = async () => {
+    if (retPager.error) {
+      await alertDialog('Cannot export while the register is in an error state. Retry the page load first.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const params = {
+        branchId: branchFilter !== 'ALL' ? branchFilter : undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        query: (searchDraftRef.current ?? query).trim() || undefined,
+        dateFromAD: returnRange.from || undefined,
+        dateToAD: returnRange.to || undefined,
+        all: true,
+      };
+      const envelope: any = isPurchase
+        ? await api.getPurchaseReturns(params)
+        : await api.getSalesReturns(params);
+      const exported: (PurchaseReturn | SalesReturn)[] = Array.isArray(envelope)
+        ? envelope
+        : envelope.items || envelope.data || [];
+      if (exported.length === 0) {
+        await alertDialog(`No ${isPurchase ? 'purchase' : 'sales'} returns available to export.`);
+        return;
+      }
+
+      const rows = exported.map((ret: any) => ({
+        returnNumber: ret.returnNumber,
+        originalInvoiceNumber: ret.originalInvoiceNumber || '',
+        party: partyName(ret),
+        branchName: branchName(ret.branchId),
+        returnDateAD: ret.returnDateAD || '',
+        returnDateBS: ret.returnDateBS || '',
+        reason: String(ret.reason || '').replace(/_/g, ' '),
+        status: ret.status === 'DRAFT' ? 'DRAFT (APPROVAL)' : ret.status,
+        taxableAmount: ret.taxableAmount ?? 0,
+        vatAmount: ret.vatAmount ?? 0,
+        grandTotal: ret.grandTotal ?? 0,
+      }));
+      const scope = branchFilter !== 'ALL' ? branchName(branchFilter) : 'All branches';
+
+      exportToCSV({
+        filename: isPurchase ? 'Purchase_Returns' : 'Sales_Returns',
+        data: rows,
+        columns: [
+          { label: 'Return #', key: 'returnNumber' },
+          { label: 'Original Invoice #', key: 'originalInvoiceNumber' },
+          { label: isPurchase ? 'Supplier' : 'Customer', key: 'party' },
+          { label: 'Branch', key: 'branchName' },
+          { label: 'Return Date (AD)', key: 'returnDateAD' },
+          { label: 'Return Date (BS)', key: 'returnDateBS' },
+          { label: 'Reason', key: 'reason' },
+          { label: 'Status', key: 'status' },
+          { label: 'Taxable', key: 'taxableAmount', formatter: (value) => Number(value || 0).toFixed(2) },
+          { label: `${getDefaultTaxRate()}% VAT`, key: 'vatAmount', formatter: (value) => Number(value || 0).toFixed(2) },
+          { label: 'Grand Total', key: 'grandTotal', formatter: (value) => Number(value || 0).toFixed(2) },
+        ],
+        reportTitle: isPurchase ? 'Purchase Returns' : 'Sales Returns',
+        branchName: scope,
+        generatedBy: currentUser?.name,
+        companyInfo: companyProfile,
+      });
+    } catch (err: any) {
+      await alertDialog(`Export failed: ${err?.message || 'the full register could not be loaded'}. No file was written.`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const statusChip = (status: string) => {
     const cls =
       status === 'POSTED'
@@ -609,9 +722,20 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
               <ArrowLeft className="h-4 w-4" /> Back to Register
             </button>
           ) : (
-            <button className={btnPrimary} onClick={() => { resetForm(); setInternalTab('CREATE'); }}>
-              <PlusCircle className="h-4 w-4" /> New {isPurchase ? 'Purchase' : 'Sales'} Return
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className={btnGhost}
+                onClick={() => { void handleExportCSV(); }}
+                disabled={exporting}
+              >
+                {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {exporting ? 'Exporting…' : 'Export CSV'}
+              </button>
+              <button className={btnPrimary} onClick={() => { resetForm(); setInternalTab('CREATE'); }}>
+                <PlusCircle className="h-4 w-4" /> New {isPurchase ? 'Purchase' : 'Sales'} Return
+              </button>
+            </div>
           )
         }
       />
@@ -951,13 +1075,19 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
             searchPlaceholder="Return #, invoice #, party…"
             searchValue={query}
             onSearchApply={setQuery}
+            onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
             onClearAll={() => {
-              setBranchFilter(selectedBranchId && selectedBranchId !== 'ALL' ? selectedBranchId : branches[0]?.id || 'ALL');
+              setBranchFilter(selectedBranchId || 'ALL');
               setStatusFilter('ALL');
               setQuery('');
-              returnRange.reset();
+              returnRange.clearToFiscalYear();
             }}
-            hasActiveFilters={branchFilter !== (selectedBranchId || '') || statusFilter !== 'ALL' || !!query || !!returnRange.from || !!returnRange.to}
+            hasActiveFilters={
+              branchFilter !== (selectedBranchId || 'ALL') ||
+              statusFilter !== 'ALL' ||
+              !!query ||
+              !returnRange.isDefault
+            }
             filterChildren={
               <div className="flex flex-wrap gap-3">
                 <div className="w-48">
@@ -989,10 +1119,17 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
                       returnRange.setFrom(next.from);
                       returnRange.setTo(next.to);
                     }}
-                    onApply={returnRange.apply}
+                    onApply={returnRange.applyPeriod}
                     pending={returnRange.pending}
                   />
                 </div>
+                <BsPeriodPicker
+                  enabled={returnRange.dualDateEnabled}
+                  months={returnRange.bsMonths}
+                  fiscalYear={returnRange.bsFiscalYear}
+                  selection={returnRange.pickerSelection}
+                  onSelect={returnRange.selectBsPeriod}
+                />
               </div>
             }
           />
@@ -1018,6 +1155,8 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Reason</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Taxable</th>
+                  <th className="px-4 py-3 text-right">{getDefaultTaxRate()}% VAT</th>
                   <th className="px-4 py-3 text-right">Total</th>
                   <th className="px-4 py-3" />
                 </tr>
@@ -1032,6 +1171,8 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
                     <td className="px-4 py-2">{dateMode === 'BS' && ret.returnDateBS ? ret.returnDateBS : ret.returnDateAD}</td>
                     <td className="px-4 py-2">{String(ret.reason || '').replace('_', ' ')}</td>
                     <td className="px-4 py-2">{statusChip(ret.status)}</td>
+                    <td className="px-4 py-2 text-right">{formatMoney(ret.taxableAmount)}</td>
+                    <td className="px-4 py-2 text-right">{formatMoney(ret.vatAmount)}</td>
                     <td className="px-4 py-2 text-right">{formatMoney(ret.grandTotal)}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       <button className="mr-2 text-indigo-600 hover:text-indigo-700 dark:text-indigo-400" title="View"
@@ -1062,7 +1203,7 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
                   </tr>
                 ))}
                 {pageRows.length === 0 && (
-                  <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-500">No returns recorded yet.</td></tr>
+                  <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-500">No returns recorded yet.</td></tr>
                 )}
               </tbody>
             </table>

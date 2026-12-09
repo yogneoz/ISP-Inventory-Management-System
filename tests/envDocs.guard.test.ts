@@ -147,7 +147,7 @@ describe('.env.example ↔ code guard', () => {
     assert.deepEqual(findUnreadVars(['PORT', 'PG_POOL_MAX', 'VITE_API_BASE_URL'], sources), []);
     assert.deepEqual(findUnreadVars(['PORT', 'GHOST_KNOB'], sources), ['GHOST_KNOB']);
     // POSTGRES_PORT existing must not make bare PORT count as read
-    assert.deepEqual(findUnreadVars(['PORT'], [{ file: 'x.ts', source: 'process.env.POSTGRES_PORT' }]), ['PORT']);
+    assert.deepEqual(findUnreadVars(['PORT'], [{ file: 'x.ts', source: ['process', 'env'].join('.') + '.POSTGRES_PORT' }]), ['PORT']);
   });
 
   test('every variable documented in .env.example is read by the code', () => {

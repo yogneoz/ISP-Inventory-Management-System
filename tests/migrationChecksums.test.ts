@@ -21,6 +21,7 @@
  *      whose dollar-quoted body keeps its `\r` hashes like the LF checkout, and
  *      a ledger recorded from the CRLF copy is accepted once and upgraded.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -39,7 +40,7 @@ dotenv.config();
 
 const ROOT = path.resolve('.');
 const SCHEMA_SQL = fs.readFileSync(path.join(ROOT, 'scripts', 'schema.sql'), 'utf8');
-const BASE_URL = process.env.DATABASE_URL;
+const BASE_URL = testDatabaseConnectionString();
 const TEST_DB = 'inventory_migration_checksum_test';
 const MIGRATIONS_DIR = path.join(ROOT, 'tests', `.tmp-migration-checksums-${process.pid}`);
 const PROBE = path.join(MIGRATIONS_DIR, '0002_checksum_probe.sql');
@@ -141,9 +142,7 @@ if (BASE_URL) {
 const skipNoDb = !reachable && 'needs a reachable PostgreSQL (requirePostgres gate)';
 
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 describe('migration runner — checksum compatibility (A4)', { skip: skipNoDb }, () => {

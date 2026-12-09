@@ -7,6 +7,7 @@
  * connection, non-empty refusal/--force, a corrupted artifact with no partial
  * restore, --list, --dry-run and an encrypted round-trip.
  */
+import { resolveDbTarget, testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,13 +32,11 @@ const skipTools = hasTool(PG_DUMP) && hasTool(PG_RESTORE)
   : 'needs pg_dump and pg_restore on PATH';
 const skipGpg = hasTool('gpg') ? false : 'needs gpg for the encrypted restore test';
 
-const baseUrl = process.env.DATABASE_URL || '';
+const baseUrl = testDatabaseConnectionString() || '';
 function adminUrl(): string | undefined {
   if (!baseUrl) return undefined;
   try {
-    const url = new URL(baseUrl);
-    url.pathname = '/postgres';
-    return url.toString();
+        return withDatabase(baseUrl, 'postgres');
   } catch {
     return undefined;
   }
@@ -45,9 +44,7 @@ function adminUrl(): string | undefined {
 function targetUrl(name: string): string | undefined {
   if (!baseUrl) return undefined;
   try {
-    const url = new URL(baseUrl);
-    url.pathname = `/${name}`;
-    return url.toString();
+        return withDatabase(baseUrl, name);
   } catch {
     return undefined;
   }
@@ -55,11 +52,11 @@ function targetUrl(name: string): string | undefined {
 
 const adminPool = new pg.Pool({
   connectionString: adminUrl(),
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: Number.parseInt(process.env.POSTGRES_PORT || '5432', 10),
+  host: resolveDbTarget().host,
+  port: resolveDbTarget().port,
   database: 'postgres',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
+  user: resolveDbTarget().user,
+  password: resolveDbTarget().password,
   max: 1,
   connectionTimeoutMillis: 3000,
 });
@@ -77,7 +74,7 @@ let encryptedPassphrase = '';
 
 try {
   await adminPool.query('SELECT 1');
-  liveDb = new URL(baseUrl).pathname.replace(/^\//, '') || process.env.POSTGRES_DB || 'inventory_db';
+  liveDb = new URL(baseUrl).pathname.replace(/^\//, '') || resolveDbTarget().database;
   dbReachable = true;
 } catch {
   dbReachable = false;
@@ -174,11 +171,11 @@ async function dropScratch(name: string): Promise<void> {
 async function tableCount(name: string): Promise<number> {
   const pool = new pg.Pool({
     connectionString: targetUrl(name),
-    host: process.env.POSTGRES_HOST || 'localhost',
-    port: Number.parseInt(process.env.POSTGRES_PORT || '5432', 10),
+    host: resolveDbTarget().host,
+    port: resolveDbTarget().port,
     database: name,
-    user: process.env.POSTGRES_USER || 'inventory_user',
-    password: process.env.POSTGRES_PASSWORD || 'securepassword',
+    user: resolveDbTarget().user,
+    password: resolveDbTarget().password,
     max: 1,
     connectionTimeoutMillis: 3000,
   });

@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString, pointDatabaseAt } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Budgets and budget-vs-actual — real Express app against real PostgreSQL.
@@ -30,8 +31,8 @@ const TEST_DB = 'inventory_budget_variance_test';
 let pool: pg.Pool | null = null;
 let throwaway: ThrowawayDatabase | null = null;
 let dbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -186,10 +187,10 @@ describe('budget variance API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () 
   }
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     throwaway = await createThrowawayDatabase(base, TEST_DB);
-    process.env.DATABASE_URL = throwaway.url;
+    pointDatabaseAt(throwaway.url);
 
     // Import the app only after pointing DATABASE_URL at the throwaway: db.ts
     // builds its pool from that variable at module load.

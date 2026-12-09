@@ -310,6 +310,9 @@ test('the offboarding custody item is derived from the holdings and cannot be co
       products: [
         { product_id: 'prd-onu', product_code: 'ONU-100', product_name: 'ONU Router 1-Port GPON', quantity: 2 },
       ],
+      deviceSerials: [],
+      otherBranchUnits: 0,
+      otherBranchSerials: 0,
     },
   };
   const restore = installApiStubs({
@@ -354,7 +357,7 @@ test('the offboarding custody item is derived from the holdings and cannot be co
 test('a returned custody item reads as satisfied and the banner is gone', async () => {
   const settled: HrLifecycleChecklistDetail = {
     ...detail,
-    custody: { items: 0, units: 0, products: [] },
+    custody: { items: 0, units: 0, products: [], deviceSerials: [], otherBranchUnits: 0, otherBranchSerials: 0 },
   };
   const restore = installApiStubs({
     getHrLifecycleChecklists: async () => [checklist],

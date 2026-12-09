@@ -13,6 +13,7 @@
  *      read and write, and a branch account cannot read or complete another
  *      branch's order (403).
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -31,8 +32,8 @@ const CUSTOMER = 'WO-TEST-CUS';
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -228,5 +229,115 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
     const outsiderList = await call('/api/field-work-orders', outsider);
     assert.equal(outsiderList.status, 200);
     assert.equal(outsiderList.body.length, 0, 'the list is branch-scoped, not filtered after the fact');
+  });
+
+  /**
+   * The phone downloads a job with its `row_version` and completes against it.
+   * The web dispatch/complete/cancel writes run on the same row, so each has to
+   * advance the version — otherwise a phone holding version 1 still matches
+   * after a dispatcher reassigned the job, and a stale completion lands
+   * silently. A caller that sends the version it loaded gets a 409 instead.
+   */
+  test('a stale rowVersion is refused instead of overwriting the newer row', async () => {
+    const token = issueAuthToken(TECH);
+    const created = await call('/api/field-work-orders', token, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: BRANCH, customerId: CUSTOMER, kind: 'SERVICE', scheduledDateAd: '2026-11-22' }),
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.row_version, 1, 'a new order starts at version 1');
+    const id = created.body.id;
+
+    const assigned = await call(`/api/field-work-orders/${id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianName: 'Field Tech' }),
+    });
+    assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
+    assert.equal(assigned.body.row_version, 2, 'a web assignment advances the version the phone downloaded');
+
+    const staleAssign = await call(`/api/field-work-orders/${id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianName: 'Field Tech', rowVersion: 1 }),
+    });
+    assert.equal(staleAssign.status, 409, JSON.stringify(staleAssign.body));
+    assert.equal(staleAssign.body.code, 'STALE_VERSION');
+    assert.equal(staleAssign.body.rowVersion, 2, 'the conflict names the version the row is actually at');
+
+    const untouched = await pool!.query(`SELECT row_version FROM field_work_orders WHERE id = $1`, [id]);
+    assert.equal(untouched.rows[0].row_version, 2, 'the refused write changed nothing');
+
+    const currentAssign = await call(`/api/field-work-orders/${id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianName: 'Field Tech', rowVersion: 2 }),
+    });
+    assert.equal(currentAssign.status, 200, JSON.stringify(currentAssign.body));
+    assert.equal(currentAssign.body.row_version, 3);
+
+    const staleComplete = await call(`/api/field-work-orders/${id}/complete`, token, {
+      method: 'POST',
+      body: JSON.stringify({ completionNotes: 'from a stale phone', rowVersion: 1 }),
+    });
+    assert.equal(staleComplete.status, 409, JSON.stringify(staleComplete.body));
+    assert.equal(staleComplete.body.code, 'STALE_VERSION');
+
+    const completed = await call(`/api/field-work-orders/${id}/complete`, token, {
+      method: 'POST',
+      body: JSON.stringify({ completionNotes: 'finished at the current version', rowVersion: 3 }),
+    });
+    assert.equal(completed.status, 200, JSON.stringify(completed.body));
+    assert.equal(completed.body.row_version, 4, 'completion advances the version too');
+
+    const cancellable = await call('/api/field-work-orders', token, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: BRANCH, customerId: CUSTOMER, kind: 'DISCONNECT', scheduledDateAd: '2026-11-22' }),
+    });
+    assert.equal(cancellable.status, 201, JSON.stringify(cancellable.body));
+    const cancelId = cancellable.body.id;
+    const staleCancel = await call(`/api/field-work-orders/${cancelId}/cancel`, token, {
+      method: 'POST',
+      body: JSON.stringify({ rowVersion: 9 }),
+    });
+    assert.equal(staleCancel.status, 409, JSON.stringify(staleCancel.body));
+    assert.equal(staleCancel.body.code, 'STALE_VERSION');
+    const cancelled = await call(`/api/field-work-orders/${cancelId}/cancel`, token, {
+      method: 'POST',
+      body: JSON.stringify({ rowVersion: 1 }),
+    });
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+    assert.equal(cancelled.body.row_version, 2, 'cancellation advances the version as well');
+  });
+
+  /**
+   * The insert has always persisted `scheduled_date_bs` next to the AD date, but
+   * the projection dropped it, so every list and export carried only half of a
+   * dual-dated order. The response returns the stored value unchanged — not a
+   * re-derivation in the browser.
+   */
+  test('list and detail rows carry the BS date persisted with the order', async () => {
+    const token = issueAuthToken(TECH);
+    const created = await call('/api/field-work-orders', token, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: BRANCH, customerId: CUSTOMER, kind: 'INSTALL', scheduledDateAd: '2026-11-23' }),
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const stored = await pool!.query(
+      `SELECT scheduled_date_ad, scheduled_date_bs FROM field_work_orders WHERE id = $1`,
+      [created.body.id]
+    );
+    const bs = String(stored.rows[0].scheduled_date_bs ?? '');
+    assert.ok(bs.trim(), 'the insert persisted a BS date');
+
+    const detail = await call(`/api/field-work-orders/${created.body.id}`, token);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.scheduled_date_bs, bs, 'the detail returns the stored BS date');
+
+    const list = await call('/api/field-work-orders', token);
+    assert.equal(list.status, 200);
+    const row = list.body.find((entry: any) => entry.id === created.body.id);
+    assert.ok(row, 'the new order is in the list');
+    assert.equal(row.scheduled_date_bs, bs, 'the list returns the stored BS date');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(bs)) {
+      assert.notEqual(bs, stored.rows[0].scheduled_date_ad, 'BS is the calendar date, not a copy of the AD date');
+    }
   });
 });

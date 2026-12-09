@@ -438,13 +438,13 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
           : `Annual depreciation NPR ${depreciationAmount.toLocaleString()} computed for ${activeCount} active fixed asset(s) using statutory rates.`,
     };
 
-    // 4) VAT sales & purchase register.
+    // 4) Purchase VAT register (input tax) — output tax is on the sales side.
     const fyInvoices = (purchaseInvoices || []).filter((inv) => inFy(inv.invoiceDateAD));
     const vatInputTax = fyInvoices.reduce((sum, inv) => sum + (Number(inv.vatAmount) || 0), 0);
     const salesRevenue = financialSummary?.totalSalesRevenue || 0;
     const vatDiagnostic = {
       id: 'vat-register',
-      title: 'VAT Sales & Purchase Register',
+      title: 'Purchase VAT Register (Input Tax)',
       status: (fyInvoices.length === 0 ? 'warning' : 'ready') as 'ready' | 'warning' | 'critical',
       badge: fyInvoices.length === 0 ? 'No Input VAT' : 'Reconciled',
       detail:

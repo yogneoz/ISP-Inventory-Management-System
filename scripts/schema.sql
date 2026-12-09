@@ -285,6 +285,11 @@ CREATE TABLE IF NOT EXISTS products (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 0082: item codes are allocated from one sequence. A blank code on create is
+-- never invented from a clock or a random number: the product group's prefix
+-- plus this number is the only auto-assigned form.
+CREATE SEQUENCE IF NOT EXISTS item_code_seq;
+
 -- ==========================================
 -- 7. Inventory Stock Table
 -- ==========================================
@@ -1912,7 +1917,7 @@ CREATE TABLE IF NOT EXISTS gl_accounts (
     posting_role VARCHAR(40) CHECK (posting_role IN (
         'AR_CONTROL', 'AP_CONTROL', 'CASH', 'BANK', 'INVENTORY', 'SALES', 'COGS',
         'TAX_OUTPUT', 'TAX_INPUT', 'RETAINED_EARNINGS', 'SALARY_PAYABLE', 'INTER_BRANCH_CLEARING',
-        'STOCK_EXPENSE', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
+        'STOCK_EXPENSE', 'STOCK_LOSS', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
         'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
         'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
         'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
@@ -1962,7 +1967,7 @@ ALTER TABLE gl_accounts DROP CONSTRAINT IF EXISTS gl_accounts_posting_role_check
 ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (posting_role IN (
     'AR_CONTROL', 'AP_CONTROL', 'CASH', 'BANK', 'INVENTORY', 'SALES', 'COGS',
     'TAX_OUTPUT', 'TAX_INPUT', 'RETAINED_EARNINGS', 'SALARY_PAYABLE', 'INTER_BRANCH_CLEARING',
-    'STOCK_EXPENSE', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
+    'STOCK_EXPENSE', 'STOCK_LOSS', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
     'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
     'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
     'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
@@ -4363,6 +4368,21 @@ CREATE INDEX IF NOT EXISTS idx_categories_demo ON categories(id) WHERE is_demo =
 
 -- Products indexes
 CREATE INDEX IF NOT EXISTS idx_products_sku ON products(sku);
+-- 0082: 'adp001' and 'ADP001' are the same item code. The index expression is
+-- the write path's normalisation (trim + upper), so no path can create a twin.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_products_sku_normalized ON products (upper(btrim(sku)));
+-- 0083: 'CON-1' is the same item code as the generator's 'CON-000001'. Same
+-- expression as itemCodeComparisonKey (server/src/services/itemCode.service.ts):
+-- trim + upper, plus a purely numeric tail padded back to six digits, so a
+-- direct INSERT/UPDATE cannot create the twin the API refuses.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_products_item_code_twin ON products ((
+  CASE
+    WHEN upper(btrim(sku)) ~ '.+-[0-9]{1,5}$'
+      THEN regexp_replace(upper(btrim(sku)), '-[0-9]+$', '') || '-' ||
+           lpad(substring(upper(btrim(sku)) from '[0-9]+$'), 6, '0')
+    ELSE upper(btrim(sku))
+  END
+));
 CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_products_group ON products(product_group);
@@ -6372,6 +6392,12 @@ CREATE TABLE IF NOT EXISTS employee_stock_movements (
     -- The document that issued these units (NULL for the panel/phone
     -- movements), so a reversal names exactly the rows it returns.
     custody_group_id UUID,
+    -- The cost this movement moved at (weighted average at issue, the person's
+    -- moving average at every release) and whether it posted or reversed its own
+    -- journal. A stock-operation issue keeps value_posted FALSE because that
+    -- document posts the value; see migrations/0081.
+    unit_cost NUMERIC(12, 2) CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    value_posted BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT employee_stock_loss_needs_reason
       CHECK (movement_type <> 'LOSS' OR (reason IS NOT NULL AND length(btrim(reason)) > 0)),
     CONSTRAINT employee_stock_transfer_shape CHECK (
@@ -6394,6 +6420,9 @@ CREATE INDEX IF NOT EXISTS idx_employee_stock_movements_product
 CREATE INDEX IF NOT EXISTS idx_employee_stock_movements_custody_group
   ON employee_stock_movements (custody_group_id)
   WHERE custody_group_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_employee_stock_movements_employee_type
+  ON employee_stock_movements (employee_id, product_id, branch_id, movement_type);
 
 CREATE TABLE IF NOT EXISTS employee_stock_holdings (
     employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE RESTRICT,

@@ -13,6 +13,7 @@
  * Run it twice to see both columns of the report: once with `REDIS_URL` set on
  * the server (repeat read = 0 round trips) and once without it (repeat read = 1).
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import { execFileSync } from 'node:child_process';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3100';
@@ -23,7 +24,7 @@ const ADMIN_PORT = process.env.POOLER_ADMIN_PORT || '56440';
 const ADMIN_DB = process.env.POOLER_ADMIN_DB || 'pgbouncer';
 
 function databaseUrl() {
-  return (process.env.DATABASE_URL || '').replace(/^['"]|['"]$/g, '');
+  return (testDatabaseConnectionString() || '').replace(/^['"]|['"]$/g, '');
 }
 
 function connectionParts() {

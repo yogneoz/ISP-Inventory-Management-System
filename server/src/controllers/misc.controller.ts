@@ -5,6 +5,7 @@
  * Response bodies and status codes are preserved verbatim from the
  * original route handlers.
  */
+import { resolveRuntimeTarget } from '../../../scripts/dbTarget.mjs';
 import { businessDateAD } from '../../../shared/businessDate';
 import type { Request, Response } from 'express';
 import { ensurePostgresConnection, getPgConnected, pgPool, transactionLogs, approvalRequests, setApprovalRequests, withPrepended, logAuditEvent, getUserFromReq, withTransaction, withConnection, products, inventoryStock, setInventoryStock, withAppended, setTransactionLogs, shipments, branches, customerDeviceRecords, serialLogs, setSerialLogs, auditTrail, permissionMatrix, userPermissionOverrides, userPermissionSetGrants } from '../app';
@@ -76,10 +77,10 @@ let isConnected = await ensurePostgresConnection();
 
   res.json({
     isConnected,
-    host: process.env.POSTGRES_HOST || 'localhost',
-    port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-    database: process.env.POSTGRES_DB || 'inventory_db',
-    user: process.env.POSTGRES_USER || 'inventory_user',
+    host: resolveRuntimeTarget().host,
+    port: resolveRuntimeTarget().port,
+    database: resolveRuntimeTarget().database,
+    user: resolveRuntimeTarget().user,
     tableCount,
     errorDetails,
   });

@@ -17,6 +17,7 @@
  * `scripts/verify_pgbouncer_pooling.ts`; it needs PgBouncer installed, which is
  * an operator install, so it is not part of the suite.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -37,8 +38,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 2, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -87,7 +88,7 @@ describe('PgBouncer transaction-mode readiness (SCALE-3)', () => {
 
       // A brand-new backend must inherit it: that is the whole point of moving it
       // off the client startup packet.
-      const fresh = new pg.Client({ connectionString: process.env.DATABASE_URL });
+      const fresh = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined });
       await fresh.connect();
       try {
         const seen = await fresh.query(CURRENT_STATEMENT_TIMEOUT_SQL);

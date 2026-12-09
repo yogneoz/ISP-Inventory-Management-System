@@ -45,7 +45,9 @@ export async function resolveBsDateForLedger(
   adDate?: string | null,
   db?: BsCalendarQueryable
 ): Promise<string> {
-  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
+  // dual_date_enabled is a display/export switch, never a statement that a day
+  // has no BS equivalent: a covered day is stored with its real BS value even
+  // for a tenant that never shows it (tests/financeBsDateWriteGuard.test.ts).
   const ad = String(adDate || businessDateAD()).split('T')[0];
   try {
     const day = await findBsDayRecordForAdDate(ad, db);
@@ -67,7 +69,7 @@ export async function resolveBsDateForLedger(
  * (unseeded calendar) the caller gets BS_NOT_SEEDED.
  */
 export function resolveBsDateForLedgerSync(adDate?: string | null): string {
-  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
+  // Same rule as resolveBsDateForLedger: the mode hides BS, it does not erase it.
   const ad = String(adDate || businessDateAD()).split('T')[0];
   const record = getInMemoryBsDayRecords().find((r) => r.adDate === ad);
   return record?.bsDate ? `${record.bsDate} BS` : BS_NOT_SEEDED;
@@ -142,11 +144,12 @@ export async function bsDateOrThrow(
   adDate: unknown,
   db?: BsCalendarQueryable
 ): Promise<string> {
-  // An international tenant (company_profile.dual_date_enabled = FALSE) has no
-  // BS calendar to consult, so an unseeded day must not refuse the write. The
-  // marker keeps the column non-empty (several tables CHECK `<> ''`) and every
-  // reader recognises it as "not a date" via isBsDateMissing.
-  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
+  // The lookup runs for every tenant, whatever company_profile.dual_date_enabled
+  // says: a day bs_day_records covers has a real BS value, and consulting the
+  // display switch here is what froze the `BS not seeded` marker into rows that
+  // were perfectly derivable — permanently so on append-only tables. The switch
+  // is consulted only after a genuine miss (below), where it still decides
+  // between the marker and the 400.
   const ad = String(adDate || '').split('T')[0];
   try {
     if (ad) {
@@ -156,6 +159,11 @@ export async function bsDateOrThrow(
   } catch (_err) {
     // handled by the 400 below
   }
+  // An international tenant (company_profile.dual_date_enabled = FALSE) has no
+  // BS calendar to consult, so an unseeded day must not refuse the write. The
+  // marker keeps the column non-empty (several tables CHECK `<> ''`) and every
+  // reader recognises it as "not a date" via isBsDateMissing.
+  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
   const coverage = await getBsCalendarCoverage(db);
   const reason = classifyBsDateFailure(ad, coverage);
   throw new ApiError(400, bsDateFailureMessage(ad, reason, coverage));
@@ -175,9 +183,9 @@ export async function bsDateOrThrow(
  *   calendarCoverage — the covered AD/BS span at the moment of refusal
  */
 export async function bsDateOr400(res: any, adDate: unknown): Promise<string | null> {
-  // Same rule as bsDateOrThrow: a company that reports in AD only is never
-  // blocked by a BS day it does not use.
-  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
+  // Same rule as bsDateOrThrow: the BS half is resolved first for every tenant,
+  // and only a genuine miss falls back to the marker for a company that reports
+  // in AD only (a write that does not use BS is never blocked by it).
   const ad = String(adDate || '').split('T')[0];
   try {
     if (ad) {
@@ -187,6 +195,7 @@ export async function bsDateOr400(res: any, adDate: unknown): Promise<string | n
   } catch (_err) {
     // handled by the 400 below
   }
+  if (!isDualDateEnabled()) return BS_NOT_SEEDED;
   const coverage = await getBsCalendarCoverage();
   const reason = classifyBsDateFailure(ad, coverage);
   res.status(400).json({

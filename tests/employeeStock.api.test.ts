@@ -16,6 +16,7 @@
  *      read, a read-only account cannot write, and a branch account cannot issue
  *      to (or read) another branch's employee.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -36,8 +37,8 @@ const PRODUCT = 'ES-TEST-PROD';
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -134,6 +135,7 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
       // A write-off is the manager's custody permission; the panel's loss
       // button (and /loss) is closed to the technician who reports it.
       'custody-writeoff': { BRANCH_MANAGER: true, AUDITOR: false },
+      'custody-clearance': { BRANCH_MANAGER: true, AUDITOR: false },
       'stock-deploy': { BRANCH_MANAGER: true, AUDITOR: false },
     } as any);
 
@@ -170,7 +172,12 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     assert.equal(await branchQty(), 7, 'branch stock leaves on issue');
     assert.equal(await heldQty(), 3, 'the employee now holds the units');
 
-    const consumed = await movement(token, 'consume', { employeeId: EMPLOYEE, productId: PRODUCT, quantity: 1 });
+    const consumed = await movement(token, 'consume', {
+      employeeId: EMPLOYEE,
+      productId: PRODUCT,
+      quantity: 1,
+      reason: 'Used on a PON splitter job',
+    });
     assert.equal(consumed.status, 201, JSON.stringify(consumed.body));
     assert.equal(consumed.body.movement_type, 'CONSUME');
     assert.equal(await heldQty(), 2, 'consumed units leave custody');

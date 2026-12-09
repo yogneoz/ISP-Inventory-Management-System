@@ -81,7 +81,7 @@ function setNumberInput(input: HTMLInputElement, value: string) {
 /** The product modal, scoped so the dialog host's own live region never matches. */
 function modalOf(container: HTMLElement): HTMLElement {
   const heading = [...container.querySelectorAll('h3')].find((node) =>
-    /Create New Product SKU|Edit Product SKU Specification/.test(node.textContent || '')
+    /Create New Product Item|Edit Product Item/.test(node.textContent || '')
   );
   assert.ok(heading, 'the product modal must be open');
   const modal = heading!.closest('.fixed') as HTMLElement | null;
@@ -146,7 +146,7 @@ describe('product form warranty defaults', () => {
   test('a new SKU starts at 12/12', async () => {
     const tree = await mountScreen(async () => {});
     try {
-      const add = findButton(tree.container, /Add New Product SKU/);
+      const add = findButton(tree.container, /Add New Product Item/);
       assert.ok(add, 'a Super Admin must see the add action');
       inAct(() => add!.click());
       await settle();
@@ -198,7 +198,7 @@ describe('product form warranty defaults', () => {
       assert.equal(calls[0].payload.vendorWarrantyMonths, 3);
       assert.equal(calls[0].payload.sellerWarrantyMonths, 0);
       assert.equal(
-        [...tree.container.querySelectorAll('h3')].some((node) => /Edit Product SKU Specification/.test(node.textContent || '')),
+        [...tree.container.querySelectorAll('h3')].some((node) => /Edit Product Item/.test(node.textContent || '')),
         false,
         'the modal closes after a successful save'
       );

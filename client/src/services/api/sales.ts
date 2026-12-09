@@ -254,6 +254,11 @@ export async function getFieldWorkOrders(params: { branchId?: string; status?: s
   return fetchJson(`/api/field-work-orders${suffix ? `?${suffix}` : ''}`);
 }
 
+/** One order, for the reload after a stale write was refused. */
+export async function getFieldWorkOrder(id: string): Promise<any> {
+  return fetchJson(`/api/field-work-orders/${id}`);
+}
+
 export async function createFieldWorkOrder(input: Record<string, any>): Promise<any> {
   return fetchJson('/api/field-work-orders', { method: 'POST', body: JSON.stringify(input) });
 }
@@ -523,9 +528,44 @@ export interface CustodyTieOutRow {
   branchOnHand: number;
 }
 
+export interface CustodySerialDrift {
+  deviceSerial: string;
+  productId: string | null;
+  productName: string;
+  branchId: string;
+  employeeId: string;
+}
+
+export interface CustodyBranchDrift {
+  employeeId: string;
+  employeeName: string;
+  productId: string;
+  productName: string;
+  branchId: string;
+  employeeBranchId: string;
+  quantity: number;
+}
+
 export interface CustodyTieOut {
   rows: CustodyTieOutRow[];
   totals: { held: number; movementSum: number; drift: number };
+  /** Drift the row arithmetic cannot see: an orphaned serial, a wrong branch. */
+  detectors: {
+    serialInCustodyWithoutHolding: CustodySerialDrift[];
+    holdingAtAbandonedBranch: CustodyBranchDrift[];
+  };
+}
+
+export interface CustodyDepartmentRollup {
+  department: string;
+  holders: number;
+  products: number;
+  units: number;
+}
+
+/** Custody grouped by department — a read-only rollup, never a holder. */
+export async function getCustodyDepartments(): Promise<CustodyDepartmentRollup[]> {
+  return fetchJson('/api/employee-stock/departments');
 }
 
 /** The log and the holdings projection, reconciled per person and product. */

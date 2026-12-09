@@ -10,6 +10,7 @@
  *   3. ONE FIELD — changing only the selling price adds one row, not two.
  *   4. READ — newest first, 404 for an unknown product, 401 signed out.
  */
+import { testDatabaseConnectionString, pointDatabaseAt } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -23,8 +24,8 @@ const TEST_DB = 'inventory_price_history_test';
 const PRODUCT_ID = 'pp-prod';
 
 let appDbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -90,10 +91,10 @@ describe('product price history API (real HTTP + throwaway PostgreSQL)', { skip:
     request('GET', `/api/products/${id}/price-history`, undefined, auth);
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     throwaway = await createThrowawayDatabase(base, TEST_DB);
-    process.env.DATABASE_URL = throwaway.url;
+    pointDatabaseAt(throwaway.url);
 
     await throwaway.pool.query(
       `INSERT INTO product_groups (id, code, name, behavior, sort_order, active, is_system)

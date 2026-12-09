@@ -11,27 +11,18 @@
  *   2. every command it would run is still a command in `.github/workflows/ci.yml`;
  *   3. job selection is strict — an unknown name fails instead of silently
  *      running everything or nothing;
- *   4. a run where every job is skipped is an error, not a green.
+ *   4. a run where every job is skipped is an error, not a green;
+ *   5. the workflow and the runner run the same steps in BOTH directions
+ *      (scripts/check_ci_parity.ts; the two allowlists live there).
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
-const WORKFLOW = readFileSync('.github/workflows/ci.yml', 'utf8');
+import { CI_ONLY_JOBS, parityProblems } from '../scripts/check_ci_parity';
 
-/**
- * Workflow jobs the local runner deliberately does not reproduce, with the
- * reason. `docs-count-gate` exists only to merge six shard summaries from the
- * sharded test-suite matrix; locally the single `test-suite` run counts its own
- * tests and runs the same docs gate, so a second job would test nothing new.
- */
-const CI_ONLY_JOBS: Record<string, string> = {
-  'docs-count-gate':
-    'merges the six shard summaries; locally test-suite runs the same docs gate over one run',
-  'restore-drill':
-    'scheduled job: it seeds the demo database, takes a real backup and runs the drill with --boot; tests/restoreDrill.test.ts drives the same script locally',
-};
+const WORKFLOW = readFileSync('.github/workflows/ci.yml', 'utf8');
 
 function listOutput(): string {
   const run = spawnSync(process.execPath, ['scripts/ci_local.mjs', '--list'], { encoding: 'utf8' });
@@ -52,7 +43,7 @@ describe('local CI runner (A8)', () => {
     const jobLines = output.split('\n').filter((line) => /\(workflow: [a-z-]+\)/.test(line));
     assert.deepEqual(
       jobLines.map((line) => line.split(' ')[0]),
-      ['static-checks', 'partition-window', 'build-and-boot-timing', 'test-suite']
+      ['static-checks', 'mobile-expo', 'partition-window', 'build-and-boot-timing', 'test-suite']
     );
     for (const job of jobLines) {
       const workflowJob = job.match(/\(workflow: ([a-z-]+)\)/)?.[1];
@@ -69,7 +60,7 @@ describe('local CI runner (A8)', () => {
 
   test('every workflow job the runner covers exists in ci.yml', () => {
     const output = listOutput();
-    for (const job of ['static-checks', 'partition-window', 'build-and-boot-timing', 'test-suite']) {
+    for (const job of ['static-checks', 'mobile-expo', 'partition-window', 'build-and-boot-timing', 'test-suite']) {
       assert.match(WORKFLOW, new RegExp(`\\n  ${job}:`), `ci.yml declares the ${job} job`);
       assert.match(output, new RegExp(`^${job} \\(workflow: ${job}\\)`, 'm'));
     }
@@ -113,8 +104,29 @@ describe('local CI runner (A8)', () => {
     assert.match(run.stderr, /unknown job "static-check"/);
   });
 
+  test('the workflow and the local runner run the same steps', () => {
+    assert.deepEqual(parityProblems(WORKFLOW, listOutput()), []);
+  });
+
+  test('a workflow step with no local counterpart is reported', () => {
+    const workflow = [
+      'jobs:',
+      '  static-checks:',
+      '    steps:',
+      '      - run: npm run check:no-inline-sql',
+      '      - run: npm run check:brand-new-gate',
+    ].join('\n');
+    const local = [
+      'static-checks (workflow: static-checks) — typecheck plus the gates',
+      '  $ npm run check:no-inline-sql',
+    ].join('\n');
+    const problems = parityProblems(workflow, local);
+    assert.equal(problems.length, 1, problems.join(' | '));
+    assert.match(problems[0], /check:brand-new-gate/);
+  });
+
   test('skipping every job is an error, not a pass', () => {
-    const run = spawnSync(process.execPath, ['scripts/ci_local.mjs', '--skip', 'static-checks,partition-window,build-and-boot-timing,test-suite'], {
+    const run = spawnSync(process.execPath, ['scripts/ci_local.mjs', '--skip', 'static-checks,mobile-expo,partition-window,build-and-boot-timing,test-suite'], {
       encoding: 'utf8',
     });
     assert.equal(run.status, 2);

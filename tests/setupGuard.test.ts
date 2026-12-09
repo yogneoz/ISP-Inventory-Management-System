@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import pg from 'pg';
 import dotenv from 'dotenv';
 import { evaluateDestructiveGuard } from '../scripts/setup_db.js';
+import { resolveDbTarget } from '../scripts/dbTarget.mjs';
 
 dotenv.config({ quiet: true });
 
@@ -39,12 +40,7 @@ const toolAvailable = (cmd: string): boolean =>
   spawnSync(cmd, ['--version'], { encoding: 'utf8' }).status === 0;
 const skipTools = toolAvailable(PG_DUMP) && toolAvailable(PG_RESTORE) ? false : 'needs pg_dump and pg_restore';
 const dbPool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL || undefined,
-  host: process.env.POSTGRES_HOST || 'localhost',
-  port: Number.parseInt(process.env.POSTGRES_PORT || '5432', 10),
-  database: process.env.POSTGRES_DB || 'inventory_db',
-  user: process.env.POSTGRES_USER || 'inventory_user',
-  password: process.env.POSTGRES_PASSWORD || 'securepassword',
+  connectionString: resolveDbTarget().connectionString,
   max: 1,
   connectionTimeoutMillis: 3000,
 });

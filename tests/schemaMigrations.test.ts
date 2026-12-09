@@ -20,6 +20,7 @@
  * itself installs, so a role or subledger type added to `schema.sql` later lands
  * in the seed and a narrowing migration fails here before it reaches an install.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,7 +33,7 @@ dotenv.config();
 
 const ROOT = path.resolve('.');
 const SCHEMA_SQL = fs.readFileSync(path.join(ROOT, 'scripts', 'schema.sql'), 'utf8');
-const BASE_URL = process.env.DATABASE_URL;
+const BASE_URL = testDatabaseConnectionString();
 const TEST_DB = 'inventory_schema_migrations_test';
 const ADOPT_DB = 'inventory_schema_migrations_adopt_test';
 const REPLAY_DB = 'inventory_schema_migrations_replay_test';
@@ -40,9 +41,7 @@ const MIGRATIONS_DIR = path.join(ROOT, 'tests', `.tmp-migrations-${process.pid}`
 const REAL_MIGRATIONS_DIR = path.join(ROOT, 'scripts', 'migrations');
 
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 interface ConstraintShape {
@@ -207,8 +206,8 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       ).filter((type) => type !== 'NONE');
       assert.equal(
         postingRoles.length,
-        29,
-        'scripts/schema.sql installs the 29 posting roles that 0011 and 0019 predate'
+        30,
+        'scripts/schema.sql installs the 30 posting roles a fresh install starts from'
       );
       assert.ok(subledgerTypes.length > 0, 'the baseline must name its subledger types');
 
@@ -223,8 +222,13 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
 
       // One account per posting role, the way a seeded chart holds them: 0011
       // and 0019 both re-declare the constraint every one of these rows must
-      // satisfy.
-      for (const [index, role] of postingRoles.entries()) {
+      // satisfy. STOCK_LOSS is left out because 0081 is the migration that adds
+      // it: a fresh install adopts the baseline empty and the chart is seeded
+      // after the replay, so an account with that role cannot exist before it.
+      // The role is inserted after the replay below, which is what proves 0081
+      // widened the constraint rather than narrowed it.
+      const rolesBeforeMigrations = postingRoles.filter((role) => role !== 'STOCK_LOSS');
+      for (const [index, role] of rolesBeforeMigrations.entries()) {
         await client.query(
           `INSERT INTO gl_accounts
              (id, code, name, group_id, is_control, subledger_type, posting_role, normal_balance)
@@ -286,10 +290,20 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       const finalCheck = await readConstraint(client, 'gl_accounts_posting_role_check');
       assert.equal(finalCheck.validated, true, '0028 must leave the posting-role CHECK validated');
       const finalRoles = allowedValues(finalCheck.definition);
-      assert.deepEqual(
-        finalRoles.slice().sort(),
-        postingRoles.slice().sort(),
-        'the replay must not narrow the posting roles the baseline allows'
+      // A replay may WIDEN a CHECK — 0081 adds STOCK_LOSS, which the baseline
+      // schema cannot carry because 0011/0019 re-declare their own list — but it
+      // must never drop a role the baseline allowed, or a seeded account would
+      // become invalid on upgrade.
+      const dropped = postingRoles.filter((role) => !finalRoles.includes(role));
+      assert.deepEqual(dropped, [], 'the replay must not narrow the posting roles the baseline allows');
+      assert.ok(finalRoles.includes('STOCK_LOSS'), '0081 must add the stock-loss role on replay');
+
+      // The widened constraint accepts the account the boot seed writes on a
+      // fresh install; before 0081 this insert is exactly what fails.
+      await client.query(
+        `INSERT INTO gl_accounts
+           (id, code, name, group_id, is_control, subledger_type, posting_role, normal_balance)
+         VALUES ('replay-role-7060', 'RSL', 'Replay stock loss', 'g-replay', FALSE, 'NONE', 'STOCK_LOSS', 'D')`
       );
       assert.ok(finalRoles.includes('LOAN_PAYABLE'), 'LOAN_PAYABLE must survive the replay');
       assert.ok(finalRoles.includes('SALES_RETURNS'), 'SALES_RETURNS must survive the replay');

@@ -15,6 +15,7 @@ import type { Express } from 'express';
 import {
   get_employeeStock,
   get_employeeStockAssets,
+  get_employeeStockDepartments,
   get_employeeStockEmployees,
   get_employeeStockMovements,
   get_employeeStockTieOut,
@@ -27,7 +28,7 @@ import {
   post_employeeStockReturn,
   post_employeeStockTransfer,
 } from '../controllers/employeeStock.controller';
-import { requirePermission } from '../app';
+import { requirePermission, requirePermissionAny } from '../app';
 
 export function registerEmployeeStockRoutes(app: Express) {
   app.get('/api/employee-stock', requirePermission('employee-stock-view'), async (req, res, next) => {
@@ -42,6 +43,16 @@ export function registerEmployeeStockRoutes(app: Express) {
   app.get('/api/employee-stock/tieout', requirePermission('employee-stock-view'), async (req, res, next) => {
     get_employeeStockTieOut(req as any, res as any).catch(next);
   });
+
+  // Read-only reporting: who holds what, grouped by department. It never gates
+  // a write (custody is per person), so it needs only the custody read.
+  app.get(
+    '/api/employee-stock/departments',
+    requirePermission('employee-stock-view'),
+    async (req, res, next) => {
+      get_employeeStockDepartments(req as any, res as any).catch(next);
+    }
+  );
 
   // The people custody can name: the same view gate as the holdings, because
   // handing units to a technician must not require the HR employee register.
@@ -60,21 +71,37 @@ export function registerEmployeeStockRoutes(app: Express) {
     post_employeeStockIssue(req as any, res as any, next).catch(next);
   });
 
-  app.post('/api/employee-stock/return', requirePermission('consumable-issue-reverse'), async (req, res, next) => {
-    post_employeeStockReturn(req as any, res as any, next).catch(next);
-  });
+  // A holder clears their own stock with `consumable-issue-reverse`. Someone
+  // clearing it for them — HR at an exit, a manager collecting a leaver's kit —
+  // uses `custody-clearance`, and the controller audits that clearance (F4).
+  app.post(
+    '/api/employee-stock/return',
+    requirePermissionAny('consumable-issue-reverse', 'custody-clearance'),
+    async (req, res, next) => {
+      post_employeeStockReturn(req as any, res as any, next).catch(next);
+    }
+  );
 
-  app.post('/api/employee-stock/consume', requirePermission('consumable-issue-reverse'), async (req, res, next) => {
-    post_employeeStockConsume(req as any, res as any, next).catch(next);
-  });
+  app.post(
+    '/api/employee-stock/consume',
+    requirePermissionAny('consumable-issue-reverse', 'custody-clearance'),
+    async (req, res, next) => {
+      post_employeeStockConsume(req as any, res as any, next).catch(next);
+    }
+  );
 
   // Writing a unit off against a person is a manager's decision, not the
   // holder's: `custody-writeoff` is false for FIELD_TECHNICIAN and FRONT_DESK, so
   // the technician who dropped a unit can only report it (below).
+  // D2: the route stays for a correction, but it is no longer the way a loss is
+  // raised — the panel reports (`/loss-report`) and a manager approves. Clearing
+  // custody on someone else's behalf is `custody-clearance`, so a technician
+  // cannot self-execute a write-off even if a matrix grants the write-off cell.
   app.post(
     '/api/employee-stock/loss',
     requirePermission('stock-deploy'),
     requirePermission('custody-writeoff'),
+    requirePermission('custody-clearance'),
     async (req, res, next) => {
       post_employeeStockLoss(req as any, res as any, next).catch(next);
     }

@@ -1485,7 +1485,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // the existing branch-scoped lookup endpoint.
     'finance/DepreciationRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview'],
     'finance/FixedAssetRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview', 'lookupFixedAsset'],
-    'finance/VatRegister.tsx': [],
+    'finance/VatRegister.tsx': ['getPurchaseInvoices'],
     'inventory/BranchStockTracking.tsx': [],
     'inventory/ExportStock.tsx': ['getCustomerDeviceExport', 'getCustomerDevicePage'],
     // CSV alignment (product-group round): the importer validates each row's
@@ -1513,6 +1513,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'fetchFieldWorkOrderEvidenceContent',
       'getCustodyEmployees',
       'getCustomers',
+      'getFieldWorkOrder',
       'getFieldWorkOrderEvidence',
       'getFieldWorkOrders',
       'postFieldWorkOrderEvidence',
@@ -1521,6 +1522,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // from on mount, plus the two movements between people. Both writes reuse
     // the employee-stock routes the panel and the phone already call.
     'inventory/EquipmentCustody.tsx': [
+      'getCustodyDepartments',
       'getCustodyEmployees',
       'getCustodyTieOut',
       'getEmployeeStockHoldings',

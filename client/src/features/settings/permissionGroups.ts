@@ -232,6 +232,12 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
         permissions: DEFAULT_PERMISSIONS_MATRIX['custody-writeoff'],
       },
       {
+        id: 'custody-clearance',
+        operationName: 'Clear Employee Stock Custody',
+        description: 'Release custody on the holder\'s behalf — the HR clearance that returns, consumes or writes off what a leaver still holds, audited against the actor and the holder. Holding custody is not clearance: the holder clears through the normal return.',
+        permissions: DEFAULT_PERMISSIONS_MATRIX['custody-clearance'],
+      },
+      {
         id: 'employee-stock-view',
         operationName: 'View Employee Stock Custody',
         description: 'Read what each employee still holds — the My Stock panel and the Equipment section on an employee profile. Moving units in or out stays with the stock-issue and consumable controls.',
@@ -363,7 +369,7 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
       },
       {
         id: 'vat-register',
-        operationName: 'View VAT Tax Register',
+        operationName: 'View Purchase VAT Register',
         description: 'Audit purchase VAT tax credits, vendor tax invoices, and IRD reporting',
         permissions: DEFAULT_PERMISSIONS_MATRIX['vat-register'],
       },

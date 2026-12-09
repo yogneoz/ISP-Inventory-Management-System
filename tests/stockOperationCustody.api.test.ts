@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * One custody ledger behind every person-directed form — real HTTP + PostgreSQL.
@@ -57,8 +58,8 @@ const START_QTY = 10;
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -318,6 +319,15 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(doc.rows[0].employee_id, EMP);
     assert.equal(doc.rows[0].custody_group_id, issuedGroupId);
     assert.equal(doc.rows[0].status, 'LOGGED');
+
+    // One document, one journal. The operation posts STOCK_OPERATION itself, so
+    // the custody writer must not have posted a second one for the same units.
+    const custodyJournals = await pool!.query(
+      `SELECT count(*)::int AS n FROM gl_journals
+        WHERE branch_id = $1 AND source_type IN ('CUSTODY_ISSUE', 'CUSTODY_RETURN', 'CUSTODY_LOSS')`,
+      [BR]
+    );
+    assert.equal(custodyJournals.rows[0].n, 0, 'the operation journal is the only one for these units');
   });
 
   test('a typed name without an employee is refused and writes nothing', async () => {
@@ -581,6 +591,21 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
   });
 
   test('the custody panel issues, refuses and returns a serial', async () => {
+    // F6: a serialised unit cannot enter custody as an anonymous quantity.
+    const anonymous = await post('/api/employee-stock/issue', { employeeId: EMP, productId: CPE, quantity: 1 });
+    assert.equal(anonymous.status, 400, JSON.stringify(anonymous.json));
+    assert.equal(anonymous.json.code, 'SERIAL_COUNT_MISMATCH');
+
+    const shortByOne = await post('/api/employee-stock/issue', {
+      employeeId: EMP,
+      productId: CPE,
+      quantity: 2,
+      deviceSerials: [CPE_SN_2],
+    });
+    assert.equal(shortByOne.status, 400, JSON.stringify(shortByOne.json));
+    assert.equal(shortByOne.json.code, 'SERIAL_COUNT_MISMATCH');
+    assert.equal((await serialRow(CPE_SN_2)).status, 'IN_STOCK', 'a refused issue moves nothing');
+
     const issued = await post('/api/employee-stock/issue', {
       employeeId: EMP,
       productId: CPE,
@@ -595,6 +620,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
       productId: CPE,
       quantity: 1,
       deviceSerials: [CPE_SN_1],
+      reason: 'Replaced during the install',
     });
     assert.equal(refused.status, 409, JSON.stringify(refused.json));
     assert.equal(refused.json.code, 'SERIAL_NOT_IN_CUSTODY', 'an installed unit is not in anyone\u2019s custody');

@@ -13,6 +13,7 @@
  * Reads the target connection from RESTORE_TARGET_URL (the restore script
  * builds it from DATABASE_URL + --target) or the normal PG* variables.
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,7 @@ if (!Array.isArray(manifest.tables)) throw new Error('manifest has no tables arr
 if (!manifest.gl) throw new Error('manifest has no gl block');
 
 const pool = new pg.Pool({
-  connectionString: process.env.RESTORE_TARGET_URL || process.env.DATABASE_URL || undefined,
+  connectionString: process.env.RESTORE_TARGET_URL || testDatabaseConnectionString() || undefined,
   host: process.env.PGHOST || 'localhost',
   port: Number.parseInt(process.env.PGPORT || '5432', 10),
   database: process.env.PGDATABASE || 'inventory_db',

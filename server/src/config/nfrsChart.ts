@@ -907,6 +907,14 @@ export const NFRS_CHART_ACCOUNTS: readonly NfrsChartAccount[] = [
     postingRole: 'STOCK_EXPENSE',
   },
   {
+    code: '7060',
+    name: 'Stock Loss and Custody Write-Offs',
+    groupCode: '7000',
+    statutoryReference: 'NAS 2',
+    note: 'Devices written off from a technician\'s custody post here (STOCK_LOSS role), reclassified from 7050 so a loss is not reported as ordinary consumption.',
+    postingRole: 'STOCK_LOSS',
+  },
+  {
     code: '7100',
     name: 'Employee Benefits & Statutory Staff Costs',
     groupCode: '7100',

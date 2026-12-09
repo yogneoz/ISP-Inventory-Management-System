@@ -18,30 +18,34 @@
  * then applies every unrecorded migration. Seeding first (as `seed:verify` used
  * to) leaves rows that an older migration's CHECK rejects, which is exactly the
  * unbootable state this script exists to prevent.
+ *
+ * The target comes from scripts/dbTarget.mjs — the ONE resolver — and the
+ * connection is checked against the server with `current_database()` before any
+ * destructive statement. This file used to rank DATABASE_URL above POSTGRES_DB,
+ * so a reset aimed at a throwaway wiped `inventory_db` instead.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import dotenv from 'dotenv';
 import { resetSchema } from './seed/resetSchema';
+import { assertCurrentDatabase, describeTarget, resolveDbTarget } from './dbTarget.mjs';
 
 dotenv.config({ quiet: true });
 
-function connectionString(): string {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const user = process.env.POSTGRES_USER || 'inventory_user';
-  const password = process.env.POSTGRES_PASSWORD || 'securepassword';
-  const host = process.env.POSTGRES_HOST || 'localhost';
-  const port = process.env.POSTGRES_PORT || '5432';
-  const database = process.env.POSTGRES_DB || 'inventory_db';
-  return `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
-}
-
+const target = resolveDbTarget();
 const keepData = process.argv.includes('--keep-data');
-const pool = new pg.Pool({ connectionString: connectionString(), max: 1 });
+
+const pool = new pg.Pool({ connectionString: target.connectionString, max: 1 });
 try {
   const client = await pool.connect();
   try {
+    // Pre-drop assertion: the environment says what was asked for, this query
+    // says what the connection reached. Nothing destructive runs until they
+    // agree, so a mis-pointed target exits 1 with the database untouched.
+    const reached = await assertCurrentDatabase(client, target, { label: 'schema reset target' });
+    console.log(`schema-reset: ${describeTarget(target)} — server reports ${reached.reached}`);
+
     const result = await resetSchema(client, {
       baselineSql: fs.readFileSync(path.resolve('scripts/schema.sql'), 'utf8'),
       migrationsDir: path.resolve('scripts/migrations'),

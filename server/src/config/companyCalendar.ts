@@ -6,7 +6,9 @@
  *
  *   - `dual_date_enabled` — false is an international tenant: every BS label,
  *     picker and export column disappears and a write never blocks on a
- *     missing `bs_day_records` row.
+ *     missing `bs_day_records` row. It is a DISPLAY switch only: a day
+ *     `bs_day_records` covers is still stored with its real BS value, so
+ *     turning the switch back on shows correct history.
  *   - `default_calendar` — seeds a new operator's `dateMode`; the user may
  *     still switch while dual-date reporting is on.
  *   - `business_time_zone` — display/export only. Business dates stay

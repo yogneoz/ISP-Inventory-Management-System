@@ -14,6 +14,7 @@ import {
   PRODUCT_PRICE_HISTORY_SELECT_SQL,
 } from '../models/masterdata.repo';
 import { defaultVatRateFor } from '../utils/money';
+import { itemCodeComparisonKey, nextItemCode, normaliseItemCode } from '../services/itemCode.service';
 import { warrantyTermError } from '../../../shared/warrantyTerm';
 import { findAreaById, findSalesAgentById } from './salesMasters.controller';
 import { decodeKeysetCursor, encodeKeysetCursor } from '../utils/keysetCursor';
@@ -533,12 +534,21 @@ try {
     }
     const category = resolvedCategory.name;
 
-    // A duplicate SKU is a field error here, not a PostgreSQL 23505 surfacing
-    // as "Database error" to the operator.
-    const submittedSku = String(req.body.sku ?? '').trim();
-    if (submittedSku && products.some((p) => (p.sku || '').toLowerCase() === submittedSku.toLowerCase())) {
+    // The item code is optional on create: a blank one is allocated by the
+    // shared generator (sequence number + product-group prefix), so no save can
+    // mint a timestamp or a random string. Comparison is trim+upper — exactly
+    // what the database's normalised unique index enforces — because the
+    // in-memory cache is only a cache and 'adp001' is the same code as 'ADP001'.
+    const submittedItemCode = normaliseItemCode(req.body.sku);
+    // Compared on the twin key, not just trim+upper: a code typed without its
+    // padding (`CPE-123` for `CPE-000123`) names the same item and is refused
+    // here instead of becoming a second catalogue row.
+    if (
+      submittedItemCode &&
+      products.some((p) => itemCodeComparisonKey(p.sku) === itemCodeComparisonKey(submittedItemCode))
+    ) {
       return res.status(400).json({
-        message: `SKU '${submittedSku}' already exists. Choose a different product code.`,
+        message: `Item code '${submittedItemCode}' already exists. Choose a different code.`,
         field: 'sku',
       });
     }
@@ -550,10 +560,24 @@ try {
 
     const unit = (await ensureUnitSymbol(req, req.body.unit)) || uomList[0]?.symbol || 'Pcs';
 
+    // One generator for every blank-code path (this create and the CSV import,
+    // which posts blank codes to this same handler).
+    const itemCode =
+      submittedItemCode ||
+      (await nextItemCode({
+        groupName: resolvedGroup.group.name,
+        behaviour: resolvedGroup.group.behavior,
+        taken: (code) =>
+          products.some((p) => itemCodeComparisonKey(p.sku) === itemCodeComparisonKey(code)),
+      }));
+
     const newProd = {
       id: `prod-${Date.now()}`,
-      sku: submittedSku || `SKU-${Date.now()}`,
-      barcode: req.body.barcode || '',
+      sku: itemCode,
+      // Optional, and never derived from the item code: a blank barcode stores
+      // NULL, so the scanner matches a real vendor barcode or the code itself
+      // and never a copy of one masquerading as the other.
+      barcode: String(req.body.barcode ?? '').trim() || null,
       name,
       category,
       productGroup: resolvedGroup.group.name,
@@ -611,7 +635,7 @@ try {
         }
       });
     }
-    await logAuditEvent(req, 'CREATE_PRODUCT', 'PRODUCTS', `Created new product SKU ${newProd.sku} (${newProd.name}) - Price: NPR ${newProd.sellingPrice}`);
+    await logAuditEvent(req, 'CREATE_PRODUCT', 'PRODUCTS', `Created new product item code ${newProd.sku} (${newProd.name}) - Price: NPR ${newProd.sellingPrice}`);
     res.status(201).json(newProd);
   } catch (err: any) {
     // Undo the pre-transaction cache writes (see the snapshot above).
@@ -621,7 +645,7 @@ try {
     // check above and the insert. Name the column instead of the SQLSTATE.
     if (err?.code === '23505') {
       return res.status(400).json({
-        message: 'That SKU already exists. Choose a different product code.',
+        message: 'That item code already exists. Choose a different code.',
         field: 'sku',
       });
     }
@@ -680,6 +704,31 @@ try {
     const next: any = { ...previous, ...req.body };
     // Identity is the URL's, never the body's.
     next.id = previous.id;
+
+    // The item code stays editable — a typo fix or a vendor rename — and the
+    // change is audited by the UPDATE_PRODUCT_SKU event below, exactly as the
+    // form's copy now says. A blank value means "keep the stored code": the
+    // column is NOT NULL and a save that omits the field must not erase it.
+    const submittedItemCode = normaliseItemCode(req.body.sku);
+    if (submittedItemCode) {
+      const clash = products.find(
+        (p) =>
+          p.id !== previous.id &&
+          itemCodeComparisonKey(p.sku) === itemCodeComparisonKey(submittedItemCode)
+      );
+      if (clash) {
+        return res.status(400).json({
+          message: `Item code '${submittedItemCode}' already exists. Choose a different code.`,
+          field: 'sku',
+        });
+      }
+      next.sku = submittedItemCode;
+    } else {
+      next.sku = previous.sku;
+    }
+    if ('barcode' in req.body) {
+      next.barcode = String(req.body.barcode ?? '').trim() || null;
+    }
 
     const resolvedGroup = resolveProductGroupForWrite(req.body.productGroup, previous.productGroup);
     if (!resolvedGroup.group) return res.status(400).json({ message: resolvedGroup.error });
@@ -740,7 +789,7 @@ try {
   } catch (err: any) {
     if (err?.code === '23505') {
       return res.status(400).json({
-        message: 'That SKU already exists. Choose a different product code.',
+        message: 'That item code already exists. Choose a different code.',
         field: 'sku',
       });
     }

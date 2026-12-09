@@ -19,6 +19,7 @@
  *   8. a claim is created for the signed-in employee only;
  *   9. a delegation cannot cross branches.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,8 +37,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -177,6 +178,9 @@ describe('mobile v1 API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
     await pool!.query("DELETE FROM hr_shifts WHERE id = $1", [SHIFT]);
     await pool!.query("DELETE FROM users WHERE id LIKE 'mob-test-user%'");
     await pool!.query("DELETE FROM company_announcements WHERE id LIKE 'mob-test-ann%'");
+    // Work-order completion now consumes custody through the ledger, so a
+    // CUSTODY_ISSUE journal can reference the branch and block its deletion.
+    await pool!.query("DELETE FROM gl_journals WHERE branch_id LIKE 'mob-test-branch%'");
     await pool!.query("DELETE FROM branch_geofences WHERE branch_id LIKE 'mob-test-branch%'");
     await pool!.query("DELETE FROM branches WHERE id LIKE 'mob-test-branch%'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE branch_id LIKE 'mob-test-branch%'");

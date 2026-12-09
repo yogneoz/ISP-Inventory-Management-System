@@ -30,6 +30,7 @@
  * fresh-install check does the same. The test job applies the suite to the
  * database in DATABASE_URL, exactly like `npm test`.
  */
+import { testDatabaseConnectionString, withDatabase } from './dbTarget.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,8 +57,8 @@ export const BASE_ENV = (() => {
 })();
 
 /** One shell step. `args` are printed verbatim so a failed step is reproducible. */
-function step(label, cmd, args = [], env = {}) {
-  return { label, cmd, args, env };
+function step(label, cmd, args = [], env = {}, skipWhen = null) {
+  return { label, cmd, args, env, skipWhen };
 }
 
 function npmRun(label, script, extra = []) {
@@ -80,7 +81,29 @@ export const JOBS = [
       npmRun('no native dialogs', 'check:no-raw-dialogs'),
       npmRun('branch predicates on partitioned tables', 'check:branch-predicates'),
       npmRun('awaited audit writes in controllers', 'check:audit-await'),
+      // These two ran in the workflow and not here until check:ci-parity was
+      // written: a local run reported a green the push would not give.
+      npmRun('mobile and partner contract parity', 'check:contract-parity'),
+      npmRun('the duration-balanced shard plan', 'check:shard-plan'),
+      npmRun('every import names a declared dependency', 'check:imports-declared'),
+      npmRun('no business key inserted by two suites', 'check:test-fixtures'),
+      npmRun('every dependency override is a recorded decision', 'check:overrides'),
+      npmRun('one Node version across .nvmrc, engines, Dockerfile and CI', 'check:toolchain'),
+      npmRun('ci:local runs the same steps as the workflow', 'check:ci-parity'),
+      npmRun('no tracked file carries a credential', 'check:secrets'),
       step('production dependency audit', 'npm', ['audit', '--omit=dev']),
+    ],
+  },
+  {
+    name: 'mobile-expo',
+    workflow: 'mobile-expo',
+    description: "the Expo app's own install and typecheck (its own TypeScript)",
+    steps: [
+      // CI always installs. Locally the 389 MB tree is kept: a reinstall on every
+      // ci:local run is minutes spent proving npm works. Passing --skip
+      // mobile-expo skips the whole job when the app is not the subject.
+      step('install the Expo app', 'npm', ['--prefix', 'mobile-expo', 'ci'], {}, 'mobile-expo/node_modules'),
+      step('typecheck the Expo app with its own compiler', 'npm', ['--prefix', 'mobile-expo', 'run', 'typecheck']),
     ],
   },
   {
@@ -185,13 +208,7 @@ function runStep(s, env = {}) {
 }
 
 function baseDatabaseUrl() {
-  return process.env.DATABASE_URL || '';
-}
-
-function withDatabase(url, name) {
-  const parsed = new URL(url);
-  parsed.pathname = `/${name}`;
-  return parsed.toString();
+  return testDatabaseConnectionString() || '';
 }
 
 /** Create the job's throwaway database from scripts/schema.sql; returns its URL. */
@@ -248,6 +265,12 @@ async function runJob(job, options) {
     }
     const env = probeUrl ? { DATABASE_URL: probeUrl } : {};
     for (const s of job.steps) {
+      // A step that only installs a package can be skipped when the tree is
+      // already here. CI has no such tree, so it always installs.
+      if (s.skipWhen && fs.existsSync(path.join(ROOT, s.skipWhen))) {
+        console.log(`\n- ${s.label} (skipped: ${s.skipWhen} already exists; CI installs it)`);
+        continue;
+      }
       if (!runStep(s, env)) return false;
     }
     if (job.browserStep) {

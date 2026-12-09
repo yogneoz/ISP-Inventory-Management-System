@@ -15,14 +15,15 @@
  *
  * No live PostgreSQL is required; there is nothing to skip.
  */
+import { pointDatabaseAt, setTargetEnvironment } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
 // Must be set before the first server import (see header).
-process.env.DATABASE_URL = '';
-process.env.POSTGRES_HOST = '127.0.0.1';
-process.env.POSTGRES_PORT = '5433'; // closed port — verified unreachable
+pointDatabaseAt('');
+setTargetEnvironment({ POSTGRES_HOST: '127.0.0.1' });
+setTargetEnvironment({ POSTGRES_PORT: '5433' }); // closed port — verified unreachable
 process.env.PG_CONNECT_TIMEOUT_MS = '400';
 process.env.AUTH_TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || 'gate-regression-secret';
 

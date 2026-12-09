@@ -13,9 +13,11 @@ transactional `EMPLOYEE_STOCK_HELD` refusal (`557a1b5`). No guard was deleted,
 skipped or loosened, and no bundle ceiling was raised (entry 22.6 / 23.375 kB,
 startup 316.2 / 330 kB). At close: `npx tsc --noEmit` 0, `env -u PORT npm test`
 2,715 tests / 2,713 pass / 2 Windows-only skips / 0 fail, `npm run build` 0,
-`check:bundle-budget` OK. The three Part B items this note does not decide —
-transfer, loss approval and serial-level custody — are parked with their reopen
-triggers in [parked.md](../parked.md), not left as open work here.
+check:bundle-budget` OK. The Part B follow-ups this note left undecided have
+since moved: custody transfer and serial-level custody shipped (the transfer
+endpoint and its screen, and serial custody on 2026-11-26), and only the
+loss-approval rule is still a parked decision. [parked.md](../parked.md) holds
+the corrected statuses and the open findings the 2026-12-06 custody audit added.
 
 Two workstreams that touch the same seams, done in small verified steps rather
 than one refactor commit. The advisory round is closed
@@ -241,7 +243,8 @@ job is not a ledger, so offboarding cannot show what the employee still holds.
 
 **Landed — slice 1, the custody ledger end to end (2026-11-20).** Model, API,
 the My Stock panel and the profile's Equipment section are in production shape;
-the offboarding item, transfers and loss approval remain (listed below).
+the offboarding item, transfers and loss approval remain (listed below, and corrected
+on 2026-12-06 where shipped code overtook them).
 
 - **Model.** `scripts/migrations/0046_employee_stock_custody.sql`, mirrored in
   `scripts/schema.sql` (135 tables now). `employee_stock_movements` is
@@ -334,21 +337,38 @@ the offboarding item, transfers and loss approval remain (listed below).
   same Complete action then closed the checklist (`COMPLETED`, stamped by the
   signed-in account).
 
-**Deferred from Part B, with the decision each one needs (2026-11-20).** These
-are not unfinished code: each is a rule the model above does not state, so
-building one would mean inventing the policy. They are recorded in
-[parked.md](../parked.md) with the trigger that reopens each, and the note is
-closed without them.
-- **Transfer.** `TRANSFER` exists in the movement CHECK but has no endpoint or
-  UI: moving custody between branches or people needs its own rule (which branch
-  the row leaves and enters, and whether the units return to branch stock or
-  move person-to-person) that the note does not state.
-- **Loss approval.** A loss records a mandatory reason on the movement. Whether
-  it must pass the workflow-approval queue before it writes off, and who may
-  approve it, is a policy decision the note does not make.
-- **Serial-level custody.** The ledger is quantity-based, matching the note’s
-  `(employee_id, product_id, branch_id, quantity)` model; a serial now lives on
-  the branch stock row, not with a person.
+**Superseded in part (2026-12-06).** Slice 2 closed the holdings book, the assigned
+fixed assets and the linked account — not every exit. The 2026-12-06 custody audit
+names what is still open:
+[inventory-custody-audit-2026-12-06.md](../../docs/inventory-custody-audit-2026-12-06.md).
+In short: the gate never reads `serial_log`, so a device can stay in a leaver's
+custody (H1); an employee **branch transfer** leaves the holding under the old branch
+where no endpoint can return it, and completion then blocks for good (H2);
+`PATCH /api/employees/:id` can end an employment through a separation date without
+consulting custody at all (H5); and the HR role that signs completion does not hold
+the permission that performs the return the gate demands (H4). Read the paragraphs
+above as "the holdings book cannot be left dangling", not as "the custody surface is
+complete".
+
+**The three Part B follow-ups, corrected (2026-12-06).** The statuses below match the
+code. The 2026-11-20 wording said transfer had "no endpoint or UI" and that serial
+custody was quantity-only; both stopped being true before this correction, so the
+original claims are recorded in the corrections rather than left as current.
+- **Transfer — shipped.** `POST /api/employee-stock/transfer` (`stock-out`) moves units
+  person-to-person inside one branch as a paired `TRANSFER_OUT`/`TRANSFER_IN`, and
+  `EquipmentCustody.tsx` calls it. A cross-branch move is a named 409: return to the
+  source shelf, then issue from the destination. The rule this note said it did not
+  state is now stated in `transferEmployeeStock`.
+- **Loss approval — queue shipped, one decision left.** A holder reports through
+  `POST /api/employee-stock/loss-report` (`stock-out`), which writes a pending
+  `CUSTODY_LOSS` request and moves nothing; approving it executes the write-off and
+  needs `custody-writeoff` + `stock-deploy`. Open: whether a manager may still post the
+  direct `/api/employee-stock/loss`, or every write-off must pass the queue.
+- **Serial-level custody — shipped 2026-11-26.** `serial_log.status = 'IN_CUSTODY'` with
+  `holder_employee_id`, `serialCustody.service.ts` and
+  `employee_stock_movement_serials` make a device follow the person;
+  [serial-register-audit.md §6f](../../docs/serial-register-audit.md) records it. The
+  remaining gap is H1 above: the offboarding gate does not read it.
 
 **Why this order:** the field work order (done) is where a movement will attach,
 and the App.tsx split makes the new screens cheap to add (one route file entry, no

@@ -7,6 +7,7 @@
  * total is then compared with an independently queried AD date-range total, so
  * a calendar/quarter mapping mistake cannot hide behind the same grouping.
  */
+import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import { resolveReportingWindow } from '../shared/bsReporting';
 import assert from 'node:assert/strict';
@@ -56,10 +57,11 @@ async function ledgerTotal(db: pg.Client, from: string, to: string): Promise<{ d
 
 describe('BS ledger summary reconciliation', () => {
   before(async () => {
-    if (!process.env.DATABASE_URL) return;
-    const adminUrl = new URL(process.env.DATABASE_URL);
-    adminUrl.pathname = '/postgres';
-    adminPool = new pg.Pool({ connectionString: adminUrl.toString(), max: 1 });
+    if (!testDatabaseConnectionString()) return;
+    adminPool = new pg.Pool({
+      connectionString: withDatabase(testDatabaseConnectionString()!, 'postgres'),
+      max: 1,
+    });
     try {
       await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DB}`);
       await adminPool.query(`CREATE DATABASE ${TEST_DB}`);
@@ -69,9 +71,7 @@ describe('BS ledger summary reconciliation', () => {
       return;
     }
 
-    const testUrl = new URL(process.env.DATABASE_URL);
-    testUrl.pathname = `/${TEST_DB}`;
-    client = new pg.Client({ connectionString: testUrl.toString() });
+    client = new pg.Client({ connectionString: withDatabase(testDatabaseConnectionString()!, TEST_DB) });
     await client.connect();
     await client.query(fs.readFileSync(path.resolve('scripts/schema.sql'), 'utf8'));
 

@@ -15,6 +15,7 @@
  * compares every column byte for byte (updated_at included, because it carries
  * the source ledger row's timestamp in both paths).
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import 'dotenv/config';
 import pg from 'pg';
 import {
@@ -124,7 +125,7 @@ function differences(before: Row[], after: Row[]): string[] {
 async function main(): Promise<void> {
   const action = process.argv[2];
   const verify = process.argv.includes('--verify');
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const client = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined });
   await client.connect();
   try {
     if (action === 'pending') {

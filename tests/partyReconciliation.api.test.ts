@@ -12,6 +12,7 @@
  *   4. SCOPE / VALIDATION — branch users cannot create or read another branch's
  *      session, bad input is a 400, gl-view gates the surface.
  */
+import { testDatabaseConnectionString, pointDatabaseAt } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -29,8 +30,8 @@ const TO = '2026-08-31';
 const PARTY = 'PR-CUS';
 
 let appDbReachable = false;
-if (process.env.DATABASE_URL) {
-  const probe = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+if (testDatabaseConnectionString()) {
+  const probe = new pg.Client({ connectionString: testDatabaseConnectionString() ?? undefined, connectionTimeoutMillis: 2000 });
   try {
     await probe.connect();
     await probe.query('SELECT 1');
@@ -148,10 +149,10 @@ describe('party reconciliation API (real HTTP + throwaway PostgreSQL)', { skip: 
   }
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     throwaway = await createThrowawayDatabase(base, TEST_DB);
-    process.env.DATABASE_URL = throwaway.url;
+    pointDatabaseAt(throwaway.url);
     const { createApp, registerAllRoutes } = await import('../server/src/app');
     const { realPoolInstance, ensurePostgresConnection } = await import('../server/db');
     realPoolInstance?.on?.('error', () => undefined);

@@ -41,6 +41,7 @@
  * which FAILS, because that would silently drop the only proof of this
  * behaviour.
  */
+import { pointDatabaseAt, testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -65,9 +66,7 @@ const SUPER_USER = {
 
 /** Parse DATABASE_URL and swap the database for the throwaway one. */
 function withDbName(baseUrl: string, dbName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${dbName}`;
-  return url.toString();
+    return withDatabase(baseUrl, dbName);
 }
 
 describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestly', () => {
@@ -120,7 +119,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
   }
 
   before(async () => {
-    const base = process.env.DATABASE_URL;
+    const base = testDatabaseConnectionString();
     if (!base) return;
     const throwawayUrl = withDbName(base, TEST_DB);
     try {
@@ -178,7 +177,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
 
     // Repoint the server at the throwaway BEFORE it is imported: db.ts builds
     // its pool from DATABASE_URL at module load.
-    process.env.DATABASE_URL = throwawayUrl;
+    pointDatabaseAt(throwawayUrl);
     const { createApp, registerAllRoutes } = await import('../server/src/app');
     // The app's pool lives in this process and is pointed at the throwaway
     // database; it is closed in after(), and a client still attached to the
@@ -233,7 +232,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
   });
 
   describe('1. schema-only database (no fiscal-year master at all)', () => {
-    test('the payload is refused with 409 — configuration, not a database outage', { skip: !process.env.DATABASE_URL }, async (t) => {
+    test('the payload is refused with 409 — configuration, not a database outage', { skip: !testDatabaseConnectionString() }, async (t) => {
       if (!dbReachable) return t.skip('PostgreSQL not reachable — this proof requires a live server');
       const { status, json, body } = await get('/api/bootstrap');
       assert.equal(status, 409, `expected the honest 409, got ${status}: ${body.slice(0, 300)}`);
@@ -243,7 +242,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
       assert.doesNotMatch(body, /became unavailable/);
     });
 
-    test('an explicit fiscal-year id that does not exist is a 400, not a 409 or a 503', { skip: !process.env.DATABASE_URL }, async (t) => {
+    test('an explicit fiscal-year id that does not exist is a 400, not a 409 or a 503', { skip: !testDatabaseConnectionString() }, async (t) => {
       if (!dbReachable) return t.skip('PostgreSQL not reachable');
       const { status, json, body } = await get('/api/bootstrap?fiscalYearId=fy-does-not-exist');
       assert.equal(status, 400, `expected 400 for a non-existent fiscal year, got ${status}: ${body.slice(0, 300)}`);
@@ -254,7 +253,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
   });
 
   describe('2. fiscal-year master present, none flagged current', () => {
-    test('still refused with 409, naming the ACTUAL remedy (flag a year as current)', { skip: !process.env.DATABASE_URL }, async (t) => {
+    test('still refused with 409, naming the ACTUAL remedy (flag a year as current)', { skip: !testDatabaseConnectionString() }, async (t) => {
       if (!dbReachable) return t.skip('PostgreSQL not reachable');
       await insertFiscalYearMaster(false);
       const rows = await dbPool!.query('SELECT count(*)::int AS n FROM fiscal_years');
@@ -292,7 +291,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
   });
 
   describe('3. one fiscal year flagged current (the healthy state)', () => {
-    test('the payload loads normally — 200 with the current year reported', { skip: !process.env.DATABASE_URL }, async (t) => {
+    test('the payload loads normally — 200 with the current year reported', { skip: !testDatabaseConnectionString() }, async (t) => {
       if (!dbReachable) return t.skip('PostgreSQL not reachable');
       await dbPool!.query('UPDATE fiscal_years SET is_current = TRUE WHERE id = $1', [seededCurrentId]);
       const seeded = INITIAL_MASTER_FISCAL_YEARS.find((fy) => fy.id === seededCurrentId)!;
@@ -316,7 +315,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
   });
 
   describe('4. an explicit non-current year', () => {
-    test('scopes the payload to that year while still reporting which year is current', { skip: !process.env.DATABASE_URL }, async (t) => {
+    test('scopes the payload to that year while still reporting which year is current', { skip: !testDatabaseConnectionString() }, async (t) => {
       if (!dbReachable) return t.skip('PostgreSQL not reachable');
       const current = INITIAL_MASTER_FISCAL_YEARS.find((fy) => fy.id === seededCurrentId)!;
       const other = INITIAL_MASTER_FISCAL_YEARS.find((fy) => fy.id === nonCurrentId)!;
@@ -332,7 +331,7 @@ describe('GET /api/bootstrap: an unusable fiscal-year master is reported honestl
       assert.ok(Array.isArray(json?.fiscalYears), 'the past-year context must still report every year');
     });
 
-    test('an explicit id that no longer exists is a 400 even while the master is usable', { skip: !process.env.DATABASE_URL }, async (t) => {
+    test('an explicit id that no longer exists is a 400 even while the master is usable', { skip: !testDatabaseConnectionString() }, async (t) => {
       if (!dbReachable) return t.skip('PostgreSQL not reachable');
       const { status, json, body } = await get('/api/bootstrap?fiscalYearId=fy-deleted-last-week');
       assert.equal(status, 400, `expected 400, got ${status}: ${body.slice(0, 300)}`);

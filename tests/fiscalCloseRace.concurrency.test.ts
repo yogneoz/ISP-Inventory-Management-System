@@ -29,6 +29,7 @@
  * Every wait is bounded by a statement/lock timeout that the test ASSERTS on.
  * A hang here is a failure, never a skip; the only skip is a missing server.
  */
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -57,8 +58,8 @@ let adminPool: pg.Pool | null = null;
 let ready = false;
 
 try {
-  if (process.env.DATABASE_URL) {
-    const db = await createThrowawayDatabase(process.env.DATABASE_URL, TEST_DB);
+  if (testDatabaseConnectionString()) {
+    const db = await createThrowawayDatabase(testDatabaseConnectionString(), TEST_DB);
     pool = db.pool;
     adminPool = db.adminPool;
 

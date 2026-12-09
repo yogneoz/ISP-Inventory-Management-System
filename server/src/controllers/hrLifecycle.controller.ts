@@ -27,7 +27,11 @@ import { logAuditEvent } from '../services/audit.service';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
-import { readEmployeeStockCustody } from '../models/employeeStock.repo';
+import {
+  custodyHeldSentence,
+  openCustodyLossClaim,
+  readEmployeeStockCustody,
+} from '../models/employeeStock.repo';
 import { isAccountingDate, isUniqueViolation } from '../services/accounting.service';
 import { collectCpeFixedAsset } from '../services/cpeAssetLifecycle.service';
 import { resolveBsDateForLedger } from '../utils/bsDate';
@@ -246,9 +250,13 @@ async function buildDetail(id: string): Promise<any> {
   }
   // Custody is derived from the live holdings on every read: an offboarding
   // checklist cannot cache a "returned" answer the ledger does not support.
+  // H3: the checklist shows its own branch's custody and reports what sits in
+  // another branch alongside it, instead of silently reading every branch.
   const custody =
     checklist.checklistType === 'OFFBOARDING'
-      ? await readEmployeeStockCustody(String(checklist.employeeId))
+      ? await readEmployeeStockCustody(String(checklist.employeeId), {
+          branchId: String(checklist.branchId),
+        })
       : null;
   return {
     ...checklist,
@@ -568,13 +576,29 @@ export async function post_hrLifecycleComplete(req: any, res: Response): Promise
         client,
         forUpdate: true,
       });
-      if (custody.units > 0) {
+      // D4: one gate, one code — quantity and serialised custody are the same
+      // refusal, and the message says which the employee still has.
+      if (custody.units > 0 || custody.deviceSerials.length > 0) {
         throw new ApiError(
           409,
-          `${custody.units} unit${custody.units === 1 ? '' : 's'} across ${custody.items} ` +
-            `product${custody.items === 1 ? '' : 's'} ${custody.units === 1 ? 'is' : 'are'} still issued to this ` +
-            'employee. Return the equipment from My Stock (or the employee profile) before completing offboarding.',
+          `${custodyHeldSentence(custody)} Return the equipment from My Stock (or the employee ` +
+            'profile) before completing offboarding.',
           { code: 'EMPLOYEE_STOCK_HELD' }
+        );
+      }
+    }
+    // P8: an open loss claim is unresolved custody. Approving it writes the
+    // units off; rejecting it leaves them held (and the gate above refuses).
+    // Either way the claim is decided before the employee leaves, never
+    // cancelled silently at exit.
+    if (header.checklistType === 'OFFBOARDING') {
+      const claim = await openCustodyLossClaim(String(header.employeeId), { client });
+      if (claim) {
+        throw new ApiError(
+          409,
+          `Custody loss report ${claim.requestNumber} is still open for this employee. ` +
+            'Approve the write-off or reject the report before completing offboarding.',
+          { code: 'CUSTODY_LOSS_OPEN' }
         );
       }
     }

@@ -31,6 +31,7 @@
  *         development credentials). PORT_TO_BOOT overrides the port the
  *         throwaway server binds (default 3557).
  */
+import { testDatabaseConnectionString, withDatabase } from './dbTarget.mjs';
 import pg from 'pg';
 import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -47,7 +48,7 @@ const BOOT_TIMEOUT_MS = 120_000;
 
 const adminBaseUrl =
   process.env.FRESH_INSTALL_ADMIN_URL ||
-  process.env.DATABASE_URL ||
+  testDatabaseConnectionString() ||
   'postgres://inventory_user:securepassword@localhost:5432/inventory_db';
 
 const REFERENCE_DB = 'inventory_fresh_reference';
@@ -58,9 +59,7 @@ const bootUrl = setDbName(adminBaseUrl, BOOT_DB);
 const adminUrl = setDbName(adminBaseUrl, 'postgres');
 
 function setDbName(url, dbName) {
-  const u = new URL(url);
-  u.pathname = `/${dbName}`;
-  return u.toString();
+    return withDatabase(url, dbName);
 }
 
 function log(msg) {

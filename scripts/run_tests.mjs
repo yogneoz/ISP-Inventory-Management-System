@@ -25,6 +25,7 @@
  * prints `::error` annotations per failing test plus a job-summary table. The
  * exit status stays the suite's own.
  */
+import { testDatabaseConnectionString } from './dbTarget.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
@@ -35,6 +36,8 @@ import dotenv from 'dotenv';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import { shardFilesFor } from './testShardPlan.mjs';
 import { partitionDbExclusive } from './testDbExclusive.mjs';
+import { resolveTestDatabaseUrl } from './testDatabaseUrl.mjs';
+import { ensureTestDatabase } from './testDatabase.mjs';
 const root = path.resolve(__dirname, '..');
 
 // The suite itself loads .env via dotenv; this runner must do the same before
@@ -45,6 +48,55 @@ dotenv.config({ path: path.join(root, '.env'), quiet: true });
 const isWindows = process.platform === 'win32';
 const npxCmd = isWindows ? 'npx.cmd' : 'npx';
 const spawnEnv = { ...process.env, NODE_ENV: 'test' };
+
+/**
+ * The suite runs against its OWN database. The URL is resolved here and nowhere
+ * else: TEST_DATABASE_URL when set, otherwise `<database>_test` derived from
+ * DATABASE_URL. A URL that names the .env development database is refused, and
+ * the resolved test URL — never the development one — is what every phase, the
+ * hygiene snapshots and the docs gate receive.
+ */
+const declaredEnv =
+  dotenv.config({ path: path.join(root, '.env'), processEnv: {}, quiet: true }).parsed ?? {};
+let testDatabase;
+try {
+  testDatabase = resolveTestDatabaseUrl({
+    testUrl: process.env.TEST_DATABASE_URL,
+    devUrl: testDatabaseConnectionString(),
+    envFileDevUrl: declaredEnv.DATABASE_URL,
+  });
+} catch (error) {
+  console.error(`\ntest runner: ${error.message}\n`);
+  process.exit(2);
+}
+
+const prepared = await ensureTestDatabase(testDatabase.url).catch((error) => {
+  console.error(`\ntest runner: could not prepare the test database.\n${error.message}\n`);
+  process.exit(2);
+});
+console.log(
+  `test database: ${testDatabase.databaseName} (${testDatabase.source})` +
+    (prepared.databaseCreated ? ' — created' : '') +
+    (prepared.schemaApplied ? ' — schema applied from scripts/schema.sql' : '')
+);
+
+if (prepared.needsCalendar) {
+  console.log('test database: seeding the bundled BS calendar (scripts/seedShardCalendar.ts)');
+  const seed = spawnSync(npxCmd, ['tsx', 'scripts/seedShardCalendar.ts'], {
+    cwd: root,
+    shell: isWindows,
+    env: {
+      ...spawnEnv,
+      DATABASE_URL: withLedgerPurgeBypass(testDatabase.url),
+      TEST_DATABASE_URL: testDatabase.url,
+    },
+    stdio: 'inherit',
+  });
+  if (seed.status !== 0) {
+    console.error('test runner: the test database calendar seed failed; refusing to run the suite.');
+    process.exit(seed.status ?? 2);
+  }
+}
 
 /**
  * CI runs the suite in isolated matrix runners. Node's --test-shard partitions
@@ -142,7 +194,12 @@ function withLedgerPurgeBypass(connectionString) {
   }
 }
 
-spawnEnv.DATABASE_URL = withLedgerPurgeBypass(spawnEnv.DATABASE_URL);
+spawnEnv.DATABASE_URL = withLedgerPurgeBypass(testDatabase.url);
+// server/db.ts compares these two at import; they must name the same database.
+spawnEnv.TEST_DATABASE_URL = testDatabase.url;
+if (spawnEnv.DATABASE_WRITE_URL) {
+  spawnEnv.DATABASE_WRITE_URL = withLedgerPurgeBypass(testDatabase.url);
+}
 
 /**
  * Demo-master hygiene. Suites seed the demo branch/fiscal-year master
@@ -223,10 +280,14 @@ function runPhase(files, label, extraArgs = []) {
     });
     child.on('error', (error) => {
       console.error(error);
-      resolve({ code: 1, output: '' });
+      resolve({ code: 1, signal: null, output: '' });
     });
-    child.on('close', (code) => {
-      resolve({ code: code ?? 1, output: Buffer.concat([...out, ...err]).toString('utf8') });
+    child.on('close', (code, signal) => {
+      resolve({
+        code: code ?? 1,
+        signal: signal ?? null,
+        output: Buffer.concat([...out, ...err]).toString('utf8'),
+      });
     });
   });
 }
@@ -236,6 +297,18 @@ const readCount = (output, pattern) => {
   const match = stripAnsi(output).match(pattern);
   return match ? Number(match[1]) : null;
 };
+
+/**
+ * `tsx --test` can exit 0 even when its own summary says `fail 1` (observed on
+ * an assertion failure and on a suite file that throws during import). The
+ * summary is therefore the source of truth for a phase, not only the child
+ * status. A phase killed by a signal is a failure even if no summary was
+ * written.
+ */
+const phaseFailureCount = (phase) =>
+  readCount(phase.output, /ℹ fail (\d+)/) ?? readCount(phase.output, /# fail (\d+)/) ?? 0;
+const phaseFailed = (phase) =>
+  phase.code !== 0 || Boolean(phase.signal) || phaseFailureCount(phase) > 0;
 
 /**
  * Duration measurement across the two phases: the reporter writes its table at
@@ -270,7 +343,13 @@ function finishDurations() {
   const files = [...byFile.entries()]
     .map(([file, durationMs]) => ({ file, durationMs: Math.round(durationMs) }))
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  fs.writeFileSync(base, JSON.stringify({ files }, null, 2) + '\n');
+  // The date is written with the table so the monthly drift job can tell a
+  // measurement from a constant: a year-old table describes a tree that no
+  // longer exists, however green the plan built from it.
+  fs.writeFileSync(
+    base,
+    JSON.stringify({ measuredAt: new Date().toISOString().slice(0, 10), files }, null, 2) + '\n'
+  );
 }
 
 const { exclusive, parallel } = partitionDbExclusive(allFiles);
@@ -296,8 +375,8 @@ for (const phase of phases) {
   totals.skipped += readCount(phase.output, /ℹ skipped (\d+)/) ?? readCount(phase.output, /# skipped (\d+)/) ?? 0;
 }
 
-const failedPhase = phases.find((phase) => phase.code !== 0);
-if (failedPhase || unreadable) {
+const failedPhase = phases.find(phaseFailed);
+if (failedPhase || unreadable || totals.fail > 0) {
   runDbHygiene('cleanup');
   annotateFailures(phases.map((phase) => phase.output).join('\n'));
   if (unreadable) {
@@ -305,7 +384,12 @@ if (failedPhase || unreadable) {
       'docs-count gate: could not read the suite size from the test runner output — refusing to skip the gate.'
     );
   }
-  process.exit(failedPhase ? failedPhase.code : 1);
+  if (failedPhase && failedPhase.code === 0 && phaseFailureCount(failedPhase) > 0) {
+    console.error(
+      `test runner: ${phaseFailureCount(failedPhase)} test(s) failed while the child process exited 0; failing the run.`
+    );
+  }
+  process.exit(failedPhase && failedPhase.code !== 0 ? failedPhase.code : 1);
 }
 
 if (shard) {
@@ -320,7 +404,7 @@ if (shard) {
     `test shard ${shard}: ${summary.tests} tests (${summary.pass} pass, ${summary.fail} fail, ${summary.skipped} skipped)`
   );
   runDbHygiene('cleanup');
-  process.exit(0);
+  process.exit(summary.fail > 0 ? 1 : 0);
 }
 
 const gate = spawnSync(npxCmd, ['tsx', 'scripts/docsTestCounts.ts', String(totals.tests)], {

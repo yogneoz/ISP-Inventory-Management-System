@@ -1,3 +1,4 @@
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Monthly VAT return — real Express app against real PostgreSQL.
@@ -41,8 +42,8 @@ dotenv.config();
 let pool: pg.Pool | null = null;
 let dbReachable = false;
 try {
-  if (process.env.DATABASE_URL) {
-    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 2000 });
+  if (testDatabaseConnectionString()) {
+    pool = new pg.Pool({ connectionString: testDatabaseConnectionString() ?? undefined, max: 4, connectionTimeoutMillis: 2000 });
     await pool.query('SELECT 1');
     dbReachable = true;
   }
@@ -126,20 +127,60 @@ describe('monthly VAT return API (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
     };
   }
 
+  /**
+   * Removes one fixture branch and everything that references it with RESTRICT.
+   *
+   * `branches` is referenced by `gl_journals`, `gl_subledger_entries`,
+   * `gl_period_balances` and `transaction_logs` with ON DELETE RESTRICT. The
+   * old cleanup deleted only the documents, so `DELETE FROM branches` failed
+   * every run and the swallowed error left a `VAT Return Branch` behind — one
+   * per CI run, each with the run's `VAT` + five-character code. This deletes
+   * the ledger rows FIRST, then the branch, so the fixture cannot accumulate.
+   */
+  async function cleanupBranch(branchId: string) {
+    if (!pool) return;
+    const statements = [
+      'DELETE FROM gl_journal_lines WHERE branch_id = $1',
+      'DELETE FROM gl_journals WHERE branch_id = $1',
+      'DELETE FROM gl_subledger_entries WHERE branch_id = $1',
+      'DELETE FROM gl_period_balances WHERE branch_id = $1',
+      'DELETE FROM gl_party_period_balances WHERE branch_id = $1',
+      'DELETE FROM transaction_logs WHERE branch_id = $1',
+      'DELETE FROM accounting_outbox WHERE branch_id = $1',
+      'DELETE FROM sales_invoices WHERE branch_id = $1',
+      'DELETE FROM purchase_invoices WHERE branch_id = $1',
+      'DELETE FROM inventory_stock WHERE branch_id = $1',
+      'DELETE FROM branches WHERE id = $1',
+    ];
+    for (const sql of statements) {
+      await pool.query(sql, [branchId]).catch(() => undefined);
+    }
+  }
+
+  /** Every branch this suite has ever left behind, by its own naming rule. */
+  async function purgeLeakedFixtureBranches() {
+    if (!pool) return;
+    const leaked = await pool.query(
+      `SELECT id FROM branches
+        WHERE name = 'VAT Return Branch' AND code = id AND code ~ '^VAT[A-Z0-9]{5}$'`
+    ).catch(() => ({ rows: [] as Array<{ id: string }> }));
+    for (const row of leaked.rows) await cleanupBranch(row.id);
+  }
+
   async function cleanup() {
     if (!pool) return;
     await pool.query('DELETE FROM vat_returns WHERE period_key = $1', [PERIOD_KEY]);
-    await pool.query('DELETE FROM sales_invoices WHERE branch_id = $1', [BR]).catch(() => undefined);
-    await pool.query('DELETE FROM purchase_invoices WHERE branch_id = $1', [BR]).catch(() => undefined);
-    await pool.query('DELETE FROM inventory_stock WHERE branch_id = $1', [BR]).catch(() => undefined);
+    await cleanupBranch(BR);
     await pool.query('DELETE FROM products WHERE id = $1', [PRODUCT]).catch(() => undefined);
     await pool.query('DELETE FROM customer_records WHERE id = $1', [CUSTOMER]).catch(() => undefined);
     await pool.query('DELETE FROM suppliers WHERE id = $1', [SUPPLIER]).catch(() => undefined);
-    await pool.query('DELETE FROM branches WHERE id = $1', [BR]).catch(() => undefined);
   }
 
   before(async () => {
     await ensureReferenceData(pool!, DATE);
+    // A run that was killed before `after` could not clean up; sweep its
+    // fixture-shaped branches here so the app's branch list stays real.
+    await purgeLeakedFixtureBranches();
     await cleanup();
 
     await pool!.query(
@@ -197,6 +238,7 @@ describe('monthly VAT return API (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
         await pool.query(`UPDATE gl_periods SET status = 'OPEN', closed_at = NULL, closed_by = NULL WHERE id = $1`, [periodId]).catch(() => undefined);
       }
       await cleanup();
+      await purgeLeakedFixtureBranches();
       await purgeAuditLogs(pool, 'DELETE FROM audit_logs WHERE user_email LIKE $1', [
         `%${RUN}%`,
       ]).catch(() => undefined);

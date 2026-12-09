@@ -19,6 +19,8 @@ export interface FieldWorkOrderRow {
   technician_id: string | null;
   technician_name: string | null;
   scheduled_date_ad: string;
+  /** The BS calendar date stored with the AD date; null only on legacy rows. */
+  scheduled_date_bs: string | null;
   ont_serial: string | null;
   router_serial: string | null;
   ip_address: string | null;
@@ -29,13 +31,54 @@ export interface FieldWorkOrderRow {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** Optimistic-concurrency version: the phone completes against this value. */
+  row_version: number;
 }
 
 const SELECT_COLUMNS = `
   w.id, w.work_order_no, w.branch_id, w.customer_id, c.customer_name,
   w.kind, w.status, w.technician_id, w.technician_name, w.scheduled_date_ad,
+  w.scheduled_date_bs,
   w.ont_serial, w.router_serial, w.ip_address, w.plan_name, w.notes,
-  w.completion_notes, w.completed_at, w.created_by, w.created_at, w.updated_at`;
+  w.completion_notes, w.completed_at, w.created_by, w.created_at, w.updated_at,
+  w.row_version`;
+
+/**
+ * A write that carried the row_version the caller loaded, against a row that has
+ * moved on since. The controllers answer 409 — the same answer the phone's
+ * completion gives — instead of overwriting the newer decision.
+ */
+export class WorkOrderVersionConflict extends Error {
+  readonly code = 'STALE_VERSION';
+  readonly currentVersion: number | null;
+  constructor(currentVersion: number | null) {
+    super('This work order changed since it was loaded; refresh it and try again.');
+    this.name = 'WorkOrderVersionConflict';
+    this.currentVersion = currentVersion;
+  }
+}
+
+/**
+ * Why an update matched nothing: already closed (null is the right answer for
+ * that) or the caller's version is stale (an error, so nothing is overwritten).
+ * Only queried on the miss path, so the happy path stays one statement.
+ */
+async function refuseStaleWrite(
+  id: string,
+  expectedRowVersion: number | null,
+  client?: any
+): Promise<void> {
+  if (expectedRowVersion == null) return;
+  const result = await (client || pgPool).query(
+    `SELECT status, row_version FROM field_work_orders WHERE id = $1`,
+    [id]
+  );
+  const row = result.rows[0];
+  if (!row) return;
+  if (!['OPEN', 'ASSIGNED'].includes(String(row.status))) return;
+  if (Number(row.row_version) === expectedRowVersion) return;
+  throw new WorkOrderVersionConflict(Number(row.row_version));
+}
 
 export async function listFieldWorkOrders(options: {
   branchId?: string;
@@ -152,12 +195,17 @@ export async function insertFieldWorkOrder(input: {
  * Assign (or reassign) a technician. Refused once the order is closed. A plain
  * assignment clears any earlier override: the row must describe the current
  * decision, not a waiver that no longer applies.
+ *
+ * The write advances `row_version`, so a phone that downloaded the previous
+ * version cannot complete against the superseded assignment; a caller that sends
+ * the version it loaded is refused (409) when the row moved on.
  */
 export async function assignFieldWorkOrder(
   id: string,
   technicianId: string | null,
   technicianName: string,
-  override: { reason: string | null; by: string | null; rules: string[] } | null = null
+  override: { reason: string | null; by: string | null; rules: string[] } | null = null,
+  expectedRowVersion: number | null = null
 ): Promise<FieldWorkOrderRow | null> {
   const result = await pgPool.query(
     `UPDATE field_work_orders
@@ -166,12 +214,25 @@ export async function assignFieldWorkOrder(
             dispatch_override_by = $5::varchar,
             dispatch_override_at = CASE WHEN $4::varchar IS NULL THEN NULL ELSE now() END,
             dispatch_override_rules = $6::text[],
+            row_version = row_version + 1,
             updated_at = now()
       WHERE id = $1 AND status IN ('OPEN', 'ASSIGNED')
+        AND ($7::int IS NULL OR row_version = $7::int)
       RETURNING id`,
-    [id, technicianId, technicianName, override?.reason || null, override?.by || null, override?.rules || []]
+    [
+      id,
+      technicianId,
+      technicianName,
+      override?.reason || null,
+      override?.by || null,
+      override?.rules || [],
+      expectedRowVersion,
+    ]
   );
-  if (!result.rows[0]) return null;
+  if (!result.rows[0]) {
+    await refuseStaleWrite(id, expectedRowVersion);
+    return null;
+  }
   return findFieldWorkOrder(id);
 }
 
@@ -225,7 +286,8 @@ export interface CompleteWorkOrderInput {
 export async function completeFieldWorkOrderInTransaction(
   client: any,
   id: string,
-  input: CompleteWorkOrderInput
+  input: CompleteWorkOrderInput,
+  expectedRowVersion: number | null = null
 ): Promise<boolean> {
   const result = await client.query(
     `UPDATE field_work_orders
@@ -234,12 +296,26 @@ export async function completeFieldWorkOrderInTransaction(
             router_serial = COALESCE($4, router_serial),
             ip_address = COALESCE($5, ip_address),
             plan_name = COALESCE($6, plan_name),
+            row_version = row_version + 1,
             completed_at = now(), updated_at = now()
       WHERE id = $1 AND status IN ('OPEN', 'ASSIGNED')
+        AND ($7::int IS NULL OR row_version = $7::int)
       RETURNING id`,
-    [id, input.completionNotes, input.ontSerial, input.routerSerial, input.ipAddress, input.planName]
+    [
+      id,
+      input.completionNotes,
+      input.ontSerial,
+      input.routerSerial,
+      input.ipAddress,
+      input.planName,
+      expectedRowVersion,
+    ]
   );
-  return Boolean(result.rows[0]);
+  if (!result.rows[0]) {
+    await refuseStaleWrite(id, expectedRowVersion, client);
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -257,7 +333,8 @@ export const FWO_INSTALL_LOCK_SQL = `SELECT w.id, w.work_order_no, w.branch_id,
 
 export async function completeFieldWorkOrder(
   id: string,
-  input: CompleteWorkOrderInput
+  input: CompleteWorkOrderInput,
+  expectedRowVersion: number | null = null
 ): Promise<FieldWorkOrderRow | null> {
   const result = await pgPool.query(
     `UPDATE field_work_orders
@@ -266,23 +343,43 @@ export async function completeFieldWorkOrder(
             router_serial = COALESCE($4, router_serial),
             ip_address = COALESCE($5, ip_address),
             plan_name = COALESCE($6, plan_name),
+            row_version = row_version + 1,
             completed_at = now(), updated_at = now()
       WHERE id = $1 AND status IN ('OPEN', 'ASSIGNED')
+        AND ($7::int IS NULL OR row_version = $7::int)
       RETURNING id`,
-    [id, input.completionNotes, input.ontSerial, input.routerSerial, input.ipAddress, input.planName]
+    [
+      id,
+      input.completionNotes,
+      input.ontSerial,
+      input.routerSerial,
+      input.ipAddress,
+      input.planName,
+      expectedRowVersion,
+    ]
   );
-  if (!result.rows[0]) return null;
+  if (!result.rows[0]) {
+    await refuseStaleWrite(id, expectedRowVersion);
+    return null;
+  }
   return findFieldWorkOrder(id);
 }
 
-export async function cancelFieldWorkOrder(id: string): Promise<FieldWorkOrderRow | null> {
+export async function cancelFieldWorkOrder(
+  id: string,
+  expectedRowVersion: number | null = null
+): Promise<FieldWorkOrderRow | null> {
   const result = await pgPool.query(
     `UPDATE field_work_orders
-        SET status = 'CANCELLED', updated_at = now()
+        SET status = 'CANCELLED', row_version = row_version + 1, updated_at = now()
       WHERE id = $1 AND status IN ('OPEN', 'ASSIGNED')
+        AND ($2::int IS NULL OR row_version = $2::int)
       RETURNING id`,
-    [id]
+    [id, expectedRowVersion]
   );
-  if (!result.rows[0]) return null;
+  if (!result.rows[0]) {
+    await refuseStaleWrite(id, expectedRowVersion);
+    return null;
+  }
   return findFieldWorkOrder(id);
 }

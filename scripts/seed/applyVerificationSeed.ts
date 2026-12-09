@@ -4,13 +4,25 @@
 // Used by `npm run seed:verify` (scripts/seed_verification_data.ts) and by
 // `npm run setup:pg` (scripts/setup_db.js). The wipe deletes every operational
 // table but PRESERVES the Nepali BS calendar (bs_calendar_years,
-// bs_day_records) exactly as the brief asks; fiscal_years is deleted with a
-// plain DELETE so the calendar's fiscal_year_id is SET NULL instead of the
-// rows being truncated by CASCADE, then re-linked to the two seeded years.
+// bs_day_records); fiscal_years is deleted with a plain DELETE so the
+// calendar's fiscal_year_id is SET NULL instead of the rows being truncated by
+// CASCADE, then re-linked to the two seeded years.
+//
+// The calendar itself is REFERENCE data and is not written here: it comes from
+// `npm run seed:bs-calendar` (scripts/seed/bsCalendarSeed.ts), and this file
+// refuses to run without it. That split is deliberate — a demo seed that wrote
+// its own calendar covered only the years its fiscal years spanned, one INSERT
+// per day, and left a fresh database failing `npm run audit:bs-dates` with
+// 1,832 findings.
 // ============================================================================
 import crypto from 'node:crypto';
-import { buildBsDayRecordsForYear, DEFAULT_BS_YEARS_SERVER } from '../../server/src/config/bsCalendar';
 import { defaultAccountSide } from '../../server/src/config/defaultChart';
+import {
+  BS_INTEGRITY_FY_LINK_CLEAR_SQL,
+  BS_INTEGRITY_FY_LINK_SET_SQL,
+} from '../../server/src/models/admin.repo';
+import { assertBsCalendarReady, loadBsLabels } from './bsCalendarSeed';
+import { insertRows } from './fixtureUtils';
 import { COST_CENTER_BY_EXPENSE_ACCOUNT, FISCAL_YEARS } from './verificationDataset';
 import type { VerificationDataset } from './verificationDataset';
 
@@ -50,15 +62,8 @@ export async function applySchema(client: any): Promise<void> {
   await client.query(sql);
 }
 
-/** Inserts rows with explicit column lists (no dynamic SQL identifiers). */
-async function insertRows(client: any, table: string, columns: string[], rows: any[]): Promise<void> {
-  if (rows.length === 0) return;
-  const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ');
-  const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`;
-  for (const row of rows) {
-    await client.query(sql, columns.map((c) => row[c] ?? null));
-  }
-}
+// Row inserts live in fixtureUtils: one multi-row statement per chunk, so a
+// remote demo database pays a handful of round trips instead of one per row.
 
 /**
  * The permanent balance side of a seeded chart account, resolved by the chart's
@@ -146,6 +151,9 @@ export async function provisionSeededJournalMonths(client: any): Promise<string[
 }
 
 export async function applyVerificationSeed(client: any, dataset: VerificationDataset): Promise<Record<string, number>> {
+  // Reference data first: refuse before writing (or deleting) anything when the
+  // BS calendar is missing, and name the command that seeds it.
+  await assertBsCalendarReady(client);
   await provisionSeededJournalMonths(client);
   const summary: Record<string, number> = {};
   const count = (key: string, rows: any[]) => {
@@ -188,44 +196,32 @@ export async function applyVerificationSeed(client: any, dataset: VerificationDa
       is_closed: fy.isClosed, is_demo: fy.isDemo, is_provisional: fy.isProvisional,
     })));
 
-  // The wipe preserves the BS calendar, but a database built from
-  // scripts/schema.sql alone starts with none: gl_periods' BS columns are then
-  // NOT NULL with nothing to fill them from, and every dated write fails. Seed
-  // the years the two fiscal years span from the same bundled calendar the
-  // server boots with, then point their days at the fiscal years below.
-  const bsByAdDate = new Map<string, string>();
-  const insideSeededFiscalYear = (ad: string) =>
-    dataset.fiscalYears.some((fy) => ad >= fy.startDateAD && ad <= fy.endDateAD);
-  for (const year of DEFAULT_BS_YEARS_SERVER) {
-    const records = buildBsDayRecordsForYear(year.yearBS, year.daysInMonths, year.startAD);
-    if (!records.some((record) => insideSeededFiscalYear(record.adDate))) continue;
-    await client.query(
-      `INSERT INTO bs_calendar_years (year_bs, days_in_months, start_ad)
-       VALUES ($1, $2::int[], $3::date) ON CONFLICT (year_bs) DO NOTHING`,
-      [year.yearBS, year.daysInMonths, year.startAD]
-    );
-    for (const record of records) {
-      bsByAdDate.set(record.adDate, record.bsDate);
-      await client.query(
-        `INSERT INTO bs_day_records (ad_date, bs_date, bs_year, bs_month, bs_month_name, bs_month_name_np,
-           bs_day, day_of_week_name, day_of_week_name_np, fiscal_year, quarter, is_weekend)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-         ON CONFLICT (ad_date) DO NOTHING`,
-        [record.adDate, record.bsDate, record.bsYear, record.bsMonth, record.bsMonthName,
-          record.bsMonthNameNp, record.bsDay, record.dayOfWeekName, record.dayOfWeekNameNp,
-          record.fiscalYear, record.quarter, record.isWeekend]
+  // The BS calendar is reference data, seeded by `npm run seed:bs-calendar`
+  // and never by this dataset: a demo seeder that writes its own calendar is how
+  // a freshly seeded database ended up with 5 of the 8 patro years and 1,827
+  // missing days. The only thing this dataset does to the calendar is re-point
+  // `fiscal_year_id` at the two fiscal years it just created, using the same SQL
+  // the admin repair action uses — otherwise the sweep reports every day those
+  // years cover as "covered but unlinked".
+  await client.query(BS_INTEGRITY_FY_LINK_CLEAR_SQL);
+  await client.query(BS_INTEGRITY_FY_LINK_SET_SQL);
+
+  // Every BS value this dataset stores is read back from the reference calendar
+  // in one query, never regenerated here: a row cannot claim a BS date the app's
+  // own lookup does not return. A date the calendar does not cover is a hard
+  // error — writing "undefined BS" into a NOT NULL column is how that used to go
+  // unnoticed until the sweep read it.
+  const bsByAdDate = await loadBsLabels(client);
+  const bsLabel = (ad: string) => {
+    const label = bsByAdDate.get(ad);
+    if (!label) {
+      throw new Error(
+        `The BS calendar has no day row for ${ad}; run \`npm run seed:bs-calendar\` so bs_day_records covers the dataset.`
       );
     }
-  }
+    return `${label} BS`;
+  };
 
-  // The BS calendar now carries the days; point them at the two fiscal years.
-  await client.query(
-    `UPDATE bs_day_records b SET fiscal_year_id = fy.id
-       FROM fiscal_years fy
-      WHERE b.ad_date >= fy.start_date_ad AND b.ad_date <= fy.end_date_ad`
-  );
-
-  const bsLabel = (ad: string) => (bsByAdDate.has(ad) ? `${bsByAdDate.get(ad)} BS` : null);
   await insertRows(client, 'gl_periods',
     ['id', 'fiscal_year_id', 'period_key', 'start_date_ad', 'start_date_bs', 'end_date_ad', 'end_date_bs', 'status'],
     count('periods', dataset.periods).map((p) => ({
