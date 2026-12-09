@@ -55,15 +55,35 @@ create a second writer for a number either side already owns:
 - Every `overrides` entry is a record in `handoff.md` §15.11a
   (`npm run check:overrides`): consumer, advisory, pinned version, and the
   condition that removes it. The guard also proves the pin still changes what
-  resolves, so an inert pin may not call itself a fix.
+  resolves, so an inert pin may not call itself a fix, and it fails a row whose
+  last-reviewed date is more than 180 days old.
+- The Node version is one version (`npm run check:toolchain`): `.nvmrc`,
+  `engines.node`, every `FROM node:` tag in the `Dockerfile` and every
+  `node-version:` in `.github/workflows/*.yml` name the same major, and the
+  Docker tag carries a patch number. Move them in one commit.
 - Every registered `/api/v1/*` and `/api/partner/v1/*` route, and every field its
   doc lists, must still exist (`npm run check:contract-parity`). Add a route
   without a line in `docs/contracts/` and CI fails.
+- No tracked file carries a credential-shaped string (`npm run check:secrets`).
+  A test vector needs a named entry in `KNOWN_SAFE` in
+  `scripts/check_secrets.ts` with the reason, and a real key needs rotation.
+- `static-checks-windows` must pass before `main` moves: the typecheck and the
+  source guards on `windows-latest`, no database. Ruleset 29083878 makes it a
+  required check on `main` beside `static-checks`, `mobile-expo`,
+  `docker-build`, `build-and-boot-timing`, the six `test-suite` shards and
+  `docs-count-gate`. A drive letter, a backslash or a CRLF assumption breaks
+  there and nowhere else, so a red Windows job is a real defect in the change.
 - Migrations are immutable once recorded; mirror every table in `scripts/schema.sql`
   so `npm run verify:fresh-install` stays identical.
+- `npm run ci:local` runs the same steps as `.github/workflows/ci.yml`
+  (`npm run check:ci-parity`). A step added to the workflow and not to the
+  runner is a gate every local run skips; a step that cannot run locally goes in
+  `CI_ONLY_JOBS` or `CI_ONLY_STEPS` with its reason.
 - Every test file needs its measured duration in `scripts/testDurations.json`
   (`npm run test:durations`, then `npm run shards:build`); `npm run
-  check:shard-plan` fails on a new test file the plan has never seen.
+  check:shard-plan` fails on a new test file the plan has never seen. A monthly
+  job (`npm run check:shard-drift`) fails when the table is more than 90 days
+  old or the shards are more than 1.5x apart.
 - When tests are added, move the docs-count pins (README, handoff.md,
   SESSION_NOTES.md) in the same commit; the gate runs at the end of `npm test`.
 

@@ -81,9 +81,16 @@ export const JOBS = [
       npmRun('no native dialogs', 'check:no-raw-dialogs'),
       npmRun('branch predicates on partitioned tables', 'check:branch-predicates'),
       npmRun('awaited audit writes in controllers', 'check:audit-await'),
+      // These two ran in the workflow and not here until check:ci-parity was
+      // written: a local run reported a green the push would not give.
+      npmRun('mobile and partner contract parity', 'check:contract-parity'),
+      npmRun('the duration-balanced shard plan', 'check:shard-plan'),
       npmRun('every import names a declared dependency', 'check:imports-declared'),
       npmRun('no business key inserted by two suites', 'check:test-fixtures'),
       npmRun('every dependency override is a recorded decision', 'check:overrides'),
+      npmRun('one Node version across .nvmrc, engines, Dockerfile and CI', 'check:toolchain'),
+      npmRun('ci:local runs the same steps as the workflow', 'check:ci-parity'),
+      npmRun('no tracked file carries a credential', 'check:secrets'),
       step('production dependency audit', 'npm', ['audit', '--omit=dev']),
     ],
   },

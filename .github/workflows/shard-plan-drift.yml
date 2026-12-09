@@ -1,0 +1,49 @@
+name: Shard plan drift
+
+# `check:shard-plan` proves the checked-in plan is complete and reproducible
+# from `scripts/testDurations.json`. It cannot see the table age, or the
+# allocation drift out of balance as suites grow — neither is a bug in a commit,
+# so neither belongs in the push gate. Monthly, off the hour, so the answer
+# arrives in a week someone can act on it.
+on:
+  schedule:
+    # 05:23 UTC on the 1st. Off the hour on purpose: GitHub's scheduler is
+    # busiest at :00 and queues (then drops) runs it cannot start promptly.
+    - cron: '23 5 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # The failure step opens an issue. A scheduled red run is otherwise an email
+  # nobody reads, and the plan stays stale for another month.
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+      # The guard is TypeScript run through tsx, so the tree is installed. It
+      # reads two JSON files and touches no database.
+      - run: npm ci
+      - name: Check the shard plan for staleness and imbalance
+        run: npm run check:shard-drift
+      - name: Open an issue when the plan needs a measured run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # No backticks in the body: this is a double-quoted shell string, so a
+        # backtick would run the command instead of naming it.
+        run: |
+          gh issue create \
+            --title "Shard plan needs a measured run" \
+            --body "The monthly shard-plan drift check failed on $(date -u +%Y-%m-%d). Run npm run test:durations (a full measured run), then npm run shards:build, and commit both files. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

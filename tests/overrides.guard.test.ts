@@ -20,14 +20,15 @@ import {
   packageChain,
   parseRegister,
   resolveFrom,
+  reviewProblems,
   satisfies,
 } from '../scripts/check_overrides';
 
 const REGISTER = `
-| override | consumer | advisory | pinned | resolution | remove when |
-| --- | --- | --- | --- | --- | --- |
-| \`exceljs > uuid\` | exceljs | none | \`^11.1.1\` | active | exceljs asks 11 |
-| \`glob\` | rimraf | none | \`^14.0.6\` | inert | rimraf moves |
+| override | consumer | advisory | pinned | resolution | remove when | last reviewed |
+| --- | --- | --- | --- | --- | --- | --- |
+| \`exceljs > uuid\` | exceljs | none | \`^11.1.1\` | active | exceljs asks 11 | 2026-12-09 |
+| \`glob\` | rimraf | none | \`^14.0.6\` | inert | rimraf moves | 2026-12-09 |
 `;
 
 describe('override guard — manifest', () => {
@@ -56,13 +57,46 @@ describe('override guard — register', () => {
   test('reads the marked table and skips its header and separator', () => {
     const rows = parseRegister(`<!-- override-register:start -->${REGISTER}<!-- override-register:end -->`);
     assert.deepEqual(rows, [
-      { selector: 'exceljs > uuid', pinned: '^11.1.1', resolution: 'active' },
-      { selector: 'glob', pinned: '^14.0.6', resolution: 'inert' },
+      { selector: 'exceljs > uuid', pinned: '^11.1.1', resolution: 'active', reviewed: '2026-12-09' },
+      { selector: 'glob', pinned: '^14.0.6', resolution: 'inert', reviewed: '2026-12-09' },
     ]);
   });
 
   test('a document without the markers yields no rows, so every override is unreported', () => {
     assert.deepEqual(parseRegister('## nothing here'), []);
+  });
+});
+
+describe('override guard — review dates', () => {
+  const today = new Date('2026-12-09T00:00:00Z');
+  const row = (reviewed: string | null) => ({
+    selector: 'glob',
+    pinned: '^14.0.6',
+    resolution: 'inert' as const,
+    reviewed,
+  });
+
+  test('a row reviewed inside the window passes', () => {
+    assert.deepEqual(reviewProblems([row('2026-12-09')], today), []);
+    assert.deepEqual(reviewProblems([row('2026-06-13')], today), [], '179 days is inside the window');
+    assert.deepEqual(reviewProblems([row('2026-06-12')], today), [], '180 days is the last day inside it');
+  });
+
+  test('a row older than 180 days fails, and the message names the row and the age', () => {
+    const problems = reviewProblems([row('2026-06-11')], today);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /glob/);
+    assert.match(problems[0], /181 days/);
+  });
+
+  test('a missing or unreadable date fails', () => {
+    assert.match(reviewProblems([row(null)], today)[0], /no last-reviewed date/);
+    assert.match(reviewProblems([row('9 Dec 2026')], today)[0], /YYYY-MM-DD/);
+    assert.match(reviewProblems([row('2026-02-31')], today)[0], /does not exist/);
+  });
+
+  test('a date in the future fails', () => {
+    assert.match(reviewProblems([row('2027-01-01')], today)[0], /future/);
   });
 });
 
@@ -115,8 +149,8 @@ describe('override guard — resolution', () => {
       { overrides: { exceljs: { uuid: '^11.1.1' }, glob: '^14.0.6' } },
       lock,
       [
-        { selector: 'exceljs > uuid', pinned: '^11.1.1', resolution: 'active' },
-        { selector: 'glob', pinned: '^14.0.6', resolution: 'active' },
+        { selector: 'exceljs > uuid', pinned: '^11.1.1', resolution: 'active', reviewed: '2026-12-09' },
+        { selector: 'glob', pinned: '^14.0.6', resolution: 'active', reviewed: '2026-12-09' },
       ]
     );
     assert.equal(reports[0].resolution, 'active', 'exceljs asks ^8.3.0 and gets 11.1.1');

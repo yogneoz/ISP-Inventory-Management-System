@@ -16,7 +16,11 @@
  *      override is a stale claim, and fails);
  *   2. the register's `resolution` column matches what the lockfile proves. A
  *      value the parent's own range already allows is `inert`: keeping it is a
- *      decision, not a fix, and it may not call itself active.
+ *      decision, not a fix, and it may not call itself active;
+ *   3. every row carries the date it was last checked, and a row older than
+ *      `REVIEW_MAX_DAYS` fails. An override's reason expires — the advisory gets
+ *      a patch, the consumer widens its range — and a table with no date cannot
+ *      tell a decision made last week from one nobody has read since.
  *
  * `npm ls --all --json` then confirms the installed tree is the one the
  * lockfile describes, so a green result is about this machine's `node_modules`
@@ -49,6 +53,8 @@ export interface RegisterRow {
   selector: string;
   pinned: string;
   resolution: Resolution;
+  /** ISO date the row was last proved against the lockfile. */
+  reviewed: string | null;
 }
 
 export interface OverrideReport {
@@ -105,14 +111,60 @@ export function parseRegister(markdown: string): RegisterRow[] {
     const selector = cells[1]?.replace(/`/g, '');
     const pinned = cells[4]?.replace(/`/g, '');
     const resolution = cells[5];
+    const reviewed = cells[7]?.replace(/`/g, '') ?? null;
     if (!selector || !pinned || selector === 'override' || /^-+$/.test(selector)) continue;
     rows.push({
       selector,
       pinned,
       resolution: resolution === 'active' || resolution === 'inert' ? resolution : 'unknown',
+      reviewed: reviewed || null,
     });
   }
   return rows;
+}
+
+/** How long a register row may go unread before the guard asks for a new look. */
+export const REVIEW_MAX_DAYS = 180;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Every row must carry the date it was last proved against the lockfile, and a
+ * date older than `REVIEW_MAX_DAYS` is a stale decision. The date is read as a
+ * UTC day, so the answer does not depend on the machine's timezone.
+ */
+export function reviewProblems(rows: RegisterRow[], today: Date): string[] {
+  const problems: string[] = [];
+  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  for (const row of rows) {
+    if (!row.reviewed) {
+      problems.push(
+        `register row ${row.selector} has no last-reviewed date — add one (YYYY-MM-DD) when you prove it`
+      );
+      continue;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.reviewed)) {
+      problems.push(`register row ${row.selector} has "${row.reviewed}" as its last-reviewed date — use YYYY-MM-DD`);
+      continue;
+    }
+    const parsed = Date.parse(`${row.reviewed}T00:00:00Z`);
+    if (Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== row.reviewed) {
+      problems.push(`register row ${row.selector} has "${row.reviewed}" as its last-reviewed date — that day does not exist`);
+      continue;
+    }
+    const ageDays = Math.floor((todayUtc - parsed) / DAY_MS);
+    if (ageDays < 0) {
+      problems.push(`register row ${row.selector} is dated ${row.reviewed}, which is in the future`);
+      continue;
+    }
+    if (ageDays > REVIEW_MAX_DAYS) {
+      problems.push(
+        `register row ${row.selector} was last reviewed ${ageDays} days ago (${row.reviewed}) — prove it against the ` +
+          'lockfile again and move the date, or take the upgrade and delete the row'
+      );
+    }
+  }
+  return problems;
 }
 
 interface LockedPackage {
@@ -285,12 +337,35 @@ export const MANIFESTS = [
   { dir: 'mobile-expo', label: 'mobile-expo/package.json', installed: false },
 ] as const;
 
+const isWindows = process.platform === 'win32';
+
+/**
+ * The tree npm would print, or null when this checkout has none to print.
+ * `npm ls` writes the tree to stdout and its own complaints to stderr, so a
+ * parse failure is a finding about the checkout, not a reason to crash.
+ */
+function readTree(stdout: string, names: string[]): Map<string, string[]> | null {
+  try {
+    return collectInstalled(JSON.parse(stdout), names);
+  } catch {
+    return null;
+  }
+}
+
+/** Why the tree is missing, in the one line the operator has to act on. */
+function lsFailure(run: { error?: Error; status: number | null }): string {
+  if (run.error) return ` (${run.error.message})`;
+  if (run.status !== 0) return ` (npm ls exited ${run.status})`;
+  return '';
+}
+
 function main(): void {
   const json = process.argv.includes('--json');
   const root = process.cwd();
   const register = parseRegister(fs.readFileSync(path.join(root, 'handoff.md'), 'utf8'));
   const problems: string[] = [];
   const reports: Array<OverrideReport & { manifest: string }> = [];
+  problems.push(...reviewProblems(register, new Date()));
 
   for (const manifest of MANIFESTS) {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, manifest.dir, 'package.json'), 'utf8'));
@@ -327,14 +402,18 @@ function main(): void {
     // machine does not have.
     if (manifest.installed && packageReports.length > 0) {
       const names = [...new Set(packageReports.map((report) => report.entry.name))];
-      const run = spawnSync('npm', ['ls', '--all', '--json'], {
+      const run = spawnSync(isWindows ? 'npm.cmd' : 'npm', ['ls', '--all', '--json'], {
         cwd: path.join(root, manifest.dir),
         encoding: 'utf8',
         maxBuffer: 512 * 1024 * 1024,
+        // npm is a .cmd shim on Windows and Node will not start one without a
+        // shell, so the spawn fails there and the guard blames a missing
+        // `npm ci` on a checkout that ran it.
+        shell: isWindows,
       });
-      const installed = run.stdout ? collectInstalled(JSON.parse(run.stdout), names) : null;
+      const installed = run.stdout ? readTree(run.stdout, names) : null;
       if (!installed) {
-        problems.push('npm ls produced no tree — run npm ci before this check');
+        problems.push(`npm ls produced no tree${lsFailure(run)} — run npm ci before this check`);
       } else {
         for (const report of packageReports) {
           const versions = installed.get(report.entry.name) ?? [];
@@ -371,6 +450,10 @@ function main(): void {
   console.error(
     '\nAn override is a decision, not a fix. Record the consumer, the advisory and the condition that lets it go ' +
       'in the register in handoff.md §15.11, and prefer upgrading the consumer so the pin is not yours to keep.'
+  );
+  console.error(
+    'A row past its review date is re-proved against the lockfile and dated again, or taken: the reason for a pin ' +
+      'expires, and the date is what makes that visible.'
   );
   process.exit(1);
 }

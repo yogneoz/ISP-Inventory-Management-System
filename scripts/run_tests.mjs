@@ -343,7 +343,13 @@ function finishDurations() {
   const files = [...byFile.entries()]
     .map(([file, durationMs]) => ({ file, durationMs: Math.round(durationMs) }))
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  fs.writeFileSync(base, JSON.stringify({ files }, null, 2) + '\n');
+  // The date is written with the table so the monthly drift job can tell a
+  // measurement from a constant: a year-old table describes a tree that no
+  // longer exists, however green the plan built from it.
+  fs.writeFileSync(
+    base,
+    JSON.stringify({ measuredAt: new Date().toISOString().slice(0, 10), files }, null, 2) + '\n'
+  );
 }
 
 const { exclusive, parallel } = partitionDbExclusive(allFiles);

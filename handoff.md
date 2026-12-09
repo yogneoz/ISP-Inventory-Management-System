@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3279 tests; CI runs
+                                        #   drift/concurrency guards — 3301 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1630,7 +1630,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3279 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3301 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1681,12 +1681,25 @@ fails with the old 503 body on the pre-fix code.
    Adding, removing or markedly slowing a suite means `npm run test:durations`
    (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
    runs the docs-count gate) then `npm run shards:build`, committing both files.
-   Both were regenerated on 2026-12-04 from a measured run of the 3279-test suite, which cleared the six
-   suites that had landed since the previous measurement (`bsPeriodPresets`,
-   `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
-   `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
-   before any session that adds or splits a test file, and do not leave a red
-   `check:shard-plan` behind for the next one.
+   Both files were last measured on 2026-12-04, when the suite held 3279 tests
+   and cleared the six suites that had landed since the previous measurement
+   (`bsPeriodPresets`, `bsReportingWindow`, `bsReportingWindow.api`,
+   `companyReportingCard`, `companyReportingSettings.api`, `vatReturn.api`).
+   The suites added since (`toolchainAgreement.guard`, `shardDrift.guard`,
+   `secrets.guard`, plus new cases in `overrides.guard` and `ciLocal`) carry an
+   estimated duration until the next measured run, so read `measuredAt` in
+   `testDurations.json` to know which day the table describes. The gate is green
+   for today's 3301-test suite: run it before any session that adds or splits a
+   test file, and do not leave a red `check:shard-plan` behind for the next one.
+
+   The table is a measurement, not a constant, so a monthly job
+   (`.github/workflows/shard-plan-drift.yml`, `npm run check:shard-drift`) fails
+   when `scripts/testDurations.json` is more than 90 days old or the heaviest
+   shard is more than 1.5x the lightest, and opens an issue naming the two
+   commands. It is deliberately not a push gate: a red build on a week nobody
+   committed anything is a gate people learn to ignore. `run_tests.mjs` writes
+   the measurement date with the table, so the age is a fact in the file rather
+   than something a reader has to find in `git log`.
 3. `npm run check:no-inline-sql` — repository-layer convention (§15.8)
 4. `npm run check:no-raw-dialogs` — no native alert/confirm/prompt in the
    client; every dialog goes through useDialog().
@@ -1745,7 +1758,55 @@ fails with the old 503 body on the pre-fix code.
 11. `npm run check:overrides` — every `overrides` entry is in the register in
     §15.11a, and the register is what the lockfiles prove: no undocumented pin,
     no stale row, no pin the tree has outgrown, and no inert pin claiming to fix
-    something. Also confirms `node_modules` matches `package-lock.json`.
+    something. Also confirms `node_modules` matches `package-lock.json`. Every
+    row carries the date it was last reviewed, and a row more than 180 days old
+    fails: a pin's reason expires, and the date is what makes that visible.
+12. `npm run check:toolchain` — the Node version is one version. `.nvmrc`,
+    `engines.node`, every `FROM node:` tag in the `Dockerfile` and every
+    `node-version:` in `.github/workflows/*.yml` must name the same major, and
+    the Docker tag must be `major.minor.patch` — a floating `24-alpine` moves
+    across Node minors between two releases. Each file is valid on its own, so
+    without this gate a bump that updates one and forgets the rest passes
+    everything while the release runs a Node no test executed.
+13. `docker build` then a boot of the image (`docker-build` job) — the
+    Dockerfile is what a release runs, and until this job existed nothing built
+    it. The image is started against the CI PostgreSQL and Redis with
+    `NODE_ENV=production`, and the job passes only when `/api/health` answers:
+    a deleted base tag, a `COPY` of a path that moved, or a production
+    dependency missing from the runner stage fails here instead of at a deploy.
+    It is its own job because it needs a Docker daemon, so `npm run ci:local`
+    does not reproduce it (`tests/ciLocal.test.ts` records that decision).
+14. `npm run check:ci-parity` — `npm run ci:local` runs the same steps as this
+    workflow. The runner exists so a change can be validated without a GitHub
+    token, and a runner whose steps drift from the workflow reports a green the
+    workflow would not give. `tests/ciLocal.test.ts` pins the job list and the
+    local→workflow direction; this guard is the other direction, which is the
+    one that rots silently. Writing it found two gates the runner had never run
+    (`check:contract-parity` and `check:shard-plan`), which is the failure it
+    exists to catch. Two allowlists keep it honest and both are decisions:
+    `CI_ONLY_JOBS` (a Docker daemon, the six-shard merge, the scheduled restore
+    drill) and `CI_ONLY_STEPS` (a destructive demo seed, a CI service-container
+    preflight).
+15. `npm run check:secrets` — no tracked file holds a credential-shaped string:
+    a PEM private-key block, or a GitHub, AWS, Slack, Google, Stripe or npm
+    token. Narrow on purpose — provider prefixes and key blocks, no entropy
+    heuristic — because a guard that flags base64 fixtures gets switched off.
+    It reads the tree, not the history: GitHub secret scanning with push
+    protection is the layer that covers history, and the two are meant to be
+    enabled together.
+
+    `static-checks-windows` runs the typecheck and those same source guards on
+    `windows-latest` with no database. Every other job is Linux and this
+    repository is developed on Windows and WSL, so a drive letter, a backslash
+    or a CRLF assumption breaks only there, on the machine the author uses.
+
+    It is a required status check on `main` (ruleset 29083878), together with
+    `static-checks`, `mobile-expo`, `docker-build`, `build-and-boot-timing`,
+    the six `test-suite` shards and `docs-count-gate`, so a red Windows job
+    blocks the merge. It joined the required set on 2026-12-09, after it passed
+    on two pull-request heads. The first run failed at `check:overrides`:
+    `spawnSync('npm')` cannot start the `.cmd` shim that npm is on Windows, so
+    the guard read no tree from a checkout that had just run `npm ci`.
 
 Dependency policy (the full register, with the proof that each pin still changes
 resolution, is in §15.11a): `package.json` `overrides` pin `uuid@^11.1.1` (exceljs
@@ -1805,18 +1866,26 @@ would change what runs. `inert` means every consumer already allowed it: the
 line records a floor and nothing else, and it may not claim to be fixing
 anything.
 
+Every row also carries the date it was last checked. An override's reason
+expires — the advisory gets a patch, the consumer widens its range, the package
+stops being resolved — and a table with no date cannot tell a decision made last
+week from one nobody has read since. `check:overrides` fails when a row has no
+date, a date it cannot read, a date in the future, or a date more than 180 days
+old: re-read the row, prove it against the lockfile, and move the date, or take
+the upgrade and delete the row.
+
 <!-- override-register:start -->
 
-| override | consumer (who asks for it) | advisory | pinned | resolution | remove when |
-| --- | --- | --- | --- | --- | --- |
-| `exceljs > uuid` | exceljs 4.4.0 → `uuid@^8.3.0` (spreadsheet export) | none — a version floor: uuid 8 is out of support and the rest of the tree is on 14 | `^11.1.1` | active | exceljs declares uuid >= 11 |
-| `exceljs > minimatch` | exceljs → archiver → archiver-utils / readdir-glob → `minimatch@^5.1.0` | the ReDoS advisories the weekly audit reports against the 10.x line; no 10.x release is patched | `^11.0.10` | active | readdir-glob declares minimatch >= 11 |
-| `exceljs > unzipper` | exceljs 4.4.0 → `unzipper@^0.10.11` | the zip path-traversal advisory, fixed in 0.12.4 | `^0.12.5` | active | exceljs declares unzipper ^0.12 |
-| `source-map-js` | @tailwindcss/node, postcss and css-tree all ask `^1.2.1` | GHSA-68fv-2mgg-jv7q (source-map-js < 1.2.2), and tailwindcss/vite is a production dependency | `^1.2.2` | inert | on the next lockfile refresh: every parent already allows 1.2.2, so delete the line and keep the resolved version |
-| `glob` | rimraf 3.0.2 → `glob@^7.1.3`, archiver-utils → `^7.1.4` | the command-injection advisory against glob < 10 | `^14.0.6` | active | rimraf 4+ (it drops glob) or archiver asks >= 14 |
-| `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.16.0` | active | express asks >= 6.16.1 |
-| `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.16.0` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor |
-| `@expo/fingerprint > minimatch` | expo 58 → @expo/fingerprint → `minimatch@^10.2.6` | the two 10.x ReDoS advisories (see the paragraph above) | `^11.0.12` | active | @expo/fingerprint declares minimatch >= 11 |
+| override | consumer (who asks for it) | advisory | pinned | resolution | remove when | last reviewed |
+| --- | --- | --- | --- | --- | --- | --- |
+| `exceljs > uuid` | exceljs 4.4.0 → `uuid@^8.3.0` (spreadsheet export) | none — a version floor: uuid 8 is out of support and the rest of the tree is on 14 | `^11.1.1` | active | exceljs declares uuid >= 11 | 2026-12-09 |
+| `exceljs > minimatch` | exceljs → archiver → archiver-utils / readdir-glob → `minimatch@^5.1.0` | the ReDoS advisories the weekly audit reports against the 10.x line; no 10.x release is patched | `^11.0.10` | active | readdir-glob declares minimatch >= 11 | 2026-12-09 |
+| `exceljs > unzipper` | exceljs 4.4.0 → `unzipper@^0.10.11` | the zip path-traversal advisory, fixed in 0.12.4 | `^0.12.5` | active | exceljs declares unzipper ^0.12 | 2026-12-09 |
+| `source-map-js` | @tailwindcss/node, postcss and css-tree all ask `^1.2.1` | GHSA-68fv-2mgg-jv7q (source-map-js < 1.2.2), and tailwindcss/vite is a production dependency | `^1.2.2` | inert | on the next lockfile refresh: every parent already allows 1.2.2, so delete the line and keep the resolved version | 2026-12-09 |
+| `glob` | rimraf 3.0.2 → `glob@^7.1.3`, archiver-utils → `^7.1.4` | the command-injection advisory against glob < 10 | `^14.0.6` | active | rimraf 4+ (it drops glob) or archiver asks >= 14 | 2026-12-09 |
+| `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.16.0` | active | express asks >= 6.16.1 | 2026-12-09 |
+| `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.16.0` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor | 2026-12-09 |
+| `@expo/fingerprint > minimatch` | expo 58 → @expo/fingerprint → `minimatch@^10.2.6` | the two 10.x ReDoS advisories (see the paragraph above) | `^11.0.12` | active | @expo/fingerprint declares minimatch >= 11 | 2026-12-09 |
 
 <!-- override-register:end -->
 
