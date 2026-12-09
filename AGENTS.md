@@ -67,6 +67,12 @@ create a second writer for a number either side already owns:
 - No tracked file carries a credential-shaped string (`npm run check:secrets`).
   A test vector needs a named entry in `KNOWN_SAFE` in
   `scripts/check_secrets.ts` with the reason, and a real key needs rotation.
+- `static-checks-windows` must pass before `main` moves: the typecheck and the
+  source guards on `windows-latest`, no database. Ruleset 29083878 makes it a
+  required check on `main` beside `static-checks`, `mobile-expo`,
+  `docker-build`, `build-and-boot-timing`, the six `test-suite` shards and
+  `docs-count-gate`. A drive letter, a backslash or a CRLF assumption breaks
+  there and nowhere else, so a red Windows job is a real defect in the change.
 - Migrations are immutable once recorded; mirror every table in `scripts/schema.sql`
   so `npm run verify:fresh-install` stays identical.
 - `npm run ci:local` runs the same steps as `.github/workflows/ci.yml`

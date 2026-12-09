@@ -1800,6 +1800,14 @@ fails with the old 503 body on the pre-fix code.
     repository is developed on Windows and WSL, so a drive letter, a backslash
     or a CRLF assumption breaks only there, on the machine the author uses.
 
+    It is a required status check on `main` (ruleset 29083878), together with
+    `static-checks`, `mobile-expo`, `docker-build`, `build-and-boot-timing`,
+    the six `test-suite` shards and `docs-count-gate`, so a red Windows job
+    blocks the merge. It joined the required set on 2026-12-09, after it passed
+    on two pull-request heads. The first run failed at `check:overrides`:
+    `spawnSync('npm')` cannot start the `.cmd` shim that npm is on Windows, so
+    the guard read no tree from a checkout that had just run `npm ci`.
+
 Dependency policy (the full register, with the proof that each pin still changes
 resolution, is in §15.11a): `package.json` `overrides` pin `uuid@^11.1.1` (exceljs
 transitive), `qs@6.16.0` (express/body-parser transitive) and `source-map-js@^1.2.2`
