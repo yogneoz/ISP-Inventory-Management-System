@@ -84,6 +84,7 @@ export const JOBS = [
       npmRun('every import names a declared dependency', 'check:imports-declared'),
       npmRun('no business key inserted by two suites', 'check:test-fixtures'),
       npmRun('every dependency override is a recorded decision', 'check:overrides'),
+      npmRun('one Node version across .nvmrc, engines, Dockerfile and CI', 'check:toolchain'),
       step('production dependency audit', 'npm', ['audit', '--omit=dev']),
     ],
   },

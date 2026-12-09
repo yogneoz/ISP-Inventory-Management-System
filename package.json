@@ -37,6 +37,7 @@
     "check:imports-declared": "tsx scripts/check_imports_declared.ts",
     "check:test-fixtures": "tsx scripts/check_test_fixtures.ts",
     "check:overrides": "tsx scripts/check_overrides.ts",
+    "check:toolchain": "tsx scripts/check_toolchain_agreement.ts",
     "docs:sync-tests": "tsx scripts/syncTestCounts.ts",
     "test:durations": "node scripts/measureTestDurations.mjs",
     "shards:build": "node scripts/buildTestShardPlan.mjs",

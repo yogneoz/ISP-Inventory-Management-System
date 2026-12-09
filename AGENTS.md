@@ -55,7 +55,12 @@ create a second writer for a number either side already owns:
 - Every `overrides` entry is a record in `handoff.md` §15.11a
   (`npm run check:overrides`): consumer, advisory, pinned version, and the
   condition that removes it. The guard also proves the pin still changes what
-  resolves, so an inert pin may not call itself a fix.
+  resolves, so an inert pin may not call itself a fix, and it fails a row whose
+  last-reviewed date is more than 180 days old.
+- The Node version is one version (`npm run check:toolchain`): `.nvmrc`,
+  `engines.node`, every `FROM node:` tag in the `Dockerfile` and every
+  `node-version:` in `.github/workflows/*.yml` name the same major, and the
+  Docker tag carries a patch number. Move them in one commit.
 - Every registered `/api/v1/*` and `/api/partner/v1/*` route, and every field its
   doc lists, must still exist (`npm run check:contract-parity`). Add a route
   without a line in `docs/contracts/` and CI fails.

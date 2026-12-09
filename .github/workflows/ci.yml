@@ -106,6 +106,12 @@ jobs:
       # scripts/check_overrides.ts.
       - name: Enforce that every dependency override is a recorded decision
         run: npm run check:overrides
+      # The Node version is named in four places — .nvmrc, engines.node, the
+      # Dockerfile and every workflow — and each is valid on its own, so a bump
+      # that updates one and forgets the rest passes every other gate. See
+      # scripts/check_toolchain_agreement.ts.
+      - name: Enforce one Node version across .nvmrc, engines, Dockerfile and CI
+        run: npm run check:toolchain
       # npm audit exits non-zero when vulnerabilities are found; gating on
       # --omit=dev covers the deployable dependency surface (dev tooling
       # advisories are surfaced in local audits but do not block the build).
