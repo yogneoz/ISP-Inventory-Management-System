@@ -87,6 +87,12 @@ jobs:
       # shards; this fails on both before a single shard starts.
       - name: Enforce the duration-balanced shard plan
         run: npm run check:shard-plan
+      # An import that resolves only because npm hoisted it into node_modules is
+      # not a dependency: nothing upgrades or audits it, and the next override or
+      # lockfile change takes it away (the rimraf incident, 387c6b1). See
+      # scripts/check_imports_declared.ts.
+      - name: Enforce that every import names a declared dependency
+        run: npm run check:imports-declared
       # npm audit exits non-zero when vulnerabilities are found; gating on
       # --omit=dev covers the deployable dependency surface (dev tooling
       # advisories are surfaced in local audits but do not block the build).

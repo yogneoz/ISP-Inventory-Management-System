@@ -44,6 +44,10 @@ create a second writer for a number either side already owns:
 - Mutations against partitioned tables name a branch or a row key
   (`npm run check:branch-predicates`).
 - No `confirm()`/`alert()` in the client (`npm run check:no-raw-dialogs`).
+- Every bare import names a package its own `package.json` declares
+  (`npm run check:imports-declared`). A package that resolves only because npm
+  hoisted it into `node_modules` is not a dependency; declare it with a version
+  you can justify.
 - Every registered `/api/v1/*` and `/api/partner/v1/*` route, and every field its
   doc lists, must still exist (`npm run check:contract-parity`). Add a route
   without a line in `docs/contracts/` and CI fails.

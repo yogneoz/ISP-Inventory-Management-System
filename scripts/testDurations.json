@@ -853,6 +853,10 @@
       "durationMs": 2066
     },
     {
+      "file": "tests/importsDeclared.guard.test.ts",
+      "durationMs": 1660
+    },
+    {
       "file": "tests/inputReadiness.test.ts",
       "durationMs": 196
     },

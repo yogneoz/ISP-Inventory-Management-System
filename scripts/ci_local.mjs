@@ -81,6 +81,7 @@ export const JOBS = [
       npmRun('no native dialogs', 'check:no-raw-dialogs'),
       npmRun('branch predicates on partitioned tables', 'check:branch-predicates'),
       npmRun('awaited audit writes in controllers', 'check:audit-await'),
+      npmRun('every import names a declared dependency', 'check:imports-declared'),
       step('production dependency audit', 'npm', ['audit', '--omit=dev']),
     ],
   },
