@@ -27,6 +27,8 @@ const WORKFLOW = readFileSync('.github/workflows/ci.yml', 'utf8');
  * tests and runs the same docs gate, so a second job would test nothing new.
  */
 const CI_ONLY_JOBS: Record<string, string> = {
+  'docker-build':
+    'needs a Docker daemon; it builds the Dockerfile a release uses and boots the image, which no local run can prove on a machine without Docker',
   'docs-count-gate':
     'merges the six shard summaries; locally test-suite runs the same docs gate over one run',
   'restore-drill':

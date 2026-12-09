@@ -138,6 +138,84 @@ jobs:
       # compile Expo sources with the root's TypeScript.
       - run: npm --prefix mobile-expo run typecheck
 
+  # The Dockerfile is what a release runs, and nothing built it. The tag was
+  # pinned in the December 2026 toolchain work and no gate proved the file still
+  # builds, that the runner stage carries what the server needs, or that the
+  # image boots at all: a deleted base tag, a COPY of a path that moved, or a
+  # production dependency missing from the runner stage ships silently. The
+  # image is booted against the same service containers every other job uses,
+  # and /api/health is the proof that it serves — not that the process started.
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: inventory_user
+          POSTGRES_PASSWORD: securepassword
+          POSTGRES_DB: inventory_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inventory_user -d inventory_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      # The image runs with NODE_ENV=production, which refuses to start without
+      # Redis — so the service is part of the proof, not an option.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
+      AUTH_TOKEN_SECRET: ci-test-only-secret-do-not-use-in-production
+      REDIS_URL: redis://127.0.0.1:6379
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Build the image from the Dockerfile a release uses
+        run: docker build --tag inventory-ci:${{ github.sha }} .
+      # Host networking so the container reaches the service containers on
+      # 127.0.0.1 exactly as a deployment reaches its database. The database is
+      # empty: the server applies scripts/schema.sql on boot, which is the same
+      # fresh-install path the build job proves.
+      - name: Boot the image and wait for /api/health
+        run: |
+          docker run --detach --name inventory-ci \
+            --network host \
+            --env DATABASE_URL="$DATABASE_URL" \
+            --env AUTH_TOKEN_SECRET="$AUTH_TOKEN_SECRET" \
+            --env REDIS_URL="$REDIS_URL" \
+            --env PORT=3000 \
+            inventory-ci:${{ github.sha }}
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:3000/api/health > /tmp/health.json; then
+              echo "the image answered /api/health:"
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "the image did not answer /api/health within 120 s" >&2
+          docker logs inventory-ci >&2
+          exit 1
+      - name: Container logs
+        if: always()
+        run: docker logs inventory-ci || true
+      - name: Stop the container
+        if: always()
+        run: docker rm --force inventory-ci || true
+
   # Worklist A2: the partition window is a maintenance task that runs on elapsed
   # time, so the daily proof lives in partition-alarm.yml. This job runs the same
   # script on every push, so a change to the provisioning module, the check or

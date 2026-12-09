@@ -1755,6 +1755,14 @@ fails with the old 503 body on the pre-fix code.
     across Node minors between two releases. Each file is valid on its own, so
     without this gate a bump that updates one and forgets the rest passes
     everything while the release runs a Node no test executed.
+13. `docker build` then a boot of the image (`docker-build` job) — the
+    Dockerfile is what a release runs, and until this job existed nothing built
+    it. The image is started against the CI PostgreSQL and Redis with
+    `NODE_ENV=production`, and the job passes only when `/api/health` answers:
+    a deleted base tag, a `COPY` of a path that moved, or a production
+    dependency missing from the runner stage fails here instead of at a deploy.
+    It is its own job because it needs a Docker daemon, so `npm run ci:local`
+    does not reproduce it (`tests/ciLocal.test.ts` records that decision).
 
 Dependency policy (the full register, with the proof that each pin still changes
 resolution, is in §15.11a): `package.json` `overrides` pin `uuid@^11.1.1` (exceljs

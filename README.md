@@ -1052,6 +1052,10 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   (headless Chrome: the splash must cover the lazy fallback and shell spinner on a
   cold reload, and a warm reload must paint cached bootstrap without the spinner)
   → `npm audit --omit=dev` (fails on any production-dependency advisory).
+  A separate `docker-build` job builds the `Dockerfile` a release uses and
+  boots the image against the same service containers; it passes only when
+  `/api/health` answers, so a base tag that disappeared or a `COPY` of a path
+  that moved fails on the push instead of at a deploy.
 - **CI failures report themselves**: the suite runs against a database created
   from `scripts/schema.sql` alone, so each suite provisions the reference data it
   needs (`tests/fixtures/referenceData.ts`); a failing run prints a GitHub
