@@ -112,6 +112,13 @@ jobs:
       # scripts/check_toolchain_agreement.ts.
       - name: Enforce one Node version across .nvmrc, engines, Dockerfile and CI
         run: npm run check:toolchain
+      # The local runner exists so a change can be validated without a token; a
+      # runner whose steps drift from this file reports a green the workflow
+      # would not give. tests/ciLocal.test.ts pins the job list and the
+      # local→workflow direction; this is the other direction, which is the one
+      # that rots silently. See scripts/check_ci_parity.ts.
+      - name: Enforce that ci:local runs the same steps as this workflow
+        run: npm run check:ci-parity
       # npm audit exits non-zero when vulnerabilities are found; gating on
       # --omit=dev covers the deployable dependency surface (dev tooling
       # advisories are surfaced in local audits but do not block the build).

@@ -66,6 +66,10 @@ create a second writer for a number either side already owns:
   without a line in `docs/contracts/` and CI fails.
 - Migrations are immutable once recorded; mirror every table in `scripts/schema.sql`
   so `npm run verify:fresh-install` stays identical.
+- `npm run ci:local` runs the same steps as `.github/workflows/ci.yml`
+  (`npm run check:ci-parity`). A step added to the workflow and not to the
+  runner is a gate every local run skips; a step that cannot run locally goes in
+  `CI_ONLY_JOBS` or `CI_ONLY_STEPS` with its reason.
 - Every test file needs its measured duration in `scripts/testDurations.json`
   (`npm run test:durations`, then `npm run shards:build`); `npm run
   check:shard-plan` fails on a new test file the plan has never seen.
