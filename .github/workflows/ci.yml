@@ -8,23 +8,30 @@ on:
     # cancelled one copy, which left a required check name with a cancelled run
     # beside its green one and held the pull request at "blocked".
     branches: ['main']
-    # A markdown-only change skips the workflow, with one exception: the two
-    # contract documents are markdown the gates actually read. check:contract-parity
-    # diffs docs/contracts/*.md against the registered routes and the fields their
-    # controllers produce, so a commit that edits only a contract document must
-    # still run it. A field added there for the phone or the portal is a promise
-    # nobody in this repo can see broken. (`paths-ignore` cannot express
-    # "everything markdown except X" — the `paths` list with a `!` exclusion and a
-    # later re-include is the documented form, and order decides.)
+    # A markdown-only change skips the workflow, with two exceptions: markdown the
+    # gates actually read. check:contract-parity diffs docs/contracts/*.md against
+    # the registered routes and the fields their controllers produce, so a commit
+    # that edits only a contract document must still run it. docs-count-gate reads
+    # README.md, handoff.md and SESSION_NOTES.md for current-state test counts, so a
+    # commit that edits only those must still run it too — otherwise the gate's own
+    # inputs skip the gate. (`paths-ignore` cannot express "everything markdown
+    # except X" — the `paths` list with a `!` exclusion and a later re-include is
+    # the documented form, and order decides.)
     paths:
       - '**'
       - '!**.md'
       - 'docs/contracts/**'
+      - 'README.md'
+      - 'handoff.md'
+      - 'SESSION_NOTES.md'
   pull_request:
     paths:
       - '**'
       - '!**.md'
       - 'docs/contracts/**'
+      - 'README.md'
+      - 'handoff.md'
+      - 'SESSION_NOTES.md'
   # R3 (docs/erp-invariant-review-2026-11-29.md): a restore that is only
   # exercised on demand is a belief. Weekly, the restore-drill job below replays
   # a real backup and asserts the invariants the manifest cannot see, then boots
