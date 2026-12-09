@@ -337,6 +337,28 @@ export const MANIFESTS = [
   { dir: 'mobile-expo', label: 'mobile-expo/package.json', installed: false },
 ] as const;
 
+const isWindows = process.platform === 'win32';
+
+/**
+ * The tree npm would print, or null when this checkout has none to print.
+ * `npm ls` writes the tree to stdout and its own complaints to stderr, so a
+ * parse failure is a finding about the checkout, not a reason to crash.
+ */
+function readTree(stdout: string, names: string[]): Map<string, string[]> | null {
+  try {
+    return collectInstalled(JSON.parse(stdout), names);
+  } catch {
+    return null;
+  }
+}
+
+/** Why the tree is missing, in the one line the operator has to act on. */
+function lsFailure(run: { error?: Error; status: number | null }): string {
+  if (run.error) return ` (${run.error.message})`;
+  if (run.status !== 0) return ` (npm ls exited ${run.status})`;
+  return '';
+}
+
 function main(): void {
   const json = process.argv.includes('--json');
   const root = process.cwd();
@@ -380,14 +402,18 @@ function main(): void {
     // machine does not have.
     if (manifest.installed && packageReports.length > 0) {
       const names = [...new Set(packageReports.map((report) => report.entry.name))];
-      const run = spawnSync('npm', ['ls', '--all', '--json'], {
+      const run = spawnSync(isWindows ? 'npm.cmd' : 'npm', ['ls', '--all', '--json'], {
         cwd: path.join(root, manifest.dir),
         encoding: 'utf8',
         maxBuffer: 512 * 1024 * 1024,
+        // npm is a .cmd shim on Windows and Node will not start one without a
+        // shell, so the spawn fails there and the guard blames a missing
+        // `npm ci` on a checkout that ran it.
+        shell: isWindows,
       });
-      const installed = run.stdout ? collectInstalled(JSON.parse(run.stdout), names) : null;
+      const installed = run.stdout ? readTree(run.stdout, names) : null;
       if (!installed) {
-        problems.push('npm ls produced no tree — run npm ci before this check');
+        problems.push(`npm ls produced no tree${lsFailure(run)} — run npm ci before this check`);
       } else {
         for (const report of packageReports) {
           const versions = installed.get(report.entry.name) ?? [];
