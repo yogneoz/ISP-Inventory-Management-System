@@ -1681,12 +1681,16 @@ fails with the old 503 body on the pre-fix code.
    Adding, removing or markedly slowing a suite means `npm run test:durations`
    (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
    runs the docs-count gate) then `npm run shards:build`, committing both files.
-   Both were regenerated on 2026-12-04 from a measured run of the 3301-test suite, which cleared the six
-   suites that had landed since the previous measurement (`bsPeriodPresets`,
-   `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
-   `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
-   before any session that adds or splits a test file, and do not leave a red
-   `check:shard-plan` behind for the next one.
+   Both files were last measured on 2026-12-04, when the suite held 3279 tests
+   and cleared the six suites that had landed since the previous measurement
+   (`bsPeriodPresets`, `bsReportingWindow`, `bsReportingWindow.api`,
+   `companyReportingCard`, `companyReportingSettings.api`, `vatReturn.api`).
+   The suites added since (`toolchainAgreement.guard`, `shardDrift.guard`,
+   `secrets.guard`, plus new cases in `overrides.guard` and `ciLocal`) carry an
+   estimated duration until the next measured run, so read `measuredAt` in
+   `testDurations.json` to know which day the table describes. The gate is green
+   for today's 3301-test suite: run it before any session that adds or splits a
+   test file, and do not leave a red `check:shard-plan` behind for the next one.
 
    The table is a measurement, not a constant, so a monthly job
    (`.github/workflows/shard-plan-drift.yml`, `npm run check:shard-drift`) fails
