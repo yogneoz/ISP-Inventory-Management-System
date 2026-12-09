@@ -15,9 +15,9 @@ import {
   declaredPackages,
   findUndeclaredImports,
   importSpecifiers,
+  maskNonCode,
   packageNameFor,
   scanProject,
-  stripComments,
   trackedSourceFiles,
 } from '../scripts/check_imports_declared';
 
@@ -84,8 +84,9 @@ describe('imports declared — detection', () => {
       occurrences.map((occurrence) => occurrence.line),
       [4]
     );
-    assert.equal(stripComments(source).includes('left-pad'), true);
-    assert.equal(stripComments(source).split('\n').length, source.split('\n').length);
+    // Masked, not merely commented out: the URL's own path is not an import.
+    assert.equal(maskNonCode(source).includes('left-pad'), false);
+    assert.equal(maskNonCode(source).split('\n').length, source.split('\n').length);
   });
 
   test('an import shape quoted inside a regex literal is not an import', () => {
@@ -94,6 +95,37 @@ describe('imports declared — detection', () => {
     const source = "assert.match(app, /import \\{ x \\} from '\\.\\/utils\\/tabStorage'/, 'msg');";
     assert.deepEqual(findUndeclaredImports(source, 'x.test.ts', DECLARED), []);
     assert.deepEqual(importSpecifiers(source), []);
+  });
+
+  test('a quote inside a regex literal does not open a string', () => {
+    // The regression: a regex body like `[^;'"]` used to be read as a string
+    // opening, which ran past the end of the line and turned the comment lines
+    // below into code. The guard then reported the import shapes in its own
+    // comments, once those files were tracked.
+    const source = [
+      'const re = /[^;\'"]/;',
+      "// import y from 'left-pad';",
+      "// const later = await import('left-pad');",
+      "import rimraf from 'rimraf';",
+    ].join('\n');
+    assert.deepEqual(
+      importSpecifiers(source).map((occurrence) => occurrence.line),
+      [4]
+    );
+  });
+
+  test('an import shape inside a string or a template literal is not an import', () => {
+    const source = [
+      "const sample = \"import x from 'left-pad';\";",
+      'const block = `',
+      "import y from 'left-pad';",
+      '`;',
+      "const real = require('express');",
+    ].join('\n');
+    assert.deepEqual(
+      importSpecifiers(source).map((occurrence) => occurrence.line),
+      [5]
+    );
   });
 
   test('all four dependency fields count as declared', () => {

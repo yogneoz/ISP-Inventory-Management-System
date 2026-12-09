@@ -71,72 +71,155 @@ const BUILTINS = new Set<string>([
 const IMPORT_PATTERNS: RegExp[] = [
   // `import x from 'y'`, `import { a, b } from 'y'`, `import type { T } from 'y'`,
   // and the side-effect form `import 'y'`.
-  /^[ \t]*import\s+(?:type\s+)?(?:[^;'"]*?\sfrom\s*)?['"]([^'"\n]+)['"]/gm,
+  /^[ \t]*import\s+(?:type\s+)?(?:[^;'"]*?\sfrom\s*)?['"]([^'"\n]+)['"]/gmd,
   // `export { a } from 'y'`, `export * from 'y'`, `export type { T } from 'y'`.
-  /^[ \t]*export\s+(?:type\s+)?[^;'"]*?\sfrom\s*['"]([^'"\n]+)['"]/gm,
+  /^[ \t]*export\s+(?:type\s+)?[^;'"]*?\sfrom\s*['"]([^'"\n]+)['"]/gmd,
   // `const x = await import('y')`.
-  /\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g,
+  /\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/gd,
   // `require('y')` and `require.resolve('y')` in the `.mjs`/`.cjs` scripts.
-  /\brequire\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g,
+  /\brequire\s*\(\s*['"]([^'"\n]+)['"]\s*\)/gd,
 ];
 
+/** Where an expression may start, so a `/` there opens a regex and not a division. */
+const REGEX_PRECEDERS = new Set(['(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '+', '-', '*', '%', '<', '>', '~', '^']);
+
+/** Keywords after which a `/` opens a regex even though the last character is a letter. */
+const REGEX_KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'case', 'in', 'of', 'delete', 'void', 'new', 'throw', 'do', 'else', 'yield', 'await']);
+
 /**
- * Blank out comments while keeping strings and line numbers intact. Written as
- * a state machine rather than a regex because `//` inside `'http://...'` is not
- * a comment, and a commented-out import is prose the guard must ignore.
+ * Blank out every byte that is not code — comments, the interiors of string and
+ * template literals, and regex bodies — keeping the length of the source and
+ * every newline, so a match offset and a line number stay true. The quote
+ * delimiters stay, so a specifier's boundaries are still visible.
+ *
+ * A state machine, not a regex, because two things look like syntax and are not:
+ * a `//` inside an unquoted URL is not a comment, and a quote inside a regex
+ * literal does not open a string. The second one is the bug this replaced: the
+ * guard read the quotes in its own regex literals as string delimiters, ran past
+ * the end of those lines, and started reporting the import shapes quoted in its
+ * own comments. A `/` therefore opens a regex only where an expression may
+ * start.
+ *
+ * Limitation, stated so nobody assumes more: a template literal is masked whole,
+ * including any `${...}` inside it, so an `import()` written inside an
+ * interpolation is not seen. Nothing in this repository does that.
  */
-export function stripComments(source: string): string {
-  let out = '';
-  let i = 0;
+export function maskNonCode(source: string): string {
+  const out = source.split('');
   const n = source.length;
+  let i = 0;
+  let prev = '';
+
+  const opensRegex = (): boolean => {
+    if (prev === '' || REGEX_PRECEDERS.has(prev)) return true;
+    if (!/[A-Za-z0-9_$]/.test(prev)) return false;
+    let start = i - 1;
+    while (start > 0 && /[A-Za-z0-9_$]/.test(source[start])) start -= 1;
+    return REGEX_KEYWORDS.has(source.slice(start + 1, i));
+  };
+
   while (i < n) {
     const ch = source[i];
     const next = source[i + 1];
+
+    if (ch === '\n') {
+      i += 1;
+      continue;
+    }
+
     if (ch === '/' && next === '/') {
       while (i < n && source[i] !== '\n') {
-        out += ' ';
+        out[i] = ' ';
         i += 1;
       }
       continue;
     }
+
     if (ch === '/' && next === '*') {
+      out[i] = ' ';
+      out[i + 1] = ' ';
+      i += 2;
       while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
-        out += source[i] === '\n' ? '\n' : ' ';
+        if (source[i] !== '\n') out[i] = ' ';
         i += 1;
       }
       if (i < n) {
-        out += '  ';
+        out[i] = ' ';
+        out[i + 1] = ' ';
         i += 2;
       }
       continue;
     }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      const quote = ch;
-      out += ch;
+
+    if (ch === '`') {
       i += 1;
-      while (i < n) {
-        const c = source[i];
-        if (c === '\\') {
-          out += c;
-          if (i + 1 < n) out += source[i + 1];
+      while (i < n && source[i] !== '`') {
+        if (source[i] === '\\') {
+          out[i] = ' ';
+          if (i + 1 < n && source[i + 1] !== '\n') out[i + 1] = ' ';
           i += 2;
           continue;
         }
-        out += c;
+        if (source[i] !== '\n') out[i] = ' ';
         i += 1;
-        if (c === quote) break;
       }
+      i += 1;
+      prev = '`';
       continue;
     }
-    out += ch;
+
+    if (ch === "'" || ch === '"') {
+      i += 1;
+      while (i < n && source[i] !== ch && source[i] !== '\n') {
+        if (source[i] === '\\') {
+          out[i] = ' ';
+          if (i + 1 < n) out[i + 1] = ' ';
+          i += 2;
+          continue;
+        }
+        out[i] = ' ';
+        i += 1;
+      }
+      if (i < n && source[i] === ch) i += 1;
+      prev = ch;
+      continue;
+    }
+
+    if (ch === '/' && opensRegex()) {
+      out[i] = ' ';
+      i += 1;
+      let inClass = false;
+      while (i < n && source[i] !== '\n') {
+        const body = source[i];
+        if (body === '\\') {
+          out[i] = ' ';
+          if (i + 1 < n && source[i + 1] !== '\n') out[i + 1] = ' ';
+          i += 2;
+          continue;
+        }
+        if (body === '[') inClass = true;
+        else if (body === ']') inClass = false;
+        else if (body === '/' && !inClass) break;
+        out[i] = ' ';
+        i += 1;
+      }
+      if (i < n && source[i] === '/') {
+        out[i] = ' ';
+        i += 1;
+      }
+      prev = '/';
+      continue;
+    }
+
+    if (ch !== ' ' && ch !== '\t') prev = ch;
     i += 1;
   }
-  return out;
+  return out.join('');
 }
 
 /** Every import-like specifier in `source`, in file order, with its 1-based line. */
 export function importSpecifiers(source: string): ImportOccurrence[] {
-  const code = stripComments(source);
+  const code = maskNonCode(source);
   const occurrences: ImportOccurrence[] = [];
   const seen = new Set<string>();
   for (const pattern of IMPORT_PATTERNS) {
@@ -144,9 +227,13 @@ export function importSpecifiers(source: string): ImportOccurrence[] {
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(code))) {
       const line = code.slice(0, match.index).split('\n').length;
-      // A quoted specifier may carry escape sequences (`'\.\/a\/b'`); the value
-      // the module system resolves is the unescaped string.
-      const specifier = match[1].replace(/\\(.)/g, '$1');
+      // The masked text hides the specifier, so read it from the original at the
+      // offsets the `d` flag reports. A quoted specifier may carry escape
+      // sequences (`'\.\/a\/b'`); the value the module system resolves is the
+      // unescaped string.
+      const group = match.indices?.[1];
+      const raw = group ? source.slice(group[0], group[1]) : match[1];
+      const specifier = raw.replace(/\\(.)/g, '$1');
       const key = `${line}:${specifier}`;
       if (seen.has(key)) continue;
       seen.add(key);
