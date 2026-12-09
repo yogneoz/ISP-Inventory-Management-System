@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3267 tests; CI runs
+                                        #   drift/concurrency guards — 3270 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1630,7 +1630,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3267 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3270 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1681,7 +1681,7 @@ fails with the old 503 body on the pre-fix code.
    Adding, removing or markedly slowing a suite means `npm run test:durations`
    (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
    runs the docs-count gate) then `npm run shards:build`, committing both files.
-   Both were regenerated on 2026-12-04 from a measured run of the 3267-test suite, which cleared the six
+   Both were regenerated on 2026-12-04 from a measured run of the 3270-test suite, which cleared the six
    suites that had landed since the previous measurement (`bsPeriodPresets`,
    `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
    `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
@@ -1823,6 +1823,12 @@ which moved across Node minors between two releases; `24.22.3` is the version
 `npm test` runs on here, and `.nvmrc` (24) plus `engines` (`>=24 <25`) still name
 the same major. Move the tag and `.nvmrc` in one commit, after a green suite.
 
+The Expo app is its own package and is proven by its own CI job (`mobile-expo` in
+`ci.yml`, mirrored by `npm run ci:local -- --only mobile-expo`): `npm --prefix
+mobile-expo ci` then that app's own `typecheck` script. The root typecheck
+compiles none of `mobile-expo/src`, and the two packages are two majors apart in
+TypeScript, so a root-only gate proved nothing about the screens a technician
+uses.
 
 ### 15.12 Source Guards — every screen's fetch surface is pinned
 

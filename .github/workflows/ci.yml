@@ -106,6 +106,25 @@ jobs:
       - name: Fail on npm audit vulnerabilities (production deps)
         run: npm audit --omit=dev
 
+  # The Expo app is a second package: its own manifest, its own lockfile and its
+  # own TypeScript (6.0 there, 5.8 at the root), so the root typecheck compiles
+  # none of it while every screen a technician uses lives in it. No database and
+  # no native toolchain are needed for that proof — install and typecheck, which
+  # is the part of a phone build this repository can actually run.
+  mobile-expo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile-expo/package-lock.json
+      - run: npm --prefix mobile-expo ci
+      # The app's own compiler, from its own node_modules: npx at the root would
+      # compile Expo sources with the root's TypeScript.
+      - run: npm --prefix mobile-expo run typecheck
 
   # Worklist A2: the partition window is a maintenance task that runs on elapsed
   # time, so the daily proof lives in partition-alarm.yml. This job runs the same

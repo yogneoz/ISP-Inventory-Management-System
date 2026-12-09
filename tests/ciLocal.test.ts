@@ -52,7 +52,7 @@ describe('local CI runner (A8)', () => {
     const jobLines = output.split('\n').filter((line) => /\(workflow: [a-z-]+\)/.test(line));
     assert.deepEqual(
       jobLines.map((line) => line.split(' ')[0]),
-      ['static-checks', 'partition-window', 'build-and-boot-timing', 'test-suite']
+      ['static-checks', 'mobile-expo', 'partition-window', 'build-and-boot-timing', 'test-suite']
     );
     for (const job of jobLines) {
       const workflowJob = job.match(/\(workflow: ([a-z-]+)\)/)?.[1];
@@ -69,7 +69,7 @@ describe('local CI runner (A8)', () => {
 
   test('every workflow job the runner covers exists in ci.yml', () => {
     const output = listOutput();
-    for (const job of ['static-checks', 'partition-window', 'build-and-boot-timing', 'test-suite']) {
+    for (const job of ['static-checks', 'mobile-expo', 'partition-window', 'build-and-boot-timing', 'test-suite']) {
       assert.match(WORKFLOW, new RegExp(`\\n  ${job}:`), `ci.yml declares the ${job} job`);
       assert.match(output, new RegExp(`^${job} \\(workflow: ${job}\\)`, 'm'));
     }
@@ -114,7 +114,7 @@ describe('local CI runner (A8)', () => {
   });
 
   test('skipping every job is an error, not a pass', () => {
-    const run = spawnSync(process.execPath, ['scripts/ci_local.mjs', '--skip', 'static-checks,partition-window,build-and-boot-timing,test-suite'], {
+    const run = spawnSync(process.execPath, ['scripts/ci_local.mjs', '--skip', 'static-checks,mobile-expo,partition-window,build-and-boot-timing,test-suite'], {
       encoding: 'utf8',
     });
     assert.equal(run.status, 2);

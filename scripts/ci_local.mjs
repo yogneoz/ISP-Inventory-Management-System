@@ -57,8 +57,8 @@ export const BASE_ENV = (() => {
 })();
 
 /** One shell step. `args` are printed verbatim so a failed step is reproducible. */
-function step(label, cmd, args = [], env = {}) {
-  return { label, cmd, args, env };
+function step(label, cmd, args = [], env = {}, skipWhen = null) {
+  return { label, cmd, args, env, skipWhen };
 }
 
 function npmRun(label, script, extra = []) {
@@ -84,6 +84,18 @@ export const JOBS = [
       npmRun('every import names a declared dependency', 'check:imports-declared'),
       npmRun('every dependency override is a recorded decision', 'check:overrides'),
       step('production dependency audit', 'npm', ['audit', '--omit=dev']),
+    ],
+  },
+  {
+    name: 'mobile-expo',
+    workflow: 'mobile-expo',
+    description: "the Expo app's own install and typecheck (its own TypeScript)",
+    steps: [
+      // CI always installs. Locally the 389 MB tree is kept: a reinstall on every
+      // ci:local run is minutes spent proving npm works. Passing --skip
+      // mobile-expo skips the whole job when the app is not the subject.
+      step('install the Expo app', 'npm', ['--prefix', 'mobile-expo', 'ci'], {}, 'mobile-expo/node_modules'),
+      step('typecheck the Expo app with its own compiler', 'npm', ['--prefix', 'mobile-expo', 'run', 'typecheck']),
     ],
   },
   {
@@ -245,6 +257,12 @@ async function runJob(job, options) {
     }
     const env = probeUrl ? { DATABASE_URL: probeUrl } : {};
     for (const s of job.steps) {
+      // A step that only installs a package can be skipped when the tree is
+      // already here. CI has no such tree, so it always installs.
+      if (s.skipWhen && fs.existsSync(path.join(ROOT, s.skipWhen))) {
+        console.log(`\n- ${s.label} (skipped: ${s.skipWhen} already exists; CI installs it)`);
+        continue;
+      }
       if (!runStep(s, env)) return false;
     }
     if (job.browserStep) {

@@ -989,6 +989,10 @@
       "durationMs": 34186
     },
     {
+      "file": "tests/mobileApiContract.test.ts",
+      "durationMs": 520
+    },
+    {
       "file": "tests/mobileExpoTabs.render.test.ts",
       "durationMs": 3397
     },
