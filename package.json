@@ -7,6 +7,7 @@
   "engines": {
     "node": ">=24 <25"
   },
+  "packageManager": "npm@11.19.1",
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "build": "vite build && esbuild server/index.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
@@ -34,6 +35,7 @@
     "check:audit-await": "tsx scripts/check_audit_await.ts",
     "check:contract-parity": "tsx scripts/check_contract_parity.ts",
     "check:imports-declared": "tsx scripts/check_imports_declared.ts",
+    "check:overrides": "tsx scripts/check_overrides.ts",
     "docs:sync-tests": "tsx scripts/syncTestCounts.ts",
     "test:durations": "node scripts/measureTestDurations.mjs",
     "shards:build": "node scripts/buildTestShardPlan.mjs",

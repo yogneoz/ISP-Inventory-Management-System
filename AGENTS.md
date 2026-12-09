@@ -48,6 +48,10 @@ create a second writer for a number either side already owns:
   (`npm run check:imports-declared`). A package that resolves only because npm
   hoisted it into `node_modules` is not a dependency; declare it with a version
   you can justify.
+- Every `overrides` entry is a record in `handoff.md` §15.11a
+  (`npm run check:overrides`): consumer, advisory, pinned version, and the
+  condition that removes it. The guard also proves the pin still changes what
+  resolves, so an inert pin may not call itself a fix.
 - Every registered `/api/v1/*` and `/api/partner/v1/*` route, and every field its
   doc lists, must still exist (`npm run check:contract-parity`). Add a route
   without a line in `docs/contracts/` and CI fails.

@@ -1,5 +1,12 @@
+# The image is pinned to the same runtime `.nvmrc`/`engines` name (Node 24).
+# `24-alpine` floated across Node minors, so a patch that changed a runtime
+# default could reach a release build that no test in this repo had run.
+# `24.22.3` is the version this tree is tested on; the multi-arch index at
+# that tag is sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+# (verified against Docker Hub when the pin was written). Move the tag and
+# .nvmrc together, and re-run `npm test` before the release build.
 # Build stage
-FROM node:24-alpine AS builder
+FROM node:24.22.3-alpine AS builder
 
 WORKDIR /app
 
@@ -14,7 +21,7 @@ COPY . .
 RUN npm run build
 
 # Production runtime stage
-FROM node:24-alpine AS runner
+FROM node:24.22.3-alpine AS runner
 
 WORKDIR /app
 

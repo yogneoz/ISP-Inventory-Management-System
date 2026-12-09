@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3257 tests; CI runs
+                                        #   drift/concurrency guards — 3267 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1585,7 +1585,7 @@ The convention is enforced by `scripts/check_no_inline_sql.ts` (`npm run check:n
 
 ### 15.11 CI Gate Pipeline
 
-Every push/PR runs eight gates in order (`.github/workflows/ci.yml`); all must pass.
+Every push/PR runs the gates below in order (`.github/workflows/ci.yml`); all must pass.
 The job is bounded by `timeout-minutes: 30` (~6x the measured runtime) — a wedged step used to burn the
 360-minute default per push, which is how an 86-minute hang in the npm test step (all tests green, the
 lifecycle process tests left node's runner unable to exit; fixed) went unnoticed as "still running".
@@ -1630,7 +1630,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3257 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3267 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1681,7 +1681,7 @@ fails with the old 503 body on the pre-fix code.
    Adding, removing or markedly slowing a suite means `npm run test:durations`
    (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
    runs the docs-count gate) then `npm run shards:build`, committing both files.
-   Both were regenerated on 2026-12-04 from a measured run of the 3257-test suite, which cleared the six
+   Both were regenerated on 2026-12-04 from a measured run of the 3267-test suite, which cleared the six
    suites that had landed since the previous measurement (`bsPeriodPresets`,
    `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
    `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
@@ -1735,7 +1735,14 @@ fails with the old 503 body on the pre-fix code.
    declared it. Not a resolver: it does not prove the declared version provides
    the API, and it does not flag a declared package nothing imports.
 
-Dependency policy: `package.json` `overrides` pin `uuid@^11.1.1` (exceljs
+
+10. `npm run check:overrides` — every `overrides` entry is in the register in
+    §15.11a, and the register is what the lockfiles prove: no undocumented pin,
+    no stale row, no pin the tree has outgrown, and no inert pin claiming to fix
+    something. Also confirms `node_modules` matches `package-lock.json`.
+
+Dependency policy (the full register, with the proof that each pin still changes
+resolution, is in §15.11a): `package.json` `overrides` pin `uuid@^11.1.1` (exceljs
 transitive), `qs@6.16.0` (express/body-parser transitive) and `source-map-js@^1.2.2`
 (@tailwindcss/vite + postcss transitive — GHSA-68fv-2mgg-jv7q, which reached
 CI's `--omit=dev` gate because tailwindcss/vite is a PRODUCTION dependency);
@@ -1773,6 +1780,49 @@ pattern. The override can go when `@expo/fingerprint` declares minimatch >= 11
 itself — the fingerprint in expo 58.1.2 (0.22.0) still asks for `^10.2.6`, so an
 SDK bump would not have removed it. `cross-spawn` needed no override: `npm audit
 fix` moved it 7.0.6 -> 7.1.2 inside the `^7.0.6` range its parents already ask for.
+
+### 15.11a Dependency overrides and toolchain pins
+
+An override is the one dependency change with no version to review. The same
+`package.json` block pins a patched release, holds a version its parents already
+allow, or names a package nothing resolves any more — and all three look alike.
+`npm run check:overrides` (`scripts/check_overrides.ts`, a `static-checks` step)
+reads this table and both lockfiles, and fails on any of these: an override with
+no row, a row that is no longer an override, a pin the lockfile no longer
+honours, a row whose `resolution` disagrees with what the lockfile proves, or a
+tree that drifted from the lock (`npm ls`). Add a row in the same commit that
+adds an override — an override without one is now a red build.
+
+`resolution` is the proof, not a label. `active` means at least one consumer's
+own range excludes the version the lockfile resolves, so deleting the line
+would change what runs. `inert` means every consumer already allowed it: the
+line records a floor and nothing else, and it may not claim to be fixing
+anything.
+
+<!-- override-register:start -->
+
+| override | consumer (who asks for it) | advisory | pinned | resolution | remove when |
+| --- | --- | --- | --- | --- | --- |
+| `exceljs > uuid` | exceljs 4.4.0 → `uuid@^8.3.0` (spreadsheet export) | none — a version floor: uuid 8 is out of support and the rest of the tree is on 14 | `^11.1.1` | active | exceljs declares uuid >= 11 |
+| `exceljs > minimatch` | exceljs → archiver → archiver-utils / readdir-glob → `minimatch@^5.1.0` | the ReDoS advisories the weekly audit reports against the 10.x line; no 10.x release is patched | `^11.0.10` | active | readdir-glob declares minimatch >= 11 |
+| `exceljs > unzipper` | exceljs 4.4.0 → `unzipper@^0.10.11` | the zip path-traversal advisory, fixed in 0.12.4 | `^0.12.5` | active | exceljs declares unzipper ^0.12 |
+| `source-map-js` | @tailwindcss/node, postcss and css-tree all ask `^1.2.1` | GHSA-68fv-2mgg-jv7q (source-map-js < 1.2.2), and tailwindcss/vite is a production dependency | `^1.2.2` | inert | on the next lockfile refresh: every parent already allows 1.2.2, so delete the line and keep the resolved version |
+| `glob` | rimraf 3.0.2 → `glob@^7.1.3`, archiver-utils → `^7.1.4` | the command-injection advisory against glob < 10 | `^14.0.6` | active | rimraf 4+ (it drops glob) or archiver asks >= 14 |
+| `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.16.0` | active | express asks >= 6.16.1 |
+| `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.16.0` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor |
+| `@expo/fingerprint > minimatch` | expo 58 → @expo/fingerprint → `minimatch@^10.2.6` | the two 10.x ReDoS advisories (see the paragraph above) | `^11.0.12` | active | @expo/fingerprint declares minimatch >= 11 |
+
+<!-- override-register:end -->
+
+Toolchain pins live next to the dependency pins because they fail the same way:
+silently, on a machine nobody inspected. `package.json` carries
+`"packageManager": "npm@11.19.1"`, the version this tree was installed and
+locked with, so corepack does not hand a build a different npm. The `Dockerfile`
+builds and runs on `node:24.22.3-alpine`, not the floating `node:24-alpine`,
+which moved across Node minors between two releases; `24.22.3` is the version
+`npm test` runs on here, and `.nvmrc` (24) plus `engines` (`>=24 <25`) still name
+the same major. Move the tag and `.nvmrc` in one commit, after a green suite.
+
 
 ### 15.12 Source Guards — every screen's fetch surface is pinned
 
