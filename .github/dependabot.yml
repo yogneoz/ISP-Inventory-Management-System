@@ -24,6 +24,14 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: 'chore'
+    # Both of these are pinned on purpose (handoff.md 15.11b): the root tree
+    # typechecks on Node 24 and TypeScript 5.8. A major bump of either is a
+    # decision to take in a branch, not a pull request to triage every month.
+    ignore:
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
     groups:
       npm-minor-patch:
         patterns: ['*']
