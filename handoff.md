@@ -1836,6 +1836,19 @@ compiles none of `mobile-expo/src`, and the two packages are two majors apart in
 TypeScript, so a root-only gate proved nothing about the screens a technician
 uses.
 
+### 15.11b Major upgrades that are deliberately still open
+
+An entry here is a decision NOT to move yet, with the person who owns the call
+and the event that makes it a decision again. Anything not on this list and
+still a major behind is an oversight; add it or take it.
+
+| upgrade | why it is open | owner | reopen when |
+| --- | --- | --- | --- |
+| Express 4 → 5 | `express` is a production dependency at `^4.21.2` (resolved 4.22.3). Every controller error path, router mount and `req.query` shape is written against 4, and 5 changes all three — the suite is the proof, and it must be green on the branch, not in the pull request. | server / API layer | a 4.x advisory arrives with no 4.x patch, or a new route needs a 5.x-only feature |
+| Vite 6 → 7 | `vite` is declared in both `dependencies` and `devDependencies` at `^6.2.3` (resolved 6.4.5). `@vitejs/plugin-react@5.2.0` already supports 7, so the risk is in this repo's build: the bundle budget and the boot-timing gate both measure the production bundle. | build / tooling | plugin-react drops Vite 6, or bundle-budget plus boot-timing pass on 7 in a branch |
+| TypeScript 5.8 (root) vs 6.0 (app) | Two compilers: `~5.8.2` typechecks `server/`, `client/` and `tests/`; `~6.0.3` typechecks `mobile-expo`. The `mobile-expo` job runs the app's own tsc, so neither side can break the other by surprise — which also means a root bump is not urgent. | types / tooling | a root type needs 6, or TypeScript 6 changes a type the root relies on — then both move in one commit |
+| React range: root `^19.0.1` vs app `19.3.0` | Both trees resolve `react@19.3.0` today, but the root allows a minor the app's exact pin forbids, and `@types/react` differs (`^19.2.18` vs `~19.3.0`). A hook type that exists on one side only would appear there first. | client / app | react-native's peer range moves, or a type error appears on one side only — then pin the app to the root's minor |
+
 ### 15.12 Source Guards — every screen's fetch surface is pinned
 
 The staleness class of bug this codebase kept hitting (a register that fetches its own
