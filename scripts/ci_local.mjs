@@ -82,6 +82,7 @@ export const JOBS = [
       npmRun('branch predicates on partitioned tables', 'check:branch-predicates'),
       npmRun('awaited audit writes in controllers', 'check:audit-await'),
       npmRun('every import names a declared dependency', 'check:imports-declared'),
+      npmRun('no business key inserted by two suites', 'check:test-fixtures'),
       npmRun('every dependency override is a recorded decision', 'check:overrides'),
       step('production dependency audit', 'npm', ['audit', '--omit=dev']),
     ],

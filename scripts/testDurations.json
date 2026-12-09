@@ -1549,6 +1549,10 @@
       "durationMs": 310
     },
     {
+      "file": "tests/testFixtures.guard.test.ts",
+      "durationMs": 950
+    },
+    {
       "file": "tests/tradingTotals.test.ts",
       "durationMs": 819
     },

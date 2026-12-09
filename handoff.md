@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3270 tests; CI runs
+                                        #   drift/concurrency guards — 3279 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1630,7 +1630,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3270 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3279 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1681,7 +1681,7 @@ fails with the old 503 body on the pre-fix code.
    Adding, removing or markedly slowing a suite means `npm run test:durations`
    (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
    runs the docs-count gate) then `npm run shards:build`, committing both files.
-   Both were regenerated on 2026-12-04 from a measured run of the 3270-test suite, which cleared the six
+   Both were regenerated on 2026-12-04 from a measured run of the 3279-test suite, which cleared the six
    suites that had landed since the previous measurement (`bsPeriodPresets`,
    `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
    `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
@@ -1735,8 +1735,14 @@ fails with the old 503 body on the pre-fix code.
    declared it. Not a resolver: it does not prove the declared version provides
    the API, and it does not flag a declared package nothing imports.
 
-
-10. `npm run check:overrides` — every `overrides` entry is in the register in
+10. `npm run check:test-fixtures` — no two test files that reach the database
+    assign the same generated business key (`ONT-9001`, `SKU-1`) to a column
+    `scripts/schema.sql` declares UNIQUE. A shard runs its files as parallel
+    processes against ONE database, so the duplicate does not fail where the
+    mistake is: the second file hits a unique violation and the shard goes red
+    for a file nobody changed. Reference data and error codes are out of scope
+    by shape (see the header of `scripts/check_test_fixtures.ts`).
+11. `npm run check:overrides` — every `overrides` entry is in the register in
     §15.11a, and the register is what the lockfiles prove: no undocumented pin,
     no stale row, no pin the tree has outgrown, and no inert pin claiming to fix
     something. Also confirms `node_modules` matches `package-lock.json`.

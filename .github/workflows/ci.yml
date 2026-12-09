@@ -93,6 +93,12 @@ jobs:
       # scripts/check_imports_declared.ts.
       - name: Enforce that every import names a declared dependency
         run: npm run check:imports-declared
+      # A shard runs its files as parallel processes against ONE database, so two
+      # suites that insert the same hard-coded business key collide on a UNIQUE
+      # constraint — in a file nobody in the change touched. See
+      # scripts/check_test_fixtures.ts.
+      - name: Enforce that no two suites insert the same business key
+        run: npm run check:test-fixtures
       # An override is the one dependency decision with no version to review: the
       # same block pins a patched release, a version its parents already allow, or
       # a package nothing resolves. handoff.md §15.11 records why each exists; this

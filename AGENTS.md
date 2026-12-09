@@ -48,6 +48,10 @@ create a second writer for a number either side already owns:
   (`npm run check:imports-declared`). A package that resolves only because npm
   hoisted it into `node_modules` is not a dependency; declare it with a version
   you can justify.
+- No two test files that reach the database assign the same generated business
+  key to a UNIQUE column (`npm run check:test-fixtures`). A shard runs its files
+  in parallel against one database, so a shared `ONT-1` fails on a constraint in
+  a file nobody changed. Reference data and SQLSTATEs are out of scope by shape.
 - Every `overrides` entry is a record in `handoff.md` §15.11a
   (`npm run check:overrides`): consumer, advisory, pinned version, and the
   condition that removes it. The guard also proves the pin still changes what
