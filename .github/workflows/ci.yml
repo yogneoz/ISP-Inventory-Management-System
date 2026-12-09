@@ -2,7 +2,12 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    # Push runs cover main: the merge result has to be proved on the branch that
+    # deploys. A branch is already covered by its pull_request run, and `['**']`
+    # here started a second suite for the same SHA — the concurrency group then
+    # cancelled one copy, which left a required check name with a cancelled run
+    # beside its green one and held the pull request at "blocked".
+    branches: ['main']
     # A markdown-only change skips the workflow, with one exception: the two
     # contract documents are markdown the gates actually read. check:contract-parity
     # diffs docs/contracts/*.md against the registered routes and the fields their
@@ -34,15 +39,14 @@ on:
 permissions:
   contents: read
 
-# A superseded push to the same ref cancels its predecessor. Six matrix shards
+# A superseded run on the same ref cancels its predecessor. Six matrix shards
 # plus the dependent docs-count gate is the expensive part of this workflow, and
 # without this every intermediate commit on a branch ran the whole thing to
 # completion while nobody was waiting for it.
 concurrency:
-  # head_ref is set on pull_request events and empty on push, so a branch's push
-  # run and its pull_request run share one group: opening or updating the PR
-  # cancels the duplicate instead of running the same commit twice. Two pushes to
-  # the same ref cancel too; the newest commit is the one whose result is read.
+  # One group per ref: head_ref names the branch on a pull_request event, and
+  # ref_name names it on a push to main. A newer commit in that group cancels the
+  # run it supersedes, so the result read is always the newest commit's.
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
