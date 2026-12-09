@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3297 tests; CI runs
+                                        #   drift/concurrency guards — 3301 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1630,7 +1630,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3297 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3301 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1681,7 +1681,7 @@ fails with the old 503 body on the pre-fix code.
    Adding, removing or markedly slowing a suite means `npm run test:durations`
    (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
    runs the docs-count gate) then `npm run shards:build`, committing both files.
-   Both were regenerated on 2026-12-04 from a measured run of the 3297-test suite, which cleared the six
+   Both were regenerated on 2026-12-04 from a measured run of the 3301-test suite, which cleared the six
    suites that had landed since the previous measurement (`bsPeriodPresets`,
    `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
    `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
@@ -1783,6 +1783,18 @@ fails with the old 503 body on the pre-fix code.
     `CI_ONLY_JOBS` (a Docker daemon, the six-shard merge, the scheduled restore
     drill) and `CI_ONLY_STEPS` (a destructive demo seed, a CI service-container
     preflight).
+15. `npm run check:secrets` — no tracked file holds a credential-shaped string:
+    a PEM private-key block, or a GitHub, AWS, Slack, Google, Stripe or npm
+    token. Narrow on purpose — provider prefixes and key blocks, no entropy
+    heuristic — because a guard that flags base64 fixtures gets switched off.
+    It reads the tree, not the history: GitHub secret scanning with push
+    protection is the layer that covers history, and the two are meant to be
+    enabled together.
+
+    `static-checks-windows` runs the typecheck and those same source guards on
+    `windows-latest` with no database. Every other job is Linux and this
+    repository is developed on Windows and WSL, so a drive letter, a backslash
+    or a CRLF assumption breaks only there, on the machine the author uses.
 
 Dependency policy (the full register, with the proof that each pin still changes
 resolution, is in §15.11a): `package.json` `overrides` pin `uuid@^11.1.1` (exceljs

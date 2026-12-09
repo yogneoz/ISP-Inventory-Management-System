@@ -90,6 +90,7 @@ export const JOBS = [
       npmRun('every dependency override is a recorded decision', 'check:overrides'),
       npmRun('one Node version across .nvmrc, engines, Dockerfile and CI', 'check:toolchain'),
       npmRun('ci:local runs the same steps as the workflow', 'check:ci-parity'),
+      npmRun('no tracked file carries a credential', 'check:secrets'),
       step('production dependency audit', 'npm', ['audit', '--omit=dev']),
     ],
   },

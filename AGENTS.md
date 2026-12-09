@@ -64,6 +64,9 @@ create a second writer for a number either side already owns:
 - Every registered `/api/v1/*` and `/api/partner/v1/*` route, and every field its
   doc lists, must still exist (`npm run check:contract-parity`). Add a route
   without a line in `docs/contracts/` and CI fails.
+- No tracked file carries a credential-shaped string (`npm run check:secrets`).
+  A test vector needs a named entry in `KNOWN_SAFE` in
+  `scripts/check_secrets.ts` with the reason, and a real key needs rotation.
 - Migrations are immutable once recorded; mirror every table in `scripts/schema.sql`
   so `npm run verify:fresh-install` stays identical.
 - `npm run ci:local` runs the same steps as `.github/workflows/ci.yml`

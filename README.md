@@ -1043,7 +1043,7 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   with the BS calendar utility so the ~270 kB gz library downloads only on first
   use). Rarely-used screens use `React.lazy` + `Suspense`.
 - **CI gates** (`.github/workflows/ci.yml`, on every push/PR): typecheck →
-  full 3297-test suite against PostgreSQL 18 **and Redis 7** service containers
+  full 3301-test suite against PostgreSQL 18 **and Redis 7** service containers
   (zero DB or Redis skips; the two unconditional skips are Windows-only
   real-signal checks, which CI runs, and the live-drain check runs under
   `LIVE_DRAIN_REQUIRE_REAL_SIGNAL=1` so its preconditions cannot silently skip it) →
@@ -1056,6 +1056,9 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   boots the image against the same service containers; it passes only when
   `/api/health` answers, so a base tag that disappeared or a `COPY` of a path
   that moved fails on the push instead of at a deploy.
+  A `static-checks-windows` job runs the typecheck and the source guards on
+  `windows-latest`, and `check:secrets` refuses a tracked file that holds a
+  credential-shaped string (a PEM key block or a provider token).
 - **CI failures report themselves**: the suite runs against a database created
   from `scripts/schema.sql` alone, so each suite provisions the reference data it
   needs (`tests/fixtures/referenceData.ts`); a failing run prints a GitHub

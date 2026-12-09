@@ -40,6 +40,7 @@
     "check:toolchain": "tsx scripts/check_toolchain_agreement.ts",
     "check:ci-parity": "tsx scripts/check_ci_parity.ts",
     "check:shard-drift": "tsx scripts/check_shard_drift.ts",
+    "check:secrets": "tsx scripts/check_secrets.ts",
     "docs:sync-tests": "tsx scripts/syncTestCounts.ts",
     "test:durations": "node scripts/measureTestDurations.mjs",
     "shards:build": "node scripts/buildTestShardPlan.mjs",

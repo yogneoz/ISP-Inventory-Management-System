@@ -36,6 +36,8 @@ export const CI_ONLY_JOBS: Record<string, string> = {
     'needs a Docker daemon; it builds the Dockerfile a release uses and boots the image, which no local run can prove on a machine without Docker',
   'docs-count-gate':
     'merges the six shard summaries; locally test-suite runs the same docs gate over one run',
+  'static-checks-windows':
+    'runs the same steps as static-checks on windows-latest to catch path and CRLF assumptions; the local runner already runs on the developer platform',
   'restore-drill':
     'scheduled job: it seeds the demo database, takes a real backup and runs the drill with --boot; tests/restoreDrill.test.ts drives the same script locally',
 };

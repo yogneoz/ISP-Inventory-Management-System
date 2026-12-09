@@ -119,11 +119,46 @@ jobs:
       # that rots silently. See scripts/check_ci_parity.ts.
       - name: Enforce that ci:local runs the same steps as this workflow
         run: npm run check:ci-parity
+      # A key committed once is in the history forever. The patterns are the
+      # high-signal ones (PEM blocks, provider prefixes), not an entropy
+      # heuristic, so ordinary source cannot trip it. See
+      # scripts/check_secrets.ts.
+      - name: Enforce that no tracked file carries a credential
+        run: npm run check:secrets
       # npm audit exits non-zero when vulnerabilities are found; gating on
       # --omit=dev covers the deployable dependency surface (dev tooling
       # advisories are surfaced in local audits but do not block the build).
       - name: Fail on npm audit vulnerabilities (production deps)
         run: npm audit --omit=dev
+
+  # Every other job runs on ubuntu-latest, and this repository is developed on
+  # Windows and WSL: path case, CRLF and backslash separators break only on
+  # Windows. The same typecheck and the same source guards run here with no
+  # database — the part of the suite a platform cannot change. A gate that only
+  # ever ran on Linux is a gate that has not met the developer's machine.
+  static-checks-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run check:no-inline-sql
+      - run: npm run check:no-raw-dialogs
+      - run: npm run check:branch-predicates
+      - run: npm run check:audit-await
+      - run: npm run check:contract-parity
+      - run: npm run check:shard-plan
+      - run: npm run check:imports-declared
+      - run: npm run check:test-fixtures
+      - run: npm run check:overrides
+      - run: npm run check:toolchain
+      - run: npm run check:ci-parity
+      - run: npm run check:secrets
 
   # The Expo app is a second package: its own manifest, its own lockfile and its
   # own TypeScript (6.0 there, 5.8 at the root), so the root typecheck compiles
