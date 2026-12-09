@@ -39,6 +39,16 @@ updates:
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
       - dependency-name: '@vitejs/plugin-react'
         update-types: ['version-update:semver-major']
+      # The four majors recorded in 15.11b on 2026-12-09: each one needs its
+      # own branch, so a freed open-pull-request slot must not reopen them.
+      - dependency-name: 'jsdom'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'redis'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'lucide-react'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'rimraf'
+        update-types: ['version-update:semver-major']
     groups:
       npm-minor-patch:
         patterns: ['*']
