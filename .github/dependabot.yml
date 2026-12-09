@@ -29,11 +29,14 @@ updates:
     # @vitejs/plugin-react 6 does not support — its peer range asks for Vite 8,
     # so the bump cannot install here. A major bump of any of them is a decision
     # to take in a branch, not a pull request to triage every month.
+    # typescript also ignores minors: 5.9 rejects a call in
+    # tests/payrollAccounting.api.test.ts (PR #21 failed static-checks on it), so
+    # 5.8.x patches still arrive and the 5.9 move waits for the 15.11b call.
     ignore:
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
       - dependency-name: 'typescript'
-        update-types: ['version-update:semver-major']
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
       - dependency-name: '@vitejs/plugin-react'
         update-types: ['version-update:semver-major']
     groups:
