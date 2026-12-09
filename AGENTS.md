@@ -72,7 +72,9 @@ create a second writer for a number either side already owns:
   `CI_ONLY_JOBS` or `CI_ONLY_STEPS` with its reason.
 - Every test file needs its measured duration in `scripts/testDurations.json`
   (`npm run test:durations`, then `npm run shards:build`); `npm run
-  check:shard-plan` fails on a new test file the plan has never seen.
+  check:shard-plan` fails on a new test file the plan has never seen. A monthly
+  job (`npm run check:shard-drift`) fails when the table is more than 90 days
+  old or the shards are more than 1.5x apart.
 - When tests are added, move the docs-count pins (README, handoff.md,
   SESSION_NOTES.md) in the same commit; the gate runs at the end of `npm test`.
 

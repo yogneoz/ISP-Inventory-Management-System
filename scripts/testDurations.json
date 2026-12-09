@@ -1,4 +1,5 @@
 {
+  "measuredAt": "2026-12-09",
   "files": [
     {
       "file": "tests/acc5OrganisationBoundary.api.test.ts",
@@ -1431,6 +1432,10 @@
     {
       "file": "tests/setupToken.test.ts",
       "durationMs": 440
+    },
+    {
+      "file": "tests/shardDrift.guard.test.ts",
+      "durationMs": 1500
     },
     {
       "file": "tests/sharedState.test.ts",

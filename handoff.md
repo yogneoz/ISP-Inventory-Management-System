@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3291 tests; CI runs
+                                        #   drift/concurrency guards — 3297 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1630,7 +1630,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3291 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3297 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1681,12 +1681,21 @@ fails with the old 503 body on the pre-fix code.
    Adding, removing or markedly slowing a suite means `npm run test:durations`
    (a full measured run at the script's bounded `TEST_CONCURRENCY=4`, which also
    runs the docs-count gate) then `npm run shards:build`, committing both files.
-   Both were regenerated on 2026-12-04 from a measured run of the 3291-test suite, which cleared the six
+   Both were regenerated on 2026-12-04 from a measured run of the 3297-test suite, which cleared the six
    suites that had landed since the previous measurement (`bsPeriodPresets`,
    `bsReportingWindow`, `bsReportingWindow.api`, `companyReportingCard`,
    `companyReportingSettings.api`, `vatReturn.api`). The gate is green: run it
    before any session that adds or splits a test file, and do not leave a red
    `check:shard-plan` behind for the next one.
+
+   The table is a measurement, not a constant, so a monthly job
+   (`.github/workflows/shard-plan-drift.yml`, `npm run check:shard-drift`) fails
+   when `scripts/testDurations.json` is more than 90 days old or the heaviest
+   shard is more than 1.5x the lightest, and opens an issue naming the two
+   commands. It is deliberately not a push gate: a red build on a week nobody
+   committed anything is a gate people learn to ignore. `run_tests.mjs` writes
+   the measurement date with the table, so the age is a fact in the file rather
+   than something a reader has to find in `git log`.
 3. `npm run check:no-inline-sql` — repository-layer convention (§15.8)
 4. `npm run check:no-raw-dialogs` — no native alert/confirm/prompt in the
    client; every dialog goes through useDialog().
