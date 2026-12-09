@@ -99,7 +99,7 @@
     "esbuild": "^0.28.2",
     "jsdom": "^27.4.0",
     "pdfjs-dist": "^4.10.38",
-    "rimraf": "3.0.2",
+    "rimraf": "6.1.4",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
