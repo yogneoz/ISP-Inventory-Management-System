@@ -66,8 +66,8 @@
     "check:demo-coverage": "tsx scripts/check_demo_coverage.ts"
   },
   "dependencies": {
-    "@fontsource/noto-sans": "^5.3.0",
-    "@fontsource/noto-sans-devanagari": "^5.3.0",
+    "@fontsource/noto-sans": "^5.3.1",
+    "@fontsource/noto-sans-devanagari": "^5.3.2",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^5.0.4",
     "body-parser": "^2.3.0",
