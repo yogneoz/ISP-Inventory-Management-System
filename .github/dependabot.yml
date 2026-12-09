@@ -24,31 +24,21 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: 'chore'
-    # These are pinned on purpose (handoff.md 15.11b): the root tree typechecks
-    # on Node 24 and TypeScript 5.8, and it builds on Vite 6, which
-    # @vitejs/plugin-react 6 does not support — its peer range asks for Vite 8,
-    # so the bump cannot install here. A major bump of any of them is a decision
-    # to take in a branch, not a pull request to triage every month.
+    # Root majors are suppressed on purpose (handoff.md 15.11b): the root tree
+    # typechecks on Node 24 and TypeScript 5.8, and it builds on Vite 6, which
+    # @vitejs/plugin-react 6 does not support — its peer range asks for Vite 8.
+    # A major bump is a decision taken in its own branch with a green suite, not
+    # a pull request to triage every month, so one wildcard rule covers all of
+    # them and a freed pull-request slot cannot reopen one. Minors and patches
+    # still arrive in the group below.
     # typescript also ignores minors: 5.9 rejects a call in
     # tests/payrollAccounting.api.test.ts (PR #21 failed static-checks on it), so
     # 5.8.x patches still arrive and the 5.9 move waits for the 15.11b call.
     ignore:
-      - dependency-name: '@types/node'
+      - dependency-name: '*'
         update-types: ['version-update:semver-major']
       - dependency-name: 'typescript'
-        update-types: ['version-update:semver-major', 'version-update:semver-minor']
-      - dependency-name: '@vitejs/plugin-react'
-        update-types: ['version-update:semver-major']
-      # The four majors recorded in 15.11b on 2026-12-09: each one needs its
-      # own branch, so a freed open-pull-request slot must not reopen them.
-      - dependency-name: 'jsdom'
-        update-types: ['version-update:semver-major']
-      - dependency-name: 'redis'
-        update-types: ['version-update:semver-major']
-      - dependency-name: 'lucide-react'
-        update-types: ['version-update:semver-major']
-      - dependency-name: 'rimraf'
-        update-types: ['version-update:semver-major']
+        update-types: ['version-update:semver-minor']
     groups:
       npm-minor-patch:
         patterns: ['*']
