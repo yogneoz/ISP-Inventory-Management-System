@@ -9,12 +9,15 @@
  *
  *   1. `server/index.ts` — the entry pm2 and Docker actually run — boots against
  *      a real PostgreSQL and answers GET /api/health 200.
- *   2. The request is GENUINELY IN FLIGHT when the signal lands. A sleep would
- *      only guess at that: instead the login POST declares its Content-Length
- *      and withholds the last bytes, so express's body parser is still waiting
- *      for the body and the handler has not run. The child's own shutdown line
- *      must therefore read `draining 1 in-flight request(s)` — that count, not
- *      a timer, is the proof of the overlap.
+ *   2. The request is GENUINELY IN FLIGHT when the signal lands, and no sleep
+ *      is involved in proving it. Two facts carry the proof: the login POST
+ *      declares its Content-Length and withholds the last bytes, so express's
+ *      body parser is still waiting and the handler has not run; and the signal
+ *      is only sent after the server itself answered `100 Continue`, which its
+ *      HTTP parser sends in the same step that emits 'request' — the event the
+ *      lifecycle counts in-flight work on. The child's own shutdown line must
+ *      therefore read `draining 1 in-flight request(s)` — that count, not a
+ *      timer, is the proof of the overlap.
  *   3. The signal is a REAL OS SIGTERM (`child.kill`), so the handler is reached
  *      exactly the way `pm2 reload` and `docker stop` reach it.
  *   4. The in-flight response COMPLETES — 200 with a usable token from a real
@@ -76,6 +79,12 @@ const HEALTH_TIMEOUT_MS = 120_000;
 const EXIT_TIMEOUT_MS = 60_000;
 /** Handed to the child as SHUTDOWN_TIMEOUT_MS, so a slow machine cannot force-close the response. */
 const DRAIN_BUDGET_MS = 30_000;
+/**
+ * How long the server gets to acknowledge the held login's headers. Generous on
+ * purpose: a 2-vCPU runner under a full shard is slow, but the acknowledgement
+ * is event-driven, so no amount of contention should ever make it late.
+ */
+const HEADER_ACK_TIMEOUT_MS = 30_000;
 
 /** Whether this platform can deliver a POSIX signal to a child process. */
 const POSIX_SIGNALS = process.platform !== 'win32';
@@ -117,6 +126,30 @@ function withDbName(baseUrl: string, dbName: string): string {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Races `work` against a deadline so a missing server-side acknowledgement
+ * fails with its own message instead of hanging (or being papered over by a
+ * sleep). The timer is cleared, so it cannot hold the test process open.
+ */
+function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`timed out after ${ms}ms waiting for ${label}`)),
+      ms
+    );
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 /** A port nothing is bound to right now (the child needs a fixed PORT to be reachable). */
@@ -261,6 +294,14 @@ async function waitForHealthy(booted: BootedChild, port: number): Promise<void> 
 
 interface HeldRequest {
   response: Promise<{ status: number; json: any }>;
+  /**
+   * Resolves when the server answered `100 Continue` for these headers. That
+   * answer comes from its HTTP parser in the same step that emits 'request', so
+   * by the time it exists the request is already counted as in flight.
+   */
+  accepted: Promise<void>;
+  /** Writes only the first body bytes: the parser keeps waiting for the rest. */
+  sendPartialBody: () => void;
   /** Sends the withheld tail of the body — call it only AFTER the signal. */
   complete: () => void;
 }
@@ -270,6 +311,12 @@ interface HeldRequest {
  * waits for the declared Content-Length, so the request is inside the server
  * (counted by the lifecycle's in-flight listener) while the route handler has
  * not run yet — the window the signal has to land in.
+ *
+ * The headers carry `Expect: 100-continue`, so the caller can wait for the
+ * server's own receipt notice instead of guessing with a sleep. Node answers
+ * that notice from the HTTP parser right before it emits 'request', which is
+ * the event the lifecycle counts in flight, so the acknowledgement can never
+ * arrive for a request the drain would not see.
  */
 function startHeldLogin(port: number, body: string): HeldRequest {
   const sent = 8;
@@ -278,11 +325,25 @@ function startHeldLogin(port: number, body: string): HeldRequest {
     port,
     path: '/api/auth/login',
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+    headers: {
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(body),
+      expect: '100-continue',
+    },
+  });
+
+  let markAccepted: () => void = () => {};
+  let failAccepted: (err: Error) => void = () => {};
+  const accepted = new Promise<void>((resolve, reject) => {
+    markAccepted = resolve;
+    failAccepted = reject;
   });
 
   const response = new Promise<{ status: number; json: any }>((resolve, reject) => {
     request.on('response', (res) => {
+      // A response with no acknowledgement means the request did not reach the
+      // in-flight counter the way this test requires. (No-op once accepted.)
+      failAccepted(new Error(`the server answered ${res.statusCode} without a 100 Continue ack`));
       const chunks: string[] = [];
       res.setEncoding('utf8');
       res.on('data', (chunk: string) => chunks.push(chunk));
@@ -297,11 +358,22 @@ function startHeldLogin(port: number, body: string): HeldRequest {
       });
       res.on('error', reject);
     });
-    request.on('error', reject);
+    request.on('error', (err) => {
+      failAccepted(err);
+      reject(err);
+    });
   });
 
-  request.write(body.slice(0, sent));
-  return { response, complete: () => request.end(body.slice(sent)) };
+  request.on('continue', () => markAccepted());
+  // Headers only: the body, and so the login handler, starts at sendPartialBody.
+  request.flushHeaders();
+
+  return {
+    response,
+    accepted,
+    sendPartialBody: () => request.write(body.slice(0, sent)),
+    complete: () => request.end(body.slice(sent)),
+  };
 }
 
 function describeError(err: unknown): string {
@@ -478,7 +550,17 @@ describe('live drain on the real server entry', () => {
 
       const request = startHeldLogin(port, JSON.stringify({ email: LOGIN_EMAIL, password: LOGIN_PASSWORD }));
       request.response.catch(() => {}); // observed below, not a node:test unhandled rejection
-      await delay(500); // the partial body has reached the server
+      // Wait for the server's acknowledgement, never for a guessed 500ms: the
+      // `100 Continue` only exists once its parser has the headers, which is the
+      // same step that counted this request in flight. Under a loaded runner a
+      // fixed sleep is exactly what made this file flake on PR #29.
+      await withDeadline(
+        request.accepted,
+        HEADER_ACK_TIMEOUT_MS,
+        'the server to acknowledge the held login headers'
+      );
+      // Half a body: express.json() keeps waiting, so no handler has run yet.
+      request.sendPartialBody();
 
       const signalledAt = Date.now();
       server.child.kill('SIGTERM');

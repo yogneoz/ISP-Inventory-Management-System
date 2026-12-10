@@ -1638,7 +1638,13 @@ fails with the old 503 body on the pre-fix code.
    live drain check (tests/lifecycleLiveDrain.test.ts): it creates its own
    throwaway database, boots the REAL entry against it, sends a real SIGTERM
    while an authenticated request is genuinely in flight, and asserts that
-   response completes and the process exits 0 on its own. That step also sets
+   response completes and the process exits 0 on its own. The overlap is
+   synchronized, not slept on: the login POST sends its headers with
+   `Expect: 100-continue` and holds the body back, and the test signals only
+   after the server answers `100 Continue` — an answer its HTTP parser produces
+   in the same step that counts the request in flight. The fixed 500 ms sleep
+   it replaced could pass before the request was counted under shard-6 load,
+   which is what flaked this file on PR #29. That step also sets
    `LIVE_DRAIN_REQUIRE_REAL_SIGNAL=1`, which makes the check's preconditions
    mandatory: on CI a platform that cannot deliver the signal, a missing
    service container or a user without CREATEDB FAILS the build instead of
