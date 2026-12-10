@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Category, InventoryStock, Product, ProductGroup, UnitOfMeasure, User } from '../../types';
 import { isOperationAllowed } from '../../utils/permissions';
 import { exportToCSV } from '../../utils/exportUtils';
+import { indexOnHandByProduct } from '../../utils/stockIndex';
 import { formatNPR } from '../../utils/nprFormat';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
 import { warrantyTermError } from '../../../../shared/warrantyTerm';
@@ -261,14 +262,20 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
   const effectiveSearch = localSearch || searchQuery;
 
-  // Calculate total stock on hand for each product
-  const getProductStockQty = (prodId: string) => {
-    if (!stock || stock.length === 0) return 0;
-    const items = stock.filter(
-      (s) => s.productId === prodId && (selectedBranchId === 'ALL' || s.branchId === selectedBranchId)
-    );
-    return items.reduce((sum, item) => sum + item.quantityOnHand, 0);
-  };
+  // Total stock on hand per product, indexed once per stock or branch change
+  // (finding 1). This used to be `stock.filter(...)` per product inside the
+  // catalog filter below, so every render scanned the whole stock array once per
+  // product — O(products × stock). The index is one O(stock) pass and every row,
+  // total, bulk-label count and CSV cell reads it in O(1).
+  //
+  // The SUM is deliberate: the old code added every row of a matching product
+  // together (all branches, or the one selected), where `stockOnHandAt` answers
+  // a single (product, branch) pair.
+  const onHandByProduct = useMemo(
+    () => indexOnHandByProduct(stock || [], selectedBranchId === 'ALL' ? undefined : selectedBranchId),
+    [stock, selectedBranchId]
+  );
+  const getProductStockQty = (prodId: string) => onHandByProduct.get(prodId) ?? 0;
 
   const filteredProducts = catalog.filter((p) => {
     const matchesCat = filterCategory === 'ALL' || p.category === filterCategory;

@@ -62,6 +62,7 @@ import { api } from '../../../services/api';
 import { ensureBSDayForAD, BS_SEEDING_MENU_PATH } from '../../../utils/nepaliCalendar';
 import { FormCard } from '../../../components/common/FormCard';
 import { formatNPR } from '../../../utils/nprFormat';
+import { indexOnHandByProduct } from '../../../utils/stockIndex';
 import { isFixedAssetProduct } from '../../../utils/productGroupBehavior';
 import {
   warrantyCoveredDefault,
@@ -91,6 +92,15 @@ export const AssignAssetPanel: React.FC = () => {
   const [, setIsBarcodeScannerOpen] = useState(false);
 
   const [assignBranchId, setAssignBranchId] = useState<string>(userBranchId);
+  // On-hand per product for the deployment branch, indexed once (finding 1).
+  // The product picker and every bin line used to `stock.filter(...)` the whole
+  // branch stock array on each render; this is one pass per stock/branch change
+  // and an O(1) read after it. Sum semantics match the old reduce.
+  const onHandByProduct = useMemo(
+    () => indexOnHandByProduct(stock || [], assignBranchId),
+    [stock, assignBranchId]
+  );
+  const onHandFor = (productId: string) => onHandByProduct.get(productId) ?? 0;
   const [assignItems, setAssignItems] = useState<AssignBinLine[]>([]);
   // Dispatch-to-technician pickers: the branch roster (employee-stock-view, the
   // same list the custody panel uses) and the branch's own visits.
@@ -631,7 +641,7 @@ export const AssignAssetPanel: React.FC = () => {
                       ) : (
                         <div className="max-h-32 overflow-y-auto space-y-0.5">
                           {filteredAssignProducts.slice(0, 20).map((p) => {
-                            const onHand = stock.filter((st) => st.productId === p.id && st.branchId === assignBranchId).reduce((acc, st) => acc + st.quantityOnHand, 0);
+                            const onHand = onHandFor(p.id);
                             return (
                               <button
                                 key={p.id}
@@ -675,9 +685,7 @@ export const AssignAssetPanel: React.FC = () => {
               ) : (
                 <div className="space-y-2.5">
                   {assignItems.map((item, idx) => {
-                    const onHand = item.kind === 'PRODUCT'
-                      ? stock.filter((st) => st.productId === item.productId && st.branchId === assignBranchId).reduce((acc, st) => acc + st.quantityOnHand, 0)
-                      : null;
+                    const onHand = item.kind === 'PRODUCT' ? onHandFor(item.productId ?? '') : null;
                     return (
                       <div key={item.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-2.5">
                         {/* Line header: identity + remove */}
