@@ -4,6 +4,8 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   TXN_INSERT_NOW_SQL,
   miscPulloutTxnParams,
@@ -826,6 +828,9 @@ describe('C3 stock row locking (mirror step 4)', () => {
     assert.match(STOCK_LOCK_FOR_UPDATE_SQL, /ORDER BY s\.product_id/);
     // Returns the truth the re-verification needs
     assert.match(STOCK_LOCK_FOR_UPDATE_SQL, /quantity_on_hand, s\.damaged_qty, s\.reserved_qty/);
+    // Finding 6: the transfer legs read the dispatch value from the SAME locked
+    // rows, so a batched lock replaces the per-line lock plus cost query.
+    assert.match(STOCK_LOCK_FOR_UPDATE_SQL, /s\.average_cost::numeric AS average_cost/);
   });
 
   test('stockLockForUpdateParams deduplicates products and broadcasts the branch', () => {
@@ -842,5 +847,19 @@ describe('C3 stock row locking (mirror step 4)', () => {
       'BR9'
     );
     assert.deepEqual(params, [['p1'], ['BR9']]);
+  });
+
+  test('the transfer legs take their locks in one ordered statement, not per line', () => {
+    // Finding 6: a per-line `FOR UPDATE` in ITEM order is what let two dispatches
+    // carrying the same products in opposite orders deadlock. The guards pin the
+    // replacement, so a later edit cannot quietly reintroduce the loop.
+    for (const file of [
+      'server/src/controllers/shipments.controller.ts',
+      'server/src/controllers/misc.controller.ts',
+    ]) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      assert.doesNotMatch(source, /SHIPMENT_STOCK_LOCK_SQL/, `${file} must not lock one line at a time`);
+      assert.match(source, /lockStockForUpdate\(/, `${file} must use the batched, product_id-ordered lock`);
+    }
   });
 });

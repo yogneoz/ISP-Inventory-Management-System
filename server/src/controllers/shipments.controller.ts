@@ -21,7 +21,7 @@ import {
   shipmentQtySent, SHIPMENT_DEDUCT_SOURCE_SQL, SHIPMENT_INCOMING_DEST_SQL, shipmentIncomingDestParams,
   SHIPMENT_RECEIVE_UPDATE_SQL, SHIPMENT_RECEIVE_STOCK_SQL, shipmentReceiveStockParams,
   SHIPMENT_FIND_FOR_CANCEL_SQL, SHIPMENT_CANCEL_SQL, SHIPMENT_CANCEL_RESTORE_SOURCE_SQL, SHIPMENT_CANCEL_RELEASE_DEST_SQL,
-  shipmentReceivedQty, SHIPMENT_UNDO_RECEIVE_STOCK_SQL, SHIPMENT_UNDO_RECEIVE_UPDATE_SQL, SHIPMENT_STOCK_LOCK_SQL,
+  shipmentReceivedQty, SHIPMENT_UNDO_RECEIVE_STOCK_SQL, SHIPMENT_UNDO_RECEIVE_UPDATE_SQL,
   SERIAL_LOG_TRANSFER_FLIP_SQL, serialLogTransferFlipParams,
 } from '../models/shipments.repo';
 import {
@@ -30,8 +30,9 @@ import {
   resolveTransferUnitCost,
   reverseTransferJournal,
 } from '../services/transferPosting.service';
-import { buildTxnMultiRowInsertSql, flattenTxnParams, txnInsertOnConflictParams } from '../models/inventory.repo';
+import { buildTxnMultiRowInsertSql, flattenTxnParams, lockStockForUpdate, txnInsertOnConflictParams } from '../models/inventory.repo';
 import { bsDateOr400 } from '../utils/bsDate';
+import { idempotencyKeyOf, idempotencySnapshot, rememberStockResponse, replayStockRequest } from '../services/stockIdempotency';
 import { cursorTimestamp, decodeKeysetCursor, encodeKeysetCursor, keysetEnvelope, keysetLimit, requireLargeTableScope } from '../utils/keysetCursor';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import type { TransactionLog } from '../../../client/src/types';
@@ -394,6 +395,15 @@ export async function get_shipmentOverview(req: any, res: Response): Promise<any
 /** Forwarded from shipments.routes.ts (post_shipments). */
 export async function post_shipments(req: any, res: Response): Promise<any> {
 try {
+    // Finding 8: an optional `Idempotency-Key` answers a retry with the first
+    // attempt's response instead of dispatching the same stock twice. No header
+    // means the legacy behaviour, so an existing caller is untouched.
+    const idemKey = idempotencyKeyOf(req);
+    const idemScope = 'shipments.dispatch';
+    const idemSnapshot = idempotencySnapshot(req);
+    const replayed = await replayStockRequest(idemScope, idemSnapshot, idemKey);
+    if (replayed) return res.status(201).json(replayed.body);
+
     // VULN-001/003: authorize on the EFFECTIVE branch ids — the branches the
     // request will actually act on — not only the fields the client chose to
     // send. A missing source defaults to the caller's own branch (never a
@@ -503,6 +513,10 @@ try {
         const isDispatch =
           !shipmentAlreadyExists && newShipment.type === 'INTER_BRANCH' && Boolean(newShipment.sourceBranchId);
         let dispatchCosts: Array<{ productId: string; quantity: number; unitCost: number }> = [];
+        // Running balance per product for the ledger's before/after: the guarded
+        // UPDATE below subtracts without re-reading the row, so it is filled
+        // from the locked read in the planning block above.
+        const runningOnHand = new Map<string, number>();
 
         if (isDispatch) {
           // Slice E: a dispatched unit LEAVES the source branch's sellable pool.
@@ -540,12 +554,23 @@ try {
             );
           }
 
+          // Finding 6: every source row this dispatch touches is locked in ONE
+          // query, in product_id order (`STOCK_LOCK_FOR_UPDATE_SQL`), instead of
+          // one `FOR UPDATE` per line in item order — two dispatches carrying the
+          // same products in opposite orders used to be able to deadlock. The
+          // locked read is also where the dispatch value comes from, so the cost
+          // needs no further query.
+          //
           // Aggregate availability PER PRODUCT before any deduction: duplicate
           // lines of one product must not each pass against the same balance.
-          // The same locked read captures the dispatch value, which is stamped
-          // on every line BEFORE the shipment is upserted: the receive and undo
-          // legs then use the cost the source actually relieved, not the
-          // destination's average.
+          // The value is stamped on every line BEFORE the shipment is upserted:
+          // the receive and undo legs then use the cost the source actually
+          // relieved, not the destination's average.
+          const lockedSource = await lockStockForUpdate(
+            client,
+            newShipment.items as Array<{ productId: string }>,
+            String(newShipment.sourceBranchId)
+          );
           const requestedPerProduct = new Map<string, { qty: number; name: string; unitCost: number }>();
           for (const item of newShipment.items) {
             const entry = requestedPerProduct.get(item.productId) || {
@@ -557,15 +582,18 @@ try {
             requestedPerProduct.set(item.productId, entry);
           }
           for (const [productId, requested] of requestedPerProduct) {
-            const lockedRow = await client.query(SHIPMENT_STOCK_LOCK_SQL, [productId, newShipment.sourceBranchId]);
-            const available = Number(lockedRow.rows[0]?.quantityOnHand) || 0;
+            const lockedRow = lockedSource.get(productId);
+            const available = Number(lockedRow?.quantity_on_hand) || 0;
             if (available < requested.qty) {
               throw new OperationError(
                 400,
                 `Insufficient inventory at the source branch for ${requested.name}. Available: ${available}, requested: ${requested.qty}.`
               );
             }
-            requested.unitCost = Math.max(0, Number(lockedRow.rows[0]?.averageCost) || 0);
+            requested.unitCost = Math.max(0, Number(lockedRow?.average_cost) || 0);
+          }
+          for (const [productId, row] of lockedSource) {
+            runningOnHand.set(productId, Number(row.quantity_on_hand) || 0);
           }
           for (const item of newShipment.items) {
             item.unitCost = requestedPerProduct.get(item.productId)?.unitCost || 0;
@@ -584,10 +612,9 @@ try {
           let lineIdx = 0;
           for (const item of newShipment.items) {
             const qtySent = shipmentQtySent(item);
-            // Lock the source row so the TRANSFER_OUT ledger row records the
-            // TRUE quantity before/after inside this same transaction.
-            const locked = await client.query(SHIPMENT_STOCK_LOCK_SQL, [item.productId, newShipment.sourceBranchId]);
-            const before = Number(locked.rows[0]?.quantityOnHand) || 0;
+            // The source row was locked above, so the TRANSFER_OUT ledger row
+            // records the TRUE quantity before/after from the locked balance.
+            const before = runningOnHand.get(item.productId) ?? 0;
             const updated = await client.query(
               SHIPMENT_DEDUCT_SOURCE_SQL,
               [qtySent, item.productId, newShipment.sourceBranchId]
@@ -595,6 +622,7 @@ try {
             if (updated.rowCount !== 1) {
               throw new OperationError(400, `Insufficient stock for ${item.productName || item.productId}. The source branch balance changed — reload and retry.`);
             }
+            runningOnHand.set(item.productId, before - qtySent);
             dispatchTxns.push(buildTransferTxn(newShipment, item, lineIdx++, newShipment.sourceBranchId, 'TRANSFER_OUT', before, -qtySent, newShipment.dispatchDateAD, newShipment.dispatchDateBS));
 
             if (newShipment.destinationBranchId) {
@@ -660,6 +688,7 @@ try {
       appendLedgerMirror(dispatchTxns);
     }
     await logAuditEvent(req, 'CREATE_SHIPMENT', 'LOGISTICS', `Created Shipment #${newShipment.trackingCode}`);
+    await rememberStockResponse(idemScope, idemSnapshot, idemKey, 201, newShipment);
     res.status(201).json(newShipment);
   } catch (err: any) {
     console.error('Error creating shipment:', err);
@@ -838,19 +867,30 @@ try {
 
         let lineIdx = 0;
         const receiptValueLines: Array<{ productId: string; quantity: number; unitCost: number }> = [];
+        // Finding 6: every destination row is locked in ONE product_id-ordered
+        // query before any credit, so two receipts carrying the same products
+        // cannot deadlock on per-line locks taken in item order. The ledger's
+        // before/after then comes from the locked balance, not a re-read.
+        const lockedDest = sh.destinationBranchId
+          ? await lockStockForUpdate(client, sh.items as Array<{ productId: string }>, String(sh.destinationBranchId))
+          : null;
+        const runningDestOnHand = new Map<string, number>();
+        if (lockedDest) {
+          for (const [productId, row] of lockedDest) {
+            runningDestOnHand.set(productId, Number(row.quantity_on_hand) || 0);
+          }
+        }
         for (const item of sh.items) {
           const receivedQty = shipmentReceivedQty(item);
           const unitCost = receivedQty > 0
             ? await resolveTransferUnitCost(client, sh, item, String(sh.sourceBranchId || ''))
             : 0;
-          // Lock the destination row so the TRANSFER_IN ledger row records
-          // the true quantity before/after alongside the credit itself.
-          const locked = await client.query(SHIPMENT_STOCK_LOCK_SQL, [item.productId, sh.destinationBranchId]);
-          const before = Number(locked.rows[0]?.quantityOnHand) || 0;
+          const before = runningDestOnHand.get(item.productId) ?? 0;
           await client.query(
             SHIPMENT_RECEIVE_STOCK_SQL,
             shipmentReceiveStockParams(sh.destinationBranchId, item, unitCost)
           );
+          runningDestOnHand.set(item.productId, before + receivedQty);
           if (sh.destinationBranchId) {
             receiveTxns.push(buildTransferTxn(sh, item, lineIdx++, sh.destinationBranchId, 'TRANSFER_IN', before, receivedQty, sh.receivedDateAD || businessDateAD(), receivedDateBS || ''));
             if (receivedQty > 0) {
@@ -973,18 +1013,29 @@ try {
         const items = typeof current.rows[0].items === 'string' ? JSON.parse(current.rows[0].items) : (current.rows[0].items || sh.items);
         await client.query(SHIPMENT_CANCEL_SQL, ['CANCELLED', cancellationNotes, id]);
         let lineIdx = 0;
+        // Finding 6: the source rows are locked in one product_id-ordered query,
+        // so a cancel and a dispatch of the same products cannot deadlock.
+        const lockedSource = sourceBranchId
+          ? await lockStockForUpdate(client, items as Array<{ productId: string }>, String(sourceBranchId))
+          : null;
+        const runningSourceOnHand = new Map<string, number>();
+        if (lockedSource) {
+          for (const [productId, row] of lockedSource) {
+            runningSourceOnHand.set(productId, Number(row.quantity_on_hand) || 0);
+          }
+        }
         for (const item of items) {
           const qtySent = shipmentQtySent(item);
           if (qtySent > 0 && sourceBranchId) {
-            // Lock the source row so the TRANSFER_CANCELLED ledger row carries
-            // the true before/after of the restoration.
+            // The source row is locked above, so the TRANSFER_CANCELLED ledger
+            // row carries the true before/after of the restoration.
             const unitCost = await resolveTransferUnitCost(client, sh, item, String(sourceBranchId));
-            const locked = await client.query(SHIPMENT_STOCK_LOCK_SQL, [item.productId, sourceBranchId]);
-            const before = Number(locked.rows[0]?.quantityOnHand) || 0;
+            const before = runningSourceOnHand.get(item.productId) ?? 0;
             await client.query(
               SHIPMENT_CANCEL_RESTORE_SOURCE_SQL,
               [qtySent, unitCost, item.productId, sourceBranchId]
             );
+            runningSourceOnHand.set(item.productId, before + qtySent);
             cancelTxns.push(buildTransferTxn(sh, item, lineIdx++, sourceBranchId, 'TRANSFER_CANCELLED', before, qtySent, cancelDateAD, cancelDateBS));
           }
           if (qtySent > 0 && destinationBranchId) {
@@ -1117,18 +1168,31 @@ try {
         }
         const destBranchId = row.destinationBranchId;
         const items = typeof row.items === 'string' ? JSON.parse(row.items) : (row.items || sh.items);
-        let lineIdx = 0;          for (const item of items) {
+        let lineIdx = 0;
+        // Finding 6: lock every destination row in one product_id-ordered query
+        // before the reversal loop, not once per line in item order.
+        const lockedDest = destBranchId
+          ? await lockStockForUpdate(client, items as Array<{ productId: string }>, String(destBranchId))
+          : null;
+        const runningDestOnHand = new Map<string, number>();
+        if (lockedDest) {
+          for (const [productId, lockedRow] of lockedDest) {
+            runningDestOnHand.set(productId, Number(lockedRow.quantity_on_hand) || 0);
+          }
+        }
+        for (const item of items) {
           const qty = shipmentReceivedQty(item);
           if (qty > 0 && destBranchId) {
-            // Lock the destination row so the TRANSFER_RECEIPT_CANCELLED
-            // ledger row carries the true before/after of the reversal.
+            // The destination row is locked above, so the
+            // TRANSFER_RECEIPT_CANCELLED ledger row carries the true
+            // before/after of the reversal.
             const unitCost = await resolveTransferUnitCost(client, sh, item, String(row.sourceBranchId || sh.sourceBranchId || ''));
-            const locked = await client.query(SHIPMENT_STOCK_LOCK_SQL, [item.productId, destBranchId]);
-            const before = Number(locked.rows[0]?.quantityOnHand) || 0;
+            const before = runningDestOnHand.get(item.productId) ?? 0;
             const undone = await client.query(SHIPMENT_UNDO_RECEIVE_STOCK_SQL, [qty, unitCost, item.productId, destBranchId]);
             if (undone.rowCount !== 1) {
               throw new Error(`Insufficient stock at the destination branch to undo the receipt of ${item.productName || item.productId}.`);
             }
+            runningDestOnHand.set(item.productId, before - qty);
             undoTxns.push(buildTransferTxn(sh, item, lineIdx++, destBranchId, 'TRANSFER_RECEIPT_CANCELLED', before, -qty, undoDateAD, undoDateBS));
           }
         }
