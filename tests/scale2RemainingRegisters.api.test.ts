@@ -263,12 +263,19 @@ describe('SCALE-2 remaining register cursors', () => {
     await walk('customer-invoices', `/api/sales-invoices?customerId=${CUSTOMER}`);
   });
 
-  test('unscoped and tampered cursor reads are refused', { skip: skipNoDb }, async () => {
+  test('consolidated registers page a bounded walk; unbounded and tampered reads are refused', { skip: skipNoDb }, async () => {
+    // purchase-returns and sales-returns declare their keyset walk, so a
+    // consolidated (no-branch) read is a bounded page walk, not a refusal.
+    for (const path of ['/api/purchase-returns?limit=10', '/api/sales-returns?limit=10']) {
+      const { status, json } = await get(path);
+      assert.equal(status, 200, `${path}: ${JSON.stringify(json)}`);
+      assert.ok(Array.isArray(json.items), `${path} must answer a keyset envelope`);
+    }
+    // A read that declares no page bound and no scope is still refused.
     for (const path of [
-      '/api/purchase-returns?limit=10',
-      '/api/sales-returns?limit=10',
       '/api/stock-operations?limit=10',
       '/api/sales-invoices?limit=10',
+      '/api/purchase-returns?limit=',
     ]) {
       const { status, json } = await get(path);
       assert.equal(status, 400, path);

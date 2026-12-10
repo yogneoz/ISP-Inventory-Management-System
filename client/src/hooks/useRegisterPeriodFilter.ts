@@ -20,6 +20,7 @@ import {
 } from '../components/common/PeriodRangeField';
 import { useAccountingCalendarScope } from './useAccountingCalendarScope';
 import { useFiscalYearScope } from './useFiscalYearScope';
+import { useScopeOptional } from '../contexts/ScopeContext';
 import {
   periodSelectionWindow,
   type PeriodSelection,
@@ -47,10 +48,24 @@ export interface RegisterPeriodFilter extends PeriodRangeFilter {
   bsMonths: BsMonthRow[];
   /** The header year in `bs_months` spelling (`2082-83`). */
   bsFiscalYear: string;
+  /**
+   * True while the app still has no fiscal-year list, i.e. the header scope
+   * has not arrived yet. A period register waits on this instead of firing a
+   * first read that would carry only one date end. A screen mounted alone (no
+   * scope provider, e.g. a component test) has nothing to wait for and never
+   * sets it.
+   */
+  scopePending: boolean;
 }
 
 export function useRegisterPeriodFilter(): RegisterPeriodFilter {
   const fiscalYear = useFiscalYearScope();
+  const scope = useScopeOptional();
+  // A mounted screen with no provider (a lone component test) has no header
+  // year to wait for. The app has one until bootstrap resolves the current
+  // year: the year LIST arrives before the SELECTION, so waiting on the list
+  // alone still let the first read out with one date end.
+  const scopePending = scope !== null && !fiscalYear.fiscalYear;
   const calendar = useAccountingCalendarScope();
   const range = usePeriodRangeFilter({
     from: fiscalYear.defaultFrom,
@@ -98,6 +113,14 @@ export function useRegisterPeriodFilter(): RegisterPeriodFilter {
 
   return {
     ...range,
+    // The opening window is the header year's, and it is answered in the SAME
+    // render the fiscal year resolves — not one effect later. A register's
+    // first paged read therefore always carries both bounds: before the year
+    // lands the range is empty and the register waits, and once it lands the
+    // fallback fills `from` and `to` together, so no request is ever sent with
+    // only one date end (which the server refuses as an unbounded read).
+    from: range.from || fiscalYear.defaultFrom,
+    to: range.to || fiscalYear.defaultTo,
     selection,
     pickerSelection,
     selectBsPeriod,
@@ -110,5 +133,6 @@ export function useRegisterPeriodFilter(): RegisterPeriodFilter {
     dualDateEnabled: calendar.dualDateEnabled,
     bsMonths: calendar.bsMonths,
     bsFiscalYear: fiscalYear.bsFiscalYear,
+    scopePending,
   };
 }

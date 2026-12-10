@@ -14,7 +14,7 @@ import {
   customerPayments, companyProfile,
 } from '../app';
 import { resolveDocumentNumber, retireDocumentNumber } from '../utils/docNumber';
-import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, requireLargeTableScope } from '../utils/keysetCursor';
+import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { salesInvoices, salesReturns, setSalesInvoices, setSalesReturns } from '../state/runtimeState';
 import { computeBillTotals, defaultVatRateFor, resolveLedgerUnitCost, roundMoney } from '../utils/money';
 import { TransactionLog } from '../../../client/src/types';
@@ -812,6 +812,7 @@ export async function get_salesReturns(req: any, res: Response): Promise<any> {
   const wantsCursor = cursor !== undefined || limit !== undefined;
   if (wantsCursor && !requireLargeTableScope(res, {
     branchId, dateFrom: dateFromAD, dateTo: dateToAD, report: true,
+    table: 'sales_returns', cursor, limit,
   })) return;
   const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'sales_returns', 2);
   if (cursor !== undefined && !parsedCursor) {
@@ -838,7 +839,11 @@ export async function get_salesReturns(req: any, res: Response): Promise<any> {
         const items = hasMore ? r.rows.slice(0, size) : r.rows;
         const last = items[items.length - 1];
         const nextCursor = hasMore && last
-          ? encodeKeysetCursor('sales_returns', [cursorTimestamp(last.createdAt), String(last.id)])
+          ? encodeKeysetCursor(
+              'sales_returns',
+              [cursorTimestamp(last.createdAt), String(last.id)],
+              keysetRowsSoFar(cursor, 'sales_returns') + items.length
+            )
           : null;
         return res.json(keysetEnvelope(items, nextCursor, hasMore));
       }

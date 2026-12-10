@@ -33,7 +33,7 @@ import {
 import { buildTxnMultiRowInsertSql, flattenTxnParams, lockStockForUpdate, txnInsertOnConflictParams } from '../models/inventory.repo';
 import { bsDateOr400 } from '../utils/bsDate';
 import { idempotencyKeyOf, idempotencySnapshot, rememberStockResponse, replayStockRequest } from '../services/stockIdempotency';
-import { cursorTimestamp, decodeKeysetCursor, encodeKeysetCursor, keysetEnvelope, keysetLimit, requireLargeTableScope } from '../utils/keysetCursor';
+import { cursorTimestamp, decodeKeysetCursor, encodeKeysetCursor, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import type { TransactionLog } from '../../../client/src/types';
 
@@ -279,6 +279,7 @@ export async function get_shipmentsPage(req: any, res: Response): Promise<any> {
     dateFrom: req.query?.dateFromAD,
     dateTo: req.query?.dateToAD,
     report: true,
+    table: 'shipments', cursor, limit,
   })) return;
   const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'shipments', 2);
   if (cursor !== undefined && !parsedCursor) {
@@ -303,7 +304,11 @@ export async function get_shipmentsPage(req: any, res: Response): Promise<any> {
         const items = hasMore ? listR.rows.slice(0, size) : listR.rows;
         const last = items[items.length - 1];
         const nextCursor = hasMore && last
-          ? encodeKeysetCursor('shipments', [cursorTimestamp(last.createdAt), String(last.id)])
+          ? encodeKeysetCursor(
+              'shipments',
+              [cursorTimestamp(last.createdAt), String(last.id)],
+              keysetRowsSoFar(cursor, 'shipments') + items.length
+            )
           : null;
         return res.json(keysetEnvelope(items, nextCursor, hasMore, {
           totalItems: Number(countR.rows[0]?.count) || 0,

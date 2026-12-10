@@ -66,7 +66,7 @@ import {
   SERIAL_LOG_RESTORE_ON_VOID_SQL,
   STOCK_RETURN_FROM_ASSET_SQL,
 } from '../models/inventory.repo';
-import { cursorTimestamp, decodeKeysetCursor, encodeKeysetCursor, keysetEnvelope, keysetLimit, requireLargeTableScope } from '../utils/keysetCursor';
+import { cursorTimestamp, decodeKeysetCursor, encodeKeysetCursor, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { calculateFixedAssetValues } from '../../../shared/depreciation';
 import { bsDateOr400 } from '../utils/bsDate';
 import { generateNextDocNumberForServer } from '../services/serverDocNumber';
@@ -357,6 +357,7 @@ export async function get_fixedAssetsPage(req: any, res: Response): Promise<any>
     dateFrom: req.query?.acquisitionFrom,
     dateTo: req.query?.acquisitionTo,
     report: true,
+    table: 'fixed_assets', cursor, limit,
   })) return;
   const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'fixed_assets', 2);
   if (cursor !== undefined && !parsedCursor) {
@@ -385,7 +386,11 @@ export async function get_fixedAssetsPage(req: any, res: Response): Promise<any>
         const items = hasMore ? rows.rows.slice(0, size) : rows.rows;
         const last = items[items.length - 1];
         const nextCursor = hasMore && last
-          ? encodeKeysetCursor('fixed_assets', [cursorTimestamp(last.createdAt), String(last.id)])
+          ? encodeKeysetCursor(
+              'fixed_assets',
+              [cursorTimestamp(last.createdAt), String(last.id)],
+              keysetRowsSoFar(cursor, 'fixed_assets') + items.length
+            )
           : null;
         return res.json(keysetEnvelope(items, nextCursor, hasMore, {
           totalItems: Number(totals.rows[0]?.count) || 0,

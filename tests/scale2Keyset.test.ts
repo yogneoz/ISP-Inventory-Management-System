@@ -16,11 +16,13 @@ import assert from 'node:assert/strict';
 import dotenv from 'dotenv';
 import pg from 'pg';
 import {
+  UNBRANCHED_MAX_WALK_ROWS,
   decodeKeysetCursor,
   encodeKeysetCursor,
   keysetEnvelope,
   keysetLimit,
   keysetPredicate,
+  keysetRowsSoFar,
   requireLargeTableScope,
 } from '../server/src/utils/keysetCursor';
 import { buildCustomerListQuery } from '../server/src/models/masterdata.repo';
@@ -102,6 +104,45 @@ describe('SCALE-2 keyset cursor contract', () => {
     );
     assert.equal(requireLargeTableScope(res, { report: true, customerId: 'cust-1' }), true);
     assert.equal(requireLargeTableScope(res, { report: false }), true);
+
+    // A consolidated register (no branch, no window) is legitimate as a
+    // BOUNDED walk: the caller declares its table and a positive page bound.
+    assert.equal(
+      requireLargeTableScope(res, { report: true, table: 'purchase_orders', limit: '15' }),
+      true
+    );
+    // No usable page bound is still an unbounded read.
+    assert.equal(
+      requireLargeTableScope(res, { report: true, table: 'purchase_orders', limit: '0' }),
+      false
+    );
+    assert.equal(
+      requireLargeTableScope(res, { report: true, table: 'purchase_orders', limit: '' }),
+      false
+    );
+    // A window wider than the consolidated cap is refused, not widened.
+    assert.equal(
+      requireLargeTableScope(res, { report: true, dateFrom: '2024-01-01', dateTo: '2026-01-01' }),
+      false
+    );
+    // The walk cap: a cursor that already returned the maximum is refused.
+    const fullWalk = encodeKeysetCursor(
+      'purchase_orders',
+      ['2026-01-01T00:00:00.000Z', 'x'],
+      UNBRANCHED_MAX_WALK_ROWS
+    );
+    assert.equal(keysetRowsSoFar(fullWalk, 'purchase_orders'), UNBRANCHED_MAX_WALK_ROWS);
+    assert.equal(
+      requireLargeTableScope(res, {
+        report: true,
+        table: 'purchase_orders',
+        limit: '15',
+        cursor: fullWalk,
+      }),
+      false
+    );
+    // A cursor from another table never contributes to this walk's count.
+    assert.equal(keysetRowsSoFar(fullWalk, 'shipments'), 0);
   });
 
   test('every scoped builder uses a composite keyset predicate, never OFFSET', () => {

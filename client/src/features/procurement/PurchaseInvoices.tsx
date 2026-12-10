@@ -247,6 +247,11 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
       piRefreshKey,
       sseRefreshKey,
     ].join('|'),
+    // Wait for the header year before the first read. Until it resolves there
+    // is no `from` bound, so the first request would carry `dateToAD` only and
+    // the server would refuse it as an unbounded read. With the wait, the
+    // first request this pager makes already carries both date bounds.
+    enabled: !period.scopePending,
   });
   const {
     rows: piRows,
