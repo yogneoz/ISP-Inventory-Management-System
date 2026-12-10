@@ -170,40 +170,51 @@ const { branchId, fiscalYearId } = req.query;
       // SCALE-2: first paint reads only the shell rows. Products, stock,
       // suppliers and the rest of the master tables are deferred slices or
       // paged registers, so their size no longer scales the login payload.
-      const data = await fetchBootstrapFirstPaint(pgPool, {
-        branchId: bId,
-        fiscalYearId: selectedFiscalYear.id,
-        fiscalYearStartAD: fyStartAD,
-        fiscalYearEndAD: fyEndAD,
-      });
-
-      // BOOT-1: the full bootstrap now uses the same aggregate producer as
-      // GET /api/bootstrap/local?key=financialSummary. It used to load the
-      // whole fiscal year's purchase invoices and stock operations just to
-      // compute this object, then drop those arrays from the response — at
-      // national volume the dominant cost of a login. The SQL aggregates read
-      // only the columns they need; no item JSON leaves PostgreSQL.
-      const financialSummary = await fetchFinancialSummaryFromDb(pgPool, {
-        branchId: bId,
-        fiscalYearId: selectedFiscalYear.id,
-        fiscalYearStartAD: fyStartAD,
-        fiscalYearEndAD: fyEndAD,
-        // The current year's CODE is reported separately from the view scope:
-        // an explicit past-year request still reports which year is current,
-        // and '' when none is flagged (never a stale hard-coded default).
-        currentFiscalYear: pickCurrentFiscalYear(pgFiscalYears)?.code || '',
-        useOpeningStock: !selectedFiscalYear.isCurrent,
-      });
-
-      // Server-side settings + the calling user's preferences. These replace
-      // the browser-localStorage copies (company-wide blind stock-audit toggle,
-      // theme, date mode, last active tab), so clearing browser storage can
-      // never change how the application behaves.
-      const [appSettingsRes, userPrefsRes] = await Promise.all([
+      //
+      // Finding 4: the remaining reads are independent of each other, so they
+      // run as ONE wave. They used to be awaited in series — first paint, then
+      // the financial summary, then settings/preferences, then the permission
+      // matrix — which made every login pay four round-trip latencies and the
+      // sum of the four query times instead of the slowest one. The response is
+      // assembled from the same values, so the payload is unchanged.
+      const [data, financialSummary, appSettingsRes, userPrefsRes, permissionsRes] = await Promise.all([
+        fetchBootstrapFirstPaint(pgPool, {
+          branchId: bId,
+          fiscalYearId: selectedFiscalYear.id,
+          fiscalYearStartAD: fyStartAD,
+          fiscalYearEndAD: fyEndAD,
+        }),
+        // BOOT-1: the full bootstrap now uses the same aggregate producer as
+        // GET /api/bootstrap/local?key=financialSummary. It used to load the
+        // whole fiscal year's purchase invoices and stock operations just to
+        // compute this object, then drop those arrays from the response — at
+        // national volume the dominant cost of a login. The SQL aggregates read
+        // only the columns they need; no item JSON leaves PostgreSQL.
+        fetchFinancialSummaryFromDb(pgPool, {
+          branchId: bId,
+          fiscalYearId: selectedFiscalYear.id,
+          fiscalYearStartAD: fyStartAD,
+          fiscalYearEndAD: fyEndAD,
+          // The current year's CODE is reported separately from the view
+          // scope: an explicit past-year request still reports which year is
+          // current, and '' when none is flagged (never a stale hard-coded
+          // default).
+          currentFiscalYear: pickCurrentFiscalYear(pgFiscalYears)?.code || '',
+          useOpeningStock: !selectedFiscalYear.isCurrent,
+        }),
+        // Server-side settings + the calling user's preferences. These replace
+        // the browser-localStorage copies (company-wide blind stock-audit
+        // toggle, theme, date mode, last active tab), so clearing browser
+        // storage can never change how the application behaves.
         pgPool.query(APP_SETTINGS_SELECT_SQL),
         bootstrapUser.id
           ? pgPool.query(USER_PREFERENCES_SELECT_SQL, [bootstrapUser.id])
           : Promise.resolve({ rows: [] as Array<{ key: string; value: string }> }),
+        // The permission matrix is read live from PostgreSQL (same source the
+        // permission middleware enforces), never from the in-memory startup
+        // mirror — a manual DB edit or a second server instance can never be
+        // served stale.
+        pgPool.query(PERMISSION_MATRIX_SELECT_SQL),
       ]);
 
       return res.json({
@@ -271,13 +282,9 @@ const { branchId, fiscalYearId } = req.query;
         },
         serverTime: new Date().toISOString(),
         dataVersion: getDataVersion(),
-        // Mirror-drift fix (#7): the matrix is read live from PostgreSQL
-        // (same source the permission middleware enforces), never from the
-        // in-memory startup mirror — a manual DB edit or a second server
-        // instance can never be served stale.
-        permissionsMatrix: rowsToPermissionMatrix(
-          (await pgPool.query(PERMISSION_MATRIX_SELECT_SQL)).rows
-        ),
+        // Read in the single wave above (finding 4); the comment there records
+        // why it is live rather than mirrored.
+        permissionsMatrix: rowsToPermissionMatrix(permissionsRes.rows),
         appSettings: rowsToRecord(appSettingsRes.rows, APP_SETTING_KEYS),
         userPreferences: rowsToRecord(userPrefsRes.rows, USER_PREFERENCE_KEYS),
       });
