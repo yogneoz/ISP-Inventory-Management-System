@@ -133,6 +133,7 @@ export default function App() {
     setSelectedFiscalYearId,
     fiscalYears,
     setFiscalYears,
+    setScopeLoaded,
   } = useScope();
 
   const {
@@ -633,7 +634,13 @@ export default function App() {
     apply(data);
     // Not workspace slices: the scope list and the product-group behaviour map
     // are owned by their contexts, so the root still hands them over.
-    if (data.fiscalYears) setFiscalYears(data.fiscalYears);
+    // An EMPTY year list is an answer, not a silence: a fresh install with no
+    // fiscal year must release the period registers instead of leaving them
+    // waiting for a year that will never arrive.
+    if (data.fiscalYears) {
+      setFiscalYears(data.fiscalYears);
+      setScopeLoaded(true);
+    }
     if (data.productGroups) setProductGroups(data.productGroups);
     // Cached payloads are display data, never proof of reachability: a
     // snapshot saved while the database was down must not paint "PostgreSQL
