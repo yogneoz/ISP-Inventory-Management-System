@@ -114,6 +114,7 @@ export function useSyncStream(options: SyncStreamOptions): {
     if (!currentUser) return;
     let debounceTimer: any = null;
     let versionPollTimer: any = null;
+    let streamConnected = false;
     // Coalesces the burst's domains across the debounce window and resolves it
     // to a targeted or full-bootstrap plan.
     const burst = new SseDomainBurst();
@@ -199,29 +200,47 @@ export function useSyncStream(options: SyncStreamOptions): {
       }, 250);
     };
 
-    // Stream-gap polling: while SSE is down, poll dataVersion every 30 s.
-    const startVersionPolling = () => {
-      if (versionPollTimer || !currentUser) return;
-      versionPollTimer = setInterval(async () => {
-        try {
-          const serverVersion = await getSyncVersion();
-          const api = latest.current;
-          if (
-            typeof serverVersion === 'number' &&
-            typeof api.serverDataVersionRef.current === 'number' &&
-            serverVersion > api.serverDataVersionRef.current
-          ) {
-            api.serverDataVersionRef.current = serverVersion;
-            api.refreshAllData();
-          }
-        } catch (_err) {
-          // Server unreachable — the SSE backoff loop keeps trying.
+    // Version polling is a STEADY safety net, not only a reconnect timer
+    // (finding 5). While the stream is up it runs every 60 s: a Redis publish
+    // that failed on the server delivers no event here, so a version bump the
+    // stream never carried is what reveals the gap — its data then reloads
+    // instead of staying silently stale. While the stream is down it runs every
+    // 30 s, the window the reconnect backoff already waits for.
+    const VERSION_POLL_CONNECTED_MS = 60_000;
+    const VERSION_POLL_DISCONNECTED_MS = 30_000;
+
+    function scheduleVersionPoll() {
+      if (versionPollTimer) clearTimeout(versionPollTimer);
+      if (!currentUser) {
+        versionPollTimer = null;
+        return;
+      }
+      const delay = streamConnected ? VERSION_POLL_CONNECTED_MS : VERSION_POLL_DISCONNECTED_MS;
+      versionPollTimer = setTimeout(() => void tickVersionPoll(), delay);
+    }
+
+    async function tickVersionPoll() {
+      try {
+        const serverVersion = await getSyncVersion();
+        const api = latest.current;
+        if (
+          typeof serverVersion === 'number' &&
+          typeof api.serverDataVersionRef.current === 'number' &&
+          serverVersion > api.serverDataVersionRef.current
+        ) {
+          api.serverDataVersionRef.current = serverVersion;
+          api.refreshAllData();
         }
-      }, 30000);
-    };
+      } catch (_err) {
+        // Server unreachable — the next scheduled poll tries again.
+      }
+      scheduleVersionPoll();
+    }
+
+    const startVersionPolling = () => scheduleVersionPoll();
     const stopVersionPolling = () => {
       if (versionPollTimer) {
-        clearInterval(versionPollTimer);
+        clearTimeout(versionPollTimer);
         versionPollTimer = null;
       }
     };
@@ -231,9 +250,13 @@ export function useSyncStream(options: SyncStreamOptions): {
     window.addEventListener('inventory_sync_logout', onRelayedLogout);
 
     const unsubscribe = subscribeToSyncStream(handleSyncEvent, (connected) => {
-      if (connected) stopVersionPolling();
-      else if (currentUser) startVersionPolling();
+      streamConnected = connected;
+      // A connection change also switches the poll cadence, so the timer is
+      // rescheduled on every transition.
+      startVersionPolling();
     });
+    // The safety net runs from the first render, connected or not.
+    startVersionPolling();
 
     return () => {
       stopVersionPolling();

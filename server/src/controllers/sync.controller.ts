@@ -7,6 +7,7 @@
  */
 import type { Request, Response } from 'express';
 import { sseClients, getDataVersion } from '../app';
+import { fanoutDegradedSinceMs, isFanoutDegraded } from '../realtime/sse';
 /** Forwarded from sync.routes.ts (get_stream). */
 export async function get_stream(req: any, res: Response): Promise<any> {
 res.setHeader('Content-Type', 'text/event-stream');
@@ -38,7 +39,15 @@ res.setHeader('Content-Type', 'text/event-stream');
 
 /** Forwarded from sync.routes.ts (get_version). */
 export async function get_version(req: any, res: Response): Promise<any> {
-res.json({ dataVersion: getDataVersion(), timestamp: new Date().toISOString() });
-
+  // Finding 5: the version poll is the client's safety net when a Redis publish
+  // failed and another worker's event never arrived. The flag tells an operator
+  // (and the tests) that the gap window is open, and `fanoutDegradedSince` says
+  // when it opened. A publish that succeeds clears both.
+  res.json({
+    dataVersion: getDataVersion(),
+    fanoutDegraded: isFanoutDegraded(),
+    fanoutDegradedSince: fanoutDegradedSinceMs(),
+    timestamp: new Date().toISOString(),
+  });
 }
 

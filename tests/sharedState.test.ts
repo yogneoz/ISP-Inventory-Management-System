@@ -21,7 +21,13 @@ import { sessionFingerprint } from '../server/src/middleware/auth';
 import { rememberSessionVersion, sessionStillValidShared } from '../server/src/state/sessionVersion';
 import { createSharedLock, withStartupLeadership } from '../server/src/state/sharedLock';
 import { createAuthRateLimit } from '../server/src/middleware/authRateLimit';
-import { createSseBus, createSseHub } from '../server/src/realtime/sse';
+import {
+  createSseBus,
+  createSseHub,
+  fanoutDegradedSinceMs,
+  isFanoutDegraded,
+  markFanoutHealthy,
+} from '../server/src/realtime/sse';
 import {
   adoptSharedStateVersion,
   recordWriteStateVersion,
@@ -190,6 +196,90 @@ describe('SCALE-1 SSE fan-out', () => {
     assert.match(writes[0], /SALE_CREATED/);
     assert.match(writes[0], /"domain"/);
     assert.match(writes[0], /"dataVersion"/);
+  });
+
+  test('a stalled client is dropped once its un-drained buffer passes the cap', () => {
+    const reasons: string[] = [];
+    const hub = createSseHub({
+      maxBufferedBytes: 40,
+      maxStalledMs: 10_000,
+      onDrop: (reason) => reasons.push(reason),
+    });
+    let ended = false;
+    const stalled = { write: () => false, once: () => stalled, end: () => { ended = true; } } as any;
+    hub.clients.add(stalled);
+
+    hub.deliver('{"type":"STOCK_CHANGED"}');
+    assert.equal(hub.clients.size, 1, 'one frame over the socket is not a stall yet');
+    hub.deliver('{"type":"STOCK_CHANGED"}');
+
+    assert.equal(hub.droppedCount(), 1, 'the client whose queue passed the cap is dropped');
+    assert.deepEqual(reasons, ['buffered']);
+    assert.equal(hub.clients.size, 0, 'a dropped client is removed from the fan-out set');
+    assert.equal(ended, true, 'its response is closed, so the browser reconnects and resyncs');
+  });
+
+  test('a stalled client that drains inside the deadline is kept', async () => {
+    const reasons: string[] = [];
+    const hub = createSseHub({
+      maxBufferedBytes: 10_000,
+      maxStalledMs: 50,
+      onDrop: (reason) => reasons.push(reason),
+    });
+    let onDrain: (() => void) | undefined;
+    const slow = { write: () => false, once: (_event: string, handler: () => void) => { onDrain = handler; }, end: () => {} } as any;
+    hub.clients.add(slow);
+
+    hub.deliver('{"type":"STOCK_CHANGED"}');
+    assert.ok(onDrain, 'a write that returns false subscribes to drain');
+    onDrain!();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    assert.deepEqual(reasons, [], 'a drained socket is never dropped');
+    assert.equal(hub.clients.size, 1);
+  });
+
+  test('a client that never drains is dropped at the stall deadline', async () => {
+    const reasons: string[] = [];
+    const hub = createSseHub({
+      maxBufferedBytes: 10_000,
+      maxStalledMs: 5,
+      onDrop: (reason) => reasons.push(reason),
+    });
+    hub.clients.add({ write: () => false, once: () => {}, end: () => {} } as any);
+    hub.deliver('{"type":"STOCK_CHANGED"}');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    assert.deepEqual(reasons, ['stalled']);
+    assert.equal(hub.clients.size, 0);
+  });
+
+  test('a failed fan-out publish is reported until a publish succeeds again', async () => {
+    markFanoutHealthy();
+    const broken = new MemorySharedStore('redis');
+    broken.publish = async () => {
+      throw new Error('redis down');
+    };
+    const bus = createSseBus(createSseHub(), broken, 'worker-a');
+    bus.broadcastChange({ type: 'STOCK_CHANGED', entity: 'STOCK' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(isFanoutDegraded(), true, 'a failed publish opens the gap window');
+    assert.ok(typeof fanoutDegradedSinceMs() === 'number');
+
+    // The next publish that reaches the shared channel closes the window, so
+    // the report describes the blip and not the rest of the process lifetime.
+    const healthy = new MemorySharedStore('redis');
+    createSseBus(createSseHub(), healthy, 'worker-a').broadcastChange({
+      type: 'STOCK_CHANGED',
+      entity: 'STOCK',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(isFanoutDegraded(), false);
+    assert.equal(fanoutDegradedSinceMs(), null);
+    await broken.close();
+    await healthy.close();
   });
 });
 
