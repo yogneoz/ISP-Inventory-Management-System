@@ -286,3 +286,22 @@ export const DayBookRegister = React.lazy(() =>
 export const ProductAnalysisRegister = React.lazy(() =>
   import('../features/finance/ProductAnalysisRegister').then((m) => ({ default: m.ProductAnalysisRegister }))
 );
+// Finding 7 (startup headroom): the four heaviest non-landing screens were the
+// last ones still statically imported by the route table — Product Management
+// (All Available Stock included), Stock Operations (its 10 transfer/damage/
+// consumable hosts), Purchase Orders and Company Setup. Each is reached from the
+// sidebar, never by the first paint, so they belong in the lazy graph with the
+// rest: measured 66 kB gzip left the startup total when they moved, and the
+// screen preloaders below keep a saved tab's splash covered.
+export const ProductManagement = React.lazy(() =>
+  import('../features/inventory/ProductManagement').then((m) => ({ default: m.ProductManagement }))
+);
+export const StockOperations = React.lazy(() =>
+  import('../features/inventory/StockOperations').then((m) => ({ default: m.StockOperations }))
+);
+export const PurchaseOrders = React.lazy(() =>
+  import('../features/procurement/PurchaseOrders').then((m) => ({ default: m.PurchaseOrders }))
+);
+export const CompanySetupManagement = React.lazy(() =>
+  import('../features/settings/CompanySetupManagement').then((m) => ({ default: m.CompanySetupManagement }))
+);

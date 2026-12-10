@@ -7,10 +7,11 @@
  * app can start the saved tab's import BEFORE mounting React and let the splash
  * cover the download. The fallback then has nothing left to wait for.
  *
- * Keep this map in step with the lazy declarations in App.tsx: it is the same
- * module path, just imported earlier. Eager screens (Dashboard, Product
- * Management, Stock Operations, ...) need no entry because they are already in
- * the startup graph. tests/screenPreload.test.ts cross-checks the tabs.
+ * Keep this map in step with the lazy declarations in routes/lazyScreens.ts: it
+ * is the same module path, just imported earlier. Eager screens (Dashboard, the
+ * receive lane, suppliers, branches, login locks) need no entry because they are
+ * already in the startup graph. tests/screenPreload.test.ts cross-checks the
+ * tabs.
  */
 // One source for the saved-tab key: the routing hook reads it through here too.
 export { ACTIVE_TAB_STORAGE_KEY } from './utils/tabStorage';
@@ -22,9 +23,29 @@ const loadPurchaseInvoices = () => import('./features/procurement/PurchaseInvoic
 const loadSalesInvoices = () => import('./features/sales/SalesInvoices');
 const loadReturnsRegister = () => import('./features/sales/ReturnsRegister');
 const loadShipments = () => import('./features/procurement/Shipments');
+// Finding 7: these four screens left the startup graph, so their tabs join the
+// preload map exactly like every other lazy screen.
+const loadProductManagement = () => import('./features/inventory/ProductManagement');
+const loadStockOperations = () => import('./features/inventory/StockOperations');
+const loadPurchaseOrders = () => import('./features/procurement/PurchaseOrders');
 
 export const SCREEN_PRELOADERS: Readonly<Record<string, ScreenModuleLoader>> = {
   'company-overview': () => import('./features/dashboard/CompanyOverview'),
+  'all-stock': loadProductManagement,
+  'product-master': loadProductManagement,
+  'create-po': loadPurchaseOrders,
+  'po-list': loadPurchaseOrders,
+  'company-setup': () => import('./features/settings/CompanySetupManagement'),
+  'create-transfer': loadStockOperations,
+  'receive-branch-transfer': loadStockOperations,
+  pullout: loadStockOperations,
+  damage: loadStockOperations,
+  'pullout-report': loadStockOperations,
+  'damage-report': loadStockOperations,
+  'assign-asset': loadStockOperations,
+  'consumable-issue': loadStockOperations,
+  'consumables-register': loadStockOperations,
+  'device-exchange': loadStockOperations,
   approvals: () => import('./features/settings/ApprovalWorkflowCenter'),
   'opening-stock': () => import('./features/finance/OpeningStockManager'),
   'category-management': () => import('./features/inventory/CategoryManagement'),

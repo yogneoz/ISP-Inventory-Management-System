@@ -24,10 +24,13 @@ import { invalidateExchangeDevices, resetExchangeDevices } from './services/exch
 import { LoginModal } from './components/common/LoginModal';
 import { ForcePasswordChange } from './components/auth/ForcePasswordChange';
 
-import { OrderFormLine } from './features/procurement/PurchaseOrders';
+// Type-only: the low-stock PO flow builds this list shape. `import type` keeps
+// the PurchaseOrders module (a lazy screen) out of the startup graph.
+import type { OrderFormLine } from './features/procurement/PurchaseOrders';
 // Rarely-used / heavy screens are lazy: their chunks download on first visit.
-// Kept eager: Dashboard, ProductManagement, StockOperations (11 render sites),
-// PurchaseOrders, modals, and anything referenced in the synchronous render path.
+// Kept eager: Dashboard (the landing tab), the receive/suppliers/branches/login-
+// lock/settings hosts the shell renders synchronously, modals, and anything
+// referenced in the synchronous render path.
 // BUDGET-1 (2026-10-26): Branch Stock, Fixed Assets, the Customer Master
 // Directory, the Customer Devices register and the Serial Log moved here from
 // the eager graph — 33.8 kB gzip of registers that no first paint renders.

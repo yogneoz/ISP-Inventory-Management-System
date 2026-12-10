@@ -13,17 +13,16 @@
 import React, { type Dispatch, type SetStateAction } from 'react';
 
 import { Dashboard } from '../features/dashboard/Dashboard';
-import { ProductManagement } from '../features/inventory/ProductManagement';
-import { StockOperations } from '../features/inventory/StockOperations';
-import { PurchaseOrders } from '../features/procurement/PurchaseOrders';
 import { ReceiveInboundWarehouse } from '../features/procurement/ReceiveInboundWarehouse';
 import { SuppliersManagement } from '../features/procurement/SuppliersManagement';
 import { BranchesManagement } from '../features/settings/BranchesManagement';
-import { CompanySetupManagement } from '../features/settings/CompanySetupManagement';
 import { LoginLocks } from '../features/settings/LoginLocks';
 import { api } from '../services/api';
 
 import {
+  // Finding 7: the four heaviest non-landing screens are lazy now, like the rest
+  // of the table. Dashboard stays eager — it is the landing tab.
+  ProductManagement, StockOperations, PurchaseOrders, CompanySetupManagement,
   BranchStockTracking, FixedAssetRegister, CustomersManagement, CustomerMasterDirectory,
   SalesAgentsAreasManagement, SerialLogRegister, PurchaseInvoices, SalesInvoices, ReturnsRegister, Shipments,
   PhysicalStockAudit, DamagedStockTracking, ReorderStockTracking, StockValuation, StockMovementLedger,

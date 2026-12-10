@@ -74,6 +74,30 @@ export function indexStockByProductBranch<T extends StockRowLike>(rows: readonly
   return indexFirstBy(rows, (row) => stockPairKey(row.productId, row.branchId));
 }
 
+/**
+ * Total on-hand quantity per product, optionally scoped to one branch.
+ *
+ * Product Master and All Available Stock SUM every stock row of a product
+ * (`stock.filter(...).reduce(...)`), so `stockOnHandAt` is not the same number:
+ * it keeps the FIRST row of one pair. This index answers the sum in O(1) from
+ * one O(rows) pass. Duplicate rows stay additive exactly as the scan made them,
+ * a branch scope keeps only that branch's rows, and a product with no matching
+ * row has no entry (callers read that as 0).
+ */
+export function indexOnHandByProduct<T extends StockRow>(
+  rows: readonly T[],
+  branchId?: string
+): ReadonlyMap<string, number> {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    if (branchId && row.branchId !== branchId) continue;
+    const quantity = Number(row.quantityOnHand);
+    const sum = totals.get(row.productId);
+    totals.set(row.productId, sum === undefined ? quantity : sum + quantity);
+  }
+  return totals;
+}
+
 /** The row for a (product, branch) pair, or undefined when the pair has none. */
 export function stockRowAt<T>(
   index: ReadonlyMap<string, T>,

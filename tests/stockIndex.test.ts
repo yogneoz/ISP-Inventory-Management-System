@@ -8,9 +8,12 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   groupStockByProduct,
   indexFirstBy,
+  indexOnHandByProduct,
   indexStockByProductBranch,
   stockDamagedAt,
   stockOnHandAt,
@@ -111,6 +114,59 @@ describe('STOCK-1 — stock index parity', () => {
     );
     assert.equal(groups.get('p2')?.length, 1);
     assert.equal(groups.get('p3'), undefined);
+  });
+
+  test('indexOnHandByProduct totals every row, exactly like the per-product scan', () => {
+    const rows: StockRow[] = [
+      row('p1', 'b1', 5),
+      row('p1', 'b2', 7),
+      row('p2', 'b1', 3),
+      row('p2', 'b2', 0),
+      row('p3', 'b3', 40),
+    ];
+    // The pre-finding-1 expression, kept as the oracle: every matching row is
+    // added, and a product with no row reads 0.
+    const scanTotal = (productId: string, branchId?: string) =>
+      rows
+        .filter((st) => st.productId === productId && (!branchId || st.branchId === branchId))
+        .reduce((sum, st) => sum + Number(st.quantityOnHand), 0);
+
+    const allBranches = indexOnHandByProduct(rows);
+    const oneBranch = indexOnHandByProduct(rows, 'b1');
+    for (const productId of ['p1', 'p2', 'p3', 'p4']) {
+      assert.equal(allBranches.get(productId) ?? 0, scanTotal(productId), `all branches ${productId}`);
+      assert.equal(oneBranch.get(productId) ?? 0, scanTotal(productId, 'b1'), `branch b1 ${productId}`);
+    }
+    assert.equal(allBranches.get('p1'), 12, 'a product sums both branch rows');
+    assert.equal(oneBranch.get('p1'), 5, 'a branch scope keeps only that branch');
+    assert.equal(allBranches.get('p4'), undefined, 'a product with no row has no entry');
+  });
+
+  test('indexOnHandByProduct adds duplicate rows up (union of pairs, not find-first)', () => {
+    const rows = [row('p1', 'b1', 5), row('p1', 'b1', 99)];
+    // stockOnHandAt answers one pair (find-first); the product screen summed the
+    // rows, so the index must keep that additive behaviour.
+    assert.equal(stockOnHandAt(indexStockByProductBranch(rows), 'p1', 'b1'), 5);
+    assert.equal(indexOnHandByProduct(rows).get('p1'), 104);
+  });
+
+  test('indexOnHandByProduct reads numeric strings from SQL as numbers', () => {
+    const rows = [row('p1', 'b1', '14'), row('p1', 'b2', '6')];
+    assert.equal(indexOnHandByProduct(rows).get('p1'), 20);
+  });
+
+  test('the product screens read the index instead of scanning stock per product', () => {
+    // Finding 1: the guard is the pattern, not a number. `stock.filter((` inside
+    // a per-product render is O(products × stock) and is what these two screens
+    // must not reintroduce; the index is built once per stock/branch change.
+    for (const file of [
+      'client/src/features/inventory/ProductManagement.tsx',
+      'client/src/features/inventory/stockops/AssignAssetPanel.tsx',
+    ]) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      assert.ok(source.includes('indexOnHandByProduct'), `${file} must read the on-hand index`);
+      assert.doesNotMatch(source, /stock\.filter\(\(/, `${file} must not scan stock per product`);
+    }
   });
 
   test('indexFirstBy keeps the first row per key for the audit-row index too', () => {

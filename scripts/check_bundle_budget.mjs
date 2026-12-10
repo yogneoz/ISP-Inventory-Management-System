@@ -151,9 +151,20 @@ const ASSETS = path.join(DIST, 'assets');
 // breach still means the startup graph grew without this file recording it. The
 // honest structural fix is the Part B lazy-route work (Company Setup and the
 // eager API barrel out of the startup graph), not shaving a card here.
+// 2026-12-10 (finding 7 — the last four eager screens go lazy): measured entry
+// 9.1 kB, startup total 232.6 kB. Product Management, Stock Operations, Purchase
+// Orders and Company Setup were the remaining non-landing screens the route
+// table imported statically, and `OrderFormLine` in App.tsx was a value import
+// of the Purchase Orders module that kept it in the shell graph. Moving all four
+// to `React.lazy` in routes/lazyScreens.ts (with preloaders for their 15 tabs)
+// took 101.9 kB gzip and 37 chunks out of startup — 101 -> 64 chunks — and
+// `findLazyScreenChunksInStartup` reports no leak. The total gate therefore
+// moves 336 -> 235 kB: it keeps the same ~1 % headroom (2.4 kB) instead of
+// leaving 100 kB for the next eager import to spend silently. The entry gate is
+// unchanged at 23.375 kB — this change did not grow the shell.
 const BUDGETS = {
   entryGz: 23.375 * 1024, // entry chunk alone
-  startupTotalGz: 336 * 1024, // entry + all statically-imported chunks
+  startupTotalGz: 235 * 1024, // entry + all statically-imported chunks
 };
 
 /** Budget labels keep fractional kB (20.125) instead of truncating to 20. */
