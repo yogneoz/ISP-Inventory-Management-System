@@ -61,6 +61,7 @@ import {
   returnEmployeeStockInTransaction,
 } from '../models/employeeStock.repo';
 import { isAccountingDate, periodBounds, periodKeyForDate } from '../services/accounting.service';
+import { idempotencyKeyOf, idempotencySnapshot, rememberStockResponse, replayStockRequest } from '../services/stockIdempotency';
 import { periodDepreciation } from '../../../shared/fixedAssetSchedule';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import { resolveBsDateForLedger, todayBs } from '../utils/bsDate';
@@ -1900,6 +1901,15 @@ const { branchId, type, status, query, dateFromAD, dateToAD, page, pageSize, all
 /** Forwarded from inventory.routes.ts (post_stockOperations). */
 export async function post_stockOperations(req: any, res: Response): Promise<any> {
 try {
+    // Finding 8: an optional `Idempotency-Key` answers a retry with the first
+    // attempt's response instead of moving the same stock twice. No header means
+    // the legacy behaviour, so an existing caller is untouched.
+    const idemKey = idempotencyKeyOf(req);
+    const idemScope = 'stock.operations';
+    const idemSnapshot = idempotencySnapshot(req);
+    const replayed = await replayStockRequest(idemScope, idemSnapshot, idemKey);
+    if (replayed) return res.status(201).json(replayed.body);
+
     const opType = req.body.type || 'DAMAGE';
     // Never fall back to a hard-coded demo branch id: on a database whose real
     // branches are BR-KTM/BR-PKR/BR-BTL/BR-DHN, defaulting the destination to
@@ -2500,6 +2510,7 @@ try {
       ...transactionLogs,
     ]);
     await logAuditEvent(req, `CREATE_STOCK_${opType}`, 'STOCK_OPERATIONS', `Created Stock Operation ${newOp.referenceNumber}`);
+    await rememberStockResponse(idemScope, idemSnapshot, idemKey, 201, newOp);
     res.status(201).json(newOp);
   } catch (err: any) {
     // A refused serial is a caller error, not a server fault: report the

@@ -263,7 +263,7 @@ export const STOCK_LOCK_FOR_UPDATE_SQL = `
   WITH targets(productId, branchId) AS (
     SELECT * FROM unnest($1::text[], $2::text[])
   )
-  SELECT s.product_id, s.branch_id, s.quantity_on_hand, s.damaged_qty, s.reserved_qty
+  SELECT s.product_id, s.branch_id, s.quantity_on_hand, s.damaged_qty, s.reserved_qty, s.average_cost::numeric AS average_cost
   FROM inventory_stock s
   JOIN targets t ON t.productId = s.product_id AND t.branchId = s.branch_id
   ORDER BY s.product_id
@@ -273,6 +273,29 @@ export const STOCK_LOCK_FOR_UPDATE_SQL = `
 export function stockLockForUpdateParams(items: Array<{ productId: string }>, branchId: string): unknown[] {
   const uniqueProductIds = Array.from(new Set(items.map((i) => i.productId).filter(Boolean)));
   return [uniqueProductIds, uniqueProductIds.map(() => branchId)];
+}
+
+/**
+ * Locks every (product, branch) row a document moves, in ONE round trip, and
+ * indexes the locked rows by product id (finding 6).
+ *
+ * A per-line `SELECT … FOR UPDATE` loop takes the row locks in ITEM order, so
+ * two dispatches carrying the same products in opposite orders can each hold one
+ * lock and wait for the other. This helper takes them all in the SQL's single
+ * `ORDER BY product_id` statement inside the caller's transaction, so every
+ * writer acquires them in the same order. The rows come back with the values
+ * read after the lock, so availability checks and cost lookups need no second
+ * query either.
+ */
+export async function lockStockForUpdate(
+  client: { query(text: string, values?: unknown[]): Promise<{ rows: any[] }> },
+  items: Array<{ productId: string }>,
+  branchId: string
+): Promise<Map<string, LockedStockRow>> {
+  const result = await client.query(STOCK_LOCK_FOR_UPDATE_SQL, stockLockForUpdateParams(items, branchId));
+  const locked = new Map<string, LockedStockRow>();
+  for (const row of result.rows) locked.set(String(row.product_id), row as LockedStockRow);
+  return locked;
 }
 
 /**
@@ -313,6 +336,8 @@ export interface LockedStockRow {
   quantity_on_hand: number | string;
   damaged_qty: number | string;
   reserved_qty: number | string;
+  /** Weighted average the source values a movement at (added for finding 6). */
+  average_cost?: number | string | null;
 }
 
 // ---------------------------------------------------------------------------

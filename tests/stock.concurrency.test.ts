@@ -93,7 +93,9 @@ describe('stock-write concurrency against real PostgreSQL (C3 locking)', () => {
       await adminPool.query(`CREATE DATABASE ${TEST_DB}`);
       testPool = new pg.Pool({ connectionString: testUrl.toString(), max: 12, connectionTimeoutMillis: 5000 });
       // Same DDL subset inventory_stock has in the app schema (columns the
-      // lock SQL selects and the apply statements update).
+      // lock SQL selects and the apply statements update). `average_cost` is in
+      // that list because the batched lock reads the transfer value from the
+      // same locked rows (finding 6).
       await testPool.query(`CREATE TABLE inventory_stock (
         id VARCHAR(80) PRIMARY KEY,
         product_id VARCHAR(50) NOT NULL,
@@ -102,6 +104,7 @@ describe('stock-write concurrency against real PostgreSQL (C3 locking)', () => {
         damaged_qty INT NOT NULL DEFAULT 0,
         reserved_qty INT NOT NULL DEFAULT 0,
         incoming_qty INT NOT NULL DEFAULT 0,
+        average_cost NUMERIC(14, 4) NOT NULL DEFAULT 0,
         min_reorder_level INT NOT NULL DEFAULT 5,
         last_updated TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (product_id, branch_id)

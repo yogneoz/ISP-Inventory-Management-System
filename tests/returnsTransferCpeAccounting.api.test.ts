@@ -83,12 +83,18 @@ describe('returns, transfers and CPE post to the ledger (real HTTP + PostgreSQL)
   let close: (() => Promise<void>) | null = null;
   const token = issueAuthToken(ADMIN);
 
-  async function request(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown) {
+  async function request(
+    method: 'GET' | 'POST' | 'PATCH',
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {}
+  ) {
     const res = await fetch('http://127.0.0.1:' + port + path, {
       method,
       headers: {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         authorization: 'Bearer ' + token,
+        ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -98,12 +104,16 @@ describe('returns, transfers and CPE post to the ledger (real HTTP + PostgreSQL)
   }
 
   const get = (path: string) => request('GET', path);
-  const post = (path: string, body?: unknown) => request('POST', path, body);
+  const post = (path: string, body?: unknown, headers?: Record<string, string>) =>
+    request('POST', path, body, headers);
   const patch = (path: string, body: unknown) => request('PATCH', path, body);
 
   async function cleanup() {
     // Journals first: their branch FK blocks deleting the test branches.
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1)', [[BR_A, BR_B]]);
+    // Finding 8's replay rows are keyed by a test prefix, so a re-run of this
+    // suite dispatches for real instead of replaying the previous run.
+    await pool!.query("DELETE FROM idempotency_keys WHERE idempotency_key LIKE 'ra-%'");
     await pool!.query("DELETE FROM shipments WHERE id LIKE 'ra-%'");
     await pool!.query("DELETE FROM sales_returns WHERE id LIKE 'ra-%'");
     await pool!.query("DELETE FROM purchase_returns WHERE id LIKE 'ra-%'");
@@ -408,7 +418,7 @@ describe('returns, transfers and CPE post to the ledger (real HTTP + PostgreSQL)
   });
 
   test('a dispatch/receive pair posts both branch legs at the issue cost, and cancelling unwinds them', async () => {
-    const created = await post('/api/shipments', {
+    const dispatchBody = {
       id: 'ra-sh-1',
       trackingCode: 'RA-TR-1',
       type: 'INTER_BRANCH',
@@ -416,7 +426,9 @@ describe('returns, transfers and CPE post to the ledger (real HTTP + PostgreSQL)
       destinationBranchId: BR_B,
       dispatchDateAD: today,
       items: [{ productId: PROD, productName: 'RA Product', sku: 'RA-SKU', quantitySent: 3 }],
-    });
+    };
+    const dispatchKey = { 'Idempotency-Key': 'ra-sh-1-dispatch' };
+    const created = await post('/api/shipments', dispatchBody, dispatchKey);
     assert.equal(created.status, 201, JSON.stringify(created.json));
 
     const [outJournal] = await journalFor('TRANSFER_OUT', 'ra-sh-1');
@@ -426,6 +438,18 @@ describe('returns, transfers and CPE post to the ledger (real HTTP + PostgreSQL)
     assert.equal(outLines.find((l) => l.code === '9000')?.debit, 300, 'source carries due from head office');
     assert.equal(outLines.find((l) => l.code === '2030')?.credit, 300, 'source inventory released');
     assert.equal((await stockOf(PROD, BR_A)).qty, 15);
+
+    // Finding 8: the same key with the same body is a REPLAY, so the lost-response
+    // retry returns the original dispatch instead of moving the units twice.
+    const retried = await post('/api/shipments', dispatchBody, dispatchKey);
+    assert.equal(retried.status, 201, JSON.stringify(retried.json));
+    assert.equal(retried.json.id, 'ra-sh-1', 'the retry answers with the first attempt\'s shipment');
+    assert.equal((await stockOf(PROD, BR_A)).qty, 15, 'a replayed dispatch must not deduct a second time');
+    assert.equal(
+      (await journalFor('TRANSFER_OUT', 'ra-sh-1')).length,
+      1,
+      'and it must not post a second transfer journal'
+    );
 
     const received = await post('/api/shipments/ra-sh-1/receive', {});
     assert.equal(received.status, 200, JSON.stringify(received.json));

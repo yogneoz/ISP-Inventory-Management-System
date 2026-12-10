@@ -45,10 +45,9 @@ import {
   shipmentQtySent,
   SHIPMENT_UNDO_RECEIVE_STOCK_SQL,
   SHIPMENT_UNDO_RECEIVE_UPDATE_SQL,
-  SHIPMENT_STOCK_LOCK_SQL,
   SHIPMENT_FIND_CANDIDATES_SQL,
 } from '../models/shipments.repo';
-import { SERIAL_LOG_SYNC_ON_CDR_SQL, serialLogCdrSyncParams } from '../models/inventory.repo';
+import { lockStockForUpdate, SERIAL_LOG_SYNC_ON_CDR_SQL, serialLogCdrSyncParams } from '../models/inventory.repo';
 import { serialStatusForCdrStatus, cdrHistoryEntry, flipSerialMirror, isLegacyCdrStatus } from '../services/cdrSerialSync';
 import { collectCpeFixedAsset } from '../services/cpeAssetLifecycle.service';
 import { resolveTransferUnitCost, reverseTransferJournal } from '../services/transferPosting.service';
@@ -607,13 +606,19 @@ try {
             const destBranchObj = branches.find((b) => b.id === sh.destinationBranchId || b.code === sh.destinationBranchId);
             const destBranchId = destBranchObj?.id || sh.destinationBranchId;
             const undoDateAD = businessDateAD();
+            // Finding 6: the destination rows are locked in ONE query, ordered
+            // by product_id, so this approval cannot deadlock against a dispatch
+            // or receipt of the same products (which take the same locks in the
+            // same order).
+            if (destBranchId) {
+              await lockStockForUpdate(client, sh.items as Array<{ productId: string }>, String(destBranchId));
+            }
             for (const item of sh.items) {
               const qty = shipmentReceivedQty(item);
               if (qty > 0 && destBranchId) {
                 // Same issue cost as the receipt, and the same stock guard as
                 // the direct route, so the approval cannot overdraw a branch.
                 const unitCost = await resolveTransferUnitCost(client, sh, item, String(sh.sourceBranchId || ''));
-                await client.query(SHIPMENT_STOCK_LOCK_SQL, [item.productId, destBranchId]);
                 const undone = await client.query(SHIPMENT_UNDO_RECEIVE_STOCK_SQL, [qty, unitCost, item.productId, destBranchId]);
                 if (undone.rowCount !== 1) {
                   throw new Error(`Insufficient stock at the destination branch to undo the receipt of ${item.productName || item.productId}.`);
@@ -645,13 +650,17 @@ try {
             const destBranchId = destBranchObj?.id || sh.destinationBranchId;
 
             const cancelDateAD = businessDateAD();
+            // Finding 6: one product_id-ordered lock for every source row the
+            // cancel restores, instead of a lock per line in item order.
+            if (srcBranchId) {
+              await lockStockForUpdate(client, sh.items as Array<{ productId: string }>, String(srcBranchId));
+            }
             for (const item of sh.items) {
               const qtySent = shipmentQtySent(item);
               if (qtySent > 0 && srcBranchId) {
                 // Restore at the dispatch issue cost, exactly like the direct
                 // cancel route, so the average returns to its pre-dispatch value.
                 const unitCost = await resolveTransferUnitCost(client, sh, item, String(srcBranchId));
-                await client.query(SHIPMENT_STOCK_LOCK_SQL, [item.productId, srcBranchId]);
                 await client.query(AR_SHIPMENT_RESTORE_SOURCE_SQL, [qtySent, unitCost, item.productId, srcBranchId]);
               }
               if (qtySent > 0 && destBranchId) {
