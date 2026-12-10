@@ -195,6 +195,12 @@ export const BOOTSTRAP_TABLES = {
     table: 'purchase_orders',
     scope: { branchCol: 'branch_id', dateCol: 'order_date_ad' },
     cache: {},
+    orderBy: 'order_date_ad DESC, id DESC',
+    // Finding 2: the login-time slice is the most recent page, not the fiscal
+    // year's whole ledger. The register pages the full set through
+    // GET /api/purchase-orders, so a cap here bounds the post-login hydration
+    // without losing a row the operator can reach.
+    limit: 500,
     columns: [
       ['id', 'id'],
       ['po_number', 'poNumber'],
@@ -216,6 +222,8 @@ export const BOOTSTRAP_TABLES = {
     table: 'purchase_invoices',
     scope: { branchCol: 'branch_id', dateCol: 'invoice_date_ad' },
     cache: {},
+    orderBy: 'invoice_date_ad DESC, id DESC',
+    limit: 500, // finding 2 — see purchaseOrders
     columns: [
       ['id', 'id'],
       ['invoice_number', 'invoiceNumber'],
@@ -274,6 +282,8 @@ export const BOOTSTRAP_TABLES = {
     table: 'purchase_returns',
     scope: { branchCol: 'branch_id', dateCol: 'return_date_ad' },
     cache: {},
+    orderBy: 'return_date_ad DESC, id DESC',
+    limit: 500, // finding 2 — see purchaseOrders
     columns: [
       ['id', 'id'],
       ['return_number', 'returnNumber'],
@@ -297,6 +307,8 @@ export const BOOTSTRAP_TABLES = {
     table: 'sales_returns',
     scope: { branchCol: 'branch_id', dateCol: 'return_date_ad' },
     cache: {},
+    orderBy: 'return_date_ad DESC, id DESC',
+    limit: 500, // finding 2 — see purchaseOrders
     columns: [
       ['id', 'id'],
       ['return_number', 'returnNumber'],
@@ -345,6 +357,8 @@ export const BOOTSTRAP_TABLES = {
     table: 'stock_operations',
     scope: { branchCol: 'branch_id', dateCol: 'date_ad' },
     cache: {},
+    orderBy: 'date_ad DESC, id DESC',
+    limit: 500, // finding 2 — see purchaseOrders
     columns: [
       ['id', 'id'],
       ['reference_number', 'referenceNumber'],
@@ -544,8 +558,9 @@ export const BOOTSTRAP_TABLES = {
   damageRecords: {
     table: 'damage_records',
     scope: { branchCol: 'branch_id', dateCol: 'damage_date_ad' },
-    orderBy: 'damage_date_ad DESC',
+    orderBy: 'damage_date_ad DESC, id DESC',
     cache: {},
+    limit: 500, // finding 2 — see purchaseOrders
     columns: [
       ['id', 'id'],
       ['damage_reference', 'damageReference'],

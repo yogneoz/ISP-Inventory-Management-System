@@ -30,7 +30,50 @@ import { ensureReferenceData } from './fixtures/referenceData';
 
 dotenv.config();
 
+import { BOOTSTRAP_TABLES, buildCacheSelectSql } from '../server/src/models/columnMappings';
+
 const ROOT = path.resolve('.');
+
+/**
+ * Finding 2 — the login-time slices are bounded (source only, no DB needed).
+ *
+ * Six transactional ledgers are hydrated after login through
+ * GET /api/bootstrap/local?key=<slice>. They had no LIMIT, so a national
+ * installation transferred each ledger's whole fiscal year on every login. Each
+ * now answers its 500 most recent rows, ordered by date and then id so the page
+ * is deterministic; the register endpoints still page the full set, and the
+ * operational cache (the demo mirror) still reads every row.
+ */
+const CAPPED_LOGIN_SLICES = [
+  'stockOperations',
+  'purchaseOrders',
+  'purchaseInvoices',
+  'purchaseReturns',
+  'salesReturns',
+  'damageRecords',
+] as const;
+
+describe('login-slice row caps (finding 2)', () => {
+  test('each high-volume transactional slice caps at its 500 most recent rows', () => {
+    for (const key of CAPPED_LOGIN_SLICES) {
+      const cfg = (BOOTSTRAP_TABLES as Record<string, { limit?: number; orderBy?: string }>)[key];
+      assert.ok(cfg, `${key} must keep its slice mapping`);
+      assert.equal(cfg.limit, 500, `${key} must cap its login-time slice`);
+      assert.match(
+        String(cfg.orderBy || ''),
+        /DESC, id DESC$/,
+        `${key} must order newest first with a deterministic tie-break`
+      );
+    }
+  });
+
+  test('the cap applies to the slice read, never to the operational cache', () => {
+    for (const key of CAPPED_LOGIN_SLICES) {
+      const sql = buildCacheSelectSql((BOOTSTRAP_TABLES as Record<string, any>)[key]);
+      assert.doesNotMatch(sql, /\bLIMIT\b/, `${key}'s cache read must stay unbounded`);
+    }
+  });
+});
 
 let pool: pg.Pool | null = null;
 let dbReachable = false;

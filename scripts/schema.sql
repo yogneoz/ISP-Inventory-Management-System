@@ -4407,6 +4407,10 @@ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
 CREATE INDEX IF NOT EXISTS idx_products_demo ON products(id) WHERE is_demo = TRUE;
+-- Mirrors scripts/migrations/0084_products_created_at_index.sql: the catalogue's
+-- list order (`created_at DESC, id DESC`) is index-served, so a page of
+-- GET /api/products reads no sort.
+CREATE INDEX IF NOT EXISTS idx_products_created_at_id ON products (created_at DESC, id DESC);
 
 -- Inventory Stock indexes
 CREATE INDEX IF NOT EXISTS idx_stock_product_branch ON inventory_stock(product_id, branch_id);

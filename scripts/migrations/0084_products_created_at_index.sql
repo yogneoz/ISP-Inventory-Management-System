@@ -1,0 +1,13 @@
+-- 0084: the product catalogue's list order gets an index (finding 3).
+--
+-- `GET /api/products` orders by `created_at DESC`, and a page of it needs a
+-- deterministic tie-break on `id DESC`. Neither column had an index for that
+-- order, so every catalogue read sorted the whole table: harmless at 25 rows,
+-- a full sort per request at a national catalogue, and a page query cannot be
+-- answered from an index without it.
+--
+-- Not CONCURRENTLY: the migration runner applies each file inside its own
+-- transaction (server/src/boot/migrations.ts), where CONCURRENTLY is illegal.
+-- The table is a master-data table (thousands of rows, not millions), the
+-- build is a one-off, and IF NOT EXISTS keeps the file re-runnable.
+CREATE INDEX IF NOT EXISTS idx_products_created_at_id ON products (created_at DESC, id DESC);

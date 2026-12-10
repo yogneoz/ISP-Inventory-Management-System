@@ -67,6 +67,15 @@ there is no pressure to start on a hunch. The migration is also not a payload de
 32 screens consume the array, and the shell badge and the notification center
 need a company-wide count that only a new aggregate endpoint can serve.
 
+**Surroundings changed (2026-12-10, performance survey finding 2).** The six
+high-volume transactional login slices — `stockOperations`, `purchaseOrders`,
+`purchaseInvoices`, `purchaseReturns`, `salesReturns`, `damageRecords` — now
+carry a 500-row cap, newest first, in `server/src/models/columnMappings.ts`, so
+the post-login hydration no longer grows with those ledgers; each register still
+pages its full set through its own endpoint. The `stock` slice this row measures
+is deliberately NOT capped: 32 screens read it as an array, so a paged read is
+still the STOCK-2 work and its trigger is unchanged.
+
 ## Why A5 stays deferred
 
 D4 measured the root’s own work at ~2.1 ms for all 67 route elements, and the
