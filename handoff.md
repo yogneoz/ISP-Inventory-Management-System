@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3310 tests; CI runs
+                                        #   drift/concurrency guards — 3312 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1630,7 +1630,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3310 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3312 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1695,7 +1695,7 @@ fails with the old 503 body on the pre-fix code.
    `secrets.guard`, plus new cases in `overrides.guard` and `ciLocal`) carry an
    estimated duration until the next measured run, so read `measuredAt` in
    `testDurations.json` to know which day the table describes. The gate is green
-   for today's 3310-test suite: run it before any session that adds or splits a
+   for today's 3312-test suite: run it before any session that adds or splits a
    test file, and do not leave a red `check:shard-plan` behind for the next one.
 
    The table is a measurement, not a constant, so a monthly job

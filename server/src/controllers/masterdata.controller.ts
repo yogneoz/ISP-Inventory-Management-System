@@ -196,7 +196,7 @@ import {
   UOM_SELECT, UOM_UPSERT_SQL, upsertUomParams, UOM_UPDATE_SQL, updateUomParams, UOM_DELETE_SQL,
   buildLocationSelectSql, LOCATION_UPSERT_SQL, locationParams, LOCATION_DELETE_SQL,
   SUPPLIER_SELECT, SUPPLIER_UPSERT_SQL, supplierUpsertParams, SUPPLIER_UPDATE_SQL, supplierUpdateParams, SUPPLIER_DELETE_SQL,
-  PRODUCT_SELECT, PRODUCT_UPSERT_SQL, productUpsertParams, PRODUCT_UPDATE_SQL, productUpdateParams, PRODUCT_DELETE_SQL, STOCK_INIT_SQL, stockInitParams, reorderLevel,
+  PRODUCT_SELECT, buildProductListSql, PRODUCT_UPSERT_SQL, productUpsertParams, PRODUCT_UPDATE_SQL, productUpdateParams, PRODUCT_DELETE_SQL, STOCK_INIT_SQL, stockInitParams, reorderLevel,
   CATEGORY_SELECT, CATEGORY_UPSERT_SQL, categoryUpsertParams, CATEGORY_UPDATE_SQL, categoryUpdateParams, CATEGORY_DELETE_SQL, PRODUCT_CATEGORY_RENAME_SQL,
   PRODUCT_GROUP_SELECT, PRODUCT_GROUP_UPSERT_SQL, productGroupUpsertParams, PRODUCT_GROUP_UPDATE_SQL, productGroupUpdateParams, PRODUCT_GROUP_DELETE_SQL,
   buildCustomerListQuery, buildCustomerListAggregateQuery, normalizeCustomerPaging, CUSTOMER_UPSERT_SQL, customerUpsertParams,
@@ -478,15 +478,44 @@ try {
 }
 
 /** Forwarded from masterdata.routes.ts (get_products). */
+/** Largest page `GET /api/products?limit=` will serve; larger asks are clamped. */
+export const PRODUCT_PAGE_MAX = 500;
+/** Page size an offset-only request gets. */
+export const PRODUCT_PAGE_DEFAULT = 100;
+
+/**
+ * GET /api/products — the catalogue, or one page of it (finding 3).
+ *
+ * A request with no `limit`/`offset` answers the same bare array as before, so
+ * every existing caller (the Product Master screen, the POS-style pickers, the
+ * imports) is unchanged. A request WITH them answers
+ * `{ data, limit, offset }`, ordered `created_at DESC` — the ordering the query
+ * always used — now backed by `idx_products_created_at_id`.
+ */
 export async function get_products(req: any, res: Response): Promise<any> {
-if (getPgConnected()) {
+  const wantsPage = req.query?.limit !== undefined || req.query?.offset !== undefined;
+  const clampedLimit = Math.min(
+    PRODUCT_PAGE_MAX,
+    Math.max(1, Math.trunc(Number(req.query?.limit) || PRODUCT_PAGE_DEFAULT))
+  );
+  const clampedOffset = Math.max(0, Math.trunc(Number(req.query?.offset) || 0));
+  const page = wantsPage ? { limit: clampedLimit, offset: clampedOffset } : undefined;
+  if (getPgConnected()) {
     try {
-      const r = await pgPool.query(PRODUCT_SELECT);
-      res.json(r.rows);
+      const r = await pgPool.query(buildProductListSql(page));
+      res.json(page ? { data: r.rows, limit: page.limit, offset: page.offset } : r.rows);
       return;
     } catch (err) {
       console.error('Error fetching products from DB:', err);
     }
+  }
+  if (page) {
+    res.json({
+      data: products.slice(page.offset, page.offset + page.limit),
+      limit: page.limit,
+      offset: page.offset,
+    });
+    return;
   }
   res.json(products);
 

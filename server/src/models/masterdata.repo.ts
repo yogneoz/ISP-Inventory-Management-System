@@ -113,6 +113,21 @@ export const SUPPLIER_DELETE_SQL = 'DELETE FROM suppliers WHERE id = $1';
 // Products
 // ---------------------------------------------------------------------------
 
+/**
+ * One page of the product catalogue (finding 3), or the whole list when no page
+ * is asked for.
+ *
+ * `GET /api/products` read the table with no LIMIT: fine at 25 rows, a full
+ * table transfer at a national catalogue, and the only order was
+ * `created_at DESC` — a sort with no index behind it. The page is OPT-IN, so a
+ * caller that sends no limit keeps the exact array it always received; the
+ * numbers are integers clamped by the route, never string-interpolated input.
+ */
+export function buildProductListSql(page?: { limit: number; offset: number }): string {
+  if (!page) return PRODUCT_SELECT;
+  return `${PRODUCT_SELECT} LIMIT ${Math.trunc(page.limit)} OFFSET ${Math.trunc(page.offset)}`;
+}
+
 export const PRODUCT_SELECT =
   'SELECT id, sku, barcode, name, category, product_group AS "productGroup", unit, cost_price AS "costPrice", selling_price AS "sellingPrice", tax_rate AS "taxRate", min_reorder_level AS "minReorderLevel", requires_serial_tracking AS "requiresSerialTracking", tracking_type AS "trackingType", description, vendor_warranty_months AS "vendorWarrantyMonths", seller_warranty_months AS "sellerWarrantyMonths", depreciation_method AS "depreciationMethod", depreciation_rate AS "depreciationRate", useful_life_years AS "usefulLifeYears", salvage_value_percent AS "salvageValuePercent", status FROM products ORDER BY created_at DESC';
 
