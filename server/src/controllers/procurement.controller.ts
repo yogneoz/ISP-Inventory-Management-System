@@ -14,7 +14,7 @@ import { billLineNetAmounts, computeBillTotals, defaultVatRateFor, resolveLedger
 import { demoPurchaseInvoiceTxn, demoPurchaseReturnTxn, demoPurchaseReturnCancelTxn, findOrCreateDemoStock } from '../models/txnLogRows';
 import { bsDateOr400 } from '../utils/bsDate';
 import { intFromEnv } from '../utils/envGuard';
-import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, requireLargeTableScope } from '../utils/keysetCursor';
+import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import { ApiError } from '../errors/ApiError';
 import { postPurchaseInvoiceLedger, reverseInvoiceJournal } from '../services/invoicePosting.service';
@@ -91,6 +91,9 @@ const { branchId, status, supplier, query, dateFromAD, dateToAD, page, pageSize,
   const wantsCursor = cursor !== undefined || limit !== undefined;
   if (wantsCursor && !requireLargeTableScope(res, {
     branchId, dateFrom: dateFromAD, dateTo: dateToAD, report: true,
+    // A consolidated register pages a bounded walk: one page per request, and
+    // the guard caps the rows the whole walk may return.
+    table: 'purchase_orders', cursor, limit,
   })) return;
   const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'purchase_orders', 2);
   if (cursor !== undefined && !parsedCursor) {
@@ -129,7 +132,11 @@ const { branchId, status, supplier, query, dateFromAD, dateToAD, page, pageSize,
         const items = hasMore ? r.rows.slice(0, size) : r.rows;
         const last = items[items.length - 1];
         const nextCursor = hasMore && last
-          ? encodeKeysetCursor('purchase_orders', [cursorTimestamp(last.createdAt), String(last.id)])
+          ? encodeKeysetCursor(
+              'purchase_orders',
+              [cursorTimestamp(last.createdAt), String(last.id)],
+              keysetRowsSoFar(cursor, 'purchase_orders') + items.length
+            )
           : null;
         return res.json(keysetEnvelope(items, nextCursor, hasMore, {
           totalItems: Number(agg.count || 0),
@@ -396,6 +403,7 @@ const { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD, vatType,
   const wantsCursor = cursor !== undefined || limit !== undefined;
   if (wantsCursor && !requireLargeTableScope(res, {
     branchId, dateFrom: dateFromAD, dateTo: dateToAD, report: true,
+    table: 'purchase_invoices', cursor, limit,
   })) return;
   const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'purchase_invoices', 2);
   if (cursor !== undefined && !parsedCursor) {
@@ -434,7 +442,11 @@ const { branchId, paymentStatus, supplier, query, dateFromAD, dateToAD, vatType,
         const items = hasMore ? r.rows.slice(0, size) : r.rows;
         const last = items[items.length - 1];
         const nextCursor = hasMore && last
-          ? encodeKeysetCursor('purchase_invoices', [cursorTimestamp(last.createdAt), String(last.id)])
+          ? encodeKeysetCursor(
+              'purchase_invoices',
+              [cursorTimestamp(last.createdAt), String(last.id)],
+              keysetRowsSoFar(cursor, 'purchase_invoices') + items.length
+            )
           : null;
         return res.json(keysetEnvelope(items, nextCursor, hasMore, {
           totalItems: Number(agg.count || 0),
@@ -1762,6 +1774,7 @@ export async function get_purchaseReturns(req: any, res: Response): Promise<any>
   const wantsCursor = cursor !== undefined || limit !== undefined;
   if (wantsCursor && !requireLargeTableScope(res, {
     branchId, dateFrom: dateFromAD, dateTo: dateToAD, report: true,
+    table: 'purchase_returns', cursor, limit,
   })) return;
   const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'purchase_returns', 2);
   if (cursor !== undefined && !parsedCursor) {
@@ -1788,7 +1801,11 @@ export async function get_purchaseReturns(req: any, res: Response): Promise<any>
         const items = hasMore ? r.rows.slice(0, size) : r.rows;
         const last = items[items.length - 1];
         const nextCursor = hasMore && last
-          ? encodeKeysetCursor('purchase_returns', [cursorTimestamp(last.createdAt), String(last.id)])
+          ? encodeKeysetCursor(
+              'purchase_returns',
+              [cursorTimestamp(last.createdAt), String(last.id)],
+              keysetRowsSoFar(cursor, 'purchase_returns') + items.length
+            )
           : null;
         return res.json(keysetEnvelope(items, nextCursor, hasMore));
       }

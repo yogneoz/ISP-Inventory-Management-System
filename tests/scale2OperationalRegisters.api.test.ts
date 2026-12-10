@@ -253,14 +253,22 @@ describe('SCALE-2 operational register cursors', () => {
     await walk('pi', `/api/purchase-invoices?branchId=${BRANCH}`, 's3-pi-');
   });
 
-  test('unscoped cursor requests are refused', { skip: !dbReachable }, async () => {
+  test('a consolidated register pages a bounded walk; an unbounded read is refused', { skip: !dbReachable }, async () => {
+    // A register opened on "All Branches (Consolidated)" has no branch to pin
+    // the read to, so it is bounded instead of refused: one page per request,
+    // and the guard caps the rows the whole walk may return.
     for (const path of [
       '/api/fixed-assets/page?limit=10',
-      '/api/warranties/vendor?limit=10',
       '/api/shipments/page?limit=10',
       '/api/purchase-orders?limit=10',
       '/api/purchase-invoices?limit=10',
     ]) {
+      const res = await get(path);
+      assert.equal(res.status, 200, `${path}: ${JSON.stringify(res.json)}`);
+      assert.ok(Array.isArray(res.json?.items), `${path} must answer a keyset envelope`);
+    }
+    // A read that declares no page bound and no scope is still refused.
+    for (const path of ['/api/warranties/vendor?limit=10', '/api/purchase-orders?limit=']) {
       const res = await get(path);
       assert.equal(res.status, 400, `${path}: ${JSON.stringify(res.json)}`);
       assert.equal(res.json?.code, 'SCOPE_REQUIRED', path);

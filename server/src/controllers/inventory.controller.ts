@@ -30,7 +30,7 @@ import {
   writeSellerCoveragePlan,
 } from '../services/warranty.service';
 import { resolveWarrantyCoverage } from '../../../shared/warrantyTerm';
-import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, requireLargeTableScope } from '../utils/keysetCursor';
+import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { SerialGateError, planSerialGateEntries, resolveSerialGateInDb, resolveSerialGateInMemory, serialGateKey } from '../services/serialGate.service';
 import { issueCustodySerialsInDb, releaseCustodySerialsInDb, SerialCustodyRefusal } from '../services/serialCustody.service';
 import {
@@ -4710,6 +4710,7 @@ try {
     const wantsCursor = cursor !== undefined || limit !== undefined;
     if (wantsCursor && !requireLargeTableScope(res, {
       branchId, dateFrom: dateFromAD, dateTo: dateToAD, report: true,
+      table: 'serial_log', cursor, limit,
     })) return;
     const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'serial_log', 2);
     if (cursor !== undefined && !parsedCursor) {
@@ -4757,7 +4758,11 @@ try {
         for (const row of statusR.rows) statusCounts[String(row.status)] = Number(row.count);
         const last = items[items.length - 1];
         const nextCursor = hasMore && last
-          ? encodeKeysetCursor('serial_log', [cursorTimestamp(last.createdAt), String(last.id)])
+          ? encodeKeysetCursor(
+              'serial_log',
+              [cursorTimestamp(last.createdAt), String(last.id)],
+              keysetRowsSoFar(cursor, 'serial_log') + items.length
+            )
           : null;
         return res.json(keysetEnvelope(items, nextCursor, hasMore, { statusCounts }));
       }

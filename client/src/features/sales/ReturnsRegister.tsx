@@ -231,6 +231,9 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
       branchFilter, statusFilter, query, returnRange.from, returnRange.to, isPurchase,
       retRefreshKey, sseRefreshKey ?? 0,
     ].join('\u0000'),
+    // Same rule as the purchase-invoice register: no read until the header
+    // year is known, so the first request carries both date bounds.
+    enabled: !returnRange.scopePending,
   });
 
   // The URL owns the open return: a shared `/:returnNumber` link resolves the
