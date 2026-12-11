@@ -1585,6 +1585,14 @@ The convention is enforced by `scripts/check_no_inline_sql.ts` (`npm run check:n
 
 ### 15.11 CI Gate Pipeline
 
+**Local verification (2026-12-11).** This workstation is a 2-core / 4-thread
+host, so the pipeline below is not the default local run: verify a change with
+the fast path — the typecheck, the `static-checks` phase and the test files that
+cover the changed modules, with a revert proof when behaviour is added — and let
+the pull request's GitHub Actions run the six shards and
+`static-checks-windows`. The rule, its commands and the hardware reason are in
+[AGENTS.md](AGENTS.md) → "Local verification policy".
+
 Every push/PR runs the gates below in order (`.github/workflows/ci.yml`); all must pass.
 The job is bounded by `timeout-minutes: 30` (~6x the measured runtime) — a wedged step used to burn the
 360-minute default per push, which is how an 86-minute hang in the npm test step (all tests green, the
