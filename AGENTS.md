@@ -157,6 +157,34 @@ domain:
   `documentation-writer` for docs; `verification-before-completion` before
   claiming work is done; `git-commit` when asked to commit.
 
+## Local verification policy
+
+**Hardware constraint.** Local development runs on a 2-core / 4-thread host
+(Intel Core i3-4160, 16 GB RAM) under WSL2. Do not run the full six-shard
+`npm run ci:local` or `npm run test:durations` locally unless the user asks for
+it: the run saturates the CPU and swap for about 30 minutes.
+
+**Default local verification before a pull request (the fast path).** Verify
+only these, on the tree you are about to push:
+
+1. `npx tsc --noEmit`.
+2. The fast static guards: `npm run ci:local -- --only static-checks` — the CI
+   `static-checks` job's steps without any database work — and
+   `npm run check:ci-parity`. When client files change, add `npm run build` and
+   then `npm run check:bundle-budget`.
+3. Only the test files that cover the changed modules:
+   `node --import tsx --test tests/<relevant>.test.ts`, with the test database
+   URL the repo's isolation guard expects. Add a revert proof when the change
+   adds behaviour: turn the rule off, watch the new assertion fail, turn it back
+   on. `scripts/run_tests.mjs` takes a shard, not a file list, so a targeted run
+   goes through `tsx --test` directly.
+
+**Full suite.** Leave the six `test-suite` shards and `static-checks-windows` to
+GitHub Actions on the pull request. A pull request is done when all 14 checks
+pass (`restore-drill` may report `skipped`). Fix a red shard from its failing
+test and re-run that check; do not push the whole suite through this host to
+reproduce it.
+
 ## Running things here
 
 - Development database for this workstation lives in WSL
