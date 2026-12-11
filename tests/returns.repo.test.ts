@@ -185,8 +185,8 @@ describe('sales invoices repo', () => {
     assert.deepEqual(filtered.params, ['BR002']);
   });
 
-  test('insert SQL has 23 columns/params and param builder maps them in order', () => {
-    assert.equal((SI_INSERT_SQL.match(/\$\d+/g) || []).length, 23);
+  test('insert SQL has 24 columns/params and param builder maps them in order', () => {
+    assert.equal((SI_INSERT_SQL.match(/\$\d+/g) || []).length, 24);
     const inv = {
       id: 'si-1', invoiceNumber: 'INV-BRC01-202609010001',
       customerId: 'cus-1', customerName: 'Customer', branchId: 'WH001',
@@ -195,15 +195,16 @@ describe('sales invoices repo', () => {
       grandTotal: 226, paymentStatus: 'PAID', paymentMethod: 'CASH', amountPaid: 226,
     };
     const p = siInsertParams(inv, '[]');
-    assert.equal(p.length, 23);
+    assert.equal(p.length, 24);
     assert.equal(p[0], 'si-1');
     assert.equal(p[10], null);
     assert.equal(p[11], null);
     assert.equal(p[12], null);
     assert.equal(p[13], null);
-    assert.equal(p[17], 226);
-    assert.equal(p[18], 'PAID');
-    assert.equal(p[22], '[]');
+    assert.equal(p[17], 0, 'tsc_amount sits between vat and the exempt total');
+    assert.equal(p[18], 226);
+    assert.equal(p[19], 'PAID');
+    assert.equal(p[23], '[]');
   });
 
   test('selling deducts stock with a no-negative-stock guard and returns the new balance', () => {
@@ -314,8 +315,8 @@ describe('sales returns repo', () => {
     assert.deepEqual(filtered.params, ['BR002']);
   });
 
-  test('insert SQL has 18 columns/params; restockable defaults to TRUE', () => {
-    assert.equal((SR_INSERT_SQL.match(/\$\d+/g) || []).length, 18);
+  test('insert SQL has 19 columns/params; restockable defaults to TRUE', () => {
+    assert.equal((SR_INSERT_SQL.match(/\$\d+/g) || []).length, 19);
     const ret = {
       id: 'sr-1', returnNumber: 'CN-BRC01-202609010001',
       originalInvoiceId: 'si-1', originalInvoiceNumber: 'INV-BRC01-202609010001',

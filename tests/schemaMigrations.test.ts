@@ -206,8 +206,8 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       ).filter((type) => type !== 'NONE');
       assert.equal(
         postingRoles.length,
-        30,
-        'scripts/schema.sql installs the 30 posting roles a fresh install starts from'
+        31,
+        'scripts/schema.sql installs the 31 posting roles a fresh install starts from'
       );
       assert.ok(subledgerTypes.length > 0, 'the baseline must name its subledger types');
 
@@ -225,9 +225,13 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       // satisfy. STOCK_LOSS is left out because 0081 is the migration that adds
       // it: a fresh install adopts the baseline empty and the chart is seeded
       // after the replay, so an account with that role cannot exist before it.
+      // TSC_PAYABLE is left out for the same reason: 0085 adds it, and the 5290
+      // chart account is seeded after the replay.
       // The role is inserted after the replay below, which is what proves 0081
       // widened the constraint rather than narrowed it.
-      const rolesBeforeMigrations = postingRoles.filter((role) => role !== 'STOCK_LOSS');
+      const rolesBeforeMigrations = postingRoles.filter(
+        (role) => role !== 'STOCK_LOSS' && role !== 'TSC_PAYABLE'
+      );
       for (const [index, role] of rolesBeforeMigrations.entries()) {
         await client.query(
           `INSERT INTO gl_accounts
@@ -297,6 +301,7 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       const dropped = postingRoles.filter((role) => !finalRoles.includes(role));
       assert.deepEqual(dropped, [], 'the replay must not narrow the posting roles the baseline allows');
       assert.ok(finalRoles.includes('STOCK_LOSS'), '0081 must add the stock-loss role on replay');
+      assert.ok(finalRoles.includes('TSC_PAYABLE'), '0085 must add the TSC payable role on replay');
 
       // The widened constraint accepts the account the boot seed writes on a
       // fresh install; before 0081 this insert is exactly what fails.
@@ -313,7 +318,9 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       );
       assert.equal(
         seeded.rows[0].accounts,
-        postingRoles.length + subledgerTypes.length,
+        // TSC_PAYABLE is added by 0085 and its 5290 account is seeded after the
+        // replay, exactly like STOCK_LOSS above.
+        postingRoles.filter((role) => role !== 'TSC_PAYABLE').length + subledgerTypes.length,
         'the replay must leave the seeded accounts in place'
       );
     } finally {

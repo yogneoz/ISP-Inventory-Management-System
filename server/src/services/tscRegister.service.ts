@@ -10,6 +10,7 @@
  * the 25th of the following BS month as its due date. That date is a label for
  * an operator; the ERP does not file anything for the operator.
  */
+import { businessDateAD } from '../../../shared/businessDate';
 import { roundMoney } from '../utils/money';
 import { TSC_REGISTER_ROWS_SQL } from '../models/tscRegister.repo';
 import type { AccountingClient } from './accounting.service';
@@ -85,7 +86,7 @@ export async function buildTscRegister(
   client: AccountingClient,
   options: BuildTscRegisterOptions = {}
 ): Promise<TscRegisterPayload> {
-  const today = isoDate(options.todayAD ?? null, new Date().toISOString().slice(0, 10));
+  const today = isoDate(options.todayAD ?? null, businessDateAD());
   const [year, month] = today.split('-').map(Number);
   const startIndex = year * 12 + (month - 1) - 11;
   const defaultFrom = `${Math.floor(startIndex / 12)}-${String((startIndex % 12) + 1).padStart(2, '0')}-01`;

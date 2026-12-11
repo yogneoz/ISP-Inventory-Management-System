@@ -82,9 +82,10 @@ describe('productUpdateParams', () => {
       'SKU-1', null, 'Router', 'CPE', 'Product Item', 'Pcs',
       0, 0, 13, 5, false, 'QUANTITY_ONLY', '', 'ACTIVE', 12, 12,
       null, null, null, null,
+      'STANDARD_VAT',
       'prod-1',
     ]);
-    assert.equal(params.length, 21);
+    assert.equal(params.length, 22);
     assert.equal(
       productUpdateParams({ sku: 'S', name: 'N', category: 'C' }, 'id1')[4],
       undefined,
