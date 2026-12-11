@@ -20,6 +20,7 @@ import {
   PackageX,
   Barcode,
   Download,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { normalizeMacAddress } from '../../../../shared/macAddress';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
@@ -48,6 +49,7 @@ import { formatMoney } from '../../utils/nprFormat';
 import { parseLineQuantity } from '../../utils/lineQuantity';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
 import { exportToCSV } from '../../utils/exportUtils';
+import { buildPrRows, buildSrRows, downloadIrdRegisterWorkbook } from '../../utils/irdRegister';
 import { inputClass, labelClass, btnPrimary, btnGhost, filterControlClass } from '../../components/common/styleConstants';
 import { api } from '../../services/api';
 import type { RecordRoute } from '../../routes/appPaths';
@@ -190,6 +192,7 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
   // must still write the search the operator can see in the box.
   const searchDraftRef = useRef<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [irdExporting, setIrdExporting] = useState(false);
   // The header bar owns the fiscal year. This controller turns it into the
   // register's default range, follows the header when it changes, and offers
   // that year's BS month/quarter presets over the same range.
@@ -704,6 +707,50 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
     }
   };
 
+  /**
+   * IRD return book (SR for credit notes, PR for debit notes): one row per
+   * return, date wise, over the same filtered set the CSV export writes.
+   */
+  const handleExportIrdRegister = async () => {
+    if (retPager.error) {
+      await alertDialog('Cannot export while the register is in an error state. Retry the page load first.');
+      return;
+    }
+    setIrdExporting(true);
+    try {
+      const params = {
+        branchId: branchFilter !== 'ALL' ? branchFilter : undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        query: (searchDraftRef.current ?? query).trim() || undefined,
+        dateFromAD: returnRange.from || undefined,
+        dateToAD: returnRange.to || undefined,
+        all: true,
+      };
+      const envelope: any = isPurchase
+        ? await api.getPurchaseReturns(params)
+        : await api.getSalesReturns(params);
+      const exported: (PurchaseReturn | SalesReturn)[] = Array.isArray(envelope)
+        ? envelope
+        : envelope.items || envelope.data || [];
+      if (exported.length === 0) {
+        await alertDialog(`No ${isPurchase ? 'purchase' : 'sales'} returns available to export.`);
+        return;
+      }
+      await downloadIrdRegisterWorkbook({
+        kind: isPurchase ? 'PR' : 'SR',
+        rows: isPurchase
+          ? buildPrRows(exported as PurchaseReturn[], purchaseInvoices || [])
+          : buildSrRows(exported as SalesReturn[]),
+        companyName: companyProfile?.legalName || companyProfile?.name || '',
+        periodLabel: `${returnRange.from || '(all dates)'} to ${returnRange.to || '(all dates)'} (AD)`,
+      });
+    } catch (err: any) {
+      await alertDialog(`Export failed: ${err?.message || 'the workbook could not be written'}. No file was written.`);
+    } finally {
+      setIrdExporting(false);
+    }
+  };
+
   const statusChip = (status: string) => {
     const cls =
       status === 'POSTED'
@@ -753,6 +800,16 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
               >
                 {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 {exporting ? 'Exporting…' : 'Export CSV'}
+              </button>
+              <button
+                type="button"
+                className={btnGhost}
+                onClick={() => { void handleExportIrdRegister(); }}
+                disabled={irdExporting}
+                title={`IRD ${isPurchase ? 'Purchase Return Register (PR)' : 'Sales Return Register (SR)'}: one row per return, date wise`}
+              >
+                {irdExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+                {irdExporting ? 'Exporting…' : `Export ${isPurchase ? 'PR' : 'SR'} Excel`}
               </button>
               <button className={btnPrimary} onClick={() => { resetForm(); setInternalTab('CREATE'); }}>
                 <PlusCircle className="h-4 w-4" /> New {isPurchase ? 'Purchase' : 'Sales'} Return
