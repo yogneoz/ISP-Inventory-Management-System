@@ -7221,7 +7221,7 @@ CREATE TABLE IF NOT EXISTS service_invoices (
   invoice_date_bs VARCHAR(20),
   subtotal NUMERIC(14, 2) NOT NULL CHECK (subtotal >= 0),
   tax_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
-  tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (tsc_amount >= 0),
+  tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
   total NUMERIC(14, 2) NOT NULL CHECK (total >= 0),
   status VARCHAR(20) NOT NULL DEFAULT 'POSTED'
     CHECK (status IN ('DRAFT', 'POSTED', 'VOID')),
