@@ -37,6 +37,7 @@ import {
   SERIAL_LOG_CUSTODY_RELEASE_SQL,
 } from '../models/inventory.repo';
 import { serialGateKey } from './serialGate.service';
+import { serialActor } from './serialActor';
 
 /** The states a unit can leave custody into. */
 export type CustodyReleaseStatus = 'IN_STOCK' | 'CUSTOMER_ASSIGNED' | 'CONSUMED' | 'LOST';
@@ -140,6 +141,7 @@ export function custodyHistoryEntry(
       sourceId,
       dateAD: String(dateAD || '').slice(0, 10),
       notes,
+      by: serialActor(),
     },
   ]);
 }

@@ -35,6 +35,7 @@ dotenv.config();
 import type { SharedStateAccessors } from './sharedState';
 import { pgPool, realPoolInstance, ensurePostgresConnection, setIsPgConnected, readRouterStatus } from '../db';
 import { runWithReadContext } from './db/readRouting';
+import { runWithSerialActor, serialActorOf } from './services/serialActor';
 import {
   withPrepended, withAppended, withReplaced, withSorted, mutable,
 } from './utils/copyHelpers';
@@ -313,6 +314,10 @@ export function createApp(): express.Express {
   // Partner API keys resolve to a synthetic principal before any auth check,
   // so the RBAC, branch and fiscal-year guards below run on a key unchanged.
   app.use('/api', apiKeyAuth);
+  // The person behind every serial movement this request makes. The entry
+  // builders read it (services/serialActor.ts) and the register's drill-down
+  // prints it as "Action By"; a request with no principal records nothing.
+  app.use('/api', (req, _res, next) => runWithSerialActor(serialActorOf((req as any).user), next));
 
   app.use('/api', (req, res, next) => {
     const publicRoutes = new Set([

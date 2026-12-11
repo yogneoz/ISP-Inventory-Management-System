@@ -14,6 +14,7 @@ import {
   customerPayments, companyProfile,
 } from '../app';
 import { resolveDocumentNumber, retireDocumentNumber } from '../utils/docNumber';
+import { serialActor } from '../services/serialActor';
 import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { salesInvoices, salesReturns, setSalesInvoices, setSalesReturns } from '../state/runtimeState';
 import { computeBillTotals, defaultVatRateFor, resolveLedgerUnitCost, roundMoney } from '../utils/money';
@@ -355,6 +356,7 @@ async function claimInvoiceSerials(
       sourceId: inv.invoiceNumber,
       dateAD: String(invDate || '').split('T')[0],
       notes: `Sold on sales invoice ${inv.invoiceNumber}`,
+      by: serialActor(),
     },
   ];
   const upd = await client.query(SI_CLAIM_SERIAL_SQL, siClaimSerialParams(inv, history, keys));

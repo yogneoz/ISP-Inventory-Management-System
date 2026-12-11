@@ -7,6 +7,7 @@
 import { businessDateAD } from '../../../shared/businessDate';
 import type { DamageRecord, InventoryStock, TransactionLog } from '../../../client/src/types';
 import type { SqlClient } from './serials.service';
+import { serialActor } from './serialActor';
 
 // ---------------------------------------------------------------------------
 // Damage-record row construction (damage_records INSERT + in-memory mirror)
@@ -139,13 +140,16 @@ export function buildDamageRecordInsert(
 
 /** History entry appended when a serial is quarantined by a DAMAGE op. */
 export function buildQuarantineHistoryEntry(op: DamageOperation) {
-  return {
+  const entry = {
     status: 'DAMAGED',
     sourceType: 'DAMAGE',
     sourceId: op.id,
     dateAD: op.dateAD,
     notes: `Marked damaged via ${op.referenceNumber}`,
   };
+  // No request, no actor: the key stays absent instead of holding undefined.
+  const actor = serialActor();
+  return actor ? { ...entry, by: actor } : entry;
 }
 
 /**
