@@ -14,6 +14,7 @@
  */
 
 import { normalizeMacAddress } from '../../../shared/macAddress';
+import { serialActor } from './serialActor';
 
 /** The product fields that decide whether a line carries serials. */
 export interface SerialTrackedProduct {
@@ -181,13 +182,16 @@ export function purchaseRegisterHistoryEntry(
   inv: { id: string; invoiceNumber?: string },
   dateAD: string
 ): SerialHistoryEntry {
-  return {
+  const entry: SerialHistoryEntry = {
     status: 'IN_STOCK',
     sourceType: 'PURCHASE',
     sourceId: inv.id,
     dateAD: String(dateAD || '').split('T')[0],
     notes: `Received on purchase invoice ${inv.invoiceNumber || inv.id}`,
   };
+  // No request, no actor: the key stays absent instead of holding undefined.
+  const actor = serialActor();
+  return actor ? { ...entry, by: actor } : entry;
 }
 
 export type SerialRegisterMirrorAction = 'INSERTED' | 'REACTIVATED' | 'DUPLICATE';
