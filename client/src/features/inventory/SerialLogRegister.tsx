@@ -677,10 +677,19 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
                         </td>
                         <td className="px-2.5 py-2">
                           <div className="font-semibold text-slate-900 dark:text-white">{device.branchName || '-'}</div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {device.customerName ||
-                              (device.holderEmployeeName ? `Held by ${device.holderEmployeeName}` : 'Unassigned Stock')}
-                          </div>
+                          {/* "Unassigned stock" is only true when nothing holds the
+                              unit. A deployment — a customer site or a POP site —
+                              is a use, so its row shows the customer (or holder) and
+                              the POP line, never the shelf label under a device that
+                              is in service. */}
+                          {(device.customerName ||
+                            device.holderEmployeeName ||
+                            (!device.popLocationName && !device.remarks)) && (
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {device.customerName ||
+                                (device.holderEmployeeName ? `Held by ${device.holderEmployeeName}` : 'Unassigned Stock')}
+                            </div>
+                          )}
                           {/* A unit in service also says WHERE it sits (the POP site
                               of its deployment) and what the operator wrote when it
                               went out. Both come from the deployment record; stock
