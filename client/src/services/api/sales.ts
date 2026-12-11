@@ -482,8 +482,8 @@ export interface CustodyEmployee {
   branch_id: string;
 }
 
-export async function getCustodyEmployees(): Promise<CustodyEmployee[]> {
-  return fetchJson('/api/employee-stock/employees');
+export async function getCustodyEmployees(activeOnly = false): Promise<CustodyEmployee[]> {
+  return fetchJson(`/api/employee-stock/employees${activeOnly ? '?activeOnly=1' : ''}`);
 }
 
 export interface EmployeeStockTransferInput {

@@ -124,7 +124,10 @@ export async function get_employeeStockEmployees(req: Request, res: Response): P
   const scope = resolveBranchScope(req as any, res);
   if (!scope) return;
   if (scope.empty) return res.status(403).json({ message: 'Forbidden: no branch is assigned to this account.' });
-  const rows = await listCustodyEmployees(readableBranchIds(scope));
+  const rows = await listCustodyEmployees(readableBranchIds(scope), {
+    activeOnly: String(req.query.activeOnly || '') === '1',
+    todayAD: businessDateAD(),
+  });
   res.set('Cache-Control', 'private, no-store');
   res.json(rows);
 }

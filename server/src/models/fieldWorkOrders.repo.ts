@@ -139,12 +139,36 @@ export async function customerInBranch(customerId: string, branchId: string): Pr
   return result.rows.length > 0;
 }
 
-export async function employeeInBranch(employeeId: string, branchId: string): Promise<boolean> {
+/**
+ * Why this employee cannot be given a visit, or null when they can.
+ *
+ * A visit is new work: the person must belong to the visit's branch, still be
+ * employed (`is_active`), and not be past their separation date. A future
+ * separation date is allowed — someone working out their notice is still on the
+ * roster — while an unknown id is treated as "not in this branch" so the answer
+ * does not leak whether the employee exists.
+ */
+export type TechnicianRefusal = 'NOT_IN_BRANCH' | 'INACTIVE' | 'DEPARTED';
+
+export async function technicianRefusal(
+  employeeId: string,
+  branchId: string,
+  todayAD: string
+): Promise<TechnicianRefusal | null> {
   const result = await pgPool.query(
-    `SELECT 1 FROM employees WHERE id = $1 AND branch_id = $2`,
-    [employeeId, branchId]
+    `SELECT CASE
+              WHEN branch_id <> $2 THEN 'NOT_IN_BRANCH'
+              WHEN is_active = FALSE THEN 'INACTIVE'
+              WHEN separation_date_ad IS NOT NULL AND separation_date_ad <= $3::date THEN 'DEPARTED'
+              ELSE NULL
+            END AS refusal
+       FROM employees
+      WHERE id = $1`,
+    [employeeId, branchId, todayAD]
   );
-  return result.rows.length > 0;
+  if (!result.rows.length) return 'NOT_IN_BRANCH';
+  const refusal = result.rows[0].refusal;
+  return refusal ? (String(refusal) as TechnicianRefusal) : null;
 }
 
 export async function insertFieldWorkOrder(input: {

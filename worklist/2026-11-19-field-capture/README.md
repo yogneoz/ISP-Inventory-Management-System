@@ -64,6 +64,24 @@ branch." for a technician. `tests/fieldWorkOrders.api.test.ts` covers the queue,
 the refusal, the office view and the unlinked login (9 tests); disabling the
 scope in the controller turns two of them red.
 
+## Dispatch rule — delivered 2026-12-11
+
+A visit is new work, so the person it names must still be at the branch.
+`technicianRefusal` (`server/src/models/fieldWorkOrders.repo.ts`) answers one
+question in SQL — in this branch, `is_active`, and not past `separation_date_ad`
+— and both the create and the assign path refuse with a 400 that says which of
+the three applies: not in this branch, inactive, or has left. A future
+separation date is allowed, because someone working out their notice is still on
+the roster; an unknown id answers "not in this branch" rather than leaking
+whether the employee exists. The technician picker on the screen asks the
+custody roster for `?activeOnly=1`, so the UI no longer offers a person the
+server would refuse, while the custody panels keep the full roster — a leaver's
+kit still has to be found. `tests/fieldWorkOrders.api.test.ts` covers the three
+answers, the create refusal, and that a refused write leaves the row untouched;
+`tests/employeeStockTransfer.api.test.ts` pins the filtered and unfiltered
+rosters. Neutralising the rule (and the filter) turns exactly those assertions
+red.
+
 ## Not in this slice (still open)
 
 - **Offline capture.** The screen is online-only; a technician in a basement

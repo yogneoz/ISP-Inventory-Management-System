@@ -21,10 +21,10 @@ import {
   completeFieldWorkOrderInTransaction,
   customerInBranch,
   employeeIdForUser,
-  employeeInBranch,
   findFieldWorkOrder,
   insertFieldWorkOrder,
   listFieldWorkOrders,
+  technicianRefusal,
   WorkOrderVersionConflict,
 } from '../models/fieldWorkOrders.repo';
 import { withTransaction } from '../db/transactions';
@@ -85,6 +85,21 @@ function conflict(res: Response, state: string) {
   return res.status(409).json({
     message: `Work order is ${state.toLowerCase()}; only an open or assigned order can be changed.`,
   });
+}
+
+/**
+ * The 400 a caller gets when the person they named cannot take new work. The
+ * three answers stay separate so the dispatcher knows whether to pick someone
+ * else, reactivate the account, or use a current employee.
+ */
+const TECHNICIAN_REFUSALS: Record<string, string> = {
+  NOT_IN_BRANCH: 'That technician is not in this branch.',
+  INACTIVE: 'That employee is inactive, so no new visit can be assigned to them.',
+  DEPARTED: 'That employee has left, so no new visit can be assigned to them.',
+};
+
+function refuseTechnician(res: Response, refusal: string, notInBranch: string) {
+  return res.status(400).json({ message: refusal === 'NOT_IN_BRANCH' ? notInBranch : TECHNICIAN_REFUSALS[refusal] });
 }
 
 /**
@@ -179,9 +194,8 @@ export async function post_fieldWorkOrder(req: Request, res: Response): Promise<
   const technicianId = text(body.technicianId, 40);
   let technicianName = text(body.technicianName, 200);
   if (technicianId) {
-    if (!(await employeeInBranch(technicianId, branchId))) {
-      return res.status(400).json({ message: 'That technician is not in the selected branch.' });
-    }
+    const refusal = await technicianRefusal(technicianId, branchId, businessDateAD());
+    if (refusal) return refuseTechnician(res, refusal, 'That technician is not in the selected branch.');
     technicianName = technicianName || technicianId;
   }
 
@@ -216,8 +230,9 @@ export async function patch_fieldWorkOrderAssign(req: Request, res: Response): P
   if (!technicianId && !technicianName) {
     return res.status(400).json({ message: 'technicianId or technicianName is required.' });
   }
-  if (technicianId && !(await employeeInBranch(technicianId, existing.branch_id))) {
-    return res.status(400).json({ message: 'That technician is not in this branch.' });
+  if (technicianId) {
+    const refusal = await technicianRefusal(technicianId, String(existing.branch_id), businessDateAD());
+    if (refusal) return refuseTechnician(res, refusal, 'That technician is not in this branch.');
   }
   const rowVersion = expectedRowVersion(req.body?.rowVersion);
   if (rowVersion === undefined) return res.status(400).json({ message: 'rowVersion must be a positive integer.' });

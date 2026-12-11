@@ -182,7 +182,9 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({
   // server stores `technician_id` so work-order stock follows the same employee
   // the My Stock panel and the phone read.
   React.useEffect(() => {
-    api.getCustodyEmployees()
+    // Only people who can take new work: the server refuses an inactive or
+    // departed employee, so the picker must not offer one.
+    api.getCustodyEmployees(true)
       .then((rows) => setCustodyRoster(Array.isArray(rows) ? rows : []))
       .catch(() => setCustodyRoster([]));
   }, []);

@@ -51,6 +51,8 @@ const PRODUCT = 'cst-test-product';
 const EMP_A = 'cst-test-emp-a';
 const EMP_B = 'cst-test-emp-b';
 const EMP_C = 'cst-test-emp-c';
+const EMP_INACTIVE = 'cst-test-emp-inactive';
+const EMP_DEPARTED = 'cst-test-emp-departed';
 
 const MANAGER = {
   id: 'cst-test-user', email: 'cst-test@example.com', name: 'Custody Manager',
@@ -122,6 +124,14 @@ describe('employee stock transfer (real HTTP + PostgreSQL)', { skip: skipNoDb },
               ($2, 'CST-B', 'Custody B', $4, NULL, 'Field'),
               ($3, 'CST-C', 'Custody C', $5, NULL, 'Field')`,
       [EMP_A, EMP_B, EMP_C, BRANCH, OTHER_BRANCH, MANAGER.id]
+    );
+    // The two people a new issue must not be offered: one deactivated account
+    // and one whose separation date has already passed.
+    await pool!.query(
+      `INSERT INTO employees (id, employee_code, name, branch_id, is_active, separation_date_ad)
+       VALUES ($1, 'CST-X', 'Custody Inactive', $3, FALSE, NULL),
+              ($2, 'CST-Y', 'Custody Departed', $3, TRUE, '2020-01-31'::date)`,
+      [EMP_INACTIVE, EMP_DEPARTED, BRANCH]
     );
     await pool!.query(
       `INSERT INTO products (id, sku, name, category, product_group, unit)
@@ -272,6 +282,21 @@ describe('employee stock transfer (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.ok(ids.includes(EMP_A), 'the branch roster names the employee who holds units');
     assert.ok(ids.includes(EMP_B), 'and the one who holds nothing yet — that is who a transfer is for');
     assert.ok(!ids.includes(EMP_C), "another branch's employee must not be listed");
+
+    // A leaver's kit still has to be found, so the custody roster keeps them;
+    // the picker that names someone for NEW work asks for `activeOnly`, and the
+    // server drops the people it would refuse.
+    const full = await request('GET', '/api/employee-stock/employees');
+    const fullIds = (full.json as any[]).map((row) => row.id);
+    assert.ok(fullIds.includes(EMP_INACTIVE), 'the custody roster still shows a deactivated holder');
+    assert.ok(fullIds.includes(EMP_DEPARTED), 'and one who has left');
+
+    const active = await request('GET', '/api/employee-stock/employees?activeOnly=1');
+    assert.equal(active.status, 200, JSON.stringify(active.json));
+    const activeIds = (active.json as any[]).map((row) => row.id);
+    assert.ok(activeIds.includes(EMP_A) && activeIds.includes(EMP_B), 'the people who can take work stay');
+    assert.ok(!activeIds.includes(EMP_INACTIVE), 'an inactive account cannot be offered new work');
+    assert.ok(!activeIds.includes(EMP_DEPARTED), 'nor can one past their separation date');
 
     const accountant = issueAuthToken({
       ...MANAGER,
