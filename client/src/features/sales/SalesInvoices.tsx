@@ -19,6 +19,7 @@ import {
   PackageMinus,
   Download,
   Printer,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
@@ -37,6 +38,7 @@ import { useDialog } from '../../components/common/DialogProvider';
 import { useDarkMode } from '../../contexts/DarkModeContext';
 import { formatMoney } from '../../utils/nprFormat';
 import { exportToCSV } from '../../utils/exportUtils';
+import { buildSbRows, downloadIrdRegisterWorkbook } from '../../utils/irdRegister';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
 import { isSellableProduct } from '../../utils/productGroupBehavior';
 import { inputClass, labelClass, btnPrimary, btnGhost, filterControlClass } from '../../components/common/styleConstants';
@@ -415,6 +417,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
   // concurrently posted invoice cannot shift an offset window.
   const [siRefreshKey, setSiRefreshKey] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [irdExporting, setIrdExporting] = useState(false);
 
   const fetchSiPage = useCallback(async (cursor: string | null) => {
     const envelope = (await api.getSalesInvoices({
@@ -1168,6 +1171,42 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
     }
   };
 
+  /**
+   * IRD Sales Book (SB): one row per invoice, date wise, over the same
+   * filtered set the CSV export writes.
+   */
+  const handleExportIrdRegister = async () => {
+    if (siLoadError) {
+      await alertDialog('Cannot export while the register is in an error state. Retry the page load first.');
+      return;
+    }
+    setIrdExporting(true);
+    try {
+      const envelope = (await api.getSalesInvoices({
+        branchId: branchFilter !== 'ALL' ? branchFilter : undefined,
+        query: (searchDraftRef.current ?? query).trim() || undefined,
+        dateFromAD: invoiceRange.from || undefined,
+        dateToAD: invoiceRange.to || undefined,
+        all: true,
+      })) as SalesInvoice[] | { data: SalesInvoice[] };
+      const exported = Array.isArray(envelope) ? envelope : envelope.data || [];
+      if (exported.length === 0) {
+        await alertDialog('No sales invoices available to export.');
+        return;
+      }
+      await downloadIrdRegisterWorkbook({
+        kind: 'SB',
+        rows: buildSbRows(exported),
+        companyName: companyProfile?.legalName || companyProfile?.name || '',
+        periodLabel: `${invoiceRange.from || '(all dates)'} to ${invoiceRange.to || '(all dates)'} (AD)`,
+      });
+    } catch (err: any) {
+      await alertDialog(`Export failed: ${err?.message || 'the workbook could not be written'}. No file was written.`);
+    } finally {
+      setIrdExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -1211,6 +1250,15 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
               >
                 {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 {exporting ? 'Exporting…' : 'Export CSV'}
+              </button>
+              <button
+                className={btnGhost}
+                onClick={() => { void handleExportIrdRegister(); }}
+                disabled={irdExporting}
+                title="IRD Sales Book (SB): one row per invoice, date wise"
+              >
+                {irdExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+                {irdExporting ? 'Exporting…' : 'Export SB Excel'}
               </button>
               <button className={btnPrimary} onClick={openCreateForm}>
                 <PlusCircle className="h-4 w-4" /> New Sales Invoice

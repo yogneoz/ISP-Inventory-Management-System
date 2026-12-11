@@ -12,6 +12,15 @@ const A4_WIDTH_PT = 595.28;
 const A4_HEIGHT_PT = 841.89;
 const LARGE_TABLE_ROWS = 48;
 
+/**
+ * How long Chrome may take to print one certificate. The same page prints in
+ * about 3.5 s locally, but a shared CI runner whose first Chrome start is cold
+ * can exceed 30 s — one shard-6 run hit that cap and reported
+ * "spawnSync /usr/bin/google-chrome ETIMEDOUT" with nothing wrong in the page.
+ * The kill still bounds a genuine hang.
+ */
+const PRINT_TIMEOUT_MS = 90_000;
+
 /** PDF text extraction may split a value at a ligature or hyphen; removing
  * whitespace compares the characters the reader actually sees. */
 function compact(value: string): string {
@@ -224,7 +233,7 @@ test('TDS certificate prints on A4 with intact rows and totals', async (t) => {
       '--virtual-time-budget=1500',
       pathToFileURL(htmlPath).href,
     ],
-    { stdio: 'pipe', timeout: 30_000, killSignal: 'SIGKILL' }
+    { stdio: 'pipe', timeout: PRINT_TIMEOUT_MS, killSignal: 'SIGKILL' }
   );
   assert.ok(fs.existsSync(pdfPath), 'headless Chrome must write a PDF');
 
@@ -437,7 +446,7 @@ test('TDS certificate paginates a 48-row table with repeated headers and intact 
       '--virtual-time-budget=1500',
       pathToFileURL(htmlPath).href,
     ],
-    { stdio: 'pipe', timeout: 30_000, killSignal: 'SIGKILL' }
+    { stdio: 'pipe', timeout: PRINT_TIMEOUT_MS, killSignal: 'SIGKILL' }
   );
   assert.ok(fs.existsSync(pdfPath), 'headless Chrome must write a PDF');
 

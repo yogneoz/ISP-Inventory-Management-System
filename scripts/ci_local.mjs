@@ -126,11 +126,21 @@ export const JOBS = [
       step('build client and server bundles', 'npm', ['run', 'build'], { NODE_ENV: 'production' }),
       npmRun('startup bundle budget', 'check:bundle-budget'),
     ],
-    browserStep: {
-      label: 'production boot timing (needs a browser and a seeded demo account)',
-      cmd: 'npm',
-      args: ['run', 'check:boot-timing', '--', '--budget-ms', '12000'],
-    },
+    // Steps that need a real browser and a seeded demo account. They are opt-in
+    // (`--with-browser`) because they boot the production build, sign in and
+    // drive Chrome: CI always runs them, a local run only when asked.
+    browserSteps: [
+      {
+        label: 'IRD register exports (needs a browser and a seeded demo account)',
+        cmd: 'npm',
+        args: ['run', 'check:ird-registers'],
+      },
+      {
+        label: 'production boot timing (needs a browser and a seeded demo account)',
+        cmd: 'npm',
+        args: ['run', 'check:boot-timing', '--', '--budget-ms', '12000'],
+      },
+    ],
   },
   {
     name: 'test-suite',
@@ -273,11 +283,11 @@ async function runJob(job, options) {
       }
       if (!runStep(s, env)) return false;
     }
-    if (job.browserStep) {
+    for (const browserStep of job.browserSteps || []) {
       if (options.withBrowser) {
-        if (!runStep(job.browserStep)) return false;
+        if (!runStep(browserStep)) return false;
       } else {
-        console.log(`\n… skipped ${job.browserStep.label} — re-run with --with-browser to include it`);
+        console.log(`\n… skipped ${browserStep.label} — re-run with --with-browser to include it`);
       }
     }
     return true;
@@ -292,7 +302,9 @@ async function main() {
     for (const job of JOBS) {
       console.log(`${job.name} (workflow: ${job.workflow}) — ${job.description}`);
       for (const s of job.steps) console.log(`  $ ${[s.cmd, ...s.args].join(' ')}`);
-      if (job.browserStep) console.log(`  $ ${[job.browserStep.cmd, ...job.browserStep.args].join(' ')}   [opt-in]`);
+      for (const browserStep of job.browserSteps || []) {
+        console.log(`  $ ${[browserStep.cmd, ...browserStep.args].join(' ')}   [opt-in]`);
+      }
     }
     return 0;
   }
@@ -308,8 +320,8 @@ async function main() {
   console.log('\n=== local CI summary');
   for (const result of results) console.log(`${result.ok ? '✔' : '✖'} ${result.name}`);
   for (const job of selected.slice(results.length)) console.log(`- ${job.name} (not run)`);
-  const skippedBrowser = selected.some((job) => job.browserStep) && !options.withBrowser;
-  if (skippedBrowser) console.log('- boot timing (skipped: --with-browser not passed)');
+  const skippedBrowser = selected.some((job) => (job.browserSteps || []).length) && !options.withBrowser;
+  if (skippedBrowser) console.log('- browser steps: IRD register exports, boot timing (skipped: --with-browser not passed)');
   if (results.some((result) => !result.ok) || results.length !== selected.length) return 1;
   console.log('\n✔ local CI passed');
   return 0;
