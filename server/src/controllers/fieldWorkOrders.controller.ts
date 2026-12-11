@@ -20,6 +20,7 @@ import {
   cancelFieldWorkOrder,
   completeFieldWorkOrderInTransaction,
   customerInBranch,
+  employeeIdForUser,
   employeeInBranch,
   findFieldWorkOrder,
   insertFieldWorkOrder,
@@ -117,10 +118,29 @@ export async function get_fieldWorkOrders(req: Request, res: Response): Promise<
   if (status && !STATUSES.has(status)) {
     return res.status(400).json({ message: `Unknown status "${status}".` });
   }
+  // A technician's list is their own queue, not the branch's. The scope comes
+  // from the employee record the login is linked to, so a browser cannot widen
+  // it by naming a colleague; the office keeps the branch list and may narrow it
+  // to one technician.
+  const requestedTechnician = text(req.query.technicianId, 40) || undefined;
+  let technicianId = requestedTechnician;
+  if (String((req as any).user?.role || '') === 'FIELD_TECHNICIAN') {
+    const own = await employeeIdForUser(String((req as any).user?.id || ''));
+    if (!own) {
+      return res.status(403).json({
+        message: 'This account is not linked to an employee record, so it has no technician queue.',
+      });
+    }
+    if (requestedTechnician && requestedTechnician !== own) {
+      return res.status(403).json({ message: 'A technician can only read their own queue.' });
+    }
+    technicianId = own;
+  }
   const rows = await listFieldWorkOrders({
     branchId: scope.branchId,
     status: status || undefined,
     customerId: text(req.query.customerId, 40) || undefined,
+    technicianId,
   });
   res.set('Cache-Control', 'private, no-store');
   res.json(rows);

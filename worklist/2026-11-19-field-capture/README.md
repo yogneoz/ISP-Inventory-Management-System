@@ -49,6 +49,21 @@ and equipment details captured on site.
   pinned) — 63/63 together, including the docs screen-count claims.
 - Full suite and the docs-count gate are reported in the round's session notes.
 
+## Technician queue — delivered 2026-12-11
+
+The list was branch-scoped, so a technician saw every visit in the branch. It is
+now their own queue: `GET /api/field-work-orders` scopes a `FIELD_TECHNICIAN`
+caller to the employee record their login is linked to (`employees.user_id`), so
+the scope comes from the session and the database, never from a name or an id the
+browser sends. Asking for `?technicianId=<colleague>` is a 403 naming the rule,
+and a technician login with no employee link is a 403 with its own message rather
+than a silent empty list. The office keeps the branch list and may narrow it to
+one technician with the same filter — a WHERE clause in `listFieldWorkOrders`,
+not a post-filter. The screen's subtitle reads "Your assigned visits in this
+branch." for a technician. `tests/fieldWorkOrders.api.test.ts` covers the queue,
+the refusal, the office view and the unlinked login (9 tests); disabling the
+scope in the controller turns two of them red.
+
 ## Not in this slice (still open)
 
 - **Offline capture.** The screen is online-only; a technician in a basement
@@ -61,5 +76,3 @@ and equipment details captured on site.
   calendar with capacity or travel order.
 - **Automatic follow-ups.** A completed installation does not yet create the
   subscriber's device record or first invoice; those links stay manual.
-- **Technician-scoped list.** The list is branch-scoped; a technician sees the
-  whole branch's orders rather than only their own queue.

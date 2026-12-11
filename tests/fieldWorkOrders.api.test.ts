@@ -55,6 +55,17 @@ const AUDITOR = {
   id: 'wo-auditor', email: 'wo-auditor@example.com', name: 'Auditor',
   role: 'AUDITOR', branchId: BRANCH, allowedBranchIds: [], canSwitchUser: false,
 } as any;
+const MANAGER = {
+  id: 'wo-manager', email: 'wo-manager@example.com', name: 'Branch Manager',
+  role: 'BRANCH_MANAGER', branchId: BRANCH, allowedBranchIds: [BRANCH], canSwitchUser: false,
+} as any;
+/** A technician login with no `employees.user_id` link: it has no queue to read. */
+const UNLINKED_TECH = {
+  id: 'wo-tech-unlinked', email: 'wo-tech-unlinked@example.com', name: 'Unlinked Tech',
+  role: 'FIELD_TECHNICIAN', branchId: BRANCH, allowedBranchIds: [], canSwitchUser: false,
+} as any;
+const TECH_EMPLOYEE = 'wo-emp-tech';
+const OTHER_TECH_EMPLOYEE = 'wo-emp-other';
 
 let server: http.Server | null = null;
 let port = 0;
@@ -86,7 +97,27 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
        ON CONFLICT (id) DO NOTHING`,
       [CUSTOMER, BRANCH]
     );
-    setUsers([TECH, OUTSIDER, AUDITOR]);
+    // The employee link is a real foreign key (`employees.user_id`), so the
+    // technician's login needs a row in `users` as well as the in-memory one.
+    await pool!.query(
+      `INSERT INTO users (id, email, password, name, role, branch_id, status)
+       VALUES ($1, $2, 'test-only', 'Field Tech', 'FIELD_TECHNICIAN', $3, 'active')
+       ON CONFLICT (id) DO NOTHING`,
+      [TECH.id, TECH.email, BRANCH]
+    );
+    await pool!.query(
+      `INSERT INTO employees (id, employee_code, name, branch_id, user_id, is_active)
+       VALUES ($1, 'WO-EMP-1', 'Field Tech', $2, $3, TRUE)
+       ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, branch_id = EXCLUDED.branch_id`,
+      [TECH_EMPLOYEE, BRANCH, TECH.id]
+    );
+    await pool!.query(
+      `INSERT INTO employees (id, employee_code, name, branch_id, is_active)
+       VALUES ($1, 'WO-EMP-2', 'Second Tech', $2, TRUE)
+       ON CONFLICT (id) DO UPDATE SET branch_id = EXCLUDED.branch_id`,
+      [OTHER_TECH_EMPLOYEE, BRANCH]
+    );
+    setUsers([TECH, OUTSIDER, AUDITOR, MANAGER, UNLINKED_TECH]);
     setPermissionMatrix({
       'field-work-order': { FIELD_TECHNICIAN: true, BRANCH_MANAGER: true, AUDITOR: false },
     } as any);
@@ -103,6 +134,8 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
     if (pool) {
       await pool.query('DELETE FROM field_work_orders WHERE branch_id = ANY($1::text[])', [[BRANCH, OTHER_BRANCH]]);
       await pool.query('DELETE FROM customer_records WHERE id = $1', [CUSTOMER]);
+      await pool.query('DELETE FROM employees WHERE id = ANY($1::text[])', [[TECH_EMPLOYEE, OTHER_TECH_EMPLOYEE]]);
+      await pool.query('DELETE FROM users WHERE id = $1', [TECH.id]);
       await pool.query('DELETE FROM branches WHERE id = ANY($1::text[])', [[BRANCH, OTHER_BRANCH]]);
     }
     setUsers([]);
@@ -130,7 +163,7 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
 
     const assigned = await call(`/api/field-work-orders/${id}/assign`, token, {
       method: 'PATCH',
-      body: JSON.stringify({ technicianName: 'Field Tech' }),
+      body: JSON.stringify({ technicianId: TECH_EMPLOYEE, technicianName: 'Field Tech' }),
     });
     assert.equal(assigned.status, 200);
     assert.equal(assigned.body.status, 'ASSIGNED');
@@ -250,7 +283,7 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
 
     const assigned = await call(`/api/field-work-orders/${id}/assign`, token, {
       method: 'PATCH',
-      body: JSON.stringify({ technicianName: 'Field Tech' }),
+      body: JSON.stringify({ technicianId: TECH_EMPLOYEE, technicianName: 'Field Tech' }),
     });
     assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
     assert.equal(assigned.body.row_version, 2, 'a web assignment advances the version the phone downloaded');
@@ -320,6 +353,11 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
       body: JSON.stringify({ branchId: BRANCH, customerId: CUSTOMER, kind: 'INSTALL', scheduledDateAd: '2026-11-23' }),
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
+    const assigned = await call(`/api/field-work-orders/${created.body.id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianId: TECH_EMPLOYEE, technicianName: 'Field Tech' }),
+    });
+    assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
     const stored = await pool!.query(
       `SELECT scheduled_date_ad, scheduled_date_bs FROM field_work_orders WHERE id = $1`,
       [created.body.id]
@@ -340,4 +378,69 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
       assert.notEqual(bs, stored.rows[0].scheduled_date_ad, 'BS is the calendar date, not a copy of the AD date');
     }
   });
+  /**
+   * The queue a technician opens is their own, not the branch's. The scope comes
+   * from the employee record the login is linked to (`employees.user_id`), so a
+   * browser cannot widen it by naming a colleague, and the office keeps the
+   * branch list with an optional technician filter.
+   */
+  test("a technician reads only their own queue and cannot name a colleague's", async () => {
+    const token = issueAuthToken(TECH);
+    const mine = await call('/api/field-work-orders', token, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: BRANCH, customerId: CUSTOMER, kind: 'SERVICE', scheduledDateAd: '2026-11-24' }),
+    });
+    assert.equal(mine.status, 201, JSON.stringify(mine.body));
+    const assignedMine = await call(`/api/field-work-orders/${mine.body.id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianId: TECH_EMPLOYEE, technicianName: 'Field Tech' }),
+    });
+    assert.equal(assignedMine.status, 200, JSON.stringify(assignedMine.body));
+
+    const theirs = await call('/api/field-work-orders', token, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: BRANCH, customerId: CUSTOMER, kind: 'SERVICE', scheduledDateAd: '2026-11-24' }),
+    });
+    assert.equal(theirs.status, 201, JSON.stringify(theirs.body));
+    const assignedTheirs = await call(`/api/field-work-orders/${theirs.body.id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianId: OTHER_TECH_EMPLOYEE, technicianName: 'Second Tech' }),
+    });
+    assert.equal(assignedTheirs.status, 200, JSON.stringify(assignedTheirs.body));
+
+    const queue = await call('/api/field-work-orders', token);
+    assert.equal(queue.status, 200);
+    const ids = queue.body.map((row: any) => row.id);
+    assert.ok(ids.includes(mine.body.id), "the caller's own visit is in the queue");
+    assert.ok(!ids.includes(theirs.body.id), "a colleague's visit is not");
+    assert.ok(
+      queue.body.every((row: any) => row.technician_id === TECH_EMPLOYEE),
+      'every row belongs to the caller'
+    );
+
+    const peek = await call(`/api/field-work-orders?technicianId=${OTHER_TECH_EMPLOYEE}`, token);
+    assert.equal(peek.status, 403, 'a technician cannot ask for another queue');
+    assert.match(peek.body.message, /own queue/);
+  });
+
+  test('the office keeps the branch list and can narrow it to one technician', async () => {
+    const token = issueAuthToken(MANAGER);
+    const all = await call('/api/field-work-orders', token);
+    assert.equal(all.status, 200);
+    const technicians = new Set(all.body.map((row: any) => row.technician_id));
+    assert.ok(technicians.has(TECH_EMPLOYEE), 'the branch list carries the first technician');
+    assert.ok(technicians.has(OTHER_TECH_EMPLOYEE), 'and the second');
+
+    const narrowed = await call(`/api/field-work-orders?technicianId=${OTHER_TECH_EMPLOYEE}`, token);
+    assert.equal(narrowed.status, 200);
+    assert.ok(narrowed.body.length > 0);
+    assert.ok(narrowed.body.every((row: any) => row.technician_id === OTHER_TECH_EMPLOYEE));
+  });
+
+  test('a technician login with no employee record has no queue', async () => {
+    const res = await call('/api/field-work-orders', issueAuthToken(UNLINKED_TECH));
+    assert.equal(res.status, 403);
+    assert.match(res.body.message, /employee record/);
+  });
+
 });
