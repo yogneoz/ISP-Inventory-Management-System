@@ -440,6 +440,11 @@ export interface SerialLogEntry {
   sourceId?: string;
   dateAD?: string;
   notes?: string;
+  /**
+   * Who performed this movement, when the register recorded it. Older entries
+   * carry no actor, and the drill-down then shows no "Action By" line.
+   */
+  by?: string;
 }
 
 // Result of GET /api/inventory/serials/lookup — the device that already holds

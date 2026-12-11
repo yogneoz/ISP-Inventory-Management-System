@@ -1382,6 +1382,10 @@
       "durationMs": 298
     },
     {
+      "file": "tests/serialLogEvent.test.ts",
+      "durationMs": 1000
+    },
+    {
       "file": "tests/serialLogExport.test.ts",
       "durationMs": 716
     },
