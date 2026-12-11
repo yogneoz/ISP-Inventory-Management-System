@@ -129,9 +129,9 @@ function round2(value: number): number {
 }
 
 /**
- * A stored document date without its calendar tag. The database keeps BS dates
- * as "2083-08-25 BS", and a column already headed "Date (BS)" must not repeat
- * the tag on every row.
+ * A stored document date without its calendar tag. A BS date is stored with a
+ * trailing " BS" suffix, and a column already headed "Date (BS)" must not
+ * repeat that suffix on every row.
  */
 function plainDate(value: unknown): string {
   return String(value ?? '').trim().replace(/\s+(AD|BS)$/i, '');
