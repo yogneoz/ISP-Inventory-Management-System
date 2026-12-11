@@ -152,6 +152,23 @@ export function buildQuarantineHistoryEntry(op: DamageOperation) {
   return actor ? { ...entry, by: actor } : entry;
 }
 
+/** History entry appended when a DAMAGE op is reversed and its units return. */
+export function buildQuarantineReversalHistoryEntry(
+  op: { id: string },
+  message: string,
+  dateAD: string
+): { status: string; sourceType: string; sourceId: string; dateAD: string; notes: string; by?: string } {
+  const entry = {
+    status: 'IN_STOCK',
+    sourceType: 'DAMAGE_REVERSED',
+    sourceId: op.id,
+    dateAD,
+    notes: message,
+  };
+  const actor = serialActor();
+  return actor ? { ...entry, by: actor } : entry;
+}
+
 /**
  * DB-side quarantine: for every serial on the damaged items, mark the
  * serial_log row DAMAGED (only while it is still IN_STOCK). Verbatim port of
@@ -239,7 +256,9 @@ export async function restoreSerialsInDb(
   const sns = (Array.isArray(itemSerials) ? itemSerials : [])
     .map((s: any) => String(s?.deviceSerial || '').trim().toLowerCase())
     .filter(Boolean);
-  const restoreHistory = JSON.stringify([{ status: 'IN_STOCK', sourceType: 'DAMAGE_REVERSED', sourceId: op.id, dateAD: businessDateAD(new Date(nowIso)), notes: message }]);
+  const restoreHistory = JSON.stringify([
+    buildQuarantineReversalHistoryEntry(op, message, businessDateAD(new Date(nowIso))),
+  ]);
   if (sns.length > 0) {
     await client.query(
       `UPDATE serial_log SET status = 'IN_STOCK', source_type = 'STOCK_OP', source_id = NULL,
@@ -282,7 +301,7 @@ export function restoreInMemorySerials(
       sl.sourceId = undefined;
       sl.history = [
         ...(sl.history || []),
-        { status: 'IN_STOCK', sourceType: 'DAMAGE_REVERSED', sourceId: op.id, dateAD: reversalDateAD, notes: message },
+        buildQuarantineReversalHistoryEntry(op, message, reversalDateAD),
       ];
       sl.updatedAt = new Date().toISOString();
       restored.push(key);

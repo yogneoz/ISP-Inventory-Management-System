@@ -15,6 +15,11 @@ import {
 } from '../app';
 import { resolveDocumentNumber, retireDocumentNumber } from '../utils/docNumber';
 import { serialActor } from '../services/serialActor';
+import {
+  salesInvoiceCancelHistoryEntry,
+  salesReturnCancelHistoryEntry,
+  salesReturnHistoryEntry,
+} from '../services/serialSalesHistory.service';
 import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { salesInvoices, salesReturns, setSalesInvoices, setSalesReturns } from '../state/runtimeState';
 import { computeBillTotals, defaultVatRateFor, resolveLedgerUnitCost, roundMoney } from '../utils/money';
@@ -195,13 +200,7 @@ async function applySalesReturnEffects(client: any, ret: any, items: any[], bran
       const flipped = await client.query(SR_SERIAL_FLIP_SQL, [
         serials.map((serial) => serial.toLowerCase()),
         'IN_STOCK',
-        JSON.stringify([{
-          status: 'IN_STOCK',
-          sourceType: 'SALES_RETURN',
-          sourceId: ret.id,
-          dateAD: String(ret.returnDateAD || '').split('T')[0],
-          notes: `Returned by customer via ${ret.returnNumber}`,
-        }]),
+        JSON.stringify([salesReturnHistoryEntry(ret)]),
         ['CUSTOMER_ASSIGNED'],
       ]);
       if (flipped.rowCount !== serials.length) {
@@ -758,15 +757,7 @@ export async function post_salesInvoiceCancel(req: any, res: Response): Promise<
       const claimed = await client.query(SI_CLAIMED_SERIALS_SQL, [inv.invoiceNumber]);
       const serials: string[] = claimed.rows.map((r: any) => r.device_serial).filter(Boolean);
       if (serials.length > 0) {
-        const history = [
-          {
-            status: 'IN_STOCK',
-            sourceType: 'SALES_INVOICE_CANCELLED',
-            sourceId: inv.invoiceNumber,
-            dateAD: cancelAD,
-            notes: `Sales invoice ${inv.invoiceNumber} cancelled${reason ? ` — ${reason}` : ''}`,
-          },
-        ];
+        const history = [salesInvoiceCancelHistoryEntry(inv, cancelAD, reason)];
         const released = await client.query(SI_RELEASE_SERIAL_SQL, [JSON.stringify(history), serials]);
         if (released.rowCount !== serials.length) {
           throw new Error('Could not release one or more serials — nothing was cancelled.');
@@ -1152,13 +1143,7 @@ export async function post_salesReturnCancel(req: any, res: Response): Promise<a
               const flipped = await client.query(SR_SERIAL_FLIP_SQL, [
                 serials.map((serial) => serial.toLowerCase()),
                 'SOLD',
-                JSON.stringify([{
-                  status: 'SOLD',
-                  sourceType: 'SALES_RETURN_CANCELLED',
-                  sourceId: ret.id,
-                  dateAD: businessDateAD(),
-                  notes: `Sales return ${ret.returnNumber} cancelled`,
-                }]),
+                JSON.stringify([salesReturnCancelHistoryEntry(ret, businessDateAD())]),
                 ['IN_STOCK'],
               ]);
               if (flipped.rowCount !== serials.length) {
