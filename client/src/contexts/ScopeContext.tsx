@@ -22,6 +22,14 @@ export interface ScopeContextValue {
   setSelectedFiscalYearId: React.Dispatch<React.SetStateAction<string>>;
   fiscalYears: FiscalYear[];
   setFiscalYears: React.Dispatch<React.SetStateAction<FiscalYear[]>>;
+  /**
+   * True once bootstrap has handed over the fiscal-year list — an EMPTY list
+   * included. A register waits on this, not on the list: 'no year yet' and
+   * 'no year at all' must not look the same, or a fresh install with no
+   * fiscal year leaves its period registers waiting forever.
+   */
+  scopeLoaded: boolean;
+  setScopeLoaded: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 const ScopeContext = createContext<ScopeContextValue | undefined>(undefined);
@@ -30,6 +38,7 @@ export const ScopeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedBranchId, setSelectedBranchId] = useState<string>('ALL');
   const [selectedFiscalYearId, setSelectedFiscalYearId] = useState<string>('');
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([]);
+  const [scopeLoaded, setScopeLoaded] = useState(false);
 
   const value = useMemo<ScopeContextValue>(
     () => ({
@@ -39,8 +48,10 @@ export const ScopeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectedFiscalYearId,
       fiscalYears,
       setFiscalYears,
+      scopeLoaded,
+      setScopeLoaded,
     }),
-    [selectedBranchId, selectedFiscalYearId, fiscalYears]
+    [selectedBranchId, selectedFiscalYearId, fiscalYears, scopeLoaded]
   );
 
   return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;

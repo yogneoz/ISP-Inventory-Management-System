@@ -49,11 +49,12 @@ export interface RegisterPeriodFilter extends PeriodRangeFilter {
   /** The header year in `bs_months` spelling (`2082-83`). */
   bsFiscalYear: string;
   /**
-   * True while the app still has no fiscal-year list, i.e. the header scope
-   * has not arrived yet. A period register waits on this instead of firing a
-   * first read that would carry only one date end. A screen mounted alone (no
-   * scope provider, e.g. a component test) has nothing to wait for and never
-   * sets it.
+   * True while the app has not yet reported its fiscal years — the header
+   * scope has not arrived. A period register waits on this instead of firing
+   * a first read that would carry only one date end. The flag clears for an
+   * EMPTY year list too, so an install with no fiscal year opens on all
+   * dates instead of waiting forever. A screen mounted alone (no scope
+   * provider, e.g. a component test) has nothing to wait for.
    */
   scopePending: boolean;
 }
@@ -62,14 +63,27 @@ export function useRegisterPeriodFilter(): RegisterPeriodFilter {
   const fiscalYear = useFiscalYearScope();
   const scope = useScopeOptional();
   // A mounted screen with no provider (a lone component test) has no header
-  // year to wait for. The app has one until bootstrap resolves the current
-  // year: the year LIST arrives before the SELECTION, so waiting on the list
-  // alone still let the first read out with one date end.
-  const scopePending = scope !== null && !fiscalYear.fiscalYear;
+  // year to wait for.
+  //
+  // Two settled states, and they differ:
+  //   - the year list arrived EMPTY: there is no year to open on, so the
+  //     register must not wait (making it wait left a fresh install hanging);
+  //   - the year list arrived with years but the SELECTION is not set yet: the
+  //     header year is still coming, so the register must wait, or its first
+  //     read goes out with no bounds and flashes every row.
+  // The instant cache delivers the list before the live bootstrap delivers the
+  // selection, which is exactly the second state.
+  const noYearConfigured = scope !== null && scope.scopeLoaded && scope.fiscalYears.length === 0;
+  const scopePending = scope !== null && !fiscalYear.fiscalYear && !noYearConfigured;
+  // Only an install that HAS a header year has a window to open on. With no
+  // fiscal year the register has no period at all: both ends stay empty, so
+  // its first read asks for every date and paints instead of hanging.
+  const fiscalYearFrom = fiscalYear.fiscalYear ? fiscalYear.defaultFrom : '';
+  const fiscalYearTo = fiscalYear.fiscalYear ? fiscalYear.defaultTo : '';
   const calendar = useAccountingCalendarScope();
   const range = usePeriodRangeFilter({
-    from: fiscalYear.defaultFrom,
-    to: fiscalYear.defaultTo,
+    from: fiscalYearFrom,
+    to: fiscalYearTo,
   });
   const [selection, setSelection] = useState<PeriodSelection | null>(null);
   const { applyNow, apply } = range;
@@ -91,8 +105,8 @@ export function useRegisterPeriodFilter(): RegisterPeriodFilter {
 
   const clearToFiscalYear = useCallback(() => {
     setSelection(null);
-    applyNow({ from: fiscalYear.defaultFrom, to: fiscalYear.defaultTo });
-  }, [applyNow, fiscalYear.defaultFrom, fiscalYear.defaultTo]);
+    applyNow({ from: fiscalYearFrom, to: fiscalYearTo });
+  }, [applyNow, fiscalYearFrom, fiscalYearTo]);
 
   // Switching the header year is a scope change: move to the new window and
   // drop the previous year's month/quarter, which the picker no longer offers.
@@ -119,8 +133,8 @@ export function useRegisterPeriodFilter(): RegisterPeriodFilter {
     // lands the range is empty and the register waits, and once it lands the
     // fallback fills `from` and `to` together, so no request is ever sent with
     // only one date end (which the server refuses as an unbounded read).
-    from: range.from || fiscalYear.defaultFrom,
-    to: range.to || fiscalYear.defaultTo,
+    from: range.from || fiscalYearFrom,
+    to: range.to || fiscalYearTo,
     selection,
     pickerSelection,
     selectBsPeriod,
@@ -128,8 +142,8 @@ export function useRegisterPeriodFilter(): RegisterPeriodFilter {
     clearToFiscalYear,
     isDefault:
       !selection &&
-      range.from === fiscalYear.defaultFrom &&
-      range.to === fiscalYear.defaultTo,
+      range.from === fiscalYearFrom &&
+      range.to === fiscalYearTo,
     dualDateEnabled: calendar.dualDateEnabled,
     bsMonths: calendar.bsMonths,
     bsFiscalYear: fiscalYear.bsFiscalYear,

@@ -112,6 +112,10 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
       period.to,
     ].join('|'),
     refreshKey: sseRefreshKey,
+    // The same rule as Purchase Bills and Returns: wait for the header year, so
+    // the first read carries both date bounds — and read all dates at once when
+    // the install has no fiscal year to wait for.
+    enabled: !period.scopePending,
   });
 
   const rows = vatPager.rows;
