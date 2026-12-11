@@ -66,6 +66,9 @@ const UNLINKED_TECH = {
 } as any;
 const TECH_EMPLOYEE = 'wo-emp-tech';
 const OTHER_TECH_EMPLOYEE = 'wo-emp-other';
+const DEPARTED_EMPLOYEE = 'wo-emp-departed';
+const INACTIVE_EMPLOYEE = 'wo-emp-inactive';
+const LEAVING_EMPLOYEE = 'wo-emp-leaving';
 
 let server: http.Server | null = null;
 let port = 0;
@@ -117,6 +120,22 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
        ON CONFLICT (id) DO UPDATE SET branch_id = EXCLUDED.branch_id`,
       [OTHER_TECH_EMPLOYEE, BRANCH]
     );
+    // A visit is new work, so the person it names must still be at the branch:
+    // one leaver, one deactivated account, and one working out notice.
+    await pool!.query(
+      `INSERT INTO employees (id, employee_code, name, branch_id, is_active, separation_date_ad)
+       VALUES ($1, 'WO-EMP-3', 'Gone Tech', $3, TRUE, '2020-01-31'::date),
+              ($2, 'WO-EMP-4', 'Inactive Tech', $3, FALSE, NULL)
+       ON CONFLICT (id) DO UPDATE
+         SET is_active = EXCLUDED.is_active, separation_date_ad = EXCLUDED.separation_date_ad`,
+      [DEPARTED_EMPLOYEE, INACTIVE_EMPLOYEE, BRANCH]
+    );
+    await pool!.query(
+      `INSERT INTO employees (id, employee_code, name, branch_id, is_active, separation_date_ad)
+       VALUES ($1, 'WO-EMP-5', 'Leaving Soon', $2, TRUE, '2099-12-31'::date)
+       ON CONFLICT (id) DO UPDATE SET separation_date_ad = EXCLUDED.separation_date_ad`,
+      [LEAVING_EMPLOYEE, BRANCH]
+    );
     setUsers([TECH, OUTSIDER, AUDITOR, MANAGER, UNLINKED_TECH]);
     setPermissionMatrix({
       'field-work-order': { FIELD_TECHNICIAN: true, BRANCH_MANAGER: true, AUDITOR: false },
@@ -134,7 +153,9 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
     if (pool) {
       await pool.query('DELETE FROM field_work_orders WHERE branch_id = ANY($1::text[])', [[BRANCH, OTHER_BRANCH]]);
       await pool.query('DELETE FROM customer_records WHERE id = $1', [CUSTOMER]);
-      await pool.query('DELETE FROM employees WHERE id = ANY($1::text[])', [[TECH_EMPLOYEE, OTHER_TECH_EMPLOYEE]]);
+      await pool.query('DELETE FROM employees WHERE id = ANY($1::text[])', [
+        [TECH_EMPLOYEE, OTHER_TECH_EMPLOYEE, DEPARTED_EMPLOYEE, INACTIVE_EMPLOYEE, LEAVING_EMPLOYEE],
+      ]);
       await pool.query('DELETE FROM users WHERE id = $1', [TECH.id]);
       await pool.query('DELETE FROM branches WHERE id = ANY($1::text[])', [[BRANCH, OTHER_BRANCH]]);
     }
@@ -441,6 +462,64 @@ describe('field work orders (API)', { skip: skipNoDb }, () => {
     const res = await call('/api/field-work-orders', issueAuthToken(UNLINKED_TECH));
     assert.equal(res.status, 403);
     assert.match(res.body.message, /employee record/);
+  });
+
+  /**
+   * A visit is new work. The person it names must still be at the branch: an
+   * inactive account or a separation date already passed is refused on create
+   * and on reassignment, and leaves the row untouched; someone working out their
+   * notice is still on the roster and stays assignable.
+   */
+  test('a visit cannot be dispatched to an employee who has left', async () => {
+    const token = issueAuthToken(MANAGER);
+    const created = await call('/api/field-work-orders', token, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: BRANCH, customerId: CUSTOMER, kind: 'SERVICE', scheduledDateAd: '2026-11-25' }),
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const id = created.body.id;
+
+    const departed = await call(`/api/field-work-orders/${id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianId: DEPARTED_EMPLOYEE, technicianName: 'Gone Tech' }),
+    });
+    assert.equal(departed.status, 400, JSON.stringify(departed.body));
+    assert.match(departed.body.message, /has left/);
+
+    const inactive = await call(`/api/field-work-orders/${id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianId: INACTIVE_EMPLOYEE, technicianName: 'Inactive Tech' }),
+    });
+    assert.equal(inactive.status, 400, JSON.stringify(inactive.body));
+    assert.match(inactive.body.message, /inactive/);
+
+    const untouched = await pool!.query('SELECT status, technician_id FROM field_work_orders WHERE id = $1', [id]);
+    assert.equal(untouched.rows[0].status, 'OPEN', 'a refused assignment leaves the visit open');
+    assert.equal(untouched.rows[0].technician_id, null, 'and names nobody');
+
+    const creating = await call('/api/field-work-orders', token, {
+      method: 'POST',
+      body: JSON.stringify({
+        branchId: BRANCH,
+        customerId: CUSTOMER,
+        kind: 'SERVICE',
+        scheduledDateAd: '2026-11-25',
+        technicianId: DEPARTED_EMPLOYEE,
+      }),
+    });
+    assert.equal(creating.status, 400, JSON.stringify(creating.body));
+    assert.match(creating.body.message, /has left/);
+    const none = await pool!.query('SELECT count(*)::int AS n FROM field_work_orders WHERE technician_id = $1', [
+      DEPARTED_EMPLOYEE,
+    ]);
+    assert.equal(none.rows[0].n, 0, 'a refused create writes no row');
+
+    const leaving = await call(`/api/field-work-orders/${id}/assign`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ technicianId: LEAVING_EMPLOYEE, technicianName: 'Leaving Soon' }),
+    });
+    assert.equal(leaving.status, 200, JSON.stringify(leaving.body));
+    assert.equal(leaving.body.technician_id, LEAVING_EMPLOYEE, 'a future separation date is still on the roster');
   });
 
 });

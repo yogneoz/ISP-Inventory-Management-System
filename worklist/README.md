@@ -34,9 +34,10 @@ is the plan, not a second source of truth.
   [2026-11-19-app-structure-and-employee-stock/README.md](2026-11-19-app-structure-and-employee-stock/README.md).
 - **Field capture (2026-11-19) — first slice delivered**: technician work orders
   (migration `0044`, `/api/field-work-orders`, the Field Work Orders screen at
-  `/service/work-orders`); proof-of-work attachments shipped 2026-11-24 and the
-  technician queue is scoped to the caller's own visits (2026-12-11); offline
-  capture and an automatic follow-up into devices/invoices remain open.
+  `/service/work-orders`); proof-of-work attachments shipped 2026-11-24, the
+  technician queue is scoped to the caller's own visits, and a visit cannot be
+  dispatched to an inactive or departed employee (2026-12-11); offline capture
+  and an automatic follow-up into devices/invoices remain open.
 - **Subscription billing (2026-11-20) — plan opened, no code.** Plan versions,
   service accounts and lifecycle events, idempotent billing runs, subscription
   invoices numbered through `document_identity_registry`, deferred revenue and

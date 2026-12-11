@@ -177,14 +177,25 @@ export interface CustodyEmployeeRow {
  * as well, an HR permission the branch manager who owns custody does not hold, so
  * the holder had no way to name the person the units were for.
  */
-export async function listCustodyEmployees(branchIds: string[] | null): Promise<CustodyEmployeeRow[]> {
+export async function listCustodyEmployees(
+  branchIds: string[] | null,
+  options: { activeOnly?: boolean; todayAD?: string } = {}
+): Promise<CustodyEmployeeRow[]> {
+  // `activeOnly` is for the callers that name someone to receive NEW work (the
+  // technician picker): an inactive account or a separation date already passed
+  // cannot take it, so offering them would only produce a refusal. The custody
+  // panels keep the full roster, because a leaver's kit still has to be found.
   const result = await pgPool.query(
     `SELECT id, employee_code, name, department, branch_id
        FROM employees
       WHERE ($1::text[] IS NULL OR branch_id = ANY($1::text[]))
+        AND (
+          $2::boolean IS NOT TRUE
+          OR (is_active AND (separation_date_ad IS NULL OR separation_date_ad > $3::date))
+        )
       ORDER BY name ASC
       LIMIT 1000`,
-    [branchIds && branchIds.length ? branchIds : null]
+    [branchIds && branchIds.length ? branchIds : null, options.activeOnly === true, options.todayAD || null]
   );
   return result.rows;
 }
