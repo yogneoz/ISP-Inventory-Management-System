@@ -307,6 +307,14 @@ describe('shared serial gate (HTTP layer)', () => {
     );
     assert.equal(held.rows[0]?.holder, EMPLOYEE, 'the register names who holds the device');
 
+    // The custody read names the unit, not only the count: the employee's
+    // holding row carries the serial the register says that person holds.
+    const custody = await call('GET', `/api/employee-stock?employeeId=${EMPLOYEE}`);
+    assert.equal(custody.status, 200, JSON.stringify(custody.json));
+    const holding = (custody.json || []).find((row: any) => row.product_id === PRODUCT);
+    assert.ok(holding, 'the issue created a holding row');
+    assert.deepEqual(holding.device_serials, [CONSUME_SERIAL], 'the holding names the serial it holds');
+
     const reversed = await call('POST', `/api/stock-operations/${created.json.id}/reverse-consumable`, {
       reason: 'issued in error',
     });

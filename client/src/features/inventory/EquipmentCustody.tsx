@@ -475,6 +475,11 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
                       {row.product_code && (
                         <span className="ml-1 font-mono text-[10px] text-slate-400">{row.product_code}</span>
                       )}
+                      {row.device_serials && row.device_serials.length > 0 && (
+                        <span className="mt-0.5 block font-mono text-[10px] text-slate-400">
+                          {row.device_serials.join(', ')}
+                        </span>
+                      )}
                     </td>
                     <td className="px-2 py-1.5 text-slate-500">{row.branch_name || row.branch_id}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{row.quantity}</td>

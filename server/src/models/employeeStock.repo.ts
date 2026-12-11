@@ -47,6 +47,14 @@ export interface EmployeeStockHoldingRow {
   branch_name: string;
   quantity: number;
   updated_at: string;
+  /**
+   * The register serials behind this holding, when the product is serial-tracked.
+   * A quantity says how many units the person holds; the serial says WHICH unit,
+   * which is what a handover, a loss report or an offboarding return names. Read
+   * from `serial_log` (IN_CUSTODY, this holder, this branch), so the panel shows
+   * the register's truth rather than a copy. Empty for a quantity-only product.
+   */
+  device_serials: string[];
 }
 
 export interface EmployeeStockMovementRow {
@@ -139,7 +147,39 @@ export async function listEmployeeStockHoldings(options: EmployeeStockQuery): Pr
       LIMIT 500`,
     [options.branchIds && options.branchIds.length ? options.branchIds : null, options.employeeId || null, options.productId || null]
   );
-  return result.rows;
+  const holdings = result.rows as EmployeeStockHoldingRow[];
+  if (holdings.length === 0) return holdings;
+
+  // One extra read for the whole page, keyed back onto the holding rows: the
+  // serial of a held device belongs to the person AND the branch the units left
+  // from, so a branch-scoped screen never names another branch's device.
+  const serialRows = await pgPool.query(
+    `SELECT holder_employee_id AS employee_id, product_id, branch_id,
+            array_agg(device_serial ORDER BY device_serial) AS serials
+       FROM serial_log
+      WHERE status = 'IN_CUSTODY'
+        AND holder_employee_id = ANY($1::text[])
+        AND product_id = ANY($2::text[])
+        AND ($3::text[] IS NULL OR branch_id = ANY($3::text[]))
+      GROUP BY holder_employee_id, product_id, branch_id`,
+    [
+      Array.from(new Set(holdings.map((row) => row.employee_id))),
+      Array.from(new Set(holdings.map((row) => row.product_id))),
+      options.branchIds && options.branchIds.length ? options.branchIds : null,
+    ]
+  );
+  const serialsByHolding = new Map<string, string[]>();
+  for (const row of serialRows.rows as any[]) {
+    serialsByHolding.set(
+      `${row.employee_id}|${row.product_id}|${row.branch_id}`,
+      (row.serials || []).map((serial: unknown) => String(serial))
+    );
+  }
+  for (const holding of holdings) {
+    holding.device_serials =
+      serialsByHolding.get(`${holding.employee_id}|${holding.product_id}|${holding.branch_id}`) || [];
+  }
+  return holdings;
 }
 
 /** The movement log for one employee (the profile and My Stock history). */

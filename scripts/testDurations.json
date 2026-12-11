@@ -418,6 +418,10 @@
       "durationMs": 33389
     },
     {
+      "file": "tests/custodyHeldSerial.render.test.ts",
+      "durationMs": 2166
+    },
+    {
       "file": "tests/custodyLossQueue.api.test.ts",
       "durationMs": 33794
     },

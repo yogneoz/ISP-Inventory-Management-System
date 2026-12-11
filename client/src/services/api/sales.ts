@@ -353,6 +353,8 @@ export interface EmployeeStockHolding {
   branch_name: string;
   quantity: number;
   updated_at: string;
+  /** Register serials held under this row; empty for a quantity-only product. */
+  device_serials?: string[];
 }
 
 export interface EmployeeStockMovement {
