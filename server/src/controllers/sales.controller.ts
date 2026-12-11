@@ -22,7 +22,13 @@ import {
 } from '../services/serialSalesHistory.service';
 import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { salesInvoices, salesReturns, setSalesInvoices, setSalesReturns } from '../state/runtimeState';
-import { computeBillTotals, defaultVatRateFor, resolveLedgerUnitCost, roundMoney } from '../utils/money';
+import {
+  computeBillTotals,
+  defaultVatRateFor,
+  normalizeTaxCategory,
+  resolveLedgerUnitCost,
+  roundMoney,
+} from '../utils/money';
 import { TransactionLog } from '../../../client/src/types';
 import { demoSalesInvoiceTxn, demoSalesReturnTxn, demoSalesReturnCancelTxn, findOrCreateDemoStock } from '../models/txnLogRows';
 import { bsDateOr400 } from '../utils/bsDate';
@@ -367,17 +373,28 @@ async function claimInvoiceSerials(
 /** Forwarded from sales.routes.ts (post_salesInvoices). */
 export async function post_salesInvoices(req: any, res: Response): Promise<any> {
   try {
-    const items = req.body.items || [];
-    if (!Array.isArray(items) || items.length === 0) {
+    const rawItems = req.body.items || [];
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
       return res.status(400).json({ message: 'A sales invoice requires at least one item line.' });
     }
+    // A line may name its own tax category (telecom service / standard goods /
+    // exempt). An unknown value is dropped, never guessed, so a tampered body
+    // falls back to the legacy rate-or-exempt rule.
+    const items = rawItems.map((item: any) => {
+      const category = normalizeTaxCategory(item?.taxCategory);
+      return category ? { ...item, taxCategory: category } : item;
+    });
     // QTY-1: the ceiling the screens clamp to is enforced here too, so a POST
     // that never went through the UI cannot carry an absurd or fractional
     // quantity into stock and the ledger.
     const quantityRefusal = firstLineQuantityRefusal(items);
     if (quantityRefusal) return res.status(400).json({ message: quantityRefusal });
     // C1: totals recomputed from line primitives; client aggregates ignored.
-    const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile));
+    // `telecomEnabled` is the end-user sales path: only here does a
+    // TELECOM_SERVICE line accrue Nepal's 10% TSC.
+    const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
+      telecomEnabled: true,
+    });
     const targetBranchId = req.body.branchId || branches[0]?.id || 'WH001';
     const invDate = req.body.invoiceDateAD || req.body.invoiceDateAd || businessDateAD();
     const invoiceNumber = await resolveDocumentNumber({
@@ -427,6 +444,7 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
       agentName: agent?.name || null,
       taxableAmount: totals.taxableAmount,
       vatAmount: totals.vatAmount,
+      tscAmount: totals.tscAmount,
       nonTaxableAmount: totals.nonTaxableAmount,
       grandTotal: totals.grandTotal,
       paymentStatus: req.body.paymentStatus || 'UNPAID',
@@ -895,7 +913,11 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
     if (quantityRefusal) return res.status(400).json({ message: quantityRefusal });
 
     // C1: totals are recomputed from line primitives; client aggregates ignored.
-    const totals = computeBillTotals(items);
+    // A credit note is the sale in reverse, so the same cascade runs here: a
+    // TELECOM_SERVICE line reverses TSC and the VAT charged on net + TSC.
+    let totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
+      telecomEnabled: true,
+    });
     const retDate = req.body.returnDateAD || req.body.returnDateAd || businessDateAD();
     // BS dates are mandatory: derive from bs_day_records for the return's
     // own AD date; 400 when unseeded.
@@ -915,6 +937,29 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
       const r = await pgPool.query(SR_LOCK_INVOICE_SQL, [invoiceRow.id]);
       invoiceRow = { ...invoiceRow, ...r.rows[0] };
       if (invoiceRow.items && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
+    }
+
+    // The credit note inherits each line's tax category from the invoice it
+    // reverses when the caller sends none: a TSC invoice must never be credited
+    // as VAT-only just because the browser omitted the category.
+    let inheritedCategory = false;
+    for (const item of items) {
+      if (normalizeTaxCategory(item?.taxCategory)) continue;
+      const original = (invoiceRow.items || []).find(
+        (line: any) => String(line?.productId || '') === String(item?.productId || '')
+      );
+      const category = normalizeTaxCategory(original?.taxCategory);
+      if (!category) continue;
+      item.taxCategory = category;
+      if (!(Number(item.taxRate) > 0) && Number(original.taxRate) > 0) {
+        item.taxRate = Number(original.taxRate);
+      }
+      inheritedCategory = true;
+    }
+    if (inheritedCategory) {
+      totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
+        telecomEnabled: true,
+      });
     }
 
     // A return reverses one document at ITS branch. "All Branches" is a view,
@@ -974,6 +1019,7 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
       notes: req.body.notes || '',
       taxableAmount: totals.taxableAmount,
       vatAmount: totals.vatAmount,
+      tscAmount: totals.tscAmount,
       nonTaxableAmount: totals.nonTaxableAmount,
       grandTotal: totals.grandTotal,
       // Approval gating: above the threshold the return is held as DRAFT with

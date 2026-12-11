@@ -282,7 +282,10 @@ CREATE TABLE IF NOT EXISTS products (
     created_by VARCHAR(150),
     updated_by VARCHAR(150),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    -- Phase 1 tax applicability: TELECOM_SERVICE (10% TSC + 13% VAT on net + TSC),
+    -- STANDARD_VAT (13% VAT only, routers and other goods) or EXEMPT.
+    tax_category VARCHAR(20) NOT NULL DEFAULT 'STANDARD_VAT'
 );
 
 -- 0082: item codes are allocated from one sequence. A blank code on create is
@@ -909,6 +912,9 @@ CREATE TABLE IF NOT EXISTS sales_invoices (
     agent_name VARCHAR(150),
     taxable_amount NUMERIC(14, 2) DEFAULT 0.00,
     vat_amount NUMERIC(14, 2) DEFAULT 0.00,
+    -- Phase 1: the 10% Telecommunication Service Charge, kept apart from VAT so
+    -- a VAT return never reads it. 0 on every row written before this column.
+    tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
     non_taxable_amount NUMERIC(14, 2) DEFAULT 0.00,
     grand_total NUMERIC(14, 2) DEFAULT 0.00,
     payment_status VARCHAR(30) DEFAULT 'UNPAID' CHECK (payment_status IN ('UNPAID', 'PARTIAL', 'PAID')),
@@ -1048,7 +1054,10 @@ CREATE TABLE IF NOT EXISTS sales_returns (
     -- an upgraded table (ADD COLUMN) and a fresh one have the same column order.
     original_invoice_document_type VARCHAR(40) NOT NULL DEFAULT 'SALES_INVOICE',
     original_invoice_key_role VARCHAR(20) NOT NULL DEFAULT 'PRIMARY',
-    CONSTRAINT sales_returns_original_invoice_fk FOREIGN KEY (original_invoice_document_type, original_invoice_key_role, original_invoice_id) REFERENCES document_identity_registry (document_type, key_role, id) ON DELETE SET NULL (original_invoice_id)
+    CONSTRAINT sales_returns_original_invoice_fk FOREIGN KEY (original_invoice_document_type, original_invoice_key_role, original_invoice_id) REFERENCES document_identity_registry (document_type, key_role, id) ON DELETE SET NULL (original_invoice_id),
+    -- 0086: TSC reversed by a credit note. Declared last so a fresh table and an
+    -- upgraded one (ADD COLUMN) have the same column order.
+    tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_sales_returns_customer ON sales_returns(customer_id);
@@ -7212,6 +7221,7 @@ CREATE TABLE IF NOT EXISTS service_invoices (
   invoice_date_bs VARCHAR(20),
   subtotal NUMERIC(14, 2) NOT NULL CHECK (subtotal >= 0),
   tax_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
+  tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
   total NUMERIC(14, 2) NOT NULL CHECK (total >= 0),
   status VARCHAR(20) NOT NULL DEFAULT 'POSTED'
     CHECK (status IN ('DRAFT', 'POSTED', 'VOID')),
@@ -7221,7 +7231,7 @@ CREATE TABLE IF NOT EXISTS service_invoices (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   posted_at TIMESTAMPTZ,
   CONSTRAINT service_invoices_period CHECK (service_to_ad >= service_from_ad),
-  CONSTRAINT service_invoices_total CHECK (total = subtotal + tax_amount)
+  CONSTRAINT service_invoices_total CHECK (total = subtotal + tax_amount + tsc_amount)
 );
 
 CREATE INDEX IF NOT EXISTS idx_service_invoices_customer
@@ -7237,6 +7247,8 @@ CREATE TABLE IF NOT EXISTS service_invoice_lines (
   quantity NUMERIC(12, 2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
   unit_price NUMERIC(14, 2) NOT NULL CHECK (unit_price >= 0),
   tax_rate NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (tax_rate >= 0 AND tax_rate <= 100),
+  -- Phase 1 tax applicability per line, mirrored from the product.
+  tax_category VARCHAR(20) NOT NULL DEFAULT 'STANDARD_VAT',
   amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0),
   UNIQUE (invoice_id, line_no)
 );
@@ -7328,6 +7340,55 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_serial_log_holder
   ON serial_log (holder_employee_id)
   WHERE holder_employee_id IS NOT NULL;
+
+-- 0085 TSC on end-user telecom service (mirror of
+-- scripts/migrations/0085_tsc_and_tax_category.sql). Additive: every existing
+-- row keeps tsc_amount 0, so a filed or draft VAT return does not move.
+ALTER TABLE sales_invoices
+  ADD COLUMN IF NOT EXISTS tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE service_invoices
+  ADD COLUMN IF NOT EXISTS tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE service_invoices DROP CONSTRAINT IF EXISTS service_invoices_total;
+ALTER TABLE service_invoices
+  ADD CONSTRAINT service_invoices_total CHECK (total = subtotal + tax_amount + tsc_amount);
+ALTER TABLE products
+  ADD COLUMN IF NOT EXISTS tax_category VARCHAR(20) NOT NULL DEFAULT 'STANDARD_VAT';
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_tax_category_check;
+ALTER TABLE products
+  ADD CONSTRAINT products_tax_category_check
+  CHECK (tax_category IN ('TELECOM_SERVICE', 'STANDARD_VAT', 'EXEMPT'));
+ALTER TABLE service_invoice_lines
+  ADD COLUMN IF NOT EXISTS tax_category VARCHAR(20) NOT NULL DEFAULT 'STANDARD_VAT';
+ALTER TABLE service_invoice_lines DROP CONSTRAINT IF EXISTS service_invoice_lines_tax_category_check;
+ALTER TABLE service_invoice_lines
+  ADD CONSTRAINT service_invoice_lines_tax_category_check
+  CHECK (tax_category IN ('TELECOM_SERVICE', 'STANDARD_VAT', 'EXEMPT'));
+ALTER TABLE gl_accounts DROP CONSTRAINT IF EXISTS gl_accounts_posting_role_check;
+ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (posting_role IN (
+    'AR_CONTROL', 'AP_CONTROL', 'CASH', 'BANK', 'INVENTORY', 'SALES', 'COGS',
+    'TAX_OUTPUT', 'TAX_INPUT', 'RETAINED_EARNINGS', 'SALARY_PAYABLE', 'INTER_BRANCH_CLEARING',
+    'STOCK_EXPENSE', 'STOCK_LOSS', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
+    'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
+    'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
+    'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
+    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE'
+));
+CREATE INDEX IF NOT EXISTS idx_sales_invoices_tsc
+  ON sales_invoices (invoice_date_ad) WHERE tsc_amount > 0;
+CREATE INDEX IF NOT EXISTS idx_service_invoices_tsc
+  ON service_invoices (invoice_date_ad) WHERE tsc_amount > 0;
+
+-- 0086 a credit note reverses TSC too (mirror of
+-- scripts/migrations/0086_sales_return_tsc.sql). Additive: historical returns
+-- keep tsc_amount 0 and their stored totals still satisfy the check.
+ALTER TABLE sales_returns
+  ADD COLUMN IF NOT EXISTS tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE sales_returns DROP CONSTRAINT IF EXISTS sales_returns_total_check;
+ALTER TABLE sales_returns
+  ADD CONSTRAINT sales_returns_total_check
+  CHECK (grand_total = taxable_amount + non_taxable_amount + vat_amount + tsc_amount);
+CREATE INDEX IF NOT EXISTS idx_sales_returns_tsc
+  ON sales_returns (return_date_ad) WHERE tsc_amount > 0;
 
 CREATE TABLE IF NOT EXISTS gl_period_balances (
     branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
@@ -7782,4 +7843,3 @@ BEGIN
         PERFORM rebuild_gl_party_period_balances();
     END IF;
 END $$;
-

@@ -80,9 +80,36 @@ if the body had named it. A subscription period becomes a **service invoice**,
 never a sales invoice.
 `sales_invoices` deducts branch stock per line and refuses a document when stock
 is short, which is wrong for a service. `service_invoices` posts through the same
-`postJournal`: Dr `AR_CONTROL`, Cr `SALES` (revenue), Cr `TAX_OUTPUT` when tax is
-present, with the customer's party subledger book ensured. No inventory row is
-touched by a subscription.
+`postJournal`: Dr `AR_CONTROL`, Cr `SALES` (revenue), Cr `TSC_PAYABLE` when TSC is
+present, Cr `TAX_OUTPUT` when VAT is present, with the customer's party subledger
+book ensured. No inventory row is touched by a subscription.
+
+### Tax on a subscription
+
+Nepal bills an end-user telecom service in two parts: 10% TSC on the net, then
+13% VAT on net + TSC. TSC is an output charge only — it has no input credit — so
+purchases stay VAT-only.
+
+`POST /subscriptions` accepts the optional `tscAmount`, `vatAmount` and
+`taxCategory` fields:
+
+- When `tscAmount` or `vatAmount` is sent, the other one defaults to `0` and the
+  pair is authoritative. `subtotal + tscAmount + vatAmount` is the total the ERP
+  stores, and a body that also sends `total` must agree with it (`400`
+  otherwise).
+- A split body that also sends the legacy `taxAmount` must send
+  `taxAmount = tscAmount + vatAmount`; a mismatch is `400`.
+- A legacy body that sends **neither** split field keeps its exact old meaning:
+  `tscAmount = 0` and `vatAmount = taxAmount`, so every existing caller and test
+  stays green.
+- `taxCategory` is optional and is one of `TELECOM_SERVICE`, `STANDARD_VAT` or
+  `EXEMPT`. A split body with a positive `tscAmount` defaults to
+  `TELECOM_SERVICE`; everything else defaults to `STANDARD_VAT`, which is what a
+  legacy body charged.
+
+The response adds `subtotal`, `tscAmount` and `vatAmount` beside `total`, so the
+portal can show the same split it sent. `taxAmount` on the stored invoice row
+keeps meaning VAT: the VAT return reads `vat_amount` and never TSC.
 
 ## Idempotency and natural keys
 
@@ -118,7 +145,7 @@ its rows queued (each drain records a failed attempt, so they eventually reach
 
 ```contract
 POST /api/partner/v1/customers | req: externalId, name, contactNumber, branchCode, email, idempotencyKey | res: created, customerCode, contactNumber, replayed
-POST /api/partner/v1/subscriptions | req: externalSubscriptionId, customerExternalId, planName, durationDays, serviceFromAD, serviceToAD, subtotal, taxAmount, invoiceDateAD, branchId, idempotencyKey | res: invoiceId, invoiceNumber, created, total, journalId, periodFrom, replayed
+POST /api/partner/v1/subscriptions | req: externalSubscriptionId, customerExternalId, planName, durationDays, serviceFromAD, serviceToAD, subtotal, taxAmount, tscAmount, vatAmount, taxCategory, total, invoiceDateAD, branchId, idempotencyKey | res: invoiceId, invoiceNumber, created, subtotal, tscAmount, vatAmount, total, journalId, periodFrom, replayed
 POST /api/partner/v1/stock/consumptions | req: externalId, sku, branchCode, quantity, idempotencyKey | res: status, quantityOnHand, conflictReason, replayed
 GET /api/admin/integration/partners | res: id, code, name, contract_version, status, api_key_id, allowed_events, created_at, pending_events, dead_events
 POST /api/admin/integration/partners | req: code, name, apiKeyId, contractVersion, allowedEvents, webhookUrl | res: id, code, name, contract_version, allowed_events

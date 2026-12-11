@@ -62,6 +62,7 @@ import {
 } from '../models/integration.repo';
 import { IDEMPOTENCY_INSERT_SQL, IDEMPOTENCY_LOOKUP_SQL } from '../models/mobile.repo';
 import { resolveBsDateForLedgerSync } from '../utils/bsDate';
+import { normalizeTaxCategory } from '../utils/money';
 
 const MAX_DELIVERY_ATTEMPTS = 8;
 
@@ -327,9 +328,43 @@ export async function ingestSubscription(
     throw new ApiError(400, 'serviceToAD must not be before serviceFromAD.');
   }
   const subtotal = amount(body?.subtotal, 'subtotal');
-  const taxAmount = amount(body?.taxAmount ?? 0, 'taxAmount');
-  const total = Math.round((subtotal + taxAmount) * 100) / 100;
+  // v1 split: `tscAmount` and `vatAmount` are optional. When either is sent
+  // both are authoritative and the legacy `taxAmount` must equal their sum;
+  // when neither is sent, the legacy field is read as VAT exactly as before.
+  const legacyTax = body?.taxAmount === undefined || body?.taxAmount === null
+    ? null
+    : amount(body.taxAmount, 'taxAmount');
+  const hasSplit = body?.tscAmount !== undefined || body?.vatAmount !== undefined;
+  const tscAmount = hasSplit ? amount(body?.tscAmount ?? 0, 'tscAmount') : 0;
+  const vatAmount = hasSplit ? amount(body?.vatAmount ?? 0, 'vatAmount') : legacyTax ?? 0;
+  if (hasSplit && legacyTax !== null) {
+    const split = Math.round((tscAmount + vatAmount) * 100) / 100;
+    if (split !== legacyTax) {
+      throw new ApiError(
+        400,
+        `taxAmount (${legacyTax.toFixed(2)}) must equal tscAmount + vatAmount (${split.toFixed(2)}) when the split fields are sent.`
+      );
+    }
+  }
+  // `tax_amount` keeps meaning VAT in the row and in the VAT return; TSC lives
+  // in its own column so the return can never report it as VAT.
+  const taxAmount = vatAmount;
+  const total = Math.round((subtotal + tscAmount + vatAmount) * 100) / 100;
+  if (body?.total !== undefined && body?.total !== null) {
+    const declared = amount(body.total, 'total');
+    if (declared !== total) {
+      throw new ApiError(
+        400,
+        `total (${declared.toFixed(2)}) must equal subtotal + tscAmount + vatAmount (${total.toFixed(2)}).`
+      );
+    }
+  }
   if (total <= 0) throw new ApiError(400, 'A service invoice must carry a positive total.');
+  // A subscription line is an end-user telecom service unless the caller says
+  // otherwise. A legacy payload names no category and stays VAT-only, which is
+  // what it charged.
+  const taxCategory = normalizeTaxCategory(body?.taxCategory) ??
+    (hasSplit && tscAmount > 0 ? 'TELECOM_SERVICE' : 'STANDARD_VAT');
 
   const ref = (
     await pgPool.query(EXTERNAL_REF_BY_EXTERNAL_SQL, [
@@ -394,6 +429,7 @@ export async function ingestSubscription(
         customerName: customer.customer_name,
         subtotal,
         taxAmount,
+        tscAmount,
         total,
       },
       actor,
@@ -414,6 +450,7 @@ export async function ingestSubscription(
         invoiceDate,
         subtotal,
         taxAmount,
+        tscAmount,
         total,
         posted?.id ?? null,
         text(body?.notes, 500) || null,
@@ -428,8 +465,11 @@ export async function ingestSubscription(
       `${planName} — ${durationDays} day(s)`,
       1,
       subtotal,
-      subtotal > 0 ? Math.round((taxAmount / subtotal) * 10000) / 100 : 0,
+      subtotal + tscAmount > 0
+        ? Math.round((taxAmount / (subtotal + tscAmount)) * 10000) / 100
+        : 0,
       subtotal,
+      taxCategory,
     ]);
     await client.query(OUTBOX_ENQUEUE_SQL, [
       partner.id,
@@ -441,6 +481,9 @@ export async function ingestSubscription(
         invoiceNumber: invoice.invoice_number,
         externalSubscriptionId,
         customerExternalId,
+        subtotal,
+        tscAmount,
+        vatAmount,
         total,
         journalId: invoice.journal_id,
       }),
@@ -461,6 +504,9 @@ export async function ingestSubscription(
     body: {
       invoiceId: saved.id,
       invoiceNumber: saved.invoice_number,
+      subtotal,
+      tscAmount,
+      vatAmount,
       total: Number(saved.total),
       journalId: saved.journal_id,
       created: true,

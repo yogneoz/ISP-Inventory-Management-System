@@ -196,6 +196,8 @@ export interface Product {
   costPrice: number;
   sellingPrice: number;
   taxRate: number; // e.g., 13 for 13% VAT
+  /** Nepal ISP tax applicability: telecom service (TSC + VAT), standard goods, exempt. */
+  taxCategory?: 'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT';
   minReorderLevel: number;
   requiresSerialTracking?: boolean;
   trackingType?: 'SERIAL_MAC_PON' | 'QUANTITY_ONLY';
@@ -526,6 +528,9 @@ export interface PurchaseInvoiceItem {
   discount: number; // Discount amount
   isTaxExempt: boolean;
   taxRate: number; // 13 or 0
+  /** Nepal telecom service charge, when the line is a TELECOM_SERVICE sale. */
+  tscAmount?: number;
+  taxCategory?: 'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT';
   subtotal: number;
   taxAmount: number;
   total: number;
@@ -1306,6 +1311,9 @@ export interface SalesInvoiceItem {
   discount?: number;
   isTaxExempt?: boolean;
   taxRate?: number;
+  /** Nepal telecom service charge, when the line is a TELECOM_SERVICE sale. */
+  tscAmount?: number;
+  taxCategory?: 'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT';
   subtotal?: number;
   taxAmount?: number;
   total?: number;
@@ -1336,6 +1344,8 @@ export interface SalesInvoice {
   items?: SalesInvoiceItem[];
   taxableAmount: number;
   vatAmount: number;
+  /** Nepal's 10% TSC on end-user telecom service; 0 on a goods-only invoice. */
+  tscAmount?: number;
   nonTaxableAmount: number;
   grandTotal: number;
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID';

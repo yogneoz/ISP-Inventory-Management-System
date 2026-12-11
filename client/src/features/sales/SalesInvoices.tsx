@@ -286,6 +286,10 @@ interface FormLine {
   /** Per-line discount, clamped to the line gross by the server. */
   discount: number;
   isTaxExempt: boolean;
+  /** Product tax applicability: telecom service, standard goods, exempt. */
+  taxCategory?: 'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT';
+  /** The product's own VAT rate; 0 means exempt. Falls back to the company default. */
+  taxRate?: number;
   /** One slot per unit for serial-tracked products. */
   deviceSerials?: DeviceSerialPair[];
   /** WTY-5: the customer promise captured with this serialised line. */
@@ -542,25 +546,45 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
     return () => { live = false; };
   }, []);
 
-  // Mirrors the server's computeBillTotals(items): line discount is clamped to
-  // the line gross, and VAT is charged on the discounted (net) taxable amount.
+  // Mirrors the server's computeBillTotals(items, …, { telecomEnabled: true }):
+  // line discount is clamped to the line gross, VAT is charged on the
+  // discounted net, and a telecom-service line adds 10% TSC first, with VAT
+  // charged on net + TSC. Goods keep VAT on the net only.
   const lineTotals = useMemo(() => {
     // Company-configured VAT rate (company_profile.default_tax_rate via
     // bootstrap) — never a hard-coded 13.
     const vatRate = getDefaultTaxRate();
-    let gross = 0, discount = 0, taxable = 0, nonTaxable = 0, vat = 0;
+    const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+    let gross = 0, discount = 0, taxable = 0, nonTaxable = 0, telecomNet = 0, vat = 0;
+    const perLine: Array<{ net: number; category: 'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT'; rate: number }> = [];
     for (const l of lines) {
       if (!l.productId) continue;
       const lineGross = (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0);
       const lineDiscount = Math.min(Math.max(Number(l.discount) || 0, 0), lineGross);
       const net = lineGross - lineDiscount;
+      const category = l.taxCategory || (l.isTaxExempt ? 'EXEMPT' : 'STANDARD_VAT');
+      const rate = category === 'EXEMPT' ? 0 : (Number(l.taxRate) > 0 ? Number(l.taxRate) : vatRate);
       gross += lineGross;
       discount += lineDiscount;
-      if (l.isTaxExempt) { nonTaxable += net; continue; }
+      perLine.push({ net, category, rate });
+      if (category === 'EXEMPT') { nonTaxable += net; continue; }
       taxable += net;
-      vat += (net * vatRate) / 100;
+      if (category === 'TELECOM_SERVICE') telecomNet += net;
+      else vat += (net * rate) / 100;
     }
-    return { gross, discount, taxable, nonTaxable, vat, grand: taxable + nonTaxable + vat };
+    const tsc = round2((telecomNet * 10) / 100);
+    vat += (telecomNet + tsc) * (vatRate / 100);
+    const roundedVat = round2(vat);
+    return {
+      gross,
+      discount,
+      taxable,
+      nonTaxable,
+      tsc,
+      vat: roundedVat,
+      grand: round2(taxable + nonTaxable + tsc + roundedVat),
+      perLine,
+    };
   }, [lines]);
 
   const stockFor = (productId: string): number =>
@@ -678,7 +702,9 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
         unit: p.unit || '',
         quantity: 1,
         unitPrice: Number(p.sellingPrice) || 0,
-        isTaxExempt: (Number(p.taxRate) || 0) === 0,
+        isTaxExempt: (Number(p.taxRate) || 0) === 0 || p.taxCategory === 'EXEMPT',
+        taxCategory: p.taxCategory,
+        taxRate: Number(p.taxRate) || 0,
         sellerWarrantyEndDateAD: isSerializedProduct(p.id)
           ? warrantyEndFor(todayAD, p.sellerWarrantyMonths)
           : undefined,
@@ -703,7 +729,9 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
       unitPrice: Number(p.sellingPrice) || 0,
       discount: 0,
       deviceSerials: undefined,
-      isTaxExempt: (Number(p.taxRate) || 0) === 0,
+      isTaxExempt: (Number(p.taxRate) || 0) === 0 || p.taxCategory === 'EXEMPT',
+      taxCategory: p.taxCategory,
+      taxRate: Number(p.taxRate) || 0,
       sellerWarrantyEndDateAD: isSerializedProduct(productId)
         ? warrantyEndFor(invDateAD, p.sellerWarrantyMonths)
         : undefined,
@@ -878,6 +906,14 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
         const gross = (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0);
         const discount = Math.min(Math.max(Number(l.discount) || 0, 0), gross);
         const net = gross - discount;
+        // The product's own category and rate win over the company default: a
+        // telecom plan charges TSC, an exempt item charges nothing, and a
+        // router keeps the rate the master carries.
+        const category = l.taxCategory || (l.isTaxExempt ? 'EXEMPT' : 'STANDARD_VAT');
+        const rate = category === 'EXEMPT' ? 0 : (Number(l.taxRate) > 0 ? Number(l.taxRate) : getDefaultTaxRate());
+        const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+        const tsc = category === 'TELECOM_SERVICE' ? round2((net * 10) / 100) : 0;
+        const vat = category === 'EXEMPT' ? 0 : round2(((net + tsc) * rate) / 100);
         return {
           id: `sii-${Date.now()}-${i}`,
           productId: l.productId,
@@ -887,11 +923,13 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
           quantity: Number(l.quantity) || 0,
           unitPrice: Number(l.unitPrice) || 0,
           discount,
-          isTaxExempt: l.isTaxExempt,
-          taxRate: l.isTaxExempt ? 0 : getDefaultTaxRate(),
+          isTaxExempt: category === 'EXEMPT',
+          taxRate: category === 'EXEMPT' ? 0 : rate,
+          taxCategory: category,
+          tscAmount: tsc,
           subtotal: net,
-          taxAmount: l.isTaxExempt ? 0 : (net * getDefaultTaxRate()) / 100,
-          total: l.isTaxExempt ? net : net * (1 + getDefaultTaxRate() / 100),
+          taxAmount: vat,
+          total: round2(net + tsc + vat),
           deviceSerials: l.deviceSerials,
           sellerWarrantyEndDateAD: l.sellerWarrantyEndDateAD || undefined,
           sellerWarrantyCovered: l.sellerWarrantyCovered,
@@ -910,6 +948,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
         items,
         taxableAmount: lineTotals.taxable,
         vatAmount: lineTotals.vat,
+        tscAmount: lineTotals.tsc,
         nonTaxableAmount: lineTotals.nonTaxable,
         grandTotal: lineTotals.grand,
         paymentStatus:
@@ -1208,6 +1247,9 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
             </div>
             <div><div className={labelClass}>Payment Status</div><div className="font-medium">{viewing.paymentStatus}</div></div>
             <div><div className={labelClass}>Amount Paid</div><div className="font-medium">{formatMoney(viewing.amountPaid)}</div></div>
+            {(viewing.tscAmount ?? 0) > 0 && (
+              <div><div className={labelClass}>TSC</div><div className="font-medium">{formatMoney(viewing.tscAmount)}</div></div>
+            )}
             <div><div className={labelClass}>VAT</div><div className="font-medium">{formatMoney(viewing.vatAmount)}</div></div>
             <div><div className={labelClass}>Grand Total</div><div className="font-semibold">{formatMoney(viewing.grandTotal)}</div></div>
           </div>
@@ -1582,6 +1624,9 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                 <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">Taxable</span><span>{formatMoney(lineTotals.taxable)}</span></div>
                 {lineTotals.nonTaxable > 0 && (
                   <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">Non-taxable</span><span>{formatMoney(lineTotals.nonTaxable)}</span></div>
+                )}
+                {lineTotals.tsc > 0 && (
+                  <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">TSC (10%)</span><span>{formatMoney(lineTotals.tsc)}</span></div>
                 )}
                 <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">VAT ({getDefaultTaxRate()}%)</span><span>{formatMoney(lineTotals.vat)}</span></div>
               </div>

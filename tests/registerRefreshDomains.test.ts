@@ -987,7 +987,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // — mount/selection self-fetch: whole-list GETs, no SSE key by design —
     // The monthly VAT return reads one month and posts the two filing actions;
     // no register key, no paged fetch.
-    'finance/VatReturn.tsx': ['fetchVatReturn', 'fileVatReturn', 'type VatReturnPayload', 'unfileVatReturn'],
+    'finance/VatReturn.tsx': ['fetchTscRegister', 'fetchVatReturn', 'fileVatReturn', 'type TscRegisterPayload', 'type VatReturnPayload', 'unfileVatReturn'],
     'finance/BsCalendarUtility.tsx': [
       'getBsCalendarYears',
       'getBsDayRecords',

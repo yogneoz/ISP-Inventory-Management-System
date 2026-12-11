@@ -104,18 +104,18 @@ export const SERVICE_INVOICE_INSERT_SQL = `
   INSERT INTO service_invoices (
     id, invoice_number, customer_id, customer_name, branch_id, partner_id,
     external_subscription_id, plan_name, duration_days, service_from_ad,
-    service_to_ad, invoice_date_ad, subtotal, tax_amount, total, status,
+    service_to_ad, invoice_date_ad, subtotal, tax_amount, tsc_amount, total, status,
     journal_id, notes, created_by, posted_at, invoice_date_bs
   )
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date, $11::date, $12::date,
-          $13, $14, $15, 'POSTED', $16, $17, $18, now(), $19)
+          $13, $14, $15, $16, 'POSTED', $17, $18, $19, now(), $20)
   RETURNING id, invoice_number, total, journal_id`;
 
 export const SERVICE_INVOICE_LINE_INSERT_SQL = `
   INSERT INTO service_invoice_lines (
-    id, invoice_id, line_no, description, quantity, unit_price, tax_rate, amount
+    id, invoice_id, line_no, description, quantity, unit_price, tax_rate, amount, tax_category
   )
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
   RETURNING id`;
 
 export const OUTBOX_ENQUEUE_SQL = `

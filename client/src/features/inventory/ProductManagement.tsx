@@ -166,6 +166,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
   const [costPrice, setCostPrice] = useState<number>(0);
   const [sellingPrice, setSellingPrice] = useState<number>(0);
   const [taxRate, setTaxRate] = useState<number>(() => getDefaultTaxRate());
+  const [taxCategory, setTaxCategory] = useState<'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT'>('STANDARD_VAT');
   const [minReorderLevel, setMinReorderLevel] = useState<number>(10);
   const [requiresSerialTracking, setRequiresSerialTracking] = useState<boolean>(true);
   const [description, setDescription] = useState<string>('');
@@ -396,6 +397,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
     setCostPrice(p.costPrice);
     setSellingPrice(p.sellingPrice);
     setTaxRate(p.taxRate);
+    setTaxCategory(p.taxCategory || 'STANDARD_VAT');
     setMinReorderLevel(p.minReorderLevel);
     setRequiresSerialTracking(p.requiresSerialTracking !== false);
     setDescription(p.description || '');
@@ -445,6 +447,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
       costPrice: Number(costPrice),
       sellingPrice: Number(sellingPrice),
       taxRate: Number(taxRate),
+      taxCategory,
       minReorderLevel: Number(minReorderLevel),
       requiresSerialTracking,
       trackingType: (requiresSerialTracking ? 'SERIAL_MAC_PON' : 'QUANTITY_ONLY') as 'SERIAL_MAC_PON' | 'QUANTITY_ONLY',
@@ -1406,6 +1409,23 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                   />
                   <p className="text-[10px] text-slate-400 mt-0.5">
                     Company default: {getDefaultTaxRate()}% (Company Profile). Enter 0 for a VAT-exempt item.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1 opacity-80">
+                    Tax category
+                  </label>
+                  <select
+                    value={taxCategory}
+                    onChange={(e) => setTaxCategory(e.target.value as typeof taxCategory)}
+                    className={`w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500 border-slate-300 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200`}
+                  >
+                    <option value="TELECOM_SERVICE">Telecom service — 10% TSC + VAT</option>
+                    <option value="STANDARD_VAT">Standard VAT — VAT only</option>
+                    <option value="EXEMPT">Exempt — no tax</option>
+                  </select>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    TSC applies to end-user telecom service only. Purchases stay VAT-only.
                   </p>
                 </div>
               </div>

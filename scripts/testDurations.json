@@ -1594,6 +1594,10 @@
       "durationMs": 2441
     },
     {
+      "file": "tests/tscSplit.test.ts",
+      "durationMs": 520
+    },
+    {
       "file": "tests/uiUxHighPriority.test.ts",
       "durationMs": 2545
     },

@@ -781,6 +781,14 @@ export const NFRS_CHART_ACCOUNTS: readonly NfrsChartAccount[] = [
     statutoryReference: 'Bonus Act 2030 / NAS 19',
     note: 'Bonus accrued under the Bonus Act and paid within the statutory window.',
   },
+  {
+    code: '5290',
+    name: 'Telecommunication Service Charge (TSC) Payable',
+    groupCode: '5000',
+    statutoryReference: 'Telecommunications Act 2058 / NTA TSC Directive',
+    note: 'The 10% TSC collected on end-user telecom service and remitted monthly; a telecom sale credits it (TSC_PAYABLE role). It is never an input credit, so a purchase never debits it.',
+    postingRole: 'TSC_PAYABLE',
+  },
 
   // -------------------------------------------------------------------------
   // CLASS 6: REVENUE AND OTHER INCOME (6000 – 6999)

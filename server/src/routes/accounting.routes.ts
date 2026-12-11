@@ -50,6 +50,7 @@ import {
   post_fileVatReturn,
   post_unfileVatReturn,
 } from '../controllers/vatReturn.controller';
+import { get_tscRegister } from '../controllers/tscRegister.controller';
 import {
   get_productAnalysis,
   get_purchaseAnalysis,
@@ -502,6 +503,11 @@ export function registerAccountingRoutes(app: Express) {
   // the period it depends on.
   app.get('/api/accounting/vat-return', requirePermission('gl-view'), async (req, res, next) => {
     get_vatReturn(req as any, res as any).catch(next);
+  });
+  // Read-only TSC register, grouped by Nepali BS month. It reports the same
+  // documents as the VAT return but reads `tsc_amount`, never `vat_amount`.
+  app.get('/api/accounting/tsc-register', requirePermission('gl-view'), async (req, res, next) => {
+    get_tscRegister(req as any, res as any).catch(next);
   });
   app.post('/api/accounting/vat-return/:periodKey/file', requirePermission('gl-close'), async (req, res, next) => {
     post_fileVatReturn(req as any, res as any).catch(next);

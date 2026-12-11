@@ -135,6 +135,8 @@ export interface SalesReturnLedgerInput {
     customerName?: string | null;
     grandTotal: number | string;
     vatAmount: number | string;
+    /** Nepal's 10% TSC reversed on a telecom-service line; 0 or absent on goods. */
+    tscAmount?: number | string | null;
   };
   /** Value of the units going back into sellable stock; empty for a
    *  non-restockable (damaged) return. */
@@ -142,11 +144,12 @@ export interface SalesReturnLedgerInput {
   actor?: string | null;
 }
 
-/** Debit revenue + output VAT + inventory; credit AR + COGS. */
+/** Debit revenue + TSC + output VAT + inventory; credit AR + COGS. */
 export async function postSalesReturnJournal(client: AccountingClient, input: SalesReturnLedgerInput) {
   const total = money(input.ret.grandTotal);
   const vat = money(input.ret.vatAmount);
-  const revenue = roundMoney(total - vat);
+  const tsc = money(input.ret.tscAmount);
+  const revenue = roundMoney(total - vat - tsc);
   const cogsTotal = roundMoney(
     input.cogs.reduce((sum, entry) => sum + money(entry.quantity) * money(entry.unitCost), 0)
   );
@@ -172,6 +175,13 @@ export async function postSalesReturnJournal(client: AccountingClient, input: Sa
   // readable.
   if (revenue > 0) legs.push(ordinaryLeg(defaults.SALES_RETURNS, true, revenue, `${memo} — revenue returned`));
   if (vat > 0) legs.push(ordinaryLeg(defaults.TAX_OUTPUT, false, vat, `${memo} — output VAT reversed`));
+  if (tsc > 0) {
+    // Mirrors the invoice's Cr TSC_PAYABLE: the credit reduces the TSC the
+    // company still owes. Optional, like the invoice side, so a goods-only
+    // chart keeps reversing VAT without this mapping.
+    const tscAccount = (await loadDefaults(client, ['TSC_PAYABLE'], 'sales returns'))['TSC_PAYABLE'];
+    legs.push(ordinaryLeg(tscAccount, false, tsc, `${memo} — TSC reversed`));
+  }
   if (cogsTotal > 0) {
     legs.push(ordinaryLeg(defaults.INVENTORY, true, cogsTotal, `${memo} — inventory restored at issue cost`));
     legs.push(ordinaryLeg(defaults.COGS, false, cogsTotal, `${memo} — COGS reversed at issue cost`));

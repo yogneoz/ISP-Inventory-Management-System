@@ -87,6 +87,46 @@ function taxRateFor(item: any, defaultRate: number): number {
   return rate > 0 ? rate : defaultRate;
 }
 
+/**
+ * How a Nepal ISP line is taxed. The category is a property of the sale, not
+ * of the purchase: TSC applies only to an end-user telecom service and carries
+ * no input credit, so a procurement line never uses `TELECOM_SERVICE`.
+ *
+ *   TELECOM_SERVICE  10% TSC on net, then 13% VAT on net + TSC
+ *   STANDARD_VAT     13% VAT on net only (routers, equipment, other goods)
+ *   EXEMPT           0% — no TSC, no VAT
+ */
+export type TaxCategory = 'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT';
+
+export const TAX_CATEGORIES: readonly TaxCategory[] = [
+  'TELECOM_SERVICE',
+  'STANDARD_VAT',
+  'EXEMPT',
+];
+
+/** Nepal's Telecommunication Service Charge on end-user telecom service. */
+export const TSC_RATE_PERCENT = 10;
+
+/** The category a stored or posted value names, or null when it names none. */
+export function normalizeTaxCategory(value: unknown): TaxCategory | null {
+  const raw = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return (TAX_CATEGORIES as readonly string[]).includes(raw) ? (raw as TaxCategory) : null;
+}
+
+/**
+ * Effective category for a line. A legacy line that carries only a taxRate or
+ * `isTaxExempt` keeps its old meaning: taxable at the line rate, or exempt.
+ * `telecomEnabled` is false on the purchase side, where a telecom product is
+ * still a plain VAT purchase, so procurement never accrues TSC.
+ */
+export function taxCategoryOf(item: any, telecomEnabled: boolean): TaxCategory {
+  const explicit = normalizeTaxCategory(item?.taxCategory);
+  if (explicit === 'EXEMPT') return 'EXEMPT';
+  if (explicit === 'TELECOM_SERVICE') return telecomEnabled ? 'TELECOM_SERVICE' : 'STANDARD_VAT';
+  if (explicit === 'STANDARD_VAT') return 'STANDARD_VAT';
+  return isTaxableLine(item) ? 'STANDARD_VAT' : 'EXEMPT';
+}
+
 export interface BillTotals {
   /** Σ quantity × unitPrice before any discount. */
   grossSubtotal: number;
@@ -96,11 +136,17 @@ export interface BillTotals {
   netSubtotal: number;
   /** Net portion subject to VAT. */
   taxableAmount: number;
-  /** Net portion exempt from VAT. */
+  /** Net portion exempt from tax. */
   nonTaxableAmount: number;
-  /** VAT amount. */
+  /** Telecommunication Service Charge (end-user telecom lines only). */
+  tscAmount: number;
+  /** VAT amount. On a telecom line this is charged on net + TSC. */
   vatAmount: number;
-  /** netSubtotal + vatAmount. */
+  /** Net revenue from telecom service lines (the NTA reporting split). */
+  telecomServiceAmount: number;
+  /** Net revenue from equipment/other standard-VAT lines. */
+  equipmentAmount: number;
+  /** netSubtotal + tscAmount + vatAmount. */
   grandTotal: number;
 }
 
@@ -122,14 +168,26 @@ export interface BillTotals {
  * being computed off the list price while inventory is posted at the net
  * value — two valuations of the same bill that would never reconcile.
  */
-function allocateBillLines(items: any[], discountInput?: number, defaultVatRate?: number) {
+function allocateBillLines(
+  items: any[],
+  discountInput?: number,
+  defaultVatRate?: number,
+  telecomEnabled = false
+) {
   const fallbackRate =
     defaultVatRate !== undefined && Number.isFinite(Number(defaultVatRate)) && Number(defaultVatRate) > 0
       ? Number(defaultVatRate)
       : DEFAULT_VAT_RATE_PERCENT;
   const lines = (items || []).map((item) => {
     const gross = num(item.quantity) * num(item.unitPrice);
-    return { gross, taxable: isTaxableLine(item), rate: taxRateFor(item, fallbackRate), discount: num(item.discount) };
+    const category = taxCategoryOf(item, telecomEnabled);
+    return {
+      gross,
+      category,
+      taxable: category !== 'EXEMPT',
+      rate: taxRateFor(item, fallbackRate),
+      discount: num(item.discount),
+    };
   });
 
   const grossSubtotal = lines.reduce((s, l) => s + l.gross, 0);
@@ -161,34 +219,72 @@ export function billLineNetAmounts(items: any[], discountInput?: number): number
   return allocateBillLines(items, discountInput).netLines.map(roundMoney);
 }
 
+export interface BillTotalOptions {
+  /**
+   * Charge Nepal's 10% TSC. Only the end-user sales path sets this; purchases
+   * keep TSC off, because upstream bandwidth carries no TSC and no credit.
+   */
+  telecomEnabled?: boolean;
+}
+
 export function computeBillTotals(
   items: any[],
   discountInput?: number,
-  defaultVatRate?: number
+  defaultVatRate?: number,
+  options: BillTotalOptions = {}
 ): BillTotals {
-  const { lines, netLines, grossSubtotal, discount } = allocateBillLines(items, discountInput, defaultVatRate);
+  const telecomEnabled = options.telecomEnabled === true;
+  const { lines, netLines, grossSubtotal, discount } = allocateBillLines(
+    items,
+    discountInput,
+    defaultVatRate,
+    telecomEnabled
+  );
 
   let taxableAmount = 0;
   let nonTaxableAmount = 0;
   let vatAmount = 0;
+  // Nets grouped by rate, so TSC and the VAT on net + TSC are each rounded once
+  // per rate group instead of once per line (a two-line bill must still add up).
+  const telecomByRate = new Map<number, number>();
+  let equipmentAmount = 0;
   lines.forEach((line, i) => {
     const net = netLines[i];
-    if (line.taxable) {
-      taxableAmount += net;
-      vatAmount += (net * line.rate) / 100;
-    } else {
+    if (line.category === 'EXEMPT') {
       nonTaxableAmount += net;
+      return;
+    }
+    taxableAmount += net;
+    if (line.category === 'TELECOM_SERVICE') {
+      telecomByRate.set(line.rate, (telecomByRate.get(line.rate) || 0) + net);
+    } else {
+      equipmentAmount += net;
+      vatAmount += (net * line.rate) / 100;
     }
   });
 
+  let tscAmount = 0;
+  let telecomServiceAmount = 0;
+  for (const [rate, net] of telecomByRate) {
+    telecomServiceAmount += net;
+    const tsc = roundMoney((net * TSC_RATE_PERCENT) / 100);
+    tscAmount += tsc;
+    vatAmount += (net + tsc) * (rate / 100);
+  }
+
   const netSubtotal = grossSubtotal - discount;
+  const roundedTsc = roundMoney(tscAmount);
+  const roundedVat = roundMoney(vatAmount);
   return {
     grossSubtotal: roundMoney(grossSubtotal),
     discount: roundMoney(discount),
     netSubtotal: roundMoney(netSubtotal),
     taxableAmount: roundMoney(taxableAmount),
     nonTaxableAmount: roundMoney(nonTaxableAmount),
-    vatAmount: roundMoney(vatAmount),
-    grandTotal: roundMoney(netSubtotal + vatAmount),
+    tscAmount: roundedTsc,
+    vatAmount: roundedVat,
+    telecomServiceAmount: roundMoney(telecomServiceAmount),
+    equipmentAmount: roundMoney(equipmentAmount),
+    grandTotal: roundMoney(netSubtotal + roundedTsc + roundedVat),
   };
 }

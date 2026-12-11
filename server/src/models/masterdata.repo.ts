@@ -7,6 +7,7 @@
  * updates, audit logging, response bodies); query text and column lists are
  * defined once in this layer.
  */
+import { normalizeTaxCategory } from '../utils/money';
 
 // ---------------------------------------------------------------------------
 // Unit of Measure
@@ -129,7 +130,7 @@ export function buildProductListSql(page?: { limit: number; offset: number }): s
 }
 
 export const PRODUCT_SELECT =
-  'SELECT id, sku, barcode, name, category, product_group AS "productGroup", unit, cost_price AS "costPrice", selling_price AS "sellingPrice", tax_rate AS "taxRate", min_reorder_level AS "minReorderLevel", requires_serial_tracking AS "requiresSerialTracking", tracking_type AS "trackingType", description, vendor_warranty_months AS "vendorWarrantyMonths", seller_warranty_months AS "sellerWarrantyMonths", depreciation_method AS "depreciationMethod", depreciation_rate AS "depreciationRate", useful_life_years AS "usefulLifeYears", salvage_value_percent AS "salvageValuePercent", status FROM products ORDER BY created_at DESC';
+  'SELECT id, sku, barcode, name, category, product_group AS "productGroup", unit, cost_price AS "costPrice", selling_price AS "sellingPrice", tax_rate AS "taxRate", tax_category AS "taxCategory", min_reorder_level AS "minReorderLevel", requires_serial_tracking AS "requiresSerialTracking", tracking_type AS "trackingType", description, vendor_warranty_months AS "vendorWarrantyMonths", seller_warranty_months AS "sellerWarrantyMonths", depreciation_method AS "depreciationMethod", depreciation_rate AS "depreciationRate", useful_life_years AS "usefulLifeYears", salvage_value_percent AS "salvageValuePercent", status FROM products ORDER BY created_at DESC';
 
 /** WTY-1 term bounds: 0 = no warranty, 120 = ten years. */
 function warrantyMonths(value: unknown, fallback = 12): number {
@@ -167,8 +168,8 @@ function depreciationFields(p: Record<string, any>): unknown[] {
   ];
 }
 
-export const PRODUCT_UPSERT_SQL = `INSERT INTO products (id, sku, barcode, name, category, product_group, unit, cost_price, selling_price, tax_rate, min_reorder_level, requires_serial_tracking, tracking_type, description, vendor_warranty_months, seller_warranty_months, status, depreciation_method, depreciation_rate, useful_life_years, salvage_value_percent)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+export const PRODUCT_UPSERT_SQL = `INSERT INTO products (id, sku, barcode, name, category, product_group, unit, cost_price, selling_price, tax_rate, min_reorder_level, requires_serial_tracking, tracking_type, description, vendor_warranty_months, seller_warranty_months, status, depreciation_method, depreciation_rate, useful_life_years, salvage_value_percent, tax_category)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
  ON CONFLICT (id) DO UPDATE SET
    sku = EXCLUDED.sku,
    barcode = EXCLUDED.barcode,
@@ -189,7 +190,8 @@ export const PRODUCT_UPSERT_SQL = `INSERT INTO products (id, sku, barcode, name,
    depreciation_method = EXCLUDED.depreciation_method,
    depreciation_rate = EXCLUDED.depreciation_rate,
    useful_life_years = EXCLUDED.useful_life_years,
-   salvage_value_percent = EXCLUDED.salvage_value_percent;`;
+   salvage_value_percent = EXCLUDED.salvage_value_percent,
+   tax_category = EXCLUDED.tax_category;`;
 
 export function productUpsertParams(p: Record<string, any>): unknown[] {
   return [
@@ -198,7 +200,16 @@ export function productUpsertParams(p: Record<string, any>): unknown[] {
     p.requiresSerialTracking, p.trackingType, p.description,
     warrantyMonths(p.vendorWarrantyMonths), warrantyMonths(p.sellerWarrantyMonths), p.status,
     ...depreciationFields(p),
+    taxCategoryOfProduct(p),
   ];
+}
+
+/**
+ * Product-level tax applicability. An unknown or missing value is the legacy
+ * meaning — standard VAT — never a guess at telecom service.
+ */
+export function taxCategoryOfProduct(p: Record<string, any>): string {
+  return normalizeTaxCategory(p.taxCategory) ?? 'STANDARD_VAT';
 }
 
 export const PRODUCT_UPDATE_SQL = `UPDATE products SET
@@ -221,8 +232,9 @@ export const PRODUCT_UPDATE_SQL = `UPDATE products SET
    depreciation_method = $17,
    depreciation_rate = $18,
    useful_life_years = $19,
-   salvage_value_percent = $20
- WHERE id = $21;`;
+   salvage_value_percent = $20,
+   tax_category = $21
+ WHERE id = $22;`;
 
 export function productUpdateParams(
   p: Record<string, any>,
@@ -259,6 +271,7 @@ export function productUpdateParams(
     warrantyMonths(p.vendorWarrantyMonths),
     warrantyMonths(p.sellerWarrantyMonths),
     ...depreciationFields(p),
+    taxCategoryOfProduct(p),
     id,
   ];
 }
