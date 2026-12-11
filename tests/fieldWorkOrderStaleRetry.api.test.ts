@@ -55,6 +55,15 @@ const TECH = {
   id: 'wo-stale-tech-user', email: 'wo-stale@example.com', name: 'Stale Tester',
   role: 'FIELD_TECHNICIAN', branchId: BRANCH, allowedBranchIds: [], canSwitchUser: false,
 } as any;
+/**
+ * The screen is the dispatch board as well as a technician's queue, and a
+ * technician's list is now scoped to their own visits — so the screen under
+ * test is driven by the office account that raises and dispatches the job.
+ */
+const DISPATCHER = {
+  id: 'wo-stale-dispatch-user', email: 'wo-stale-dispatch@example.com', name: 'Stale Dispatcher',
+  role: 'BRANCH_MANAGER', branchId: BRANCH, allowedBranchIds: [BRANCH], canSwitchUser: false,
+} as any;
 
 const realFetch = globalThis.fetch;
 let server: http.Server | null = null;
@@ -147,7 +156,7 @@ const typeInto = (input: HTMLInputElement, value: string) => {
 
 /** Opens the screen against the running app: every work-order call is real HTTP. */
 async function openScreen() {
-  mounted = mountTree(createElement(FieldWorkOrders, { selectedBranchId: BRANCH, dateMode: 'AD', currentUser: TECH }));
+  mounted = mountTree(createElement(FieldWorkOrders, { selectedBranchId: BRANCH, dateMode: 'AD', currentUser: DISPATCHER }));
   await waitFor('the work-order list', () => (mounted!.container.textContent || '').includes('WO-'));
   return mounted;
 }
@@ -185,8 +194,8 @@ describe('work-order stale version, on the real HTTP surface', { skip: skipNoDb 
       [OTHER_EMPLOYEE_ID, BRANCH]
     );
 
-    setUsers([TECH]);
-    setPermissionMatrix({ 'field-work-order': { FIELD_TECHNICIAN: true } } as any);
+    setUsers([TECH, DISPATCHER]);
+    setPermissionMatrix({ 'field-work-order': { FIELD_TECHNICIAN: true, BRANCH_MANAGER: true } } as any);
 
     const app = createApp();
     registerAllRoutes(app);
@@ -200,7 +209,7 @@ describe('work-order stale version, on the real HTTP surface', { skip: skipNoDb 
       const url = typeof input === 'string' ? input : input?.url || String(input);
       return realFetch(url.startsWith('http') ? url : `http://127.0.0.1:${port}${url}`, init);
     }) as any;
-    setAuthToken(issueAuthToken(TECH));
+    setAuthToken(issueAuthToken(DISPATCHER));
 
     // Not part of the contract under test: the roster picker and the customer
     // directory. Everything the stale path touches is real.

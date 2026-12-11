@@ -88,7 +88,12 @@ const readFileAsBase64 = (file: File): Promise<string> =>
     reader.readAsDataURL(file);
   });
 
-export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranchId, refreshKey, customers = [] }) => {
+export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({
+  selectedBranchId,
+  refreshKey,
+  customers = [],
+  currentUser,
+}) => {
   const [rows, setRows] = React.useState<WorkOrder[]>([]);
   const [subscribers, setSubscribers] = React.useState<Array<Record<string, any>>>([]);
   const [loading, setLoading] = React.useState(true);
@@ -391,7 +396,11 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({ selectedBranch
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-slate-800">Field Work Orders</h1>
-          <p className="text-sm text-slate-500">Installation, service and disconnection visits for this branch.</p>
+          <p className="text-sm text-slate-500">
+            {currentUser?.role === 'FIELD_TECHNICIAN'
+              ? 'Your assigned visits in this branch.'
+              : 'Installation, service and disconnection visits for this branch.'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <select

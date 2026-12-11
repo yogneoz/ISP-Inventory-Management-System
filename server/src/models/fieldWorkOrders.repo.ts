@@ -85,6 +85,7 @@ export async function listFieldWorkOrders(options: {
   branchIds?: string[];
   status?: string;
   customerId?: string;
+  technicianId?: string;
 }): Promise<FieldWorkOrderRow[]> {
   const where: string[] = [];
   const params: unknown[] = [];
@@ -102,6 +103,10 @@ export async function listFieldWorkOrders(options: {
   if (options.customerId) {
     params.push(options.customerId);
     where.push(`w.customer_id = $${params.length}`);
+  }
+  if (options.technicianId) {
+    params.push(options.technicianId);
+    where.push(`w.technician_id = $${params.length}`);
   }
   const result = await pgPool.query(
     `SELECT ${SELECT_COLUMNS}
@@ -234,6 +239,21 @@ export async function assignFieldWorkOrder(
     return null;
   }
   return findFieldWorkOrder(id);
+}
+
+/**
+ * The employee record a login belongs to, if any.
+ *
+ * A technician's queue is scoped by this link (`employees.user_id`), never by a
+ * name or an id the browser sends: two people can share a name, and a technician
+ * must not read a colleague's visits by claiming their id.
+ */
+export async function employeeIdForUser(userId: string): Promise<string | null> {
+  const result = await pgPool.query(
+    `SELECT id FROM employees WHERE user_id = $1 ORDER BY is_active DESC, id LIMIT 1`,
+    [userId]
+  );
+  return result.rows[0]?.id ? String(result.rows[0].id) : null;
 }
 
 /**
