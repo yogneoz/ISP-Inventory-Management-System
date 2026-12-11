@@ -62,15 +62,18 @@ export interface ServiceInvoiceLedgerInput {
     customerId?: string | null;
     customerName: string;
     subtotal: number;
+    /** VAT on the subscription (never TSC). */
     taxAmount: number;
+    /** Nepal's 10% TSC on an end-user telecom service; 0 on a legacy payload. */
+    tscAmount?: number;
     total: number;
   };
   actor?: string | null;
 }
 
 /**
- * Posts Dr AR / Cr revenue / Cr output VAT. Returns the journal id so the
- * document can point at the entry that carries it.
+ * Posts Dr AR / Cr revenue / Cr TSC payable / Cr output VAT. Returns the
+ * journal id so the document can point at the entry that carries it.
  */
 export async function postServiceInvoiceLedger(
   client: AccountingClient,
@@ -78,6 +81,7 @@ export async function postServiceInvoiceLedger(
 ): Promise<{ id: string; journalNo: string } | null> {
   const total = roundMoney(Number(input.invoice.total) || 0);
   const tax = roundMoney(Number(input.invoice.taxAmount) || 0);
+  const tsc = roundMoney(Number(input.invoice.tscAmount) || 0);
   const revenue = roundMoney(Number(input.invoice.subtotal) || 0);
   if (total <= 0) return null;
 
@@ -115,6 +119,15 @@ export async function postServiceInvoiceLedger(
   }
   if (tax > 0) {
     lines.push({ accountId: defaults.TAX_OUTPUT.id, debit: 0, credit: tax, memo });
+  }
+  if (tsc > 0) {
+    const tscAccount = (await loadPostingDefaults(client, ['TSC_PAYABLE']))['TSC_PAYABLE'];
+    lines.push({
+      accountId: tscAccount.id,
+      debit: 0,
+      credit: tsc,
+      memo: `${memo} — TSC 10%`,
+    });
   }
   if (lines.length < 2) return null;
 

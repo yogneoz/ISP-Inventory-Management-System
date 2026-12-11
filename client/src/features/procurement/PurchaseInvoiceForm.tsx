@@ -631,28 +631,38 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
       }
     }
 
-    const items: PurchaseInvoiceItem[] = calculatedLines.map((l, idx) => ({
+    const items: PurchaseInvoiceItem[] = calculatedLines.map((l, idx) => {
+      // The product's own rate wins when it carries one (0 = exempt). Purchases
+      // stay VAT-only: a telecom product bought for resale has no TSC.
+      const product = products.find((entry) => entry.id === l.productId);
+      const productRate = Number(product?.taxRate);
+      const lineRate = isBillTaxable
+        ? (Number.isFinite(productRate) && productRate >= 0 ? productRate : getDefaultTaxRate())
+        : 0;
+      return {
       id: `inv-item-${Date.now()}-${idx}`,
       productId: l.productId,
-      productGroup: products.find((product) => product.id === l.productId)?.productGroup,
+      productGroup: product?.productGroup,
       productName: l.productName,
       sku: l.sku,
       unit: l.unit,
       quantity: Number(l.quantity),
       unitPrice: Number(l.unitPrice),
       discount: Number(l.discount),
-      isTaxExempt: !isBillTaxable,
-      taxRate: isBillTaxable ? getDefaultTaxRate() : 0,
+      isTaxExempt: lineRate <= 0,
+      taxRate: lineRate,
       subtotal: l.netSubtotal,
-      taxAmount: isBillTaxable ? (l.netSubtotal * getDefaultTaxRate()) / 100 : 0,
-      total: l.netSubtotal + (isBillTaxable ? (l.netSubtotal * getDefaultTaxRate()) / 100 : 0),
+      taxAmount: (l.netSubtotal * lineRate) / 100,
+      total: l.netSubtotal + (l.netSubtotal * lineRate) / 100,
       deviceSerials: (l.deviceSerials || []).map((s) => ({
         ...s,
         macAddress: normalizeMacAddress(s.macAddress) || undefined,
       })),
       warrantyEndDateAD: l.warrantyEndDateAD || undefined,
       warrantyCovered: l.warrantyCovered,
-    }));
+      taxCategory: 'STANDARD_VAT',
+      };
+    });
 
     await onCreateInvoice({
       supplierId,

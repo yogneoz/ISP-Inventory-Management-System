@@ -14,7 +14,7 @@ import { businessDateAD } from '../../../shared/businessDate';
 // ---------------------------------------------------------------------------
 
 export const SI_SELECT_COLUMNS =
-  'id, invoice_number AS "invoiceNumber", customer_id AS "customerId", customer_name AS "customerName", branch_id AS "branchId", invoice_date_ad AS "invoiceDateAD", invoice_date_bs AS "invoiceDateBS", bill_terms_id AS "billTermsId", due_date_ad AS "dueDateAD", due_date_bs AS "dueDateBS", area_id AS "areaId", area_name AS "areaName", agent_id AS "agentId", agent_name AS "agentName", taxable_amount AS "taxableAmount", vat_amount AS "vatAmount", non_taxable_amount AS "nonTaxableAmount", grand_total AS "grandTotal", payment_status AS "paymentStatus", payment_method AS "paymentMethod", amount_paid AS "amountPaid", status, notes, items, fiscal_year_id AS "fiscalYearId", is_demo AS "isDemo", created_by AS "createdBy", created_at AS "createdAt"';
+  'id, invoice_number AS "invoiceNumber", customer_id AS "customerId", customer_name AS "customerName", branch_id AS "branchId", invoice_date_ad AS "invoiceDateAD", invoice_date_bs AS "invoiceDateBS", bill_terms_id AS "billTermsId", due_date_ad AS "dueDateAD", due_date_bs AS "dueDateBS", area_id AS "areaId", area_name AS "areaName", agent_id AS "agentId", agent_name AS "agentName", taxable_amount AS "taxableAmount", vat_amount AS "vatAmount", tsc_amount AS "tscAmount", non_taxable_amount AS "nonTaxableAmount", grand_total AS "grandTotal", payment_status AS "paymentStatus", payment_method AS "paymentMethod", amount_paid AS "amountPaid", status, notes, items, fiscal_year_id AS "fiscalYearId", is_demo AS "isDemo", created_by AS "createdBy", created_at AS "createdAt"';
 
 export function buildSalesInvoiceListSql(branchId?: unknown): { sql: string; params: unknown[] } {
   const filter = branchId && branchId !== 'ALL';
@@ -139,9 +139,9 @@ export const ENSURE_SALES_INVOICE_PARTITION_SQL =
 export const SI_INSERT_SQL = `INSERT INTO sales_invoices (
    id, invoice_number, customer_id, customer_name, branch_id, invoice_date_ad, invoice_date_bs,
    bill_terms_id, due_date_ad, due_date_bs, area_id, area_name, agent_id, agent_name,
-   taxable_amount, vat_amount, non_taxable_amount, grand_total,
+   taxable_amount, vat_amount, tsc_amount, non_taxable_amount, grand_total,
    payment_status, payment_method, amount_paid, notes, items
- ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`;
+ ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`;
 
 export function siInsertParams(inv: Record<string, any>, itemsJson: string): unknown[] {
   return [
@@ -161,6 +161,7 @@ export function siInsertParams(inv: Record<string, any>, itemsJson: string): unk
     inv.agentName || null,
     Number(inv.taxableAmount) || 0,
     Number(inv.vatAmount) || 0,
+    Number(inv.tscAmount) || 0,
     Number(inv.nonTaxableAmount) || 0,
     Number(inv.grandTotal) || 0,
     inv.paymentStatus || 'UNPAID',
@@ -399,7 +400,7 @@ export function siCancelTxnLogParams(
 // ---------------------------------------------------------------------------
 
 export const SR_SELECT_COLUMNS =
-  'id, return_number AS "returnNumber", original_invoice_id AS "originalInvoiceId", original_invoice_number AS "originalInvoiceNumber", customer_id AS "customerId", customer_name AS "customerName", branch_id AS "branchId", return_date_ad AS "returnDateAD", return_date_bs AS "returnDateBS", reason, restockable, notes, taxable_amount AS "taxableAmount", vat_amount AS "vatAmount", non_taxable_amount AS "nonTaxableAmount", grand_total AS "grandTotal", status, items, fiscal_year_id AS "fiscalYearId", is_demo AS "isDemo", created_by AS "createdBy", created_at AS "createdAt"';
+  'id, return_number AS "returnNumber", original_invoice_id AS "originalInvoiceId", original_invoice_number AS "originalInvoiceNumber", customer_id AS "customerId", customer_name AS "customerName", branch_id AS "branchId", return_date_ad AS "returnDateAD", return_date_bs AS "returnDateBS", reason, restockable, notes, taxable_amount AS "taxableAmount", vat_amount AS "vatAmount", tsc_amount AS "tscAmount", non_taxable_amount AS "nonTaxableAmount", grand_total AS "grandTotal", status, items, fiscal_year_id AS "fiscalYearId", is_demo AS "isDemo", created_by AS "createdBy", created_at AS "createdAt"';
 
 export function buildSalesReturnListSql(branchId?: unknown): { sql: string; params: unknown[] } {
   const filter = branchId && branchId !== 'ALL';
@@ -489,8 +490,8 @@ export function buildSalesReturnKeysetQuery(
 export const SR_INSERT_SQL = `INSERT INTO sales_returns (
    id, return_number, original_invoice_id, original_invoice_number, customer_id, customer_name, branch_id,
    return_date_ad, return_date_bs, reason, restockable, notes, taxable_amount, vat_amount,
-   non_taxable_amount, grand_total, status, items
- ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`;
+   tsc_amount, non_taxable_amount, grand_total, status, items
+ ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`;
 
 export function srInsertParams(ret: Record<string, any>, itemsJson: string): unknown[] {
   return [
@@ -508,6 +509,7 @@ export function srInsertParams(ret: Record<string, any>, itemsJson: string): unk
     ret.notes || '',
     Number(ret.taxableAmount) || 0,
     Number(ret.vatAmount) || 0,
+    Number(ret.tscAmount) || 0,
     Number(ret.nonTaxableAmount) || 0,
     Number(ret.grandTotal) || 0,
     ret.status || 'POSTED',

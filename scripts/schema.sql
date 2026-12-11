@@ -1048,7 +1048,10 @@ CREATE TABLE IF NOT EXISTS sales_returns (
     -- an upgraded table (ADD COLUMN) and a fresh one have the same column order.
     original_invoice_document_type VARCHAR(40) NOT NULL DEFAULT 'SALES_INVOICE',
     original_invoice_key_role VARCHAR(20) NOT NULL DEFAULT 'PRIMARY',
-    CONSTRAINT sales_returns_original_invoice_fk FOREIGN KEY (original_invoice_document_type, original_invoice_key_role, original_invoice_id) REFERENCES document_identity_registry (document_type, key_role, id) ON DELETE SET NULL (original_invoice_id)
+    CONSTRAINT sales_returns_original_invoice_fk FOREIGN KEY (original_invoice_document_type, original_invoice_key_role, original_invoice_id) REFERENCES document_identity_registry (document_type, key_role, id) ON DELETE SET NULL (original_invoice_id),
+    -- 0086: TSC reversed by a credit note. Declared last so a fresh table and an
+    -- upgraded one (ADD COLUMN) have the same column order.
+    tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_sales_returns_customer ON sales_returns(customer_id);
@@ -7782,4 +7785,53 @@ BEGIN
         PERFORM rebuild_gl_party_period_balances();
     END IF;
 END $$;
+
+-- 0085 TSC on end-user telecom service (mirror of
+-- scripts/migrations/0085_tsc_and_tax_category.sql). Additive: every existing
+-- row keeps tsc_amount 0, so a filed or draft VAT return does not move.
+ALTER TABLE sales_invoices
+  ADD COLUMN IF NOT EXISTS tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE service_invoices
+  ADD COLUMN IF NOT EXISTS tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE service_invoices DROP CONSTRAINT IF EXISTS service_invoices_total;
+ALTER TABLE service_invoices
+  ADD CONSTRAINT service_invoices_total CHECK (total = subtotal + tax_amount + tsc_amount);
+ALTER TABLE products
+  ADD COLUMN IF NOT EXISTS tax_category VARCHAR(20) NOT NULL DEFAULT 'STANDARD_VAT';
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_tax_category_check;
+ALTER TABLE products
+  ADD CONSTRAINT products_tax_category_check
+  CHECK (tax_category IN ('TELECOM_SERVICE', 'STANDARD_VAT', 'EXEMPT'));
+ALTER TABLE service_invoice_lines
+  ADD COLUMN IF NOT EXISTS tax_category VARCHAR(20) NOT NULL DEFAULT 'STANDARD_VAT';
+ALTER TABLE service_invoice_lines DROP CONSTRAINT IF EXISTS service_invoice_lines_tax_category_check;
+ALTER TABLE service_invoice_lines
+  ADD CONSTRAINT service_invoice_lines_tax_category_check
+  CHECK (tax_category IN ('TELECOM_SERVICE', 'STANDARD_VAT', 'EXEMPT'));
+ALTER TABLE gl_accounts DROP CONSTRAINT IF EXISTS gl_accounts_posting_role_check;
+ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (posting_role IN (
+    'AR_CONTROL', 'AP_CONTROL', 'CASH', 'BANK', 'INVENTORY', 'SALES', 'COGS',
+    'TAX_OUTPUT', 'TAX_INPUT', 'RETAINED_EARNINGS', 'SALARY_PAYABLE', 'INTER_BRANCH_CLEARING',
+    'STOCK_EXPENSE', 'STOCK_LOSS', 'CPE_ASSET', 'DUE_FROM_HO', 'DUE_TO_HO',
+    'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
+    'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
+    'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
+    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE'
+));
+CREATE INDEX IF NOT EXISTS idx_sales_invoices_tsc
+  ON sales_invoices (invoice_date_ad) WHERE tsc_amount > 0;
+CREATE INDEX IF NOT EXISTS idx_service_invoices_tsc
+  ON service_invoices (invoice_date_ad) WHERE tsc_amount > 0;
+
+-- 0086 a credit note reverses TSC too (mirror of
+-- scripts/migrations/0086_sales_return_tsc.sql). Additive: historical returns
+-- keep tsc_amount 0 and their stored totals still satisfy the check.
+ALTER TABLE sales_returns
+  ADD COLUMN IF NOT EXISTS tsc_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE sales_returns DROP CONSTRAINT IF EXISTS sales_returns_total_check;
+ALTER TABLE sales_returns
+  ADD CONSTRAINT sales_returns_total_check
+  CHECK (grand_total = taxable_amount + non_taxable_amount + vat_amount + tsc_amount);
+CREATE INDEX IF NOT EXISTS idx_sales_returns_tsc
+  ON sales_returns (return_date_ad) WHERE tsc_amount > 0;
 

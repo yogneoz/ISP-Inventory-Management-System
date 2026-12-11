@@ -14,9 +14,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { DocumentLetterhead } from '../../components/common/DocumentLetterhead';
 import { useBootstrapData } from '../../contexts/AppProviders';
 import {
+  fetchTscRegister,
   fetchVatReturn,
   fileVatReturn,
   unfileVatReturn,
+  type TscRegisterPayload,
   type VatReturnPayload,
 } from '../../services/api/accounting';
 import { exportToCSV } from '../../utils/exportUtils';
@@ -67,6 +69,9 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
   // Default to last month: the month still in progress is not a filing.
   const [periodKey, setPeriodKey] = useState<string>(periods[1] || periods[0]);
   const [payload, setPayload] = useState<VatReturnPayload | null>(null);
+  // Read-only TSC summary for the same month. It reads `tsc_amount`, a column
+  // the VAT return never touches, so the two panels cannot double-count.
+  const [tsc, setTsc] = useState<TscRegisterPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -83,8 +88,16 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
     try {
       const next = await fetchVatReturn(periodKey);
       setPayload(next);
+      // The TSC register is grouped by BS month inside the AD range of this
+      // period. It is optional to the return: a failure there must not hide it.
+      setTsc(
+        await fetchTscRegister({ fromAD: next.period.startDateAD, toAD: next.period.endDateAD }).catch(
+          () => null
+        )
+      );
     } catch (err: any) {
       setPayload(null);
+      setTsc(null);
       setError(err?.message || 'The VAT return could not be loaded.');
     } finally {
       setLoading(false);
@@ -389,6 +402,68 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
                       <td className="py-1 text-right">{formatNPR(branch.netPayable)}</td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {tsc && (
+            <div className="rounded border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Telecommunication Service Charge (TSC) register
+                </h3>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Read-only · remit by the 25th of the following BS month
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                TSC is 10% on end-user telecom service and has no input credit, so it is never part of
+                the VAT figure above. Revenue is split into telecom service and equipment/other for NTA
+                reporting.
+              </p>
+              <table className="mt-2 w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    <th className="py-1">BS month</th>
+                    <th className="py-1 text-right">Documents</th>
+                    <th className="py-1 text-right">Telecom revenue</th>
+                    <th className="py-1 text-right">Equipment / other</th>
+                    <th className="py-1 text-right">TSC (10%)</th>
+                    <th className="py-1 text-right">VAT (not TSC)</th>
+                    <th className="py-1">Filing due</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tsc.rows.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-3 text-center text-slate-500 dark:text-slate-400">
+                        No document in this period carried TSC.
+                      </td>
+                    </tr>
+                  )}
+                  {tsc.rows.map((row) => (
+                    <tr key={row.bsMonth} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="py-1 font-mono">{row.bsMonth}</td>
+                      <td className="py-1 text-right">{row.documents}</td>
+                      <td className="py-1 text-right">{formatNPR(row.telecomRevenue)}</td>
+                      <td className="py-1 text-right">{formatNPR(row.equipmentRevenue)}</td>
+                      <td className="py-1 text-right">{formatNPR(row.tsc)}</td>
+                      <td className="py-1 text-right">{formatNPR(row.vat)}</td>
+                      <td className="py-1 font-mono">{row.filingDueBS}</td>
+                    </tr>
+                  ))}
+                  {tsc.rows.length > 0 && (
+                    <tr className="border-t font-semibold border-slate-300 dark:border-slate-700">
+                      <td className="py-1">Total</td>
+                      <td className="py-1 text-right">{tsc.totals.documents}</td>
+                      <td className="py-1 text-right">{formatNPR(tsc.totals.telecomRevenue)}</td>
+                      <td className="py-1 text-right">{formatNPR(tsc.totals.equipmentRevenue)}</td>
+                      <td className="py-1 text-right">{formatNPR(tsc.totals.tsc)}</td>
+                      <td className="py-1 text-right">{formatNPR(tsc.totals.vat)}</td>
+                      <td className="py-1" />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

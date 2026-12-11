@@ -127,6 +127,8 @@ export interface SalesInvoiceLedgerInput {
     customerName?: string | null;
     grandTotal: number | string;
     vatAmount: number | string;
+    /** Nepal's 10% TSC on end-user telecom service; 0 or absent on goods. */
+    tscAmount?: number | string | null;
   };
   cogs: readonly InvoiceCogsEntry[];
   actor?: string | null;
@@ -140,7 +142,8 @@ export interface SalesInvoiceLedgerInput {
 export async function postSalesInvoiceLedger(client: AccountingClient, input: SalesInvoiceLedgerInput) {
   const total = money(input.invoice.grandTotal);
   const vat = money(input.invoice.vatAmount);
-  const revenue = roundMoney(total - vat);
+  const tsc = money(input.invoice.tscAmount);
+  const revenue = roundMoney(total - vat - tsc);
   const cogsTotal = roundMoney(
     input.cogs.reduce((sum, entry) => sum + money(entry.quantity) * money(entry.unitCost), 0)
   );
@@ -156,6 +159,13 @@ export async function postSalesInvoiceLedger(client: AccountingClient, input: Sa
   }
   if (revenue > 0) legs.push(ordinaryLeg(defaults.SALES, true, revenue, memo));
   if (vat > 0) legs.push(ordinaryLeg(defaults.TAX_OUTPUT, true, vat, memo));
+  if (tsc > 0) {
+    // TSC is an output charge with no input credit, so it has its own payable
+    // account and never rides the VAT account. Only a bill that actually
+    // collected TSC needs the mapping, so a goods-only chart still invoices.
+    const tscAccount = (await loadPostingDefaults(client, ['TSC_PAYABLE']))['TSC_PAYABLE'];
+    legs.push(ordinaryLeg(tscAccount, true, tsc, `${memo} — TSC 10%`));
+  }
   if (cogsTotal > 0) {
     legs.push(ordinaryLeg(defaults.COGS, true, cogsTotal, `${memo} — weighted-average cost`));
     legs.push(ordinaryLeg(defaults.INVENTORY, false, cogsTotal, `${memo} — weighted-average cost`));

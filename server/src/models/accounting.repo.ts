@@ -53,6 +53,7 @@ export type PostingRole =
   | 'COGS'
   | 'TAX_OUTPUT'
   | 'TAX_INPUT'
+  | 'TSC_PAYABLE'
   | 'RETAINED_EARNINGS'
   | 'SALARY_PAYABLE'
   | 'INTER_BRANCH_CLEARING'
@@ -114,6 +115,7 @@ export const POSTING_ROLES: readonly PostingRole[] = [
   'COGS',
   'TAX_OUTPUT',
   'TAX_INPUT',
+  'TSC_PAYABLE',
   'RETAINED_EARNINGS',
   'SALARY_PAYABLE',
   'INTER_BRANCH_CLEARING',
@@ -159,6 +161,7 @@ export const NORMAL_BALANCE_BY_POSTING_ROLE: Readonly<Record<PostingRole, Normal
   COGS: 'D',
   TAX_OUTPUT: 'C',
   TAX_INPUT: 'D',
+  TSC_PAYABLE: 'C',
   RETAINED_EARNINGS: 'C',
   SALARY_PAYABLE: 'C',
   INTER_BRANCH_CLEARING: 'D',

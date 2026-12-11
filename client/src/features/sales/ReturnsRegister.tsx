@@ -114,6 +114,8 @@ interface RetLine {
   quantity: number;
   unitPrice: number;
   isTaxExempt: boolean;
+  /** Copied from the invoice line so the credit reverses the same cascade. */
+  taxCategory?: 'TELECOM_SERVICE' | 'STANDARD_VAT' | 'EXEMPT';
   maxQty: number;
   requiresSerials: boolean;
   /**
@@ -352,7 +354,8 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
           unit: it.unit || '',
           quantity: returnable,
           unitPrice: Number(it.unitPrice) || 0,
-          isTaxExempt: (Number(it.taxRate) || 0) === 0,
+          isTaxExempt: (Number(it.taxRate) || 0) === 0 || it.taxCategory === 'EXEMPT',
+          taxCategory: it.taxCategory,
           maxQty: returnable,
           requiresSerials: Boolean(p?.requiresSerialTracking),
           // Seeded from the invoice's own units, minus those already returned,
@@ -385,17 +388,24 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
 
   const lineTotals = useMemo(() => {
     // Company-configured VAT rate (company_profile.default_tax_rate via
-    // bootstrap) — never a hard-coded 13.
+    // bootstrap) — never a hard-coded 13. A TELECOM_SERVICE line reverses TSC
+    // first and then the VAT charged on net + TSC, exactly like the invoice.
     const vatRate = getDefaultTaxRate();
-    let taxable = 0, nonTaxable = 0, vat = 0;
+    const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+    let taxable = 0, nonTaxable = 0, telecomNet = 0, vat = 0;
     for (const l of lines) {
       if (!l.productId) continue;
       const gross = (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0);
-      if (l.isTaxExempt) { nonTaxable += gross; continue; }
+      const category = l.taxCategory || (l.isTaxExempt ? 'EXEMPT' : 'STANDARD_VAT');
+      if (category === 'EXEMPT') { nonTaxable += gross; continue; }
       taxable += gross;
-      vat += (gross * vatRate) / 100;
+      if (category === 'TELECOM_SERVICE') telecomNet += gross;
+      else vat += (gross * vatRate) / 100;
     }
-    return { taxable, nonTaxable, vat, grand: taxable + nonTaxable + vat };
+    const tsc = round2((telecomNet * 10) / 100);
+    vat += (telecomNet + tsc) * (vatRate / 100);
+    const roundedVat = round2(vat);
+    return { taxable, nonTaxable, tsc, vat: roundedVat, grand: round2(taxable + nonTaxable + tsc + roundedVat) };
   }, [lines]);
 
   const updateLine = (idx: number, patch: Partial<RetLine>) => {
@@ -525,11 +535,19 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
           unit: l.unit,
           quantity: Number(l.quantity) || 0,
           unitPrice: Number(l.unitPrice) || 0,
-          isTaxExempt: l.isTaxExempt,
-          taxRate: l.isTaxExempt ? 0 : getDefaultTaxRate(),
+          isTaxExempt: l.taxCategory ? l.taxCategory === 'EXEMPT' : l.isTaxExempt,
+          taxRate: l.taxCategory === 'EXEMPT' || l.isTaxExempt ? 0 : getDefaultTaxRate(),
+          taxCategory: l.taxCategory,
           subtotal: gross,
-          taxAmount: l.isTaxExempt ? 0 : (gross * getDefaultTaxRate()) / 100,
-          total: l.isTaxExempt ? gross : gross * (1 + getDefaultTaxRate() / 100),
+          taxAmount:
+            (l.taxCategory || 'STANDARD_VAT') === 'TELECOM_SERVICE'
+              ? Math.round((gross + (gross * 10) / 100) * getDefaultTaxRate()) / 100
+              : l.isTaxExempt ? 0 : (gross * getDefaultTaxRate()) / 100,
+          total:
+            (l.taxCategory || 'STANDARD_VAT') === 'TELECOM_SERVICE'
+              ? gross + Math.round(gross * 0.1 * 100) / 100 +
+                Math.round((gross + Math.round(gross * 0.1 * 100) / 100) * getDefaultTaxRate()) / 100
+              : l.isTaxExempt ? gross : gross * (1 + getDefaultTaxRate() / 100),
           ...(l.requiresSerials ? { deviceSerials: serials } : {}),
         };
       });
@@ -548,6 +566,7 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
         items,
         taxableAmount: lineTotals.taxable,
         vatAmount: lineTotals.vat,
+        tscAmount: lineTotals.tsc,
         nonTaxableAmount: lineTotals.nonTaxable,
         grandTotal: lineTotals.grand,
         ...partyFields,
@@ -1052,6 +1071,9 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
 
           <div className={`rounded-lg border p-3 text-sm ${isDarkMode ? 'border-slate-700 bg-slate-800/40' : 'border-slate-200 bg-slate-50'}`}>
             <div className="flex justify-between"><span>Taxable</span><span>{formatMoney(lineTotals.taxable)}</span></div>
+            {lineTotals.tsc > 0 && (
+              <div className="flex justify-between"><span>TSC (10%)</span><span>{formatMoney(lineTotals.tsc)}</span></div>
+            )}
             <div className="flex justify-between"><span>VAT ({getDefaultTaxRate()}%)</span><span>{formatMoney(lineTotals.vat)}</span></div>
             <div className="mt-1 flex justify-between border-t pt-1 font-semibold" style={{ borderColor: isDarkMode ? '#334155' : '#e2e8f0' }}>
               <span>{isPurchase ? 'Debit Note Total' : 'Credit Note Total'}</span><span>{formatMoney(lineTotals.grand)}</span>

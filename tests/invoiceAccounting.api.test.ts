@@ -105,6 +105,7 @@ describe('invoice ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
       [BR]
     );
     await pool!.query('DELETE FROM vendor_payments WHERE branch_id = $1', [BR]);
+    await pool!.query("DELETE FROM sales_returns WHERE id LIKE 'ia-%'");
     await pool!.query("DELETE FROM sales_invoices WHERE id LIKE 'ia-%'");
     await pool!.query("DELETE FROM purchase_invoices WHERE id LIKE 'ia-%'");
     await pool!.query("DELETE FROM customer_records WHERE id LIKE 'ia-%'");
@@ -650,6 +651,418 @@ describe('invoice ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
       "SELECT count(*)::int AS n FROM purchase_invoices WHERE id = 'ia-pi-cash-over'"
     );
     assert.equal(Number(rows.rows[0].n), 0, 'a refused overpayment writes nothing');
+  });
+
+  test('a mixed telecom + router invoice posts TSC to its own account and keeps VAT clean', async () => {
+    // One plan (1000 net) and one router (500 net): the statutory cascade is
+    // 100 TSC and 143 VAT on the plan, 65 VAT on the router — 1243 + 565 = 1808.
+    for (const [id, sku, name, category] of [
+      ['ia-tsc-plan', 'IA-TSC-PLAN', '100 Mbps Home Plan', 'TELECOM_SERVICE'],
+      ['ia-tsc-router', 'IA-TSC-ROUTER', 'IA TSC Router', 'STANDARD_VAT'],
+    ]) {
+      await pool!.query(
+        `INSERT INTO products
+          (id, name, sku, category, product_group, unit, cost_price, selling_price,
+           requires_serial_tracking, tracking_type, tax_category)
+         VALUES ($1, $2, $3, 'ISP Service', 'Product Item', 'Pcs', 50, 100, FALSE, 'QUANTITY_ONLY', $4)
+         ON CONFLICT (id) DO NOTHING`,
+        [id, name, sku, category]
+      );
+      await pool!.query(
+        `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost, min_reorder_level)
+         VALUES ('stk-' || $1, $1, $2, 20, 50, 1)
+         ON CONFLICT (id) DO NOTHING`,
+        [id, BR]
+      );
+    }
+
+    const res = await post('/api/sales-invoices', {
+      id: 'ia-si-tsc',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      invoiceDateAD: today,
+      paymentMethod: 'CREDIT',
+      paymentStatus: 'UNPAID',
+      amountPaid: 0,
+      items: [
+        invoiceLine({
+          productId: 'ia-tsc-plan',
+          productName: '100 Mbps Home Plan',
+          sku: 'IA-TSC-PLAN',
+          unitPrice: 1000,
+          taxCategory: 'TELECOM_SERVICE',
+        }),
+        invoiceLine({
+          productId: 'ia-tsc-router',
+          productName: 'IA TSC Router',
+          sku: 'IA-TSC-ROUTER',
+          unitPrice: 500,
+          taxCategory: 'STANDARD_VAT',
+        }),
+      ],
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.json));
+    assert.equal(res.json.tscAmount, 100, '1000 net → 100 TSC');
+    assert.equal(res.json.vatAmount, 208, '143 VAT on net + TSC, plus 65 on the router');
+    assert.equal(res.json.grandTotal, 1808);
+
+    const stored = (
+      await pool!.query(
+        `SELECT vat_amount::numeric AS vat, tsc_amount::numeric AS tsc
+           FROM sales_invoices WHERE id = 'ia-si-tsc'`
+      )
+    ).rows[0];
+    assert.equal(Number(stored.tsc), 100);
+    assert.equal(Number(stored.vat), 208, 'TSC never lands in the VAT column');
+
+    const [journal] = await journalFor('SALES_INVOICE', 'ia-si-tsc');
+    assert.ok(journal, 'the invoice posts a journal');
+    const legs = (
+      await pool!.query(
+        `SELECT a.posting_role AS role, l.debit::numeric AS debit, l.credit::numeric AS credit
+           FROM gl_journal_lines l JOIN gl_accounts a ON a.id = l.account_id
+          WHERE l.journal_id = $1`,
+        [journal.id]
+      )
+    ).rows.map((entry: any) => ({ ...entry, debit: Number(entry.debit), credit: Number(entry.credit) }));
+    const byRole = new Map(legs.map((leg: any) => [leg.role, leg]));
+    assert.equal(byRole.get('AR_CONTROL').debit, 1808);
+    assert.equal(byRole.get('SALES').credit, 1500);
+    assert.equal(byRole.get('TSC_PAYABLE').credit, 100);
+    assert.equal(byRole.get('TAX_OUTPUT').credit, 208);
+    const totals = await journalTotals(journal.id);
+    assert.equal(totals.debit, totals.credit, 'the journal balances');
+
+    // The VAT return reports `vat_amount`: our document contributes 208, not 308.
+    const vatReturn = await get(`/api/accounting/vat-return?periodKey=${today.slice(0, 7)}&branchId=${BR}`);
+    assert.equal(vatReturn.status, 200, JSON.stringify(vatReturn.json));
+    const annex = (vatReturn.json.annex?.rows || []).find(
+      (row: any) => row.docNumber === res.json.invoiceNumber
+    );
+    assert.ok(annex, 'the invoice appears in the VAT return annex');
+    assert.equal(annex.vat, 208, 'the VAT return excludes TSC');
+    assert.equal(annex.taxable, 1500);
+    assert.equal(annex.total, 1808);
+
+    // The TSC register reads the other column and splits telecom from equipment.
+    const register = await get(
+      `/api/accounting/tsc-register?fromAD=${today}&toAD=${today}&branchId=${BR}`
+    );
+    assert.equal(register.status, 200, JSON.stringify(register.json));
+    assert.equal(register.json.totals.tsc, 100);
+    assert.equal(register.json.totals.vat, 208);
+    assert.equal(register.json.totals.telecomRevenue, 1000);
+    assert.equal(register.json.totals.equipmentRevenue, 500);
+    assert.equal(register.json.rows.length, 1);
+    assert.match(register.json.rows[0].filingDueBS, /^\d{4}-\d{2}-25$/);
+  });
+
+  const money = (value: number) => Number(value.toFixed(2));
+  const registerTotals = async () => {
+    const res = await get(`/api/accounting/tsc-register?fromAD=${today}&toAD=${today}&branchId=${BR}`);
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    return res.json.totals;
+  };
+  const creditLine = (overrides: Record<string, any> = {}) => ({
+    productId: 'ia-tsc-plan',
+    productName: '100 Mbps Home Plan',
+    sku: 'IA-TSC-PLAN',
+    unit: 'Pcs',
+    quantity: 1,
+    unitPrice: 1000,
+    ...overrides,
+  });
+
+  test('a full credit note on a TSC invoice reverses exactly 100 TSC and 143 VAT', async () => {
+    const invoice = await post('/api/sales-invoices', {
+      id: 'ia-si-tsc-full',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      invoiceDateAD: today,
+      paymentMethod: 'CREDIT',
+      paymentStatus: 'UNPAID',
+      amountPaid: 0,
+      items: [invoiceLine({
+        productId: 'ia-tsc-plan',
+        productName: '100 Mbps Home Plan',
+        sku: 'IA-TSC-PLAN',
+        unitPrice: 1000,
+        taxCategory: 'TELECOM_SERVICE',
+      })],
+    });
+    assert.equal(invoice.status, 201, JSON.stringify(invoice.json));
+    assert.equal(invoice.json.tscAmount, 100);
+    assert.equal(invoice.json.vatAmount, 143);
+    assert.equal(invoice.json.grandTotal, 1243);
+
+    const before = await registerTotals();
+
+    // The caller sends no tax category: the credit inherits it from the invoice.
+    const credit = await post('/api/sales-returns', {
+      id: 'ia-sr-tsc-full',
+      originalInvoiceId: 'ia-si-tsc-full',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      returnDateAD: today,
+      reason: 'OTHER',
+      restockable: false,
+      items: [creditLine()],
+    });
+    assert.equal(credit.status, 201, JSON.stringify(credit.json));
+    assert.equal(credit.json.tscAmount, 100, 'the invoice category is inherited');
+    assert.equal(credit.json.vatAmount, 143, 'VAT is rounded on net + TSC');
+    assert.equal(credit.json.grandTotal, 1243);
+
+    const stored = (
+      await pool!.query(
+        `SELECT vat_amount::numeric AS vat, tsc_amount::numeric AS tsc, grand_total::numeric AS total
+           FROM sales_returns WHERE id = 'ia-sr-tsc-full'`
+      )
+    ).rows[0];
+    assert.equal(Number(stored.tsc), 100);
+    assert.equal(Number(stored.vat), 143);
+    assert.equal(Number(stored.total), 1243);
+
+    const [journal] = await journalFor('SALES_RETURN', 'ia-sr-tsc-full');
+    assert.ok(journal, 'the credit note posts a journal');
+    const legs = (
+      await pool!.query(
+        `SELECT a.posting_role AS role, l.debit::numeric AS debit, l.credit::numeric AS credit
+           FROM gl_journal_lines l JOIN gl_accounts a ON a.id = l.account_id
+          WHERE l.journal_id = $1`,
+        [journal.id]
+      )
+    ).rows.map((entry: any) => ({ ...entry, debit: Number(entry.debit), credit: Number(entry.credit) }));
+    const byRole = new Map(legs.map((leg: any) => [leg.role, leg]));
+    assert.equal(byRole.get('SALES_RETURNS').debit, 1000);
+    assert.equal(byRole.get('TSC_PAYABLE').debit, 100, 'the TSC leg is debited, mirroring the invoice credit');
+    assert.equal(byRole.get('TAX_OUTPUT').debit, 143);
+    assert.equal(byRole.get('AR_CONTROL').credit, 1243);
+
+    // The VAT return reports both documents and they net to zero.
+    const vatReturn = await get(`/api/accounting/vat-return?periodKey=${today.slice(0, 7)}&branchId=${BR}`);
+    assert.equal(vatReturn.status, 200, JSON.stringify(vatReturn.json));
+    const pair = (vatReturn.json.annex?.rows || []).filter(
+      (row: any) => row.docNumber === invoice.json.invoiceNumber || row.docNumber === credit.json.returnNumber
+    );
+    assert.equal(pair.length, 2, 'the invoice and its credit both appear');
+    assert.equal(money(pair.reduce((sum: number, row: any) => sum + row.vat * row.sign, 0)), 0, 'VAT nets to zero');
+    assert.equal(money(pair.reduce((sum: number, row: any) => sum + row.taxable * row.sign, 0)), 0);
+    assert.equal(money(pair.reduce((sum: number, row: any) => sum + row.total * row.sign, 0)), 0);
+
+    // The TSC register reports the netted revenue and TSC for the month.
+    const after = await registerTotals();
+    assert.equal(money(after.tsc - before.tsc), -100);
+    assert.equal(money(after.telecomRevenue - before.telecomRevenue), -1000);
+    assert.equal(money(after.vat - before.vat), -143);
+  });
+
+  test('a partial TSC credit reverses pro-rata on the same cascade', async () => {
+    const invoice = await post('/api/sales-invoices', {
+      id: 'ia-si-tsc-partial',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      invoiceDateAD: today,
+      paymentMethod: 'CREDIT',
+      paymentStatus: 'UNPAID',
+      amountPaid: 0,
+      items: [invoiceLine({
+        productId: 'ia-tsc-plan',
+        productName: '100 Mbps Home Plan',
+        sku: 'IA-TSC-PLAN',
+        unitPrice: 1000,
+        taxCategory: 'TELECOM_SERVICE',
+      })],
+    });
+    assert.equal(invoice.status, 201, JSON.stringify(invoice.json));
+    const before = await registerTotals();
+
+    // A quarter of the net: 25 TSC, 35.75 VAT (13% of 275), 310.75 total.
+    const credit = await post('/api/sales-returns', {
+      id: 'ia-sr-tsc-partial',
+      originalInvoiceId: 'ia-si-tsc-partial',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      returnDateAD: today,
+      reason: 'OTHER',
+      restockable: false,
+      items: [creditLine({ unitPrice: 250 })],
+    });
+    assert.equal(credit.status, 201, JSON.stringify(credit.json));
+    assert.equal(credit.json.tscAmount, 25);
+    assert.equal(credit.json.vatAmount, 35.75);
+    assert.equal(credit.json.grandTotal, 310.75);
+
+    const after = await registerTotals();
+    assert.equal(money(after.tsc - before.tsc), -25);
+    assert.equal(money(after.telecomRevenue - before.telecomRevenue), -250);
+  });
+
+  test('a mixed service + router invoice is credited in full, TSC and VAT together', async () => {
+    const credit = await post('/api/sales-returns', {
+      id: 'ia-sr-tsc-mixed',
+      originalInvoiceId: 'ia-si-tsc',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      returnDateAD: today,
+      reason: 'OTHER',
+      restockable: false,
+      items: [
+        creditLine(),
+        creditLine({
+          productId: 'ia-tsc-router',
+          productName: 'IA TSC Router',
+          sku: 'IA-TSC-ROUTER',
+          unitPrice: 500,
+        }),
+      ],
+    });
+    assert.equal(credit.status, 201, JSON.stringify(credit.json));
+    assert.equal(credit.json.tscAmount, 100);
+    assert.equal(credit.json.vatAmount, 208);
+    assert.equal(credit.json.grandTotal, 1808);
+
+    const [journal] = await journalFor('SALES_RETURN', 'ia-sr-tsc-mixed');
+    const roles = (
+      await pool!.query(
+        `SELECT a.posting_role AS role, l.debit::numeric AS debit
+           FROM gl_journal_lines l JOIN gl_accounts a ON a.id = l.account_id
+          WHERE l.journal_id = $1`,
+        [journal.id]
+      )
+    ).rows.map((entry: any) => ({ role: entry.role, debit: Number(entry.debit) }));
+    const byRole = new Map(roles.map((entry: any) => [entry.role, entry.debit]));
+    assert.equal(byRole.get('SALES_RETURNS'), 1500);
+    assert.equal(byRole.get('TSC_PAYABLE'), 100);
+    assert.equal(byRole.get('TAX_OUTPUT'), 208);
+  });
+
+  test('STANDARD_VAT and EXEMPT returns reverse only what they charged', async () => {
+    const routerInvoice = await post('/api/sales-invoices', {
+      id: 'ia-si-tsc-goods',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      invoiceDateAD: today,
+      paymentMethod: 'CREDIT',
+      paymentStatus: 'UNPAID',
+      amountPaid: 0,
+      items: [invoiceLine({
+        productId: 'ia-tsc-router',
+        productName: 'IA TSC Router',
+        sku: 'IA-TSC-ROUTER',
+        unitPrice: 500,
+        taxCategory: 'STANDARD_VAT',
+      })],
+    });
+    assert.equal(routerInvoice.status, 201, JSON.stringify(routerInvoice.json));
+    const routerCredit = await post('/api/sales-returns', {
+      id: 'ia-sr-tsc-goods',
+      originalInvoiceId: 'ia-si-tsc-goods',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      returnDateAD: today,
+      reason: 'OTHER',
+      restockable: false,
+      items: [creditLine({
+        productId: 'ia-tsc-router',
+        productName: 'IA TSC Router',
+        sku: 'IA-TSC-ROUTER',
+        unitPrice: 500,
+      })],
+    });
+    assert.equal(routerCredit.status, 201, JSON.stringify(routerCredit.json));
+    assert.equal(routerCredit.json.tscAmount, 0, 'goods carry no TSC');
+    assert.equal(routerCredit.json.vatAmount, 65);
+    assert.equal(routerCredit.json.grandTotal, 565);
+    const [goodsJournal] = await journalFor('SALES_RETURN', 'ia-sr-tsc-goods');
+    const goodsLegs = (
+      await pool!.query(
+        `SELECT a.posting_role AS role, l.debit::numeric AS debit
+           FROM gl_journal_lines l JOIN gl_accounts a ON a.id = l.account_id
+          WHERE l.journal_id = $1`,
+        [goodsJournal.id]
+      )
+    ).rows.map((entry: any) => ({ role: entry.role, debit: Number(entry.debit) }));
+    const goodsByRole = new Map(goodsLegs.map((entry: any) => [entry.role, entry.debit]));
+    assert.equal(goodsByRole.get('TAX_OUTPUT'), 65);
+    assert.equal(goodsByRole.get('TSC_PAYABLE'), undefined, 'a goods-only credit has no TSC leg');
+
+    // Exempt product: neither TSC nor VAT.
+    await pool!.query(
+      `INSERT INTO products
+        (id, name, sku, category, product_group, unit, cost_price, selling_price,
+         requires_serial_tracking, tracking_type, tax_category)
+       VALUES ('ia-tsc-exempt', 'IA Exempt Item', 'IA-TSC-EXEMPT', 'Other', 'Product Item', 'Pcs', 10, 20, FALSE, 'QUANTITY_ONLY', 'EXEMPT')
+       ON CONFLICT (id) DO NOTHING`
+    );
+    await pool!.query(
+      `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost, min_reorder_level)
+       VALUES ('stk-ia-tsc-exempt', 'ia-tsc-exempt', $1, 5, 10, 1)
+       ON CONFLICT (id) DO NOTHING`,
+      [BR]
+    );
+    const exemptInvoice = await post('/api/sales-invoices', {
+      id: 'ia-si-tsc-exempt',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      invoiceDateAD: today,
+      paymentMethod: 'CREDIT',
+      paymentStatus: 'UNPAID',
+      amountPaid: 0,
+      items: [invoiceLine({
+        productId: 'ia-tsc-exempt',
+        productName: 'IA Exempt Item',
+        sku: 'IA-TSC-EXEMPT',
+        unitPrice: 300,
+        taxRate: 0,
+        isTaxExempt: true,
+        taxCategory: 'EXEMPT',
+      })],
+    });
+    assert.equal(exemptInvoice.status, 201, JSON.stringify(exemptInvoice.json));
+    const exemptCredit = await post('/api/sales-returns', {
+      id: 'ia-sr-tsc-exempt',
+      originalInvoiceId: 'ia-si-tsc-exempt',
+      customerId: 'ia-customer',
+      customerName: 'IA Customer',
+      branchId: BR,
+      returnDateAD: today,
+      reason: 'OTHER',
+      restockable: false,
+      items: [creditLine({
+        productId: 'ia-tsc-exempt',
+        productName: 'IA Exempt Item',
+        sku: 'IA-TSC-EXEMPT',
+        unitPrice: 300,
+      })],
+    });
+    assert.equal(exemptCredit.status, 201, JSON.stringify(exemptCredit.json));
+    assert.equal(exemptCredit.json.tscAmount, 0);
+    assert.equal(exemptCredit.json.vatAmount, 0);
+    assert.equal(exemptCredit.json.grandTotal, 300);
+    const [exemptJournal] = await journalFor('SALES_RETURN', 'ia-sr-tsc-exempt');
+    const exemptLegs = (
+      await pool!.query(
+        `SELECT a.posting_role AS role, l.debit::numeric AS debit, l.credit::numeric AS credit
+           FROM gl_journal_lines l JOIN gl_accounts a ON a.id = l.account_id
+          WHERE l.journal_id = $1`,
+        [exemptJournal.id]
+      )
+    ).rows.map((entry: any) => ({ ...entry, debit: Number(entry.debit), credit: Number(entry.credit) }));
+    const exemptByRole = new Map(exemptLegs.map((entry: any) => [entry.role, entry]));
+    assert.equal(exemptByRole.get('SALES_RETURNS').debit, 300);
+    assert.equal(exemptByRole.get('AR_CONTROL').credit, 300);
+    assert.equal(exemptByRole.get('TAX_OUTPUT'), undefined, 'an exempt credit reverses no VAT');
+    assert.equal(exemptByRole.get('TSC_PAYABLE'), undefined, 'an exempt credit reverses no TSC');
   });
 
 });

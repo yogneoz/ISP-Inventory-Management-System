@@ -218,11 +218,12 @@ describe('partner integration API (real HTTP + PostgreSQL)', { skip: skipNoDb },
 
     const chart = await pool!.query(
       `SELECT posting_role, code FROM gl_accounts
-        WHERE is_active AND posting_role IN ('AR_CONTROL', 'SALES', 'TAX_OUTPUT')`
+        WHERE is_active AND posting_role IN ('AR_CONTROL', 'SALES', 'TAX_OUTPUT', 'TSC_PAYABLE')`
     );
     const roles = new Set(chart.rows.map((row: any) => row.posting_role));
     assert.ok(roles.has('AR_CONTROL') && roles.has('SALES'), 'the chart needs AR_CONTROL and SALES defaults');
     assert.ok(roles.has('TAX_OUTPUT'), 'the chart needs a TAX_OUTPUT default for the taxed subscription');
+    assert.ok(roles.has('TSC_PAYABLE'), 'the chart needs a TSC_PAYABLE default for a telecom service');
 
     // The suite owns the stock fixture: a portal consumption needs a product
     // that exists and a branch quantity to consume.
@@ -628,6 +629,106 @@ describe('partner integration API (real HTTP + PostgreSQL)', { skip: skipNoDb },
       "SELECT COUNT(*)::int AS n FROM sales_invoices WHERE invoice_number LIKE 'SINV-%'"
     );
     assert.equal(salesInvoices.rows[0].n, 0, 'no service document is written as a stock sale');
+  });
+
+  test('a split subscription stores TSC apart from VAT and posts both accounts', async () => {
+    const split = {
+      externalSubscriptionId: 'SUB-TSC-1',
+      customerExternalId: CUSTOMER_EXT,
+      planName: '100 Mbps Home',
+      durationDays: 30,
+      serviceFromAD: '2026-12-01',
+      serviceToAD: '2026-12-30',
+      subtotal: 1000,
+      tscAmount: 100,
+      vatAmount: 143,
+      total: 1243,
+      taxCategory: 'TELECOM_SERVICE',
+      invoiceDateAD: '2026-12-01',
+    };
+    const created = await request('POST', '/api/partner/v1/subscriptions', split);
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.equal(created.json.subtotal, 1000);
+    assert.equal(created.json.tscAmount, 100);
+    assert.equal(created.json.vatAmount, 143);
+    assert.equal(created.json.total, 1243);
+
+    const row = (
+      await pool!.query(
+        `SELECT subtotal::numeric AS subtotal, tax_amount::numeric AS vat, tsc_amount::numeric AS tsc,
+                total::numeric AS total
+           FROM service_invoices WHERE id = $1`,
+        [created.json.invoiceId]
+      )
+    ).rows[0];
+    assert.equal(Number(row.subtotal), 1000);
+    assert.equal(Number(row.tsc), 100, 'TSC has its own column, never tax_amount');
+    assert.equal(Number(row.vat), 143, 'tax_amount stays VAT for the VAT return');
+    assert.equal(Number(row.total), 1243);
+
+    const legs = (
+      await pool!.query(
+        `SELECT a.posting_role AS role, l.debit::numeric AS debit, l.credit::numeric AS credit
+           FROM gl_journal_lines l
+           JOIN gl_accounts a ON a.id = l.account_id
+          WHERE l.journal_id = $1`,
+        [created.json.journalId]
+      )
+    ).rows.map((entry: any) => ({ ...entry, debit: Number(entry.debit), credit: Number(entry.credit) }));
+    const byRole = new Map(legs.map((leg: any) => [leg.role, leg]));
+    assert.equal(byRole.get('AR_CONTROL').debit, 1243);
+    assert.equal(byRole.get('SALES').credit, 1000);
+    assert.equal(byRole.get('TSC_PAYABLE').credit, 100, 'the TSC leg credits its own payable');
+    assert.equal(byRole.get('TAX_OUTPUT').credit, 143, 'the VAT leg carries VAT only');
+
+    // A split body whose total does not add up is refused before any write.
+    const badTotal = await request('POST', '/api/partner/v1/subscriptions', {
+      ...split,
+      externalSubscriptionId: 'SUB-TSC-BAD-TOTAL',
+      serviceFromAD: '2027-01-01',
+      serviceToAD: '2027-01-30',
+      invoiceDateAD: '2027-01-01',
+      total: 1200,
+    });
+    assert.equal(badTotal.status, 400, JSON.stringify(badTotal.json));
+    assert.match(String(badTotal.json.message), /total/);
+
+    // The legacy field, when sent with a split, must equal TSC + VAT.
+    const badLegacy = await request('POST', '/api/partner/v1/subscriptions', {
+      ...split,
+      externalSubscriptionId: 'SUB-TSC-BAD-LEGACY',
+      serviceFromAD: '2027-02-01',
+      serviceToAD: '2027-02-28',
+      invoiceDateAD: '2027-02-01',
+      taxAmount: 200,
+    });
+    assert.equal(badLegacy.status, 400, JSON.stringify(badLegacy.json));
+    assert.match(String(badLegacy.json.message), /taxAmount/);
+
+    // A legacy payload (no split fields) keeps its exact old meaning: the whole
+    // taxAmount is VAT and TSC stays zero.
+    const legacy = await request('POST', '/api/partner/v1/subscriptions', {
+      externalSubscriptionId: 'SUB-LEGACY-1',
+      customerExternalId: CUSTOMER_EXT,
+      planName: '100 Mbps Home',
+      durationDays: 30,
+      serviceFromAD: '2027-03-01',
+      serviceToAD: '2027-03-30',
+      subtotal: 1500,
+      taxAmount: 195,
+      invoiceDateAD: '2027-03-01',
+    });
+    assert.equal(legacy.status, 201, JSON.stringify(legacy.json));
+    assert.equal(legacy.json.tscAmount, 0);
+    assert.equal(legacy.json.vatAmount, 195);
+    assert.equal(legacy.json.total, 1695);
+    const legacyRow = (
+      await pool!.query('SELECT tsc_amount::numeric AS tsc, tax_amount::numeric AS vat FROM service_invoices WHERE id = $1', [
+        legacy.json.invoiceId,
+      ])
+    ).rows[0];
+    assert.equal(Number(legacyRow.tsc), 0, 'a legacy payload accrues no TSC');
+    assert.equal(Number(legacyRow.vat), 195);
   });
 
   test('stock consumption applies, replays and refuses to go negative', async () => {

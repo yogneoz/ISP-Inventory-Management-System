@@ -3157,3 +3157,49 @@ export async function unfileVatReturn(
     body: JSON.stringify({ reason }),
   });
 }
+
+/** One BS month of the read-only TSC register. */
+export interface TscRegisterRow {
+  bsMonth: string;
+  branchId: string;
+  documents: number;
+  revenue: number;
+  telecomRevenue: number;
+  equipmentRevenue: number;
+  tsc: number;
+  vat: number;
+  filingDueBS: string;
+}
+
+export interface TscRegisterPayload {
+  scope: 'COMPANY' | 'BRANCH';
+  branchId: string | null;
+  bsMonth: string | null;
+  fromAD: string;
+  toAD: string;
+  rows: TscRegisterRow[];
+  totals: {
+    documents: number;
+    revenue: number;
+    telecomRevenue: number;
+    equipmentRevenue: number;
+    tsc: number;
+    vat: number;
+  };
+}
+
+/**
+ * GET /api/accounting/tsc-register — read-only. The figures are documents, not a
+ * filing: this screen never closes a period or files TSC.
+ */
+export async function fetchTscRegister(params: {
+  fromAD: string;
+  toAD: string;
+  branchId?: string;
+  bsMonth?: string;
+}): Promise<TscRegisterPayload> {
+  const query = new URLSearchParams({ fromAD: params.fromAD, toAD: params.toAD });
+  if (params.branchId) query.set('branchId', params.branchId);
+  if (params.bsMonth) query.set('bsMonth', params.bsMonth);
+  return fetchJson(`/api/accounting/tsc-register?${query.toString()}`);
+}
