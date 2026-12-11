@@ -141,6 +141,10 @@ describe('IRD registers — SB / PB / SR / PR', () => {
       nonTaxableAmount: 0,
       grandTotal: 0,
     } as any;
+    // Same rule as every other book: the stored BS date carries a calendar
+    // tag, and the "Date (BS)" column prints the bare date.
+    const [tagged] = buildPrRows([{ ...debit, returnDateBS: '2083-06-04 BS' }], [original]);
+    assert.equal(tagged.dateBS, '2083-06-04');
     const [row] = buildPrRows([debit], [original]);
     assert.equal(row.docNumber, 'DN-00001/82-83');
     assert.equal(row.tsc, 0);

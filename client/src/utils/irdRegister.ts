@@ -241,8 +241,8 @@ export function buildPrRows(returns: PurchaseReturn[], originalInvoices: Purchas
     const original = (ret.originalInvoiceId ? byId.get(ret.originalInvoiceId) : undefined)
       || (ret.originalInvoiceNumber ? byNumber.get(ret.originalInvoiceNumber) : undefined);
     return {
-      dateAD: ret.returnDateAD || '',
-      dateBS: ret.returnDateBS || '',
+      dateAD: plainDate(ret.returnDateAD),
+      dateBS: plainDate(ret.returnDateBS),
       docNumber: ret.returnNumber || '',
       partyName: ret.supplierName || '',
       ...baseColumns(ret as any),

@@ -82,19 +82,15 @@
  * Chrome DevTools Protocol over Node's built-in WebSocket. That keeps the
  * check runnable from a clean `npm ci` and avoids shipping a bundled Chromium.
  */
-import { spawn, spawnSync } from 'node:child_process';
-import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import {
   BROWSER_LAUNCH_ATTEMPTS,
+  BrowserCheck,
   describeLaunchOutcome,
-  describeLaunchRetry,
-  launchRetryAnnotation,
-  retryBrowserLaunch,
-} from './bootTimingLaunchRetry.mjs';
+  sleep,
+} from './browserHarness.mjs';
 import { INPUT_FAULTS, describeReadiness, runInputReadiness } from './inputReadiness.mjs';
 import { describeIgnoredDevTooling, partitionPageErrors } from './browserPageErrors.mjs';
 
@@ -116,67 +112,22 @@ const PASSWORD = process.env.BOOT_TRACE_PASSWORD || 'Demo@123';
 const ACTIVE_TAB = 'create-sale';
 const EXPECTED_SCREEN = 'Create Sales Invoice';
 
-let browserChild = null;
-let browserLaunchAttempts = 0;
-let serverChild = null;
-let serverLog = '';
-let profileDir = null;
+// The server, browser, CDP socket and reporting all live in the shared
+// harness; this gate owns only what it measures.
+const check = new BrowserCheck({ title: 'Production boot timing', profilePrefix: 'boot-timing-' });
+const log = check.log.bind(check);
+const annotateProblem = check.annotateProblem.bind(check);
+const appendStepSummary = check.appendStepSummary.bind(check);
+const fail = check.fail.bind(check);
+
 let cdp = null;
 let preferenceRestore = null;
 const pageErrors = [];
 const consoleErrors = [];
 
-function log(line = '') {
-  console.log(line);
-}
-
-/** GitHub only promotes a `::warning` line to the run's annotation list. */
-const isGithubActions = process.env.GITHUB_ACTIONS === 'true';
-
-/** Append to the run summary when CI provides one; never fail a gate over it. */
-function appendStepSummary(lines) {
-  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
-  if (!summaryFile) return;
-  try {
-    fs.appendFileSync(summaryFile, `${lines.join('\n')}\n`);
-  } catch {
-    // A summary write is reporting, not a measurement — it cannot redden CI.
-  }
-}
-
-function annotateProblem(message) {
-  if (!isGithubActions) return;
-  const escaped = String(message).replace(/%/g, '%25').replace(/\r?\n/g, '%0A');
-  console.log(`::error title=Production boot timing::${escaped}`);
-}
-
-function fail(message) {
-  annotateProblem(message);
-  console.error(`\n✖ ${message}`);
-  if (serverLog.trim()) {
-    console.error('\nLast server output:\n' + serverLog.trim().split('\n').slice(-20).join('\n'));
-  }
-  process.exitCode = 1;
-}
-
 // ---------------------------------------------------------------------------
 // Lifecycle helpers
 // ---------------------------------------------------------------------------
-function stopChild(child, { tree = false } = {}) {
-  if (!child || child.exitCode !== null) return;
-  try {
-    if (tree && process.platform === 'win32') {
-      // PID-based tree kill, never a name pattern: the dev server on 3000 may
-      // be a sibling of this check and must not be touched.
-      spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    } else {
-      child.kill('SIGKILL');
-    }
-  } catch {
-    // Best effort.
-  }
-}
-
 async function restorePreference() {
   if (!preferenceRestore || preferenceRestore.previous === null) return;
   try {
@@ -194,77 +145,9 @@ async function restorePreference() {
   }
 }
 
-/**
- * Drop one launch attempt: close its CDP socket, kill the browser and delete
- * the temp profile, so a retry cannot reuse a half-started instance.
- */
-function resetBrowserProcess() {
-  try {
-    cdp?.close();
-  } catch {}
-  cdp = null;
-  stopChild(browserChild, { tree: true });
-  browserChild = null;
-  if (profileDir) {
-    try {
-      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
-    } catch {
-      // Chrome may still hold a handle on Windows; the OS temp cleaner gets it.
-    }
-    profileDir = null;
-  }
-}
-
-function cleanup() {
-  resetBrowserProcess();
-  if (serverChild) {
-    try {
-      serverChild.kill('SIGTERM');
-    } catch {}
-  }
-}
-process.on('SIGINT', () => {
-  void restorePreference().finally(() => {
-    cleanup();
-    process.exit(130);
-  });
-});
-process.on('SIGTERM', () => {
-  void restorePreference().finally(() => {
-    cleanup();
-    process.exit(143);
-  });
-});
-
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitForHttp(url, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = 'no response';
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
-      if (res.ok) return res;
-      lastError = `HTTP ${res.status}`;
-    } catch (err) {
-      lastError = err?.message || String(err);
-    }
-    await sleep(200);
-  }
-  throw new Error(`${url} did not become ready (${lastError})`);
-}
+// The demo account must be left as it was found, also on Ctrl-C.
+check.onCleanup(restorePreference);
+check.installSignalHandlers();
 
 // ---------------------------------------------------------------------------
 // Production server
@@ -293,67 +176,7 @@ function newestClientSourceMtime() {
 
 async function startProductionServer() {
   assertBuildExists();
-  const port = await freePort();
-  const secret = process.env.AUTH_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
-  serverChild = spawn(process.execPath, [path.join(ROOT, 'dist', 'server.cjs')], {
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      // The boot guard refuses a production start without Redis.
-      REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
-      PORT: String(port),
-      AUTH_TOKEN_SECRET: secret,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  serverChild.stdout.on('data', (chunk) => {
-    serverLog += chunk.toString();
-    if (serverLog.length > 20000) serverLog = serverLog.slice(-20000);
-  });
-  serverChild.stderr.on('data', (chunk) => {
-    serverLog += chunk.toString();
-    if (serverLog.length > 20000) serverLog = serverLog.slice(-20000);
-  });
-  const baseUrl = `http://127.0.0.1:${port}`;
-  await waitForHttp(`${baseUrl}/api/auth/setup-status`, 25000);
-  // This server is a NODE_ENV=production boot with REDIS_URL supplied, so the
-  // shared-state connection is a boot precondition — prove it happened in the
-  // output instead of treating a ready HTTP port as proof of the whole boot.
-  const sharedStateLine = serverLog
-    .split('\n')
-    .find((line) => line.includes('Shared state connected (Redis)'));
-  if (!sharedStateLine) {
-    throw new Error(
-      'the production server never logged "Shared state connected (Redis)" — it did not use the REDIS_URL this ' +
-        'harness supplied.\n' +
-        serverLog.trim().split('\n').slice(-20).join('\n')
-    );
-  }
-  log(`production boot used shared state: ${sharedStateLine.trim()}`);
-  return baseUrl;
-}
-
-async function login(baseUrl) {
-  let res;
-  try {
-    res = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
-      signal: AbortSignal.timeout(10000),
-    });
-  } catch (err) {
-    throw new Error(`login request failed: ${err?.message || err}`);
-  }
-  if (!res.ok) {
-    throw new Error(
-      `login failed with HTTP ${res.status}. Seed the demo data (npm run setup:pg -- --force --skip-backup-check) or set ` +
-        `BOOT_TRACE_EMAIL / BOOT_TRACE_PASSWORD to a valid account.`
-    );
-  }
-  const data = await res.json();
-  if (!data?.token || !data?.user) throw new Error('login response had no token/user');
-  return data;
+  return check.startServer();
 }
 
 /**
@@ -387,179 +210,6 @@ async function pinActiveTabPreference(baseUrl, session) {
   if (!put.ok) {
     throw new Error(`could not pin the demo user's activeTab preference (HTTP ${put.status})`);
   }
-}
-
-// ---------------------------------------------------------------------------
-// Browser discovery
-// ---------------------------------------------------------------------------
-function findBrowser() {
-  if (process.env.BOOT_TRACE_BROWSER) {
-    if (!fs.existsSync(process.env.BOOT_TRACE_BROWSER)) {
-      throw new Error(`BOOT_TRACE_BROWSER does not exist: ${process.env.BOOT_TRACE_BROWSER}`);
-    }
-    return process.env.BOOT_TRACE_BROWSER;
-  }
-  const candidates =
-    process.platform === 'win32'
-      ? [
-          'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-          'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-          `${process.env.LOCALAPPDATA || ''}\\Google\\Chrome\\Application\\chrome.exe`,
-          'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-          'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-        ]
-      : process.platform === 'darwin'
-        ? [
-            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-            '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-            '/Applications/Chromium.app/Contents/MacOS/Chromium',
-          ]
-        : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge'];
-  for (const candidate of candidates) {
-    if (candidate.includes('/') || candidate.includes('\\')) {
-      if (candidate && fs.existsSync(candidate)) return candidate;
-    } else {
-      const which = spawnSync('which', [candidate], { encoding: 'utf8' });
-      if (which.status === 0) return which.stdout.trim();
-    }
-  }
-  throw new Error(
-    'No Chrome/Edge/Chromium found. Install one or set BOOT_TRACE_BROWSER to the executable path.'
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Minimal CDP client (Node's built-in WebSocket, no dependency)
-// ---------------------------------------------------------------------------
-class Cdp {
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 1;
-    this.pending = new Map();
-    this.listeners = new Map();
-    ws.addEventListener('message', (event) => {
-      let msg;
-      try {
-        msg = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (msg.id) {
-        const pending = this.pending.get(msg.id);
-        if (!pending) return;
-        this.pending.delete(msg.id);
-        if (msg.error) pending.reject(new Error(`${pending.method}: ${msg.error.message}`));
-        else pending.resolve(msg.result);
-        return;
-      }
-      for (const listener of this.listeners.get(msg.method) || []) listener(msg.params);
-    });
-  }
-
-  static async connect(url) {
-    const ws = new WebSocket(url);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve, { once: true });
-      ws.addEventListener('error', () => reject(new Error('CDP WebSocket failed to open')), {
-        once: true,
-      });
-    });
-    return new Cdp(ws);
-  }
-
-  send(method, params = {}) {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  on(method, listener) {
-    if (!this.listeners.has(method)) this.listeners.set(method, new Set());
-    this.listeners.get(method).add(listener);
-  }
-
-  close() {
-    try {
-      this.ws.close();
-    } catch {}
-  }
-}
-
-async function launchBrowserOnce(executable) {
-  profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-timing-'));
-  const browserArgs = [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-extensions',
-    '--disable-background-networking',
-    '--disable-component-update',
-    '--disable-sync',
-    '--disable-default-apps',
-    '--hide-scrollbars',
-    '--mute-audio',
-    '--window-size=1440,900',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profileDir}`,
-    'about:blank',
-  ];
-  if (process.env.BOOT_TRACE_NO_SANDBOX === '1') browserArgs.unshift('--no-sandbox');
-  browserChild = spawn(executable, browserArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
-  let browserLog = '';
-  browserChild.stdout.on('data', (c) => (browserLog += c.toString()));
-  browserChild.stderr.on('data', (c) => (browserLog += c.toString()));
-
-  const portFile = path.join(profileDir, 'DevToolsActivePort');
-  const deadline = Date.now() + 15000;
-  while (!fs.existsSync(portFile)) {
-    if (Date.now() > deadline) {
-      throw new Error(`browser did not start (no DevToolsActivePort). Output:\n${browserLog.slice(-1500)}`);
-    }
-    if (browserChild.exitCode !== null) {
-      throw new Error(`browser exited during startup (code ${browserChild.exitCode}):\n${browserLog.slice(-1500)}`);
-    }
-    await sleep(100);
-  }
-  await sleep(100);
-  const [portLine] = fs.readFileSync(portFile, 'utf8').split('\n');
-  const port = Number(portLine.trim());
-  if (!port) throw new Error(`DevToolsActivePort had no port: ${portLine}`);
-
-  // The browser endpoint must answer before /json/new is usable.
-  await waitForHttp(`http://127.0.0.1:${port}/json/version`, 10000).catch(() => undefined);
-  const res = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' });
-  if (!res.ok) throw new Error(`could not open a browser tab (HTTP ${res.status})`);
-  const target = await res.json();
-  if (!target?.webSocketDebuggerUrl) throw new Error('new tab had no webSocketDebuggerUrl');
-  cdp = await Cdp.connect(target.webSocketDebuggerUrl);
-  return cdp;
-}
-
-/**
- * Try the browser up to BROWSER_LAUNCH_ATTEMPTS times. The runner refuses a
- * launch now and then without ever writing DevToolsActivePort; that is a
- * runner flake, not a boot regression. Each failed attempt is torn down before
- * the next one starts, so a stale profile cannot poison the retry.
- */
-async function launchBrowser() {
-  const executable = findBrowser();
-  browserLaunchAttempts = 0;
-  return retryBrowserLaunch(
-    () => {
-      browserLaunchAttempts += 1;
-      return launchBrowserOnce(executable);
-    },
-    {
-      onRetry: (attempt, attempts, err) => {
-        resetBrowserProcess();
-        log(`⚠ ${describeLaunchRetry(attempt, attempts, err)}`);
-        if (isGithubActions) log(launchRetryAnnotation(attempt, attempts, err));
-      },
-    }
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1036,13 +686,13 @@ async function main() {
       log('⚠ dist/ is older than the newest client source — run with --build for a current measurement.\n');
     }
   }
-  const session = await login(baseUrl);
+  const session = await check.login({ email: EMAIL, password: PASSWORD });
   await pinActiveTabPreference(baseUrl, session);
 
   log(`\nProduction boot timing — ${baseUrl}`);
   log(`Account: ${EMAIL} · tab: ${ACTIVE_TAB} · splash budget: ${BUDGET_MS} ms\n`);
 
-  await launchBrowser();
+  cdp = await check.launchBrowser();
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE_SOURCE });
@@ -1157,14 +807,14 @@ async function main() {
     appendStepSummary([
       '### Production boot timing — failed',
       '',
-      `- ${describeLaunchOutcome(browserLaunchAttempts)}`,
+      `- ${describeLaunchOutcome(check.browserLaunchAttempts)}`,
       ...problems.map((problem) => `- ${problem}`),
     ]);
     process.exitCode = 1;
     return;
   }
 
-  const launchLine = describeLaunchOutcome(browserLaunchAttempts);
+  const launchLine = describeLaunchOutcome(check.browserLaunchAttempts);
   if (readinessLine) log(`\n${readinessLine}`);
   log(
     `\n✔ Boot timing OK — no visible lazy fallback on either reload; ` +
@@ -1184,8 +834,7 @@ async function main() {
 main()
   .catch((err) => fail(err?.message || String(err)))
   .finally(async () => {
-    await restorePreference();
-    cleanup();
+    await check.shutdown();
     // Give the child processes a moment to die before the process exits so
     // Windows does not leave the temp profile locked.
     setTimeout(() => process.exit(process.exitCode || 0), 300);
