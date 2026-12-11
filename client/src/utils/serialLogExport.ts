@@ -18,6 +18,8 @@ export interface SerialLogExportRow {
   status: string;
   branchName: string;
   customerName: string;
+  popLocationName: string;
+  remarks: string;
   historyEvents: number;
   lastUpdatedAD: string;
   lastUpdatedBS: string;
@@ -36,6 +38,8 @@ export function buildSerialLogExportRows(
       status: row.status,
       branchName: row.branchName || '-',
       customerName: row.customerName || 'Unassigned Stock',
+      popLocationName: row.popLocationName || '-',
+      remarks: row.remarks || '-',
       historyEvents: (row.history || []).length,
       lastUpdatedAD,
       lastUpdatedBS: formatBSDate(lastUpdatedAD),
@@ -52,6 +56,8 @@ export function serialLogExportColumns(): CSVColumn<SerialLogExportRow>[] {
     { key: 'status', label: 'Status' },
     { key: 'branchName', label: 'Branch' },
     { key: 'customerName', label: 'Customer (if assigned)' },
+    { key: 'popLocationName', label: 'POP Location (if deployed)' },
+    { key: 'remarks', label: 'Deployment Remarks' },
     { key: 'historyEvents', label: 'History Events' },
     { key: 'lastUpdatedAD', label: 'Last Updated (AD)' },
     { key: 'lastUpdatedBS', label: 'Last Updated (BS)' },

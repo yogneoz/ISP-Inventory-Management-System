@@ -389,6 +389,13 @@ export interface SerialLog {
   branchName?: string;
   customerId?: string;
   customerName?: string;
+  /**
+   * The POP/network site of the deployment that put the unit in service (the
+   * fixed-asset deployment's location). Absent for stock that was never used.
+   */
+  popLocationName?: string;
+  /** The remarks typed when the unit was deployed. Absent for unused stock. */
+  remarks?: string;
   /** The person holding the unit (set while `status` is IN_CUSTODY). */
   holderEmployeeId?: string | null;
   holderEmployeeName?: string | null;
