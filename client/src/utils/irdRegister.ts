@@ -128,6 +128,15 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * A stored document date without its calendar tag. The database keeps BS dates
+ * as "2083-08-25 BS", and a column already headed "Date (BS)" must not repeat
+ * the tag on every row.
+ */
+function plainDate(value: unknown): string {
+  return String(value ?? '').trim().replace(/\s+(AD|BS)$/i, '');
+}
+
 /** Line quantity and gross value (qty x unit price) of a document's items blob. */
 function lineTotals(items: Array<Record<string, any>> | undefined): { qty: number; gross: number } {
   let qty = 0;
@@ -170,8 +179,8 @@ function cashCreditOf(paymentMethod: unknown): string {
 /** SB — one row per issued sales invoice. */
 export function buildSbRows(invoices: SalesInvoice[]): IrdRegisterRow[] {
   return (invoices || []).map((invoice) => ({
-    dateAD: invoice.invoiceDateAD || '',
-    dateBS: invoice.invoiceDateBS || '',
+    dateAD: plainDate(invoice.invoiceDateAD),
+    dateBS: plainDate(invoice.invoiceDateBS),
     docNumber: invoice.invoiceNumber || '',
     partyName: invoice.customerName || '',
     ...baseColumns(invoice as any),
@@ -186,8 +195,8 @@ export function buildSbRows(invoices: SalesInvoice[]): IrdRegisterRow[] {
 /** PB — one row per received vendor bill. */
 export function buildPbRows(invoices: PurchaseInvoice[]): IrdRegisterRow[] {
   return (invoices || []).map((invoice) => ({
-    dateAD: invoice.invoiceDateAD || '',
-    dateBS: invoice.invoiceDateBS || '',
+    dateAD: plainDate(invoice.invoiceDateAD),
+    dateBS: plainDate(invoice.invoiceDateBS),
     docNumber: invoice.invoiceNumber || '',
     partyName: invoice.supplierName || '',
     ...baseColumns(invoice as any),
@@ -202,8 +211,8 @@ export function buildPbRows(invoices: PurchaseInvoice[]): IrdRegisterRow[] {
 /** SR — one row per credit note (CN-…). */
 export function buildSrRows(returns: SalesReturn[]): IrdRegisterRow[] {
   return (returns || []).map((ret) => ({
-    dateAD: ret.returnDateAD || '',
-    dateBS: ret.returnDateBS || '',
+    dateAD: plainDate(ret.returnDateAD),
+    dateBS: plainDate(ret.returnDateBS),
     docNumber: ret.returnNumber || '',
     partyName: ret.customerName || '',
     ...baseColumns(ret as any),

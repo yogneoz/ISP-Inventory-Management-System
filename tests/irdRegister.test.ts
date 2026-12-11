@@ -41,6 +41,10 @@ const telecomInvoice = {
 
 describe('IRD registers — SB / PB / SR / PR', () => {
   test('SB row: B. Amt is the base after discount, TSC comes off the document', () => {
+    // The register stores BS dates with their calendar tag; a column headed
+    // "Date (BS)" must print the bare date.
+    const [tagged] = buildSbRows([{ ...telecomInvoice, invoiceDateBS: '2083-01-02 BS' }]);
+    assert.equal(tagged.dateBS, '2083-01-02');
     const [row] = buildSbRows([telecomInvoice]);
     assert.equal(row.docNumber, 'INV-00001/82-83');
     assert.equal(row.partyName, 'SANTA SELLING');
