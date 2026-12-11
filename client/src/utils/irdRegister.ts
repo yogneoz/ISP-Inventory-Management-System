@@ -290,6 +290,14 @@ export interface IrdRegisterWorkbookOptions {
  * the file back; `downloadIrdRegisterWorkbook` is the browser wrapper.
  */
 export async function buildIrdRegisterWorkbook(options: IrdRegisterWorkbookOptions): Promise<ArrayBuffer> {
+  const title = IRD_TITLES[options.kind];
+  // Loud, not silent: an unknown or swapped kind must never write a book under
+  // another register's title, and an empty register must not produce a file that
+  // reads as a zero-turnover month.
+  if (!title) throw new Error(`Unknown IRD register kind "${options.kind}".`);
+  if (!options.rows || options.rows.length === 0) {
+    throw new Error(`No ${options.kind} rows to export — the ${title} book is empty.`);
+  }
   const ExcelJS = (await import('exceljs')).default;
   const columns = IRD_COLUMNS[options.kind];
   const workbook = new ExcelJS.Workbook();
@@ -305,7 +313,7 @@ export async function buildIrdRegisterWorkbook(options: IrdRegisterWorkbookOptio
   sheet.addRow(['Accounting Period', options.periodLabel]);
   sheet.addRow([`Dt/Time: ${stamp}`]);
   sheet.addRow([options.companyName]);
-  sheet.addRow([IRD_TITLES[options.kind]]);
+  sheet.addRow([title]);
   sheet.addRow([`Report Date ${options.periodLabel}`]);
   sheet.addRow([]);
 
