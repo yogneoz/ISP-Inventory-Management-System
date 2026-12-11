@@ -681,6 +681,26 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
                             {device.customerName ||
                               (device.holderEmployeeName ? `Held by ${device.holderEmployeeName}` : 'Unassigned Stock')}
                           </div>
+                          {/* A unit in service also says WHERE it sits (the POP site
+                              of its deployment) and what the operator wrote when it
+                              went out. Both come from the deployment record; stock
+                              that was never used has neither, so no line shows. */}
+                          {device.popLocationName && (
+                            <div
+                              className="text-[10px] text-indigo-600 dark:text-indigo-400 truncate max-w-[220px]"
+                              title={device.popLocationName}
+                            >
+                              POP: {device.popLocationName}
+                            </div>
+                          )}
+                          {device.remarks && (
+                            <div
+                              className="text-[10px] italic text-slate-500 dark:text-slate-400 truncate max-w-[220px]"
+                              title={device.remarks}
+                            >
+                              “{device.remarks}”
+                            </div>
+                          )}
                         </td>
                         <td className="px-2.5 py-2">
                           <span className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">

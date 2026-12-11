@@ -4703,6 +4703,17 @@ try {
 
 }
 
+/**
+ * The register's rows with the "in use" lines: which customer, which POP
+ * location and what remarks the deployment carried. One extra query per page,
+ * never per row; a page whose serials carry no deployment is unchanged.
+ */
+function withSerialUsage(rows: any[]): Promise<any[]> {
+  return attachSerialUsage(rows, (sql, params) => pgPool.query(sql, params));
+}
+
+import { attachSerialUsage } from '../services/serialLogUsage.service';
+
 /** Forwarded from inventory.routes.ts (get_serialLog). */
 export async function get_serialLog(req: any, res: Response): Promise<any> {
 try {
@@ -4764,7 +4775,9 @@ try {
               keysetRowsSoFar(cursor, 'serial_log') + items.length
             )
           : null;
-        return res.json(keysetEnvelope(items, nextCursor, hasMore, { statusCounts }));
+        return res.json(
+          keysetEnvelope(await withSerialUsage(items), nextCursor, hasMore, { statusCounts })
+        );
       }
       const size = Math.max(1, Math.min(500, Number(pageSize) || 50));
       const n = Math.max(1, Math.min(Math.max(1, Math.floor(10000 / size)), Number(page) || 1));
@@ -4777,7 +4790,7 @@ try {
       const listQ = buildSerialLogQuery(opts, all === '1' ? undefined : { page: n, pageSize: size });
       const r = await pgPool.query(listQ.sql, listQ.params);
       return res.json({
-        data: r.rows,
+        data: await withSerialUsage(r.rows),
         page: all === '1' ? 1 : n,
         pageSize: all === '1' ? totalItems : size,
         totalItems,
@@ -4786,7 +4799,7 @@ try {
     }
     const { sql, params } = buildSerialLogQuery(opts);
     const r = await pgPool.query(sql, params);
-    res.json(r.rows);
+    res.json(await withSerialUsage(r.rows));
   } catch (err) {
     console.error('Error fetching serial log:', err);
     res.status(500).json({ message: 'Database error' });

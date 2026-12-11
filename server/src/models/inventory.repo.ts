@@ -1478,6 +1478,52 @@ export const SERIAL_LOG_SELECT_PREFIX =
   'SELECT id, device_serial AS "deviceSerial", pon_serial AS "ponSerial", mac_address AS "macAddress", product_id AS "productId", product_name AS "productName", branch_id AS "branchId", customer_id AS "customerId", customer_name AS "customerName", status, holder_employee_id AS "holderEmployeeId", (SELECT e.name FROM employees e WHERE e.id = serial_log.holder_employee_id) AS "holderEmployeeName", source_type AS "sourceType", source_id AS "sourceId", history_json AS "historyJson", created_at AS "createdAt", updated_at AS "updatedAt" FROM serial_log';
 
 /** Counts serial_log rows with the same filter fragment (pagination totals). */
+/**
+ * SERIAL_LOG_USAGE_BY_SERIALS_SQL — what each serial is used FOR, for the
+ * register's usage lines. serial_log names the customer of a deployed unit but
+ * carries neither the POP/network site it sits in nor the remarks typed when it
+ * went out, so the register reads the two records that hold them:
+ *
+ * - `fixed_assets` — a POP-site or rental-CPE deployment. It has all three
+ *   facts (customer, `assigned_location_name`, `assignment_notes`) and it wins
+ *   when both records exist;
+ * - `customer_device_records` — a CPE installed on a customer line without a
+ *   fixed asset. It has the customer and the install `notes`, but no POP site,
+ *   so a customer-row serial never invents one.
+ *
+ * One row per serial (the newest record of each source), keyed by the serial
+ * itself so one lookup serves a whole page. Voided assets, unassigned assets
+ * and collected/returned CPE rows describe no current use and are skipped.
+ */
+export const SERIAL_LOG_USAGE_BY_SERIALS_SQL =
+  `WITH asset AS (
+          SELECT DISTINCT ON (lower(trim(device_serial)))
+                 lower(trim(device_serial)) AS serial_key,
+                 assigned_customer_name AS customer_name,
+                 assigned_location_name AS pop_location_name,
+                 assignment_notes AS remarks
+            FROM fixed_assets
+           WHERE lower(trim(device_serial)) = ANY($1::text[])
+             AND status <> 'VOIDED'
+             AND assigned_type IS NOT NULL
+           ORDER BY lower(trim(device_serial)), created_at DESC
+        ), cpe AS (
+          SELECT DISTINCT ON (lower(trim(device_serial)))
+                 lower(trim(device_serial)) AS serial_key,
+                 customer_name AS customer_name,
+                 notes AS remarks
+            FROM customer_device_records
+           WHERE lower(trim(device_serial)) = ANY($1::text[])
+             AND status NOT IN ('RETURNED', 'ROUTER_COLLECTED', 'IN_STOCK')
+           ORDER BY lower(trim(device_serial)), updated_at DESC
+        )
+   SELECT COALESCE(a.serial_key, c.serial_key) AS "serialKey",
+          COALESCE(a.customer_name, c.customer_name) AS "usageCustomerName",
+          a.pop_location_name AS "popLocationName",
+          COALESCE(a.remarks, c.remarks) AS "remarks"
+     FROM asset a
+     FULL OUTER JOIN cpe c ON c.serial_key = a.serial_key`;
+
 export const SERIAL_LOG_COUNT_PREFIX = 'SELECT COUNT(*)::int AS count FROM serial_log';
 
 /** SERIAL_LOG_FIND_IN_STOCK_BY_SERIAL_SQL — IN_STOCK unit lookup for deploy-from-stock. */

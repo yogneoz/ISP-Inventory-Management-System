@@ -1390,6 +1390,10 @@
       "durationMs": 1275
     },
     {
+      "file": "tests/serialLogUsage.test.ts",
+      "durationMs": 1000
+    },
+    {
       "file": "tests/serialLogsMirrorGate.test.ts",
       "durationMs": 219
     },
