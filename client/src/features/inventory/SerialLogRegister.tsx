@@ -5,6 +5,7 @@ import { isOperationAllowed } from '../../utils/permissions';
 import { exportToCSV } from '../../utils/exportUtils';
 import { utilityAlert } from '../../components/common/DialogProvider';
 import { buildSerialLogExportRows, serialLogExportColumns } from '../../utils/serialLogExport';
+import { serialLogEventUse } from '../../utils/serialLogEvent';
 import { sumStatusCounts } from '../../utils/statusCounts';
 import { api } from '../../services/api';
 import { PeriodRangeField, usePeriodRangeFilter } from '../../components/common/PeriodRangeField';
@@ -677,37 +678,18 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
                         </td>
                         <td className="px-2.5 py-2">
                           <div className="font-semibold text-slate-900 dark:text-white">{device.branchName || '-'}</div>
-                          {/* "Unassigned stock" is only true when nothing holds the
-                              unit. A deployment — a customer site or a POP site —
-                              is a use, so its row shows the customer (or holder) and
-                              the POP line, never the shelf label under a device that
-                              is in service. */}
+                          {/* This column stays branch / customer: the device's
+                              customer, the person holding it, or the shelf label.
+                              The POP site and the deployment remarks are movement
+                              facts and belong in the drill-down below. A deployed
+                              unit is not "unassigned stock", so the shelf label
+                              still waits until nothing holds it. */}
                           {(device.customerName ||
                             device.holderEmployeeName ||
                             (!device.popLocationName && !device.remarks)) && (
                             <div className="text-[10px] text-slate-500 dark:text-slate-400">
                               {device.customerName ||
                                 (device.holderEmployeeName ? `Held by ${device.holderEmployeeName}` : 'Unassigned Stock')}
-                            </div>
-                          )}
-                          {/* A unit in service also says WHERE it sits (the POP site
-                              of its deployment) and what the operator wrote when it
-                              went out. Both come from the deployment record; stock
-                              that was never used has neither, so no line shows. */}
-                          {device.popLocationName && (
-                            <div
-                              className="text-[10px] text-indigo-600 dark:text-indigo-400 truncate max-w-[220px]"
-                              title={device.popLocationName}
-                            >
-                              POP: {device.popLocationName}
-                            </div>
-                          )}
-                          {device.remarks && (
-                            <div
-                              className="text-[10px] italic text-slate-500 dark:text-slate-400 truncate max-w-[220px]"
-                              title={device.remarks}
-                            >
-                              “{device.remarks}”
                             </div>
                           )}
                         </td>
@@ -736,19 +718,48 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
                             {(device.history || []).length === 0 ? (
                               <div className="text-[11px] text-slate-500 dark:text-slate-400">No history events recorded.</div>
                             ) : (
-                              <ol className="space-y-1.5 py-1">
-                                {(device.history || []).map((h, i) => (
-                                  <li key={i} className="flex flex-wrap items-center gap-2 text-[11px]">
-                                    <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
-                                      {h.dateAD ? formatDualDate(h.dateAD, 'AD') : '-'}
-                                    </span>
-                                    <span className="rounded-full px-2 py-0.5 border text-[10px] font-bold bg-white border-slate-300 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200">
-                                      {String(h.status || '').replace(/_/g, ' ')}
-                                    </span>
-                                    <span className="text-slate-500 dark:text-slate-400">{h.sourceType || ''}</span>
-                                    {h.notes && <span className="text-slate-500 dark:text-slate-400">— {h.notes}</span>}
-                                  </li>
-                                ))}
+                              <ol className="space-y-2 py-1">
+                                {(device.history || []).map((h, i) => {
+                                  // The customer, the POP site and the remarks belong
+                                  // to the deployment, not to every move; the helper
+                                  // decides which movements may show them.
+                                  const use = serialLogEventUse(h, device);
+                                  const details = [
+                                    { label: 'Customer', value: use.customer, italic: false },
+                                    { label: 'POP', value: use.popLocationName, italic: false },
+                                    { label: 'Action By', value: use.by, italic: false },
+                                    { label: '', value: use.remarks ? `“${use.remarks}”` : '', italic: true },
+                                    { label: '', value: h.notes ? `— ${h.notes}` : '', italic: true },
+                                  ].filter((detail) => detail.value);
+                                  return (
+                                    <li key={i} className="space-y-0.5 text-[11px]">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                                          {h.dateAD ? formatDualDate(h.dateAD, 'AD') : '-'}
+                                        </span>
+                                        <span className="rounded-full px-2 py-0.5 border text-[10px] font-bold bg-white border-slate-300 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200">
+                                          {String(h.status || '').replace(/_/g, ' ')}
+                                        </span>
+                                        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                          {h.sourceType || ''}
+                                        </span>
+                                      </div>
+                                      {details.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-3 text-slate-600 dark:text-slate-300">
+                                          {details.map((detail, index) => (
+                                            <React.Fragment key={detail.label || index}>
+                                              {index > 0 && <span className="text-slate-300 dark:text-slate-600">|</span>}
+                                              <span className={detail.italic ? 'italic text-slate-500 dark:text-slate-400' : ''}>
+                                                {detail.label ? `${detail.label}: ` : ''}
+                                                <strong className="font-semibold text-slate-800 dark:text-slate-100">{detail.value}</strong>
+                                              </span>
+                                            </React.Fragment>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </li>
+                                  );
+                                })}
                               </ol>
                             )}
                           </td>

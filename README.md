@@ -1043,7 +1043,7 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   with the BS calendar utility so the ~270 kB gz library downloads only on first
   use). Rarely-used screens use `React.lazy` + `Suspense`.
 - **CI gates** (`.github/workflows/ci.yml`, on every push/PR): typecheck →
-  full 3324-test suite against PostgreSQL 18 **and Redis 7** service containers
+  full 3328-test suite against PostgreSQL 18 **and Redis 7** service containers
   (zero DB or Redis skips; the two unconditional skips are Windows-only
   real-signal checks, which CI runs, and the live-drain check runs under
   `LIVE_DRAIN_REQUIRE_REAL_SIGNAL=1` so its preconditions cannot silently skip it) →

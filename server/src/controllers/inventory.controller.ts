@@ -1199,12 +1199,16 @@ try {
               } catch {
                 hist = [];
               }
+              const deployActor = getUserFromReq(req);
               hist.push({
                 status: newAsset.status,
                 sourceType: 'FIXED_ASSET',
                 sourceId: newAsset.id,
                 dateAD: newAsset.acquisitionDateAD,
                 notes: `Deployed as fixed asset ${newAsset.tagNumber}`,
+                // The register's drill-down names the person for a movement it
+                // recorded; older movements have no actor and show no line.
+                by: deployActor?.name || deployActor?.email || undefined,
               });
               await client.query(
                 SERIAL_LOG_ASSIGN_ON_DEPLOY_SQL,

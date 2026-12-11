@@ -43,6 +43,10 @@ export interface SerialHistoryEntry {
   sourceId: string;
   dateAD: string;
   notes: string;
+  /** Who performed the movement. Optional: entries written before it existed
+   *  (and paths with no acting user) leave it out, and the register then shows
+   *  no "Action By" line for that event. */
+  by?: string;
 }
 
 export interface PurchaseSerialPlan {
