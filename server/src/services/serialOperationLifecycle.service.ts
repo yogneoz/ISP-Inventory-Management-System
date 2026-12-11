@@ -33,6 +33,7 @@ import {
 } from '../models/inventory.repo';
 import { parseHistoryJson } from './cdrSerialSync';
 import { OperationError } from '../utils/operationError';
+import { serialActor } from './serialActor';
 
 export type OperationIssueStatus = 'IN_TRANSIT' | 'IN_CUSTODY' | 'CONSUMED' | 'SOLD';
 
@@ -68,6 +69,7 @@ interface HistoryRow {
   sourceId: string;
   dateAD: string;
   notes: string;
+  by?: string;
 }
 
 export function operationHistoryEntry(
@@ -83,6 +85,8 @@ export function operationHistoryEntry(
     dateAD,
     notes,
   };
+  const actor = serialActor();
+  if (actor) row.by = actor;
   return JSON.stringify([row]);
 }
 
