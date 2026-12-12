@@ -12,6 +12,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   DOCS_FILES,
@@ -21,6 +22,7 @@ import {
   findCountClaims,
   findScreenClaims,
 } from '../scripts/docsTestCounts';
+import { EXPECTED_SHARDS, aggregate, readSummaries } from '../scripts/docsCountGate';
 
 describe('docs-count gate — current-state claim detection', () => {
   test('every current-state phrasing is detected with file:line and value', () => {
@@ -158,5 +160,59 @@ describe('docs-count gate — screen-count claims', () => {
     assert.equal(errors.length, 2);
     assert.match(errors[0], /claims 41 table screens but the real count is 42/);
     assert.match(errors[1], /claims 9 pinnedElsewhere screens but the real count is 8/);
+  });
+});
+
+/** A summary shaped like the one scripts/run_tests.mjs writes per shard. */
+function summary(shard: number, tests: number, overrides: Record<string, number> = {}) {
+  return { shard, tests, pass: tests, fail: 0, cancelled: 0, skipped: 0, ...overrides };
+}
+
+/** Write one JSON summary per entry into a throwaway directory. */
+function summariesDir(summaries: ReturnType<typeof summary>[]): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-count-gate-'));
+  summaries.forEach((entry, index) => {
+    fs.writeFileSync(path.join(dir, `shard-${index}.json`), JSON.stringify(entry), 'utf8');
+  });
+  return dir;
+}
+
+describe('docs-count gate — shard aggregation (scripts/docsCountGate.ts)', () => {
+  const clean = [534, 560, 623, 544, 595, 497];
+
+  test('six clean summaries pass and their counts are summed', () => {
+    const dir = summariesDir(clean.map((tests, index) => summary(index + 1, tests)));
+    try {
+      const summaries = readSummaries(dir);
+      assert.equal(summaries.length, EXPECTED_SHARDS);
+      const totals = aggregate(summaries);
+      assert.deepEqual(totals, { tests: 3353, pass: 3353, cancelled: 0, skipped: 0 });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('five summaries are refused — a missing shard is not a smaller suite', () => {
+    const dir = summariesDir(clean.slice(0, 5).map((tests, index) => summary(index + 1, tests)));
+    try {
+      assert.throws(() => readSummaries(dir), /expected 6 shard summaries, found 5/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a shard reporting a failure is refused and names the shard', () => {
+    const summaries = clean.map((tests, index) => summary(index + 1, tests));
+    summaries[3] = summary(4, 544, { pass: 543, fail: 1 });
+    assert.throws(() => aggregate(summaries), /shard 4 reported 1 failure\(s\)/);
+  });
+
+  test('a shard reporting a cancelled test is refused, not counted as a pass', () => {
+    const summaries = clean.map((tests, index) => summary(index + 1, tests));
+    summaries[1] = summary(2, 560, { pass: 558, cancelled: 2 });
+    assert.throws(
+      () => aggregate(summaries),
+      /shard 2 cancelled 2 test\(s\) - a test that never ran is not a pass/
+    );
   });
 });

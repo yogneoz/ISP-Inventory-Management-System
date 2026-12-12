@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3364 tests; CI runs
+                                        #   drift/concurrency guards — 3368 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1638,7 +1638,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3364 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3368 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1703,7 +1703,7 @@ fails with the old 503 body on the pre-fix code.
    `secrets.guard`, plus new cases in `overrides.guard` and `ciLocal`) carry an
    estimated duration until the next measured run, so read `measuredAt` in
    `testDurations.json` to know which day the table describes. The gate is green
-   for today's 3364-test suite: run it before any session that adds or splits a
+   for today's 3368-test suite: run it before any session that adds or splits a
    test file, and do not leave a red `check:shard-plan` behind for the next one.
 
    The table is a measurement, not a constant, so a monthly job
@@ -2481,3 +2481,20 @@ Proved locally with four summary sets: the six shard counts summed to 3353 and
 the docs gate passed; a shard reporting `fail: 1`, a shard reporting
 `cancelled: 2`, and a directory holding five summaries each exited 1 with the
 same messages the inline version printed.
+## Guard tests for the gate script (2026-12-12)
+
+Moving the aggregation out of `ci.yml` gave that logic a home but no test:
+four probe directories had proved it by hand, and nothing held it. The outcomes
+that matter are now pinned in `tests/docsCounts.guard.test.ts`, beside the
+claim-detection cases it already had:
+
+- six clean summaries pass and sum to 3353 with `cancelled 0` — the real shard
+  counts from the green run;
+- five summaries are refused with `expected 6 shard summaries, found 5`, so a
+  missing artifact cannot pass as a smaller suite;
+- a shard reporting `fail: 1` is refused with `shard 4 reported 1 failure(s)`;
+- a shard reporting `cancelled: 2` is refused with
+  `shard 2 cancelled 2 test(s) - a test that never ran is not a pass`.
+
+The suite went from 3364 to 3368 tests, and the docs counts moved with it
+(`npm run docs:sync-tests -- 3368`).
