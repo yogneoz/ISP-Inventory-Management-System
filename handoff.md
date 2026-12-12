@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3351 tests; CI runs
+                                        #   drift/concurrency guards — 3353 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1638,7 +1638,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3351 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3353 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1703,7 +1703,7 @@ fails with the old 503 body on the pre-fix code.
    `secrets.guard`, plus new cases in `overrides.guard` and `ciLocal`) carry an
    estimated duration until the next measured run, so read `measuredAt` in
    `testDurations.json` to know which day the table describes. The gate is green
-   for today's 3351-test suite: run it before any session that adds or splits a
+   for today's 3353-test suite: run it before any session that adds or splits a
    test file, and do not leave a red `check:shard-plan` behind for the next one.
 
    The table is a measurement, not a constant, so a monthly job
@@ -2357,3 +2357,106 @@ see `docs/serial-register-audit.md` §6f. Tests: two new cases in
 panel issue/refused-consume/return round trip), plus the updated custody
 assertions in `tests/serialGateHttp.test.ts` and
 `tests/serialOperationLifecycle.test.ts`.
+## Held serials on the custody screens — live verification (2026-12-11)
+
+A custody row now names the device, not only the count: `GET /api/employee-stock`
+joins `serial_log` (`IN_CUSTODY`, this holder, this branch) and returns
+`device_serials` per holding, and both custody screens print them under the
+product. A quantity-only product sends an empty list and gains no line.
+`tests/serialGateHttp.test.ts` pins the issued serial on the holding row, and
+`tests/custodyHeldSerial.render.test.ts` mounts both panels with a serialised and
+a quantity-only holding and asserts the serial text in the first and its absence
+in the second.
+
+**Live run.** The server started the documented way — the same `tsx watch
+server/index.ts` entry point as `npm run dev` in §13, with only the database and
+port overridden:
+
+```bash
+DATABASE_URL='postgres://inventory_user:securepassword@127.0.0.1:5432/inventory_db_live_check' \
+PORT=3011 NODE_ENV=development AUTH_TOKEN_SECRET=… npm run dev
+```
+
+It logged `Inventory Management System server running on http://localhost:3011`;
+`GET /api/health` and `GET /` answered `200`. The database held one serialised
+holding (`GPON ONU`, serial `LIVE-ONU-0001`, holder `live-emp`) and one
+quantity-only holding (`Patch cord`, 5 units).
+
+**Routes exercised over real HTTP, all `200`:** `POST /api/auth/login`,
+`GET /api/employee-stock?employeeId=live-emp`, `GET /api/employee-stock`,
+`GET /api/employee-stock/employees`, `GET /api/employee-stock/tieout`,
+`GET /api/employee-stock/departments`, `GET /api/hr/self-service/profile`,
+`GET /people/stock` and `GET /inventory/custody`. The holdings responses carried
+`device_serials: ["LIVE-ONU-0001"]` on the serialised row and `[]` on the
+quantity-only row, in both the per-employee read and the branch register read,
+each row naming its holder. The two screen documents are the SPA shell; the rows
+below came from the browser, not from that HTML.
+
+**Screens read from headless Chrome over the DevTools Protocol**, with the real
+session and the real responses: "My stock" showed `GPON ONU / LIVEONU /
+LIVE-ONU-0001` followed by `Patch cord / LIVEPC` with no third line, 4 cells per
+row; "Who holds what" showed `Live Custody Technician LIVE-1 / GPON ONU LIVEONU /
+LIVE-ONU-0001` and the quantity-only row with no serial line, 6 cells per row,
+the holder in column 0 and Transfer in the last. The serialised product cell
+holds exactly one element more than the quantity-only cell, which is the serial
+line. Screenshots were captured for the review and are not committed. Raw
+HTTP/HTML inspection covered the routes and statuses above; every claim about the
+rendered rows comes from the headless-Chrome pass.
+
+**Environment caveat.** `inventory_db_test` cannot boot the app: its
+`schema_migrations` stops at `0027_loan_tds_exemptions` while the code is at
+`0086_sales_return_tsc`, so boot re-applies the old migrations and fails with
+`gl_accounts_posting_role_check … violated by some row` (a legacy `TSC_PAYABLE`
+gl_accounts row that the replayed list does not admit). The run therefore used
+`inventory_db_live_check`, a `pg_dump` copy of the fully migrated `inventory_db`,
+seeded with the two holdings above. The copy and the `live-` fixture rows were
+removed afterwards; the test database was left as it was found.
+## A cancelled test fails the runner (2026-12-12)
+
+`node:test` reports a test it never ran under `ℹ cancelled N`, keeps its `ℹ fail`
+count at 0 and still exits 0. `scripts/run_tests.mjs` read only the child's exit
+status and its fail count, so a suite whose `before` hook could not set up was
+logged as a green run. That is not hypothetical: a half-migrated
+`inventory_db_test`, left behind by an aborted boot, cancelled 454 tests (86 in
+the exclusive phase, 368 in the parallel one) and `npm test` exited 0, with the
+docs-count gate certifying the short run.
+
+The runner now counts `ℹ cancelled` per phase, keeps it in the totals beside
+`pass`, `fail` and `skipped`, and fails the run when any phase cancelled a test,
+printing `N test(s) were cancelled — a test that never ran is not a pass;
+failing the run.` A shard writes `cancelled` into the summary named by
+`TEST_SUMMARY_PATH`, prints it in its log line and exits 1 when it is non-zero;
+the `docs-count-gate` job refuses a shard whose summary reports cancellations
+instead of certifying a short total. The invariant is one line: a green run has
+`cancelled 0`.
+
+Shard mode was proved the same day, and it exposed one gap. A clean six-shard run
+(`TEST_SHARD=n/6`, one summary file per shard) exited 0 in every shard with
+`cancelled 0` — 534 + 560 + 623 + 544 + 595 + 497 = 3353 tests — and the
+aggregation taken verbatim from the `docs-count-gate` job summed them to 3353 for
+the docs gate. With a throwing `before` hook added to shard 1, that shard reported
+`2 cancelled` and exited 1, but wrote no summary file: the runner exited from its
+failure branch before it reached the shard summary, so the gate job would have
+reported a missing artifact instead of the cancelling shard. The summary is now
+written before the failure decision; the same induced run left
+`{"shard":"1/6",...,"cancelled":2}` for the gate, which refused it with
+`shard 1/6 cancelled 2 test(s)`.
+
+Both directions, through the same command (`node scripts/run_tests.mjs`):
+
+- **Induced cancellation.** A temporary test file whose `before` hook throws, so
+  its two children never run: node:test reported `fail 0`, `cancelled 2`, and the
+  runner exited 1 with the message above. The file was deleted after the proof
+  and is not in the tree.
+- **Clean run.** 158 + 3195 = 3353 tests, all pass, 0 fail, 0 cancelled, exit 0,
+  and the docs-count gate green against the same total the run executed.
+
+In the real workflow (run 535, `workflow_dispatch` on this branch) all six
+parallel shard jobs exited 0 and uploaded their summaries, and then
+`docs-count-gate` failed before it summed anything: the step's `node -e '...'`
+string was closed early by the apostrophe in `'- a test that never ran is not a
+pass'`, so node received a truncated script and reported `Expected ',', got
+'<eof>'`. The local proof had run that snippet from a file, which never exercises
+shell quoting. The message is a backtick literal now, so the step has no single
+quotes inside its single-quoted argument, and the refusal path prints
+`shard 1/6 cancelled 2 test(s)` and exits 1.
