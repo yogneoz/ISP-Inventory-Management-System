@@ -2460,3 +2460,24 @@ pass'`, so node received a truncated script and reported `Expected ',', got
 shell quoting. The message is a backtick literal now, so the step has no single
 quotes inside its single-quoted argument, and the refusal path prints
 `shard 1/6 cancelled 2 test(s)` and exits 1.
+## The docs-count gate lives in a script, not a shell string (2026-12-12)
+
+The `docs-count-gate` job summed the six shard summaries inside an inline
+`node -e '...'` string in `.github/workflows/ci.yml`. Run 535 failed because the
+apostrophe in one of its messages closed that string early; the backtick fix in
+`2479f11` removed that apostrophe but left the shape that caused it — a
+multi-line program inside a single shell argument, where the next apostrophe
+breaks the gate again, and the total travelled through `$(...)` into a second
+command.
+
+`scripts/docsCountGate.ts` now owns that work: it reads the summaries directory,
+refuses a count other than six, refuses a failed or cancelled shard, prints the
+aggregate line, and applies `checkDocsCounts` in the same process. No part of the
+gate passes through shell quoting any more, and the step is one line:
+
+    node scripts/docsCountGate.ts test-summaries
+
+Proved locally with four summary sets: the six shard counts summed to 3353 and
+the docs gate passed; a shard reporting `fail: 1`, a shard reporting
+`cancelled: 2`, and a directory holding five summaries each exited 1 with the
+same messages the inline version printed.
