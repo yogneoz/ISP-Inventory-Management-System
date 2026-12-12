@@ -307,8 +307,19 @@ const readCount = (output, pattern) => {
  */
 const phaseFailureCount = (phase) =>
   readCount(phase.output, /ℹ fail (\d+)/) ?? readCount(phase.output, /# fail (\d+)/) ?? 0;
+
+/**
+ * A cancelled test is a test that never ran — its suite's `before` hook threw or
+ * timed out, or it was still running when its parent ended. node:test reports
+ * those under `ℹ cancelled N`, keeps `ℹ fail` at 0 and still exits 0, so a
+ * fixture that failed to set up used to produce a green run: a half-migrated
+ * `inventory_db_test` cancelled 454 tests and the runner reported success. A
+ * cancelled test therefore fails the phase here.
+ */
+const phaseCancelledCount = (phase) =>
+  readCount(phase.output, /ℹ cancelled (\d+)/) ?? readCount(phase.output, /# cancelled (\d+)/) ?? 0;
 const phaseFailed = (phase) =>
-  phase.code !== 0 || Boolean(phase.signal) || phaseFailureCount(phase) > 0;
+  phase.code !== 0 || Boolean(phase.signal) || phaseFailureCount(phase) > 0 || phaseCancelledCount(phase) > 0;
 
 /**
  * Duration measurement across the two phases: the reporter writes its table at
@@ -364,7 +375,7 @@ if (parallel.length > 0) {
 }
 finishDurations();
 
-const totals = { tests: 0, pass: 0, fail: 0, skipped: 0 };
+const totals = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0 };
 let unreadable = false;
 for (const phase of phases) {
   const tests = readCount(phase.output, /ℹ tests (\d+)/) ?? readCount(phase.output, /# tests (\d+)/);
@@ -372,16 +383,22 @@ for (const phase of phases) {
   else totals.tests += tests;
   totals.pass += readCount(phase.output, /ℹ pass (\d+)/) ?? readCount(phase.output, /# pass (\d+)/) ?? 0;
   totals.fail += readCount(phase.output, /ℹ fail (\d+)/) ?? readCount(phase.output, /# fail (\d+)/) ?? 0;
+  totals.cancelled += phaseCancelledCount(phase);
   totals.skipped += readCount(phase.output, /ℹ skipped (\d+)/) ?? readCount(phase.output, /# skipped (\d+)/) ?? 0;
 }
 
 const failedPhase = phases.find(phaseFailed);
-if (failedPhase || unreadable || totals.fail > 0) {
+if (failedPhase || unreadable || totals.fail > 0 || totals.cancelled > 0) {
   runDbHygiene('cleanup');
   annotateFailures(phases.map((phase) => phase.output).join('\n'));
   if (unreadable) {
     console.error(
       'docs-count gate: could not read the suite size from the test runner output — refusing to skip the gate.'
+    );
+  }
+  if (totals.cancelled > 0) {
+    console.error(
+      `test runner: ${totals.cancelled} test(s) were cancelled — a test that never ran is not a pass; failing the run.`
     );
   }
   if (failedPhase && failedPhase.code === 0 && phaseFailureCount(failedPhase) > 0) {
@@ -393,7 +410,14 @@ if (failedPhase || unreadable || totals.fail > 0) {
 }
 
 if (shard) {
-  const summary = { shard, tests: totals.tests, pass: totals.pass, fail: totals.fail, skipped: totals.skipped };
+  const summary = {
+    shard,
+    tests: totals.tests,
+    pass: totals.pass,
+    fail: totals.fail,
+    cancelled: totals.cancelled,
+    skipped: totals.skipped,
+  };
   const summaryPath = process.env.TEST_SUMMARY_PATH;
   if (!summaryPath) {
     console.error('test runner: TEST_SHARD is set but TEST_SUMMARY_PATH is missing — cannot aggregate the docs gate.');
@@ -401,10 +425,11 @@ if (shard) {
   }
   fs.writeFileSync(summaryPath, JSON.stringify(summary) + '\n');
   console.log(
-    `test shard ${shard}: ${summary.tests} tests (${summary.pass} pass, ${summary.fail} fail, ${summary.skipped} skipped)`
+    `test shard ${shard}: ${summary.tests} tests (${summary.pass} pass, ${summary.fail} fail, ` +
+      `${summary.cancelled} cancelled, ${summary.skipped} skipped)`
   );
   runDbHygiene('cleanup');
-  process.exit(summary.fail > 0 ? 1 : 0);
+  process.exit(summary.fail > 0 || summary.cancelled > 0 ? 1 : 0);
 }
 
 const gate = spawnSync(npxCmd, ['tsx', 'scripts/docsTestCounts.ts', String(totals.tests)], {

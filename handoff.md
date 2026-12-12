@@ -2411,3 +2411,30 @@ gl_accounts row that the replayed list does not admit). The run therefore used
 `inventory_db_live_check`, a `pg_dump` copy of the fully migrated `inventory_db`,
 seeded with the two holdings above. The copy and the `live-` fixture rows were
 removed afterwards; the test database was left as it was found.
+## A cancelled test fails the runner (2026-12-12)
+
+`node:test` reports a test it never ran under `ℹ cancelled N`, keeps its `ℹ fail`
+count at 0 and still exits 0. `scripts/run_tests.mjs` read only the child's exit
+status and its fail count, so a suite whose `before` hook could not set up was
+logged as a green run. That is not hypothetical: a half-migrated
+`inventory_db_test`, left behind by an aborted boot, cancelled 454 tests (86 in
+the exclusive phase, 368 in the parallel one) and `npm test` exited 0, with the
+docs-count gate certifying the short run.
+
+The runner now counts `ℹ cancelled` per phase, keeps it in the totals beside
+`pass`, `fail` and `skipped`, and fails the run when any phase cancelled a test,
+printing `N test(s) were cancelled — a test that never ran is not a pass;
+failing the run.` A shard writes `cancelled` into the summary named by
+`TEST_SUMMARY_PATH`, prints it in its log line and exits 1 when it is non-zero;
+the `docs-count-gate` job refuses a shard whose summary reports cancellations
+instead of certifying a short total. The invariant is one line: a green run has
+`cancelled 0`.
+
+Both directions, through the same command (`node scripts/run_tests.mjs`):
+
+- **Induced cancellation.** A temporary test file whose `before` hook throws, so
+  its two children never run: node:test reported `fail 0`, `cancelled 2`, and the
+  runner exited 1 with the message above. The file was deleted after the proof
+  and is not in the tree.
+- **Clean run.** 158 + 3195 = 3353 tests, all pass, 0 fail, 0 cancelled, exit 0,
+  and the docs-count gate green against the same total the run executed.

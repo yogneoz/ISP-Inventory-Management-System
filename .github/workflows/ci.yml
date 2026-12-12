@@ -581,18 +581,30 @@ jobs:
             }
             let tests = 0;
             let pass = 0;
+            let cancelled = 0;
             let skipped = 0;
             for (const name of files) {
               const summary = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
               tests += summary.tests;
               pass += summary.pass;
+              cancelled += summary.cancelled ?? 0;
               skipped += summary.skipped;
               if (summary.fail !== 0) {
                 console.error(`docs-count gate: shard ${summary.shard} reported ${summary.fail} failure(s)`);
                 process.exit(1);
               }
+              if ((summary.cancelled ?? 0) !== 0) {
+                console.error(
+                  `docs-count gate: shard ${summary.shard} cancelled ${summary.cancelled} test(s) ` +
+                    '- a test that never ran is not a pass'
+                );
+                process.exit(1);
+              }
             }
-            console.error(`docs-count gate: ${files.length} shards, ${tests} tests, ${pass} pass, ${skipped} skipped`);
+            console.error(
+              `docs-count gate: ${files.length} shards, ${tests} tests, ${pass} pass, ` +
+                `${cancelled} cancelled, ${skipped} skipped`
+            );
             process.stdout.write(String(tests));
           ')
           # Node 24 strips the types in this gate directly; no dependency
