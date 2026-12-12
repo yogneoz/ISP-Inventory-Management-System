@@ -2481,3 +2481,20 @@ Proved locally with four summary sets: the six shard counts summed to 3353 and
 the docs gate passed; a shard reporting `fail: 1`, a shard reporting
 `cancelled: 2`, and a directory holding five summaries each exited 1 with the
 same messages the inline version printed.
+## Guard tests for the gate script (2026-12-12)
+
+Moving the aggregation out of `ci.yml` gave that logic a home but no test:
+four probe directories had proved it by hand, and nothing held it. The outcomes
+that matter are now pinned in `tests/docsCounts.guard.test.ts`, beside the
+claim-detection cases it already had:
+
+- six clean summaries pass and sum to 3353 with `cancelled 0` — the real shard
+  counts from the green run;
+- five summaries are refused with `expected 6 shard summaries, found 5`, so a
+  missing artifact cannot pass as a smaller suite;
+- a shard reporting `fail: 1` is refused with `shard 4 reported 1 failure(s)`;
+- a shard reporting `cancelled: 2` is refused with
+  `shard 2 cancelled 2 test(s) - a test that never ran is not a pass`.
+
+The suite went from 3353 to 3357 tests, and the docs counts moved with it
+(`npm run docs:sync-tests -- 3357`).
