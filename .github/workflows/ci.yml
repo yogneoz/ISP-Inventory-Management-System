@@ -580,34 +580,11 @@ jobs:
           merge-multiple: true
       - name: Check docs test-count claims against all six shards
         run: |
-          TOTAL=$(node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const dir = "test-summaries";
-            const files = fs.readdirSync(dir).filter((name) => name.endsWith(".json"));
-            if (files.length !== 6) {
-              console.error(`docs-count gate: expected 6 shard summaries, found ${files.length}`);
-              process.exit(1);
-            }
-            let tests = 0;
-            let pass = 0;
-            let skipped = 0;
-            for (const name of files) {
-              const summary = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
-              tests += summary.tests;
-              pass += summary.pass;
-              skipped += summary.skipped;
-              if (summary.fail !== 0) {
-                console.error(`docs-count gate: shard ${summary.shard} reported ${summary.fail} failure(s)`);
-                process.exit(1);
-              }
-            }
-            console.error(`docs-count gate: ${files.length} shards, ${tests} tests, ${pass} pass, ${skipped} skipped`);
-            process.stdout.write(String(tests));
-          ')
           # Node 24 strips the types in this gate directly; no dependency
-          # install is needed for this final aggregate step.
-          node scripts/docsTestCounts.ts "$TOTAL"
+          # install is needed. The aggregation is a committed script, not an
+          # inline `node -e` string: an apostrophe in one of its messages used
+          # to close the shell string early and truncate the script.
+          node scripts/docsCountGate.ts test-summaries
 
   # R3 — the restore drill on a schedule instead of on memory.
   #

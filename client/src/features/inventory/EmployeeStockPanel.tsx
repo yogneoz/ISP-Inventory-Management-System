@@ -341,6 +341,11 @@ export const EmployeeStockPanel: React.FC<EmployeeStockPanelProps> = ({ employee
                   <td className="py-1.5 pr-2">
                     <div className="font-medium text-slate-700 dark:text-slate-200">{row.product_name}</div>
                     <div className="text-[10px] text-slate-400">{row.product_code}</div>
+                    {row.device_serials && row.device_serials.length > 0 && (
+                      <div className="mt-0.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                        {row.device_serials.join(', ')}
+                      </div>
+                    )}
                   </td>
                   <td className="py-1.5 pr-2 text-slate-500 dark:text-slate-400">{row.branch_name}</td>
                   <td className="py-1.5 pr-2 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
