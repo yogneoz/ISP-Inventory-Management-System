@@ -596,7 +596,7 @@ jobs:
               if ((summary.cancelled ?? 0) !== 0) {
                 console.error(
                   `docs-count gate: shard ${summary.shard} cancelled ${summary.cancelled} test(s) ` +
-                    '- a test that never ran is not a pass'
+                    `- a test that never ran is not a pass`
                 );
                 process.exit(1);
               }

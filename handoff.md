@@ -2450,3 +2450,13 @@ Both directions, through the same command (`node scripts/run_tests.mjs`):
   and is not in the tree.
 - **Clean run.** 158 + 3195 = 3353 tests, all pass, 0 fail, 0 cancelled, exit 0,
   and the docs-count gate green against the same total the run executed.
+
+In the real workflow (run 535, `workflow_dispatch` on this branch) all six
+parallel shard jobs exited 0 and uploaded their summaries, and then
+`docs-count-gate` failed before it summed anything: the step's `node -e '...'`
+string was closed early by the apostrophe in `'- a test that never ran is not a
+pass'`, so node received a truncated script and reported `Expected ',', got
+'<eof>'`. The local proof had run that snippet from a file, which never exercises
+shell quoting. The message is a backtick literal now, so the step has no single
+quotes inside its single-quoted argument, and the refusal path prints
+`shard 1/6 cancelled 2 test(s)` and exits 1.
