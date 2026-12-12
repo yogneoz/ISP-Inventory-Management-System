@@ -19,6 +19,7 @@ import { DateField } from '../../components/DateField';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { exportToCSV } from '../../utils/exportUtils';
+import { buildPbRows, downloadIrdRegisterWorkbook } from '../../utils/irdRegister';
 import { isOperationAllowed } from '../../utils/permissions';
 import { useDialog } from '../../components/common/DialogProvider';
 import { ModalPanel } from '../../components/common/ModalPanel';
@@ -26,6 +27,7 @@ import { formatNPR, formatNPRPrecise } from '../../utils/nprFormat';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
 import {
   Receipt,
+  FileSpreadsheet,
   Plus,
   Trash2,
   FileText,
@@ -559,6 +561,8 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
     }
   };
 
+  const [irdExporting, setIrdExporting] = useState(false);
+
   // Quick "Mark as Fully Paid" action for unpaid invoices
   const handleExportCSV = async () => {
     // Export every filtered invoice, not just the current page.
@@ -613,6 +617,43 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
     ]);
   };
 
+  /**
+   * IRD Purchase Book (PB): one row per vendor bill, date wise, over the same
+   * filtered set the CSV export writes.
+   */
+  const handleExportIrdRegister = async () => {
+    if (piLoadError) {
+      alertDialog('Cannot export while the register is in an error state. Retry the page load first.');
+      return;
+    }
+    setIrdExporting(true);
+    try {
+      const envelope = (await api.getPurchaseInvoices({
+        branchId: selectedBranchId !== 'ALL' ? selectedBranchId : undefined,
+        supplier: vendorFilter !== 'ALL' ? vendorFilter : undefined,
+        query: (searchDraftRef.current ?? searchQuery).trim() || undefined,
+        dateFromAD: billDateFromAD || undefined,
+        dateToAD: billDateToAD || undefined,
+        all: true,
+      })) as { data: PurchaseInvoice[] };
+      const exported = envelope.data || [];
+      if (exported.length === 0) {
+        alertDialog('No purchase invoices available to export.');
+        return;
+      }
+      await downloadIrdRegisterWorkbook({
+        kind: 'PB',
+        rows: buildPbRows(exported),
+        companyName: companyProfile?.legalName || companyProfile?.name || '',
+        periodLabel: `${period.from || '(all dates)'} to ${period.to || '(all dates)'} (AD)`,
+      });
+    } catch (err: any) {
+      alertDialog(`Export failed: ${err?.message || 'the workbook could not be written'}. No file was written.`);
+    } finally {
+      setIrdExporting(false);
+    }
+  };
+
   // The form component remounts fresh on every tab switch, so no field reset is needed here.
   const handleOpenCreateTab = openCreateForm;
 
@@ -651,6 +692,21 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                 >
                   <Download className="h-4 w-4 text-slate-500" />
                   <span>Export CSV</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { void handleExportIrdRegister(); }}
+                  disabled={Boolean(piLoadError) || irdExporting}
+                  title="IRD Purchase Book (PB): one row per vendor bill, date wise"
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-xs transition-all bg-white border-slate-300 text-slate-700 hover:bg-slate-200 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 ${piLoadError ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
+                >
+                  {irdExporting ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-slate-500" />
+                  ) : (
+                    <FileSpreadsheet className="h-4 w-4 text-slate-500" />
+                  )}
+                  <span>{irdExporting ? 'Exporting…' : 'Export PB Excel'}</span>
                 </button>
 
                 {(() => {

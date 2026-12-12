@@ -146,12 +146,19 @@ describe('production boot-timing — retry reporting', () => {
       path.resolve(process.cwd(), 'scripts/check_boot_timing.mjs'),
       'utf8'
     );
+    // The server, browser and reporting live in the shared harness now; the
+    // annotation and the summary are emitted there, for both gates.
+    const harness = fs.readFileSync(
+      path.resolve(process.cwd(), 'scripts/browserHarness.mjs'),
+      'utf8'
+    );
+    assert.match(source, /from '\.\/browserHarness\.mjs'/, 'the gate must use the shared harness');
     // The annotation only under GitHub Actions; the summary wherever CI offers one.
-    assert.match(source, /if \(isGithubActions\) log\(launchRetryAnnotation\(/);
-    assert.match(source, /process\.env\.GITHUB_STEP_SUMMARY/);
+    assert.match(harness, /if \(this\.isGithubActions\) this\.log\(launchRetryAnnotation\(/);
+    assert.match(harness, /process\.env\.GITHUB_STEP_SUMMARY/);
     // Both the pass and the fail path must state the launch outcome.
     assert.equal(
-      source.match(/describeLaunchOutcome\(browserLaunchAttempts\)/g)?.length,
+      source.match(/describeLaunchOutcome\(check\.browserLaunchAttempts\)/g)?.length,
       2,
       'the success and failure summaries must both report the launch outcome'
     );

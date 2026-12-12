@@ -1418,6 +1418,8 @@ export interface ReturnDocumentBase {
   items?: SalesInvoiceItem[];
   taxableAmount: number;
   vatAmount: number;
+  /** Nepal's 10% TSC reversed by a sales credit note; 0 on a purchase return. */
+  tscAmount?: number;
   nonTaxableAmount: number;
   grandTotal: number;
   status: 'DRAFT' | 'POSTED' | 'CANCELLED';

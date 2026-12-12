@@ -426,6 +426,16 @@ jobs:
         env:
           BOOT_TRACE_NO_SANDBOX: '1'
         run: npm run check:boot-timing -- --budget-ms 12000
+      # The IRD books (SB/PB/SR/PR) are written by the CLIENT, so neither the
+      # type check nor the bundle gate can see them. This drives the SAME
+      # production build in headless Chrome, signs in, clicks the SB and PB
+      # export buttons and parses the .xlsx Chrome actually saved — so a broken
+      # click path, a blocked Blob download or a wrong book title fails CI rather
+      # than the accountant's month end.
+      - name: IRD register exports — real click, real .xlsx download
+        env:
+          BOOT_TRACE_NO_SANDBOX: '1'
+        run: npm run check:ird-registers
 
   # The suite is partitioned at the test-file level. Each shard runs the file
   # list in the duration-balanced plan (scripts/testShardPlan.json) rather than

@@ -882,6 +882,10 @@
       "durationMs": 33599
     },
     {
+      "file": "tests/irdRegister.test.ts",
+      "durationMs": 1285
+    },
+    {
       "file": "tests/itemCode.api.test.ts",
       "durationMs": 32522
     },
@@ -1370,6 +1374,10 @@
       "durationMs": 35352
     },
     {
+      "file": "tests/serialActor.test.ts",
+      "durationMs": 1500
+    },
+    {
       "file": "tests/serialEditCapture.test.ts",
       "durationMs": 393
     },
@@ -1388,10 +1396,6 @@
     {
       "file": "tests/serialLogEvent.test.ts",
       "durationMs": 1000
-    },
-    {
-      "file": "tests/serialActor.test.ts",
-      "durationMs": 1500
     },
     {
       "file": "tests/serialLogExport.test.ts",
