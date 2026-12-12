@@ -2357,3 +2357,57 @@ see `docs/serial-register-audit.md` §6f. Tests: two new cases in
 panel issue/refused-consume/return round trip), plus the updated custody
 assertions in `tests/serialGateHttp.test.ts` and
 `tests/serialOperationLifecycle.test.ts`.
+## Held serials on the custody screens — live verification (2026-12-11)
+
+A custody row now names the device, not only the count: `GET /api/employee-stock`
+joins `serial_log` (`IN_CUSTODY`, this holder, this branch) and returns
+`device_serials` per holding, and both custody screens print them under the
+product. A quantity-only product sends an empty list and gains no line.
+`tests/serialGateHttp.test.ts` pins the issued serial on the holding row, and
+`tests/custodyHeldSerial.render.test.ts` mounts both panels with a serialised and
+a quantity-only holding and asserts the serial text in the first and its absence
+in the second.
+
+**Live run.** The server started the documented way — the same `tsx watch
+server/index.ts` entry point as `npm run dev` in §13, with only the database and
+port overridden:
+
+```bash
+DATABASE_URL='postgres://inventory_user:securepassword@127.0.0.1:5432/inventory_db_live_check' \
+PORT=3011 NODE_ENV=development AUTH_TOKEN_SECRET=… npm run dev
+```
+
+It logged `Inventory Management System server running on http://localhost:3011`;
+`GET /api/health` and `GET /` answered `200`. The database held one serialised
+holding (`GPON ONU`, serial `LIVE-ONU-0001`, holder `live-emp`) and one
+quantity-only holding (`Patch cord`, 5 units).
+
+**Routes exercised over real HTTP, all `200`:** `POST /api/auth/login`,
+`GET /api/employee-stock?employeeId=live-emp`, `GET /api/employee-stock`,
+`GET /api/employee-stock/employees`, `GET /api/employee-stock/tieout`,
+`GET /api/employee-stock/departments`, `GET /api/hr/self-service/profile`,
+`GET /people/stock` and `GET /inventory/custody`. The holdings responses carried
+`device_serials: ["LIVE-ONU-0001"]` on the serialised row and `[]` on the
+quantity-only row, in both the per-employee read and the branch register read,
+each row naming its holder. The two screen documents are the SPA shell; the rows
+below came from the browser, not from that HTML.
+
+**Screens read from headless Chrome over the DevTools Protocol**, with the real
+session and the real responses: "My stock" showed `GPON ONU / LIVEONU /
+LIVE-ONU-0001` followed by `Patch cord / LIVEPC` with no third line, 4 cells per
+row; "Who holds what" showed `Live Custody Technician LIVE-1 / GPON ONU LIVEONU /
+LIVE-ONU-0001` and the quantity-only row with no serial line, 6 cells per row,
+the holder in column 0 and Transfer in the last. The serialised product cell
+holds exactly one element more than the quantity-only cell, which is the serial
+line. Screenshots were captured for the review and are not committed. Raw
+HTTP/HTML inspection covered the routes and statuses above; every claim about the
+rendered rows comes from the headless-Chrome pass.
+
+**Environment caveat.** `inventory_db_test` cannot boot the app: its
+`schema_migrations` stops at `0027_loan_tds_exemptions` while the code is at
+`0086_sales_return_tsc`, so boot re-applies the old migrations and fails with
+`gl_accounts_posting_role_check … violated by some row` (a legacy `TSC_PAYABLE`
+gl_accounts row that the replayed list does not admit). The run therefore used
+`inventory_db_live_check`, a `pg_dump` copy of the fully migrated `inventory_db`,
+seeded with the two holdings above. The copy and the `live-` fixture rows were
+removed afterwards; the test database was left as it was found.
