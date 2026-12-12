@@ -2430,6 +2430,18 @@ the `docs-count-gate` job refuses a shard whose summary reports cancellations
 instead of certifying a short total. The invariant is one line: a green run has
 `cancelled 0`.
 
+Shard mode was proved the same day, and it exposed one gap. A clean six-shard run
+(`TEST_SHARD=n/6`, one summary file per shard) exited 0 in every shard with
+`cancelled 0` — 534 + 560 + 623 + 544 + 595 + 497 = 3353 tests — and the
+aggregation taken verbatim from the `docs-count-gate` job summed them to 3353 for
+the docs gate. With a throwing `before` hook added to shard 1, that shard reported
+`2 cancelled` and exited 1, but wrote no summary file: the runner exited from its
+failure branch before it reached the shard summary, so the gate job would have
+reported a missing artifact instead of the cancelling shard. The summary is now
+written before the failure decision; the same induced run left
+`{"shard":"1/6",...,"cancelled":2}` for the gate, which refused it with
+`shard 1/6 cancelled 2 test(s)`.
+
 Both directions, through the same command (`node scripts/run_tests.mjs`):
 
 - **Induced cancellation.** A temporary test file whose `before` hook throws, so

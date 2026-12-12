@@ -387,6 +387,34 @@ for (const phase of phases) {
   totals.skipped += readCount(phase.output, /ℹ skipped (\d+)/) ?? readCount(phase.output, /# skipped (\d+)/) ?? 0;
 }
 
+/**
+ * The shard summary is written before the failure decision. A shard that fails
+ * (a failed phase, an unreadable count, or a cancelled test) must still hand its
+ * counts to the docs-count-gate job, which names the cancelling shard; without
+ * the file the job only reported a missing artifact.
+ */
+let shardSummary = null;
+if (shard) {
+  const summaryPath = process.env.TEST_SUMMARY_PATH;
+  if (!summaryPath) {
+    console.error('test runner: TEST_SHARD is set but TEST_SUMMARY_PATH is missing — cannot aggregate the docs gate.');
+    process.exit(1);
+  }
+  shardSummary = {
+    shard,
+    tests: totals.tests,
+    pass: totals.pass,
+    fail: totals.fail,
+    cancelled: totals.cancelled,
+    skipped: totals.skipped,
+  };
+  fs.writeFileSync(summaryPath, JSON.stringify(shardSummary) + '\n');
+  console.log(
+    `test shard ${shard}: ${shardSummary.tests} tests (${shardSummary.pass} pass, ${shardSummary.fail} fail, ` +
+      `${shardSummary.cancelled} cancelled, ${shardSummary.skipped} skipped)`
+  );
+}
+
 const failedPhase = phases.find(phaseFailed);
 if (failedPhase || unreadable || totals.fail > 0 || totals.cancelled > 0) {
   runDbHygiene('cleanup');
@@ -409,27 +437,9 @@ if (failedPhase || unreadable || totals.fail > 0 || totals.cancelled > 0) {
   process.exit(failedPhase && failedPhase.code !== 0 ? failedPhase.code : 1);
 }
 
-if (shard) {
-  const summary = {
-    shard,
-    tests: totals.tests,
-    pass: totals.pass,
-    fail: totals.fail,
-    cancelled: totals.cancelled,
-    skipped: totals.skipped,
-  };
-  const summaryPath = process.env.TEST_SUMMARY_PATH;
-  if (!summaryPath) {
-    console.error('test runner: TEST_SHARD is set but TEST_SUMMARY_PATH is missing — cannot aggregate the docs gate.');
-    process.exit(1);
-  }
-  fs.writeFileSync(summaryPath, JSON.stringify(summary) + '\n');
-  console.log(
-    `test shard ${shard}: ${summary.tests} tests (${summary.pass} pass, ${summary.fail} fail, ` +
-      `${summary.cancelled} cancelled, ${summary.skipped} skipped)`
-  );
+if (shardSummary) {
   runDbHygiene('cleanup');
-  process.exit(summary.fail > 0 || summary.cancelled > 0 ? 1 : 0);
+  process.exit(shardSummary.fail > 0 || shardSummary.cancelled > 0 ? 1 : 0);
 }
 
 const gate = spawnSync(npxCmd, ['tsx', 'scripts/docsTestCounts.ts', String(totals.tests)], {
