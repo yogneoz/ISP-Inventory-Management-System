@@ -550,6 +550,11 @@ jobs:
         env:
           TEST_SHARD: ${{ matrix.shard }}/6
           TEST_SUMMARY_PATH: test-summary-${{ matrix.shard }}.json
+          # Per-file wall times, uploaded below. The checked-in plan is built
+          # from whatever `npm run test:durations` measured last; these are the
+          # real six-VM numbers, which `npm run shards:refresh` merges back into
+          # scripts/testDurations.json.
+          TEST_DURATIONS_PATH: shard-durations-${{ matrix.shard }}.json
       - name: Upload shard totals
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -558,6 +563,19 @@ jobs:
           path: test-summary-${{ matrix.shard }}.json
           if-no-files-found: ignore
           retention-days: 1
+      # The shard plan is only as balanced as the numbers behind it, and a
+      # developer machine measures different numbers (one database, different
+      # parallelism). Keep this run's real table:
+      #   gh run download <run-id> -p 'shard-durations-*' -D shard-timings
+      #   npm run shards:refresh -- shard-timings && npm run shards:build
+      - name: Upload this shard's measured test durations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-durations-${{ matrix.shard }}
+          path: shard-durations-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   # `npm test` normally checks every current-state test-count claim in the docs
   # against the total its single process executed. A shard only sees its own

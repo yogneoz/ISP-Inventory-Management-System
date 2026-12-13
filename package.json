@@ -45,6 +45,7 @@
     "docs:sync-tests": "tsx scripts/syncTestCounts.ts",
     "test:durations": "node scripts/measureTestDurations.mjs",
     "shards:build": "node scripts/buildTestShardPlan.mjs",
+    "shards:refresh": "node scripts/refreshShardDurations.mjs",
     "check:shard-plan": "node scripts/checkTestShardPlan.mjs",
     "accounting-outbox:pending": "tsx scripts/accounting_outbox.ts pending",
     "accounting-outbox:flush": "tsx scripts/accounting_outbox.ts flush",
