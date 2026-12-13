@@ -73,6 +73,13 @@ with `gh pr merge --auto --merge`, so it lands by itself when the checks pass an
 nobody presses merge. It asks for a merge commit, the method the release history
 uses.
 
+`gh run list --workflow=dependabot-auto-merge.yml --limit 5` shows each arming
+run and what it concluded.
+
+The step needs `contents: write` as well as `pull-requests: write`. With the
+pull-request permission alone, the token answers `Resource not accessible by
+integration` from `enablePullRequestAutoMerge`.
+
 The monthly npm batches are not armed: they are grouped to be reviewed first. To
 arm any pull request by hand, run the same workflow with its number:
 
