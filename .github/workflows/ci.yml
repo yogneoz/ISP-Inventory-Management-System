@@ -577,6 +577,71 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Sharding hides an interaction between files: a suite that relied on another
+  # file's seed passes sharded (same VM, same database) and fails when the two
+  # land in different shards, while the serial run sees every suite against one
+  # database. The six shards stay the pull-request gate; this one runs the whole
+  # suite in one process, weekly, on the same Monday 03:00 UTC schedule as the
+  # restore drill, and runs the docs-count gate itself because it sees the whole
+  # suite.
+  test-suite-unsharded:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: inventory_user
+          POSTGRES_PASSWORD: securepassword
+          POSTGRES_DB: inventory_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inventory_user -d inventory_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # The same environment the shard job uses: one database is the test
+    # database, the live-drain and TDS-browser proofs have no skip path, and the
+    # production boot suites need Redis.
+    env:
+      DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
+      TEST_DATABASE_URL: postgres://inventory_user:securepassword@localhost:5432/inventory_db
+      AUTH_TOKEN_SECRET: ci-test-only-secret-do-not-use-in-production
+      LIVE_DRAIN_REQUIRE_REAL_SIGNAL: '1'
+      TDS_CERT_BROWSER: /usr/bin/google-chrome
+      REDIS_URL: redis://127.0.0.1:6379
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Apply schema.sql to the CI database
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/schema.sql
+      # No TEST_SHARD: the runner runs every test file, phases the exclusive
+      # suites one at a time, and ends with the docs-count gate over this run.
+      - name: Run the full suite in one process
+        run: node scripts/run_tests.mjs
+
   # `npm test` normally checks every current-state test-count claim in the docs
   # against the total its single process executed. A shard only sees its own
   # share, so this tiny dependent job sums all six artifacts and runs the exact
