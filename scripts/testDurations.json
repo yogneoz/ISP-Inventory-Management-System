@@ -1470,6 +1470,10 @@
       "durationMs": 190
     },
     {
+      "file": "tests/shardSelector.guard.test.ts",
+      "durationMs": 360
+    },
+    {
       "file": "tests/sharedState.test.ts",
       "durationMs": 998
     },

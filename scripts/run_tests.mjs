@@ -115,19 +115,28 @@ export function testChildEnv(base = process.env, database = {}) {
  */
 export function resolveShardSpec(argv = process.argv.slice(2), env = process.env) {
   let requested = '';
+  let requestedOnCommandLine = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = String(argv[index]);
     if (arg === '--shard') {
+      requestedOnCommandLine = true;
       requested = String(argv[index + 1] ?? '');
       index += 1;
     } else if (arg.startsWith('--shard=')) {
+      requestedOnCommandLine = true;
       requested = arg.slice('--shard='.length);
     } else {
       throw new Error(`unknown test runner argument "${arg}" (only --shard N/M is accepted)`);
     }
   }
-  const spec = (requested || env.TEST_SHARD || '').trim();
-  if (!spec) return '';
+  // A flag with no value is a mistake, not a request for a full run.
+  const spec = (requestedOnCommandLine ? requested : env.TEST_SHARD || '').trim();
+  if (!spec) {
+    if (requestedOnCommandLine) {
+      throw new Error(`invalid shard "" (expected N/M with 1 <= N <= M)`);
+    }
+    return '';
+  }
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(spec);
   if (!match || Number(match[1]) > Number(match[2])) {
     throw new Error(`invalid shard "${spec}" (expected N/M with 1 <= N <= M)`);
