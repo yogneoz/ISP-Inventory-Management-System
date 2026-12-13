@@ -27,10 +27,12 @@ on:
         required: true
         type: string
 
-# Enabling auto-merge on a pull request is a write on the pull request itself.
-# Nothing here reads or writes the tree, so contents stays read-only.
+# Arming is a write on the pull request, and the merge it schedules is a write on
+# the branch. pull-requests alone is not enough: the token then answers
+# `Resource not accessible by integration` from enablePullRequestAutoMerge, which
+# is how the first dispatched run failed at 14:20 on 2026-12-13.
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 # One arming per pull request. Two runs for the same number would race on the
