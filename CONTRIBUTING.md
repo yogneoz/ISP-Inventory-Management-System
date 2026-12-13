@@ -36,7 +36,7 @@ variable that decided it, and the calendar row counts of both databases.
    gh pr create --fill
    ```
 
-4. Wait for every check. A pull request shows 15 names:
+4. Wait for every check. A pull request shows 16 names:
 
    | Check | What it proves |
    | --- | --- |
@@ -50,6 +50,7 @@ variable that decided it, and the calendar row counts of both databases.
    | `test-suite-unsharded` | the whole suite in one process (scheduled runs only) |
    | `docs-count-gate` | every current-state test count matches the real suite |
    | `restore-drill` | backup and restore invariants (scheduled runs only) |
+   | `arm auto-merge` | arms Dependabot's weekly update (skipped on other pull requests) |
 
    A skipped scheduled-only job is normal on a pull request; a red or cancelled
    check never is.
@@ -63,6 +64,21 @@ variable that decided it, and the calendar row counts of both databases.
    Without `gh`, the same button is on the pull request page. `main` refuses a
    direct `git push` (GitHub error GH013) because the branch is protected; that
    is the point, not a workaround to find.
+
+## Dependency updates merge themselves
+
+`.github/dependabot.yml` opens the weekly `github-actions` batch as a pull
+request. `.github/workflows/dependabot-auto-merge.yml` arms that pull request
+with `gh pr merge --auto --merge`, so it lands by itself when the checks pass and
+nobody presses merge. It asks for a merge commit, the method the release history
+uses.
+
+The monthly npm batches are not armed: they are grouped to be reviewed first. To
+arm any pull request by hand, run the same workflow with its number:
+
+```bash
+gh workflow run dependabot-auto-merge.yml -f pr=<number>
+```
 
 ## Run the suite locally
 
