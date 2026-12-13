@@ -1370,6 +1370,10 @@
       "durationMs": 1192
     },
     {
+      "file": "tests/seedShardCalendarTarget.test.ts",
+      "durationMs": 365
+    },
+    {
       "file": "tests/sellerWarrantyCapture.api.test.ts",
       "durationMs": 35352
     },

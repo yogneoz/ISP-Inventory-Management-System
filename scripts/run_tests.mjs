@@ -182,7 +182,10 @@ async function main() {
 
   if (prepared.needsCalendar) {
     console.log('test database: seeding the bundled BS calendar (scripts/seedShardCalendar.ts)');
-    const seed = spawnSync(npxCmd, ['tsx', 'scripts/seedShardCalendar.ts'], {
+    const seed = spawnSync(
+    npxCmd,
+    ['tsx', 'scripts/seedShardCalendar.ts', '--db-url', testDatabase.url],
+    {
       cwd: root,
       shell: isWindows,
       env: testChildEnv(spawnEnv, testDatabase),

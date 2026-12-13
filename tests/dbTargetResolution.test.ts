@@ -47,7 +47,8 @@ const RESOLUTION_FILES = [
   'scripts/seed_verification_data.ts',
   'scripts/check_demo_coverage.ts',
   'scripts/audit_bs_calendar_dates.ts',
-  'scripts/seedShardCalendar.ts',
+  // The seed entry point delegates to this module, which imports the resolver.
+  'scripts/seed/seedTarget.ts',
   'scripts/seed/backfillDemoAllocation.ts',
   'tests/setupGuard.test.ts',
 ];
