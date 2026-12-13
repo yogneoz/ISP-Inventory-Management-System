@@ -1582,6 +1582,10 @@
       "durationMs": 159
     },
     {
+      "file": "tests/testChildEnv.guard.test.ts",
+      "durationMs": 320
+    },
+    {
       "file": "tests/testFixtures.guard.test.ts",
       "durationMs": 351
     },
