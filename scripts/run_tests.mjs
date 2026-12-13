@@ -80,6 +80,15 @@ console.log(
     (prepared.schemaApplied ? ' — schema applied from scripts/schema.sql' : '')
 );
 
+// Every child that resolves its target through scripts/dbTarget.mjs -- the
+// calendar seed, setup and backup/restore helpers -- ranks POSTGRES_DB above
+// DATABASE_URL. This process has already loaded .env, whose POSTGRES_DB names
+// the DEVELOPMENT database, so leaving it set sent the seed to the developer's
+// own data instead of the database under test: a local `npm test` started with
+// no calendar in the test database and no complaint. Point POSTGRES_DB at the
+// database under test so every child agrees with the DATABASE_URL handed to it.
+spawnEnv.POSTGRES_DB = testDatabase.databaseName;
+
 if (prepared.needsCalendar) {
   console.log('test database: seeding the bundled BS calendar (scripts/seedShardCalendar.ts)');
   const seed = spawnSync(npxCmd, ['tsx', 'scripts/seedShardCalendar.ts'], {
