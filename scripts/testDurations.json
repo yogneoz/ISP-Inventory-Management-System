@@ -1370,6 +1370,10 @@
       "durationMs": 1192
     },
     {
+      "file": "tests/seedShardCalendarTarget.test.ts",
+      "durationMs": 365
+    },
+    {
       "file": "tests/sellerWarrantyCapture.api.test.ts",
       "durationMs": 35352
     },
@@ -1464,6 +1468,10 @@
     {
       "file": "tests/shardDrift.guard.test.ts",
       "durationMs": 190
+    },
+    {
+      "file": "tests/shardSelector.guard.test.ts",
+      "durationMs": 360
     },
     {
       "file": "tests/sharedState.test.ts",
@@ -1580,6 +1588,10 @@
     {
       "file": "tests/syncTestCounts.guard.test.ts",
       "durationMs": 159
+    },
+    {
+      "file": "tests/testChildEnv.guard.test.ts",
+      "durationMs": 320
     },
     {
       "file": "tests/testFixtures.guard.test.ts",
