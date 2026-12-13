@@ -1,0 +1,66 @@
+name: Dependabot auto-merge
+
+# Item 8 of the December 2026 review: the weekly dependency batch should land
+# itself. Allow auto-merge is on for the repository, but that setting only makes
+# the request possible — a pull request still needs someone to ask for the merge
+# to be queued, and Dependabot cannot ask. This job asks for it, on every pull
+# request Dependabot opens for the weekly github-actions group:
+# `gh pr merge --auto --merge` arms the pull request, and GitHub merges it as
+# soon as the required checks on main are green. Nobody presses merge.
+#
+# The monthly npm batches stay out on purpose: `.github/dependabot.yml` groups
+# them to be reviewed, and an auto-merge is not a reviewer. Widen the `if:` below
+# by dropping the branch-prefix line when that call changes.
+#
+# `pull_request` is the trigger GitHub documents for its own Dependabot
+# automation, and the token the step needs is the job permission below — no
+# personal token, no secret. `workflow_dispatch` exists for a pull request that
+# was opened before this workflow existed, and for proving the exact command on
+# a real pull request by hand.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number to arm for auto-merge"
+        required: true
+        type: string
+
+# Enabling auto-merge on a pull request is a write on the pull request itself.
+# Nothing here reads or writes the tree, so contents stays read-only.
+permissions:
+  contents: read
+  pull-requests: write
+
+# One arming per pull request. Two runs for the same number would race on the
+# same mutation, and the second would report "already enabled" as a failure.
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  arm:
+    name: arm auto-merge
+    # The weekly github-actions update, unless a human named a pull request.
+    # `dependabot[bot]` is the actor GitHub uses for every Dependabot pull
+    # request, and the branch prefix is what `github-actions` ecosystem updates
+    # get (`dependabot/github-actions/<directory>/<group>`).
+    if: >-
+      github.event_name == "workflow_dispatch" ||
+      (github.event.pull_request.user.login == "dependabot[bot]" &&
+      startsWith(github.event.pull_request.head.ref, "dependabot/github-actions/"))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Enable auto-merge with a merge commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        # A merge commit is the method this repository uses: the release history
+        # is merge commits, and a squash here would rewrite the one commit
+        # Dependabot made for no gain. The step fails loudly — no `|| true` — so
+        # a pull request that could not be armed is visible as a red check
+        # instead of a pull request that quietly waits forever.
+        run: gh pr merge --auto --merge "$PR_NUMBER"
