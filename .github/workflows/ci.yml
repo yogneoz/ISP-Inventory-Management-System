@@ -17,6 +17,10 @@ on:
     # inputs skip the gate. (`paths-ignore` cannot express "everything markdown
     # except X" — the `paths` list with a `!` exclusion and a later re-include is
     # the documented form, and order decides.)
+    # This list is not why merge 76b4b7c started no run. That push was made by
+    # auto-merge with the workflow's GITHUB_TOKEN, and GitHub starts no workflow
+    # run for an event caused by that token — a recursion guard, not a path
+    # rule. A push by a person or an app token does start the run.
     paths:
       - '**'
       - '!**.md'
