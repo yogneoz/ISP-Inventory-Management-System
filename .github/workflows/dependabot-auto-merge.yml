@@ -43,13 +43,14 @@ jobs:
   arm:
     name: arm auto-merge
     # The weekly github-actions update, unless a human named a pull request.
-    # `dependabot[bot]` is the actor GitHub uses for every Dependabot pull
-    # request, and the branch prefix is what `github-actions` ecosystem updates
-    # get (`dependabot/github-actions/<directory>/<group>`).
+    # The actor for every Dependabot pull request is the bot account, and the
+    # branch prefix is what `github-actions` ecosystem updates get
+    # (`dependabot/github-actions/<directory>/<group>`). Expressions in GitHub
+    # Actions take single quotes only, so these are single quotes.
     if: >-
-      github.event_name == "workflow_dispatch" ||
-      (github.event.pull_request.user.login == "dependabot[bot]" &&
-      startsWith(github.event.pull_request.head.ref, "dependabot/github-actions/"))
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.user.login == 'dependabot[bot]' &&
+      startsWith(github.event.pull_request.head.ref, 'dependabot/github-actions/'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
