@@ -1578,6 +1578,10 @@
       "durationMs": 1172
     },
     {
+      "file": "tests/stockMovementRegisterWindow.api.test.ts",
+      "durationMs": 4400
+    },
+    {
       "file": "tests/subledgerGrouping.test.ts",
       "durationMs": 240
     },

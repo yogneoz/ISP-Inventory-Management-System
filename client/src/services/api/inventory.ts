@@ -1087,6 +1087,78 @@ export async function getSerialRegisterPage(params: SerialRegisterQuery = {}): P
   return fetchJson<SerialRegisterPage>(`/api/serial-log/register${queryString}`);
 }
 
+/** One product/branch opening balance for the movement window. */
+export interface MovementOpeningRow {
+  productId: string | null;
+  branchId: string | null;
+  openingQty: number;
+}
+
+/** The window's own movement totals, per product/branch. */
+export interface MovementWindowTotalsRow {
+  productId: string | null;
+  branchId: string | null;
+  receivedQty: number;
+  deliveredQty: number;
+  damagedQty: number;
+}
+
+export interface StockMovementRegisterQuery {
+  branchId?: string;
+  cursor?: string | null;
+  limit?: number;
+  all?: boolean;
+  from?: string;
+  to?: string;
+  calendar?: 'BS' | 'AD';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+}
+
+export interface StockMovementRegisterPage {
+  items?: TransactionLog[];
+  data?: TransactionLog[];
+  nextCursor?: string | null;
+  hasMore?: boolean;
+  opening?: MovementOpeningRow[];
+  totals?: MovementWindowTotalsRow[];
+  totalItems?: number;
+  capped?: boolean;
+  /** The window the server resolved before it ran its SQL. */
+  window?: ReportingWindowPayload;
+}
+
+/**
+ * The movement ledger's own period read: `/api/stock-movements/register`.
+ *
+ * Opening balances are computed in SQL for the WHOLE window (stock on hand minus
+ * every later movement), so paging or the export cap can never move them. A
+ * periodless request is the coded 400 `EMPTY_WINDOW`; the periodless
+ * `/api/transaction-logs` stays as it is for the dashboard and the audit trail.
+ */
+export async function getStockMovementRegister(
+  params: StockMovementRegisterQuery = {}
+): Promise<StockMovementRegisterPage> {
+  const search = new URLSearchParams(buildReportingQuery({
+    branchId: params.branchId && params.branchId !== 'ALL' ? params.branchId : undefined,
+    calendar: params.calendar,
+    bsMonth: params.bsMonth,
+    bsQuarter: params.bsQuarter,
+    bsFiscalYear: params.bsFiscalYear,
+    from: params.from,
+    to: params.to,
+  }));
+  if (params.all) {
+    search.append('all', '1');
+  } else {
+    if (params.cursor) search.append('cursor', params.cursor);
+    if (params.limit !== undefined) search.append('limit', String(params.limit));
+  }
+  const queryString = search.toString() ? `?${search.toString()}` : '';
+  return fetchJson<StockMovementRegisterPage>(`/api/stock-movements/register${queryString}`);
+}
+
 /** One recorded price change, newest first. */
 export interface ProductPriceHistoryEntry {
   id: string;

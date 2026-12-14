@@ -500,20 +500,23 @@ describe('Paged-tab audit guard — no self-fetching data loads', () => {
   // are defined at module scope above so the wired-register guard can use
   // them too.
 
-  test('StockMovementLedger reads its own bounded movement window and re-runs on the register key', () => {
+  test('StockMovementLedger reads its own resolved movement window and re-runs on the register key', () => {
     const source = readFeatureSource('inventory/StockMovementLedger.tsx');
-    // The movement history is no longer a bootstrap prop. The screen reads a
-    // bounded, fiscal-year/branch-scoped window and merges it with the
-    // operation/damage arrays it still receives; that read is wired to the
-    // transactionLog SSE counter.
-    assert.deepEqual(serverCallsIn(source), ['getTransactionLogs']);
+    // The movement history is no longer a bootstrap prop. The screen reads ONE
+    // resolved period window from its own endpoint (docs/dual-date-reporting-plan
+    // §8), which also returns the exact opening balances and window totals, and
+    // that read is wired to the transactionLog SSE counter.
+    assert.deepEqual(serverCallsIn(source), ['getStockMovementRegister']);
     assert.match(source, /sseRefreshKey\?: number;/);
     assert.match(
       source,
-      /\[activeBranchId, fiscalYearStartAD, fiscalYearEndAD, sseRefreshKey, logsRetryKey\]/
+      /logsRetryKey,\s*\n?\s*sseRefreshKey,/,
+      'the movement cursor reset must depend on the register key'
     );
     assert.match(source, /all: true/);
+    assert.match(source, /enabled: !period\.scopePending && hasPeriod/);
     assertNoRawFetch(source, 'StockMovementLedger.tsx');
+
     assertEveryRenderSiteWired('StockMovementLedger', /sseRefreshKey=\{registerRefresh\.transactionLog\}/);
   });
 

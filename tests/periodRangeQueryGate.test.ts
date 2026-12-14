@@ -227,9 +227,12 @@ test('stock ledger: a date edit changes no figures; Query applies the range', as
   const restored = mountScreen('stock-ledger');
   const restoreApi = installApiStubs({
     getBootstrapState: async () => bootstrapWithTab('stock-ledger'),
-    getTransactionLogs: (async (query: any) => {
+    getStockMovementRegister: (async (query: any) => {
       calls.push(query);
-      return { data: [], totalItems: 0, capped: false };
+      return {
+        items: [], data: [], nextCursor: null, hasMore: false,
+        opening: [], totals: [], totalItems: 0, capped: false,
+      };
     }) as any,
   });
   const tree = mountAppRouteTree();
@@ -241,7 +244,7 @@ test('stock ledger: a date edit changes no figures; Query applies the range', as
     );
     assert.ok(
       await settleUntil(() => calls.length > 0),
-      'the ledger must read its fiscal-year window on mount'
+      'the ledger must read its header-year window on mount'
     );
     const before = calls.length;
     const initialText = text(tree.container);
@@ -249,14 +252,21 @@ test('stock ledger: a date edit changes no figures; Query applies the range', as
     await pickDate(tree.container, 'Movement date from', '2026-05-01');
     await pickDate(tree.container, 'Movement date to', '2026-05-31');
 
-    assert.equal(calls.length, before, 'the ledger reads a fiscal-year window; a date edit must not refetch it');
+    assert.equal(calls.length, before, 'editing the movement range must not read the ledger — Query is the gate');
     assert.equal(text(tree.container), initialText, 'a date edit must not change the figures on screen');
 
     inAct(() => queryButtonFor(dateInput(tree.container, 'Movement date from')).click());
-    // The ledger filters its loaded window client-side; Query is what applies it.
+    assert.ok(
+      await settleUntil(() => calls.length > before),
+      'Query must load the applied window'
+    );
+    // The register sends the ONE resolved window (from/to, or the canonical BS
+    // selector) — never a private date pair of its own.
+    const applied = calls[calls.length - 1];
+    assert.equal(applied.from, '2026-05-01');
+    assert.equal(applied.to, '2026-05-31');
     const input = dateInput(tree.container, 'Movement date from');
     assert.equal(input.value, '2026-05-01', 'the applied range must stay on screen after Query');
-    assert.equal(calls.length, before, 'applying a client-side filter still must not refetch');
   } finally {
     tree.unmount();
     restoreApi();

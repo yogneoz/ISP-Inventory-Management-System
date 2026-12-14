@@ -352,6 +352,30 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   rows and status counts, the three windows have different bounds, a window the
   serials are not in lists and counts nothing, the export walks the same window,
   and a bare, unseeded, conflicting or malformed period is a coded 400.
+  `StockMovementLedger` (the stock movement register) left the list on 2026-12-14: it opens on the
+  header fiscal year, `BsPeriodPicker` beside the range replaces that window with one canonical
+  selector, and nothing is read until both bounds exist. It reads its own path,
+  `GET /api/stock-movements/register` (`get_stockMovementRegister` in
+  `server/src/controllers/stockMovementRegister.controller.ts`), which resolves the window through
+  `resolveStatementWindow(..., 'TRIAL_BALANCE')` BEFORE any SQL runs, and the SQL lives in
+  `server/src/models/stockMovementRegister.repo.ts`. A request that names no period is the coded
+  400 `EMPTY_WINDOW`.
+  Opening balances are computed on the SERVER for the whole window and are therefore independent of
+  the page on screen: an opening quantity is the authoritative `inventory_stock.quantity_on_hand`
+  for the product/branch pair minus the `SUM(quantity_changed)` of every movement from `from + 1
+  day` onwards (`FULL OUTER JOIN`, so a product with movements but no stock row, and a stock row
+  with no movements, both open at the right figure). The screen's previous reconstruction read a
+  capped, client-side slice of the log, so a long history opened at whatever the cap happened to
+  keep; that merged `stockOperations`/`damageRecords` path and its "All Time" preset are gone, and
+  the payload now carries `{ opening, totals, window }` beside the keyset page, with closing =
+  opening + received - delivered - damaged. The `all=1` CSV walk re-reads the same window (cap
+  5000, `capped` named) instead of exporting the loaded page. The periodless `/api/stock-movements`
+  and `/api/transaction-logs` reads are untouched. The proof is
+  `tests/stockMovementRegisterWindow.api.test.ts` (2), on a throwaway database with a seeded BS
+  year: every BS month, quarter and fiscal year lists exactly its AD twin's rows, opening balances
+  AND window totals, a second keyset page carries the same whole-window opening, a branch account
+  sees only its own rows and balance, a window with no movements lists and totals nothing, and a
+  bare, unseeded, conflicting or malformed period is a coded 400.
   `DayBookRegister` (the book register) left the list on 2026-12-14: the header fiscal year is
   the window a fresh visit opens on, `BsPeriodPicker` beside the range replaces that window with
   one canonical selector, and `GET /api/accounting/journals` resolves it through
@@ -482,6 +506,11 @@ silently running nowhere.
 the finance registers built on `AccountingRegisterShell` (book ledger, vouchers, lender
 statement, TDS worklist, payroll postings, customer/vendor ledger), `VatRegister`, the filed VAT
 return, and the vendor-TDS worklist in Milestone 2.
+
+The stock movement ledger shipped on 2026-12-14 with one extra rule this section settles for every
+running-balance surface: an OPENING balance is a server figure over the whole window, never a
+reconstruction from the rows the client happens to hold. It is the authoritative on-hand quantity
+minus the movements after `from`, so paging, a capped read or a CSV walk cannot move it.
 
 The filed VAT return shipped on 2026-12-14 and keeps this section's rule: its READ is one resolved
 window (a BS month, quarter or fiscal year, or a typed AD range) resolved before any SQL, while its
