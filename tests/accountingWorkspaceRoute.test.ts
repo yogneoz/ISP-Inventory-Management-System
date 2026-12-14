@@ -2288,12 +2288,18 @@ test('cash flow register renders sections, forecast and sends the period start',
 });
 
 test('aging register renders buckets and unmatched credits and switches AR/AP', async () => {
-  const calls: Array<{ type?: string; branchId?: string; asOf?: string }> = [];
+  // The register sends the applied window's end (`to`), the same shape
+  // `scope.asOfQuery` produces for a point-in-time statement, so a BS preset can
+  // travel with it. A plain AD read names the day through `to` and never sends
+  // `asOf` beside it.
+  const calls: Array<{ type?: string; branchId?: string; asOf?: string; to?: string }> = [];
   const restored = mountWorkspace(accountant, 'accounting-aging');
   const restoreApi = installApiStubs(
     accountingStubs({
       getBootstrapState: async () => bootstrapWithTab('accounting-aging'),
-      getAging: async (query: { type?: string; branchId?: string; asOf?: string } = {}) => {
+      getAging: async (
+        query: { type?: string; branchId?: string; asOf?: string; to?: string } = {}
+      ) => {
         calls.push(query);
         return query.type === 'AP' ? agingAp : agingAr;
       },
@@ -2326,8 +2332,11 @@ test('aging register renders buckets and unmatched credits and switches AR/AP', 
       'both aging types must come from the endpoint'
     );
     assert.ok(
-      calls.every((call) => call.asOf === localTodayAD() && call.branchId === undefined),
-      `the shared branch/as-of scope must reach the aging endpoint: ${JSON.stringify(calls)}`
+      calls.every(
+        (call) =>
+          call.to === localTodayAD() && call.asOf === undefined && call.branchId === undefined
+      ),
+      `the shared branch/as-of scope must reach the aging endpoint as its window end: ${JSON.stringify(calls)}`
     );
   } finally {
     tree.unmount();

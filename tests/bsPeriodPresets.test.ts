@@ -32,6 +32,7 @@ import {
   type PeriodSelection,
 } from '../client/src/utils/periodSelection';
 import { reportingRefusal } from '../client/src/utils/reportingRefusal';
+import { getAging } from '../client/src/services/api/accounting';
 import { BsPeriodPicker } from '../client/src/components/common/BsPeriodPicker';
 import { AccountingRegisterShell } from '../client/src/components/accounting/AccountingRegisterShell';
 import type { AccountingScope } from '../client/src/components/accounting/AccountingRegisterShell';
@@ -387,5 +388,40 @@ describe('dual-date period controls — refusals', () => {
     assert.match(unseeded.message, /seed the BS calendar/i);
     assert.equal(reportingRefusal(new Error('Network down')).code, null);
     assert.equal(reportingRefusal(new Error('Network down')).message, 'Network down');
+  });
+});
+
+describe('dual-date period controls — the read carries the applied preset', () => {
+  test('the aging read asks for the BS month on screen, not the AD day it replaced', async () => {
+    const seen: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(
+        JSON.stringify({
+          report: 'AR_AGING',
+          type: 'AR',
+          asOf: '2026-08-16',
+          branchId: 'BR-1',
+          buckets: [],
+          parties: [],
+          totals: {},
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+    try {
+      await getAging({ type: 'AR', branchId: 'BR-1', calendar: 'BS', bsMonth: '2083-04' });
+      await getAging({ type: 'AR', branchId: 'BR-1', asOf: '2026-07-31' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    assert.match(seen[0], /[?&]type=AR/);
+    assert.match(seen[0], /calendar=BS/);
+    assert.match(seen[0], /bsMonth=2083-04/);
+    assert.doesNotMatch(seen[0], /asOf=/, 'a BS preset and an AD day are never sent together');
+    assert.match(seen[1], /asOf=2026-07-31/);
+    assert.doesNotMatch(seen[1], /bsMonth=|calendar=/, 'an AD read keeps the shape it always had');
   });
 });
