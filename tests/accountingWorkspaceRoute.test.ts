@@ -2126,9 +2126,19 @@ test('branch-consolidated balance sheet switches closing and movement and expose
 });
 
 test('cash and bank book register renders the endpoint figures', async () => {
+  // The register reads `scope.rangeQuery`: an AD range names `from` and `to`,
+  // a BS preset replaces both with the canonical selector, and neither ever
+  // sends an ad-hoc `asOf`.
+  const calls: StatementQuery[] = [];
   const restored = mountWorkspace(accountant, 'accounting-cash-book');
   const restoreApi = installApiStubs(
-    accountingStubs({ getBootstrapState: async () => bootstrapWithTab('accounting-cash-book') })
+    accountingStubs({
+      getBootstrapState: async () => bootstrapWithTab('accounting-cash-book'),
+      getCashBook: async (query: StatementQuery = {}) => {
+        calls.push(query);
+        return cashBook;
+      },
+    })
   );
   const tree = mountAppRouteTree();
 
@@ -2140,6 +2150,10 @@ test('cash and bank book register renders the endpoint figures', async () => {
     assert.equal(window.location.pathname, '/finance/accounting/cash-book');
     assert.ok(text(tree.container).includes('JV-0001'), 'the posted journal must be listed');
     assert.ok(text(tree.container).includes(formatNPR(1300)), 'closing balance must match the endpoint');
+    assert.ok(calls.length > 0, 'the book must come from the endpoint');
+    assert.equal(calls[0].to, localTodayAD(), 'the applied window end must reach the read');
+    assert.ok(calls[0].from, 'the register sends the applied period start, not a bare date');
+    assert.equal(calls[0].asOf, undefined, 'the read names its window; it does not invent an asOf');
   } finally {
     tree.unmount();
     restoreApi();

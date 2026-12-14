@@ -42,10 +42,14 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
     let live = true;
     setLoading(true);
     setError('');
+    // `rangeQuery` carries the applied reporting window: a BS month, quarter or
+    // fiscal year travels as the canonical selector, and the endpoint resolves
+    // its AD bounds before the SQL runs. A plain AD range still sends `from`
+    // and `to`. The response names the window it read (`window`).
     const request =
       view === 'BANK'
-        ? api.getBankPosition(scope.query)
-        : api.getCashBook({ ...scope.query, kind: view });
+        ? api.getBankPosition(scope.rangeQuery)
+        : api.getCashBook({ ...scope.rangeQuery, kind: view });
     void request
       .then((next) => {
         if (live) setData(next);
@@ -62,7 +66,7 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, view, scope.branchId, scope.asOfDate, activationKey, reloadKey]);
+  }, [isVisible, view, scope.rangeQuery, activationKey, reloadKey]);
 
   // The figures name the custody the tab shows, so the book being read has to
   // be known before the response arrives (the strip renders em dashes until it

@@ -483,6 +483,66 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
     assert.equal(defaulted.json.receipts, 439, 'the opening journal falls inside the default window');
     assert.equal(defaulted.json.payments, 217);
     assert.equal(defaulted.json.closing, 222);
+
+    // The payload names the window it resolved, so the screen labels the book
+    // without deriving a calendar of its own.
+    assert.ok(book.json.window, 'the cash book must carry the window it read');
+    assert.equal(book.json.window.calendar, 'AD');
+    assert.equal(book.json.window.fromAd, FROM);
+    assert.equal(book.json.window.toAd, today);
+    assert.equal(book.json.window.bsFrom, null, 'an AD read invents no BS day');
+  });
+
+  test('a BS month reads the same days as its AD twin, and an unseeded month is refused', async () => {
+    // The throwaway database seeds only the calendar days the postings use, so
+    // the month dimension is built from them. The assertions are that a BS
+    // month resolves to that month's own bounds and reads exactly those days,
+    // and that a month the dimension does not carry is a coded refusal rather
+    // than an ignored parameter.
+    await pool!.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+
+    const month = await pool!.query(
+      `SELECT bs_year, bs_month, ad_date::text AS "adStart", ad_end_date::text AS "adEnd"
+         FROM bs_months
+        WHERE ad_date <= $1::date AND ad_end_date >= $1::date
+        ORDER BY ad_date
+        LIMIT 1`,
+      [today]
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the posting day');
+    const label = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+
+    const byBs = await get(
+      `/api/accounting/cash-book?kind=CASH&branchId=${BR}&calendar=BS&bsMonth=${label}`
+    );
+    assert.equal(byBs.status, 200, JSON.stringify(byBs.json));
+    const byAd = await get(
+      `/api/accounting/cash-book?kind=CASH&branchId=${BR}` +
+        `&from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`
+    );
+    assert.equal(byAd.status, 200, JSON.stringify(byAd.json));
+
+    const { window: _bsWindow, ...bsFigures } = byBs.json;
+    const { window: _adWindow, ...adFigures } = byAd.json;
+    assert.deepEqual(bsFigures, adFigures, 'a BS month must read the same days as its AD twin');
+    assert.equal(byBs.json.window.calendar, 'BS');
+    assert.equal(byBs.json.window.fromAd, month.rows[0].adStart);
+    assert.equal(byBs.json.window.toAd, month.rows[0].adEnd);
+    assert.equal(byBs.json.window.bsMonth, Number(month.rows[0].bs_month));
+
+    // The bank position read is the same window resolver, so it names it too.
+    const bank = await get(`/api/accounting/bank-position?branchId=${BR}&to=${today}`);
+    assert.equal(bank.status, 200, JSON.stringify(bank.json));
+    assert.ok(bank.json.window, 'the bank position must carry the window it read');
+    assert.equal(bank.json.window.toAd, today);
+
+    const unseeded = await get(
+      `/api/accounting/cash-book?branchId=${BR}&calendar=BS&bsMonth=2050-01`
+    );
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
   });
 
   test('reversing each payment posts a contra journal and restores the book', async () => {
