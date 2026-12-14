@@ -24,6 +24,15 @@
  * Fixtures use an "m3-" id prefix (and "M3" serials), seeded in BOTH the
  * database and the in-memory mirrors, removed in after(). Skips without a
  * reachable PostgreSQL (DATABASE_URL).
+ *
+ * The fixture SQL runs through `replayOnContention`, the same retry loop
+ * `server/src/db/transactions.ts` applies to application writes: node --test
+ * runs files in parallel against one database, so a neighbouring suite's
+ * partition DDL can pick this file's DELETE/INSERT as the deadlock victim
+ * (CI run 49228595786, shard 4/6, SQLSTATE 40P01 in before()). The fixture is
+ * replayable -- it starts with its own cleanup and every row carries an
+ * `m3-` id -- so the step is replayed instead of failing the file for a race
+ * it did not cause. No assertion is relaxed by that.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
@@ -40,6 +49,7 @@ import {
   setCustomerDeviceRecords,
 } from '../server/src/app';
 import { issueAuthToken } from '../server/src/middleware/auth';
+import { replayOnContention } from '../server/src/db/transactions';
 
 dotenv.config();
 
@@ -70,11 +80,11 @@ describe('mirror step 3: PG-first reads with mirror fallback', () => {
   let origOps: any[] = [];
   let origCdr: any[] = [];
 
-  before(async () => {
-    origOps = [...stockOperations];
-    origCdr = [...customerDeviceRecords];
-    if (!dbReachable) return;
-
+  /**
+   * The fixture's database half. It starts with its own cleanup and every row
+   * carries an `m3-` id, so a replayed attempt lands on the same state.
+   */
+  async function seedFixture() {
     // Clear leftovers from aborted runs, then seed idempotently.
     await pool!.query("DELETE FROM serial_log WHERE device_serial LIKE 'M3%'");
     await pool!.query("DELETE FROM customer_device_records WHERE id LIKE 'm3-%' OR device_serial LIKE 'M3%'");
@@ -106,6 +116,24 @@ describe('mirror step 3: PG-first reads with mirror fallback', () => {
        ('m3-sl-new', 'M3-NEW-EX', 'M3PON-EX', 'A4:C3:F0:B1:D2:E3', 'M3 Product', 'm3-branch', 'IN_STOCK', 'PURCHASE'),
        ('m3-sl-assigned', 'M3-AWAY-ASSIGNED', 'M3PON-AWAY', NULL, 'M3 Product', 'm3-branch', 'CUSTOMER_ASSIGNED', 'PURCHASE')`
     );
+  }
+
+  /** The fixture's database half, removed the same replayable way. */
+  async function removeFixture() {
+    await pool!.query("DELETE FROM serial_log WHERE device_serial LIKE 'M3%'");
+    await pool!.query("DELETE FROM customer_device_records WHERE id LIKE 'm3-%' OR device_serial LIKE 'M3%'");
+    await pool!.query("DELETE FROM stock_operations WHERE id LIKE 'm3-%'");
+    await pool!.query("DELETE FROM branches WHERE id = 'm3-branch'");
+  }
+
+  before(async () => {
+    origOps = [...stockOperations];
+    origCdr = [...customerDeviceRecords];
+    if (!dbReachable) return;
+
+    // The database half, replayed on SQLSTATE 40P01: a neighbouring suite's
+    // partition DDL can pick these statements as the deadlock victim.
+    await replayOnContention('Mirror step 3 fixture', seedFixture);
 
     // Stale mirror state: every shared id disagrees with PG, and one op
     // exists only in the mirror (must not leak while PG is up).
@@ -147,10 +175,7 @@ describe('mirror step 3: PG-first reads with mirror fallback', () => {
     setStockOperations(origOps as any);
     setCustomerDeviceRecords(origCdr as any);
     if (pool && dbReachable) {
-      await pool.query("DELETE FROM serial_log WHERE device_serial LIKE 'M3%'");
-      await pool.query("DELETE FROM customer_device_records WHERE id LIKE 'm3-%' OR device_serial LIKE 'M3%'");
-      await pool.query("DELETE FROM stock_operations WHERE id LIKE 'm3-%'");
-      await pool.query("DELETE FROM branches WHERE id = 'm3-branch'");
+      await replayOnContention('Mirror step 3 teardown', removeFixture);
       await pool.end();
     }
   });
