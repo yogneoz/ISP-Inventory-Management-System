@@ -11,6 +11,7 @@
  * settlement turned out to be cash, it is cancelled instead of cleared.
  */
 import { fetchJson } from './http';
+import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
 
 export type ChequeStatus = 'CLEARED' | 'UNCLEARED' | 'PENDING' | 'CANCELLED';
 export type ChequeDirection = 'RECEIVED' | 'ISSUED' | 'VOUCHER';
@@ -51,6 +52,8 @@ export interface ChequeRow {
 }
 
 export interface ChequeRegisterResponse {
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   from: string;
   to: string;
   branchId: string | null;
@@ -69,8 +72,13 @@ export interface ChequeRegisterResponse {
 }
 
 export interface ChequeQuery {
-  from: string;
-  to: string;
+  from?: string;
+  to?: string;
+  /** The canonical BS preset; it replaces `from`/`to`, never joins them. */
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
   branchId?: string;
   status?: ChequeStatus;
 }
@@ -127,8 +135,14 @@ export interface ChequePostingResult {
 }
 
 export async function getCheques(query: ChequeQuery): Promise<ChequeRegisterResponse> {
-  const params = new URLSearchParams({ from: query.from, to: query.to });
+  const params = new URLSearchParams();
   if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.calendar) params.set('calendar', query.calendar);
+  if (query.bsMonth) params.set('bsMonth', query.bsMonth);
+  if (query.bsQuarter) params.set('bsQuarter', query.bsQuarter);
+  if (query.bsFiscalYear) params.set('bsFiscalYear', query.bsFiscalYear);
+  if (query.from) params.set('from', query.from);
+  if (query.to) params.set('to', query.to);
   if (query.status) params.set('status', query.status);
   return fetchJson<ChequeRegisterResponse>(`/api/accounting/cheques?${params.toString()}`);
 }

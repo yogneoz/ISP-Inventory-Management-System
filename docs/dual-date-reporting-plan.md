@@ -353,6 +353,19 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   inside `tests/hrPayrollRun.api.test.ts`, where the posted run already lives: every BS month,
   quarter and fiscal year lists exactly the rows of its AD twin, the three windows differ, a
   window the run is not in lists nothing, and a bare, unseeded, conflicting or malformed period is
+  `ChequeRegister` (the cheque register screen `client/src/features/finance/ChequeRegister.tsx`)
+  left the list on 2026-12-14: it opens on the header fiscal year, `BsPeriodPicker` beside the
+  range replaces that window with one canonical selector, and it reads `scope.rangeQuery`, so a
+  BS month, quarter or fiscal year travels as the canonical selector instead of an AD range. The
+  screen also gained the company calendar scope it never passed, so it offers the presets at all.
+  `GET /api/accounting/cheques` (`get_cheques` in `server/src/controllers/chequeRegister.controller.ts`)
+  resolves the window through `resolveStatementWindow(..., 'TRIAL_BALANCE')` before its SQL runs,
+  so the list, the totals and the CSV export (which exports the rows on screen) all read the same
+  bounds, and the payload names the `window` it read. A request that names no period is the coded
+  400 `EMPTY_WINDOW` instead of a defaulted fiscal-year window. The proof runs inside
+  `tests/chequeRegister.api.test.ts`: every BS month, quarter and fiscal year lists exactly the
+  rows of its AD twin, the three windows have different bounds, a window the cheques are not in
+  lists nothing, and a bare, unseeded, conflicting or malformed period is a coded 400.
   a coded 400. `VatRegister` and the filed VAT return
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.

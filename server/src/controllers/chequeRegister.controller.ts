@@ -27,6 +27,8 @@ import { postChequeClearance } from '../services/chequePosting.service';
 import { bsDateOrThrow } from '../utils/bsDate';
 import { getUserFromReq } from '../middleware/auth';
 import { resolveBranchScope } from './accounting.controller';
+import { resolveStatementWindow } from '../services/accountingStatements.service';
+import { reportingWindowPayload } from '../../../shared/bsReporting';
 import {
   CHEQUE_DIRECTIONS,
   CHEQUE_INSTRUMENT_BY_ID_SQL,
@@ -64,6 +66,8 @@ function readText(value: unknown, max: number): string {
 export interface ChequeRegisterResponse {
   from: string;
   to: string;
+  /** The reporting window the read resolved from, in both calendars. */
+  window: ReturnType<typeof reportingWindowPayload>;
   branchId: string | null;
   status: ChequeStatus | null;
   rows: ChequeRow[];
@@ -84,12 +88,6 @@ export interface ChequeRegisterResponse {
 export async function get_cheques(req: any, res: Response): Promise<any> {
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
 
-  const from = readDate(req.query?.from);
-  const to = readDate(req.query?.to);
-  if (!from) throw new ApiError(400, 'A cheque register needs a valid from date (YYYY-MM-DD).');
-  if (!to) throw new ApiError(400, 'A cheque register needs a valid to date (YYYY-MM-DD).');
-  if (from > to) throw new ApiError(400, 'The from date must not be after the to date.');
-
   const status = readStatus(req.query?.status);
   if (status === undefined) {
     throw new ApiError(400, `Unsupported cheque status. Use one of ${CHEQUE_STATUSES.join(', ')}.`);
@@ -97,6 +95,28 @@ export async function get_cheques(req: any, res: Response): Promise<any> {
 
   const scope = resolveBranchScope(req, res);
   if (!scope) return;
+
+  // The register is a period read, so the applied window is resolved HERE,
+  // before any SQL runs: a BS month, quarter or fiscal year arrives as its one
+  // canonical selector and is translated to its AD bounds, and a plain AD range
+  // resolves to itself (docs/dual-date-reporting-plan.md §7). A bare request is
+  // the coded 400 `EMPTY_WINDOW` instead of a defaulted fiscal-year-to-date
+  // window, because a register reads the period its caller named.
+  const query = req.query || {};
+  const hasPeriod = ['from', 'to', 'bsMonth', 'bsQuarter', 'bsFiscalYear'].some(
+    (key) => typeof query[key] === 'string' && String(query[key]).trim() !== ''
+  );
+  if (!hasPeriod) {
+    throw new ApiError(400, 'A period is required: from/to, bsMonth, bsQuarter or bsFiscalYear.', {
+      code: 'EMPTY_WINDOW',
+    });
+  }
+  const window = await resolveStatementWindow(pgPool, query, 'TRIAL_BALANCE', {
+    branchId: scope.branchId || null,
+    empty: Boolean(scope.empty),
+  });
+  const from = window.from as string;
+  const to = window.to;
 
   const rows: ChequeRow[] = scope.empty
     ? []
@@ -134,6 +154,7 @@ export async function get_cheques(req: any, res: Response): Promise<any> {
   const body: ChequeRegisterResponse = {
     from,
     to,
+    window: reportingWindowPayload(window.periodWindow),
     branchId: scope.branchId || null,
     status: status || null,
     rows,
