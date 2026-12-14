@@ -1302,7 +1302,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
         />
     )),
     screenRoute('vat-return', (
-        <VatReturn currentUser={currentUser} />
+        <VatReturn currentUser={currentUser} dateMode={dateMode} />
     )),
     screenRoute('depreciation-register', (
         <DepreciationRegister

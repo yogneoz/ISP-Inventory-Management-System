@@ -21,12 +21,18 @@ import {
   type TscRegisterPayload,
   type VatReturnPayload,
 } from '../../services/api/accounting';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
 import { isOperationAllowed } from '../../utils/permissions';
 
 interface VatReturnProps {
   currentUser?: { role?: string } | null;
+  /** The header's BS/AD choice for the typed range and its date fields. */
+  dateMode?: 'BS' | 'AD';
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -41,21 +47,14 @@ const BUCKET_LABEL: Record<string, string> = {
   NON_TAXABLE: 'Non-taxable',
 };
 
-/** The last `count` calendar months, newest first, as `YYYY-MM`. */
-function recentPeriods(count = 18): string[] {
-  const now = new Date();
-  const keys: string[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
-    keys.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
-  }
-  return keys;
-}
-
-function monthLabel(key: string): string {
-  const [year, month] = key.split('-').map(Number);
-  const d = new Date(Date.UTC(year, (month || 1) - 1, 1));
-  return d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+/**
+ * The label the return shows for the period it read. The server names the
+ * window (a BS month/quarter/fiscal year, or an AD range); the filing month is
+ * named only when the window is exactly one accounting month.
+ */
+function windowLabel(payload: VatReturnPayload | null): string {
+  if (!payload) return 'No period';
+  return payload.period.key || payload.window?.label || `${payload.period.startDateAD} → ${payload.period.endDateAD}`;
 }
 
 function signedDiff(value: number): string {
@@ -63,11 +62,19 @@ function signedDiff(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
 }
 
-export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
+export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'AD' }) => {
   const { companyProfile } = useBootstrapData();
-  const periods = useMemo(() => recentPeriods(), []);
-  // Default to last month: the month still in progress is not a filing.
-  const [periodKey, setPeriodKey] = useState<string>(periods[1] || periods[0]);
+  /**
+   * The ONE period this return reads, from the same controller every register
+   * uses: the header fiscal year opens it, the shared BS selector replaces that
+   * window with one canonical month/quarter/fiscal year, and a typed range
+   * clears the preset. Nothing is read until both bounds exist.
+   */
+  const period = useRegisterPeriodFilter();
+  const windowParams = period.selection
+    ? periodSelectionParams(period.selection)
+    : { from: period.from || undefined, to: period.to || undefined };
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
   const [payload, setPayload] = useState<VatReturnPayload | null>(null);
   // Read-only TSC summary for the same month. It reads `tsc_amount`, a column
   // the VAT return never touches, so the two panels cannot double-count.
@@ -86,10 +93,10 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
     setLoading(true);
     setError(null);
     try {
-      const next = await fetchVatReturn(periodKey);
+      const next = await fetchVatReturn(windowParams);
       setPayload(next);
-      // The TSC register is grouped by BS month inside the AD range of this
-      // period. It is optional to the return: a failure there must not hide it.
+      // The TSC register is grouped by BS month inside the SAME resolved window.
+      // It is optional to the return: a failure there must not hide it.
       setTsc(
         await fetchTscRegister({ fromAD: next.period.startDateAD, toAD: next.period.endDateAD }).catch(
           () => null
@@ -102,24 +109,34 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
     } finally {
       setLoading(false);
     }
-  }, [periodKey]);
+    // `windowParams` is rebuilt each render; its fields are the applied period.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period.selection, period.from, period.to]);
 
   useEffect(() => {
+    if (period.scopePending || !hasPeriod) {
+      // Nothing is read until the return has a period: the header year answers
+      // both bounds in the same render, and a preset is its own window.
+      setLoading(false);
+      return;
+    }
     void load();
-  }, [load]);
+  }, [load, period.scopePending, hasPeriod]);
+
+  const filingKey = payload?.period.key ?? null;
 
   const onFile = async () => {
-    if (!payload) return;
+    if (!payload || !filingKey) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const filed = await fileVatReturn(periodKey, {
+      const filed = await fileVatReturn(filingKey, {
         acknowledgementNo: acknowledgementNo.trim() || undefined,
         note: note.trim() || undefined,
       });
       setPayload(filed);
-      setNotice(`Filed ${payload.period.key}. The month cannot change while it stays filed.`);
+      setNotice(`Filed ${filingKey}. The month cannot change while it stays filed.`);
       setNote('');
     } catch (err: any) {
       setError(err?.message || 'The return could not be filed.');
@@ -129,13 +146,14 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
   };
 
   const onUnfile = async () => {
+    if (!filingKey) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await unfileVatReturn(periodKey, unfileReason.trim());
+      await unfileVatReturn(filingKey, unfileReason.trim());
       setUnfileReason('');
-      setNotice(`Unfiled ${periodKey}. The period stays closed; correct the documents and file again.`);
+      setNotice(`Unfiled ${filingKey}. The period stays closed; correct the documents and file again.`);
       await load();
     } catch (err: any) {
       setError(err?.message || 'The return could not be unfiled.');
@@ -160,7 +178,7 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
       Total: row.total * row.sign,
     }));
     exportToCSV(
-      `IRD_VAT_Return_${payload.period.key}`,
+      `IRD_VAT_Return_${payload.period.key || payload.period.startDateAD}`,
       rows,
       [
         { key: 'Kind', label: 'Document Type' },
@@ -191,8 +209,8 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
         title="Value Added Tax (VAT) Return"
         subtitle={
           payload
-            ? `${payload.period.key} · ${payload.period.startDateAD} → ${payload.period.endDateAD}`
-            : 'Monthly return'
+            ? `${windowLabel(payload)} · ${payload.period.startDateAD} → ${payload.period.endDateAD}`
+            : 'One resolved period'
         }
       />
 
@@ -200,29 +218,38 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
         <div>
           <h2 className="text-xl font-semibold text-slate-800 dark:text-slate-100">VAT Return</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Output VAT minus input VAT for one month, tied to accounts 5210 and 2210. Filing needs the
-            month closed and records exactly the figures shown here.
+            Output VAT minus input VAT for one resolved period, tied to accounts 5210 and 2210. Filing
+            needs one accounting month closed and records exactly the figures shown here.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs text-slate-500 dark:text-slate-400" htmlFor="vat-return-period">
-            Period
-          </label>
-          <select
-            id="vat-return-period"
-            className="rounded border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-800"
-            value={periodKey}
-            onChange={(event) => setPeriodKey(event.target.value)}
-          >
-            {periods.map((key) => (
-              <option key={key} value={key}>{monthLabel(key)}</option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-end gap-2">
+          <PeriodRangeField
+            mode={dateMode}
+            label="Document date"
+            startAriaLabel="VAT return date from"
+            endAriaLabel="VAT return date to"
+            requireEnd
+            from={period.draft.from}
+            to={period.draft.to}
+            onChange={(next) => {
+              period.setFrom(next.from);
+              period.setTo(next.to);
+            }}
+            onApply={period.applyPeriod}
+            pending={period.pending}
+          />
+          <BsPeriodPicker
+            enabled={period.dualDateEnabled}
+            months={period.bsMonths}
+            fiscalYear={period.bsFiscalYear}
+            selection={period.pickerSelection}
+            onSelect={period.selectBsPeriod}
+          />
           <button
             type="button"
             className="rounded border border-slate-300 px-3 py-1 text-sm disabled:opacity-50 dark:border-slate-600"
             onClick={() => void load()}
-            disabled={loading}
+            disabled={loading || period.scopePending || !hasPeriod}
           >
             {loading ? 'Loading…' : 'Refresh'}
           </button>
@@ -472,7 +499,7 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser }) => {
           <div className="rounded border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                Documents in {payload.period.key} ({payload.annex.rows.length})
+                Documents in {windowLabel(payload)} ({payload.annex.rows.length})
               </h3>
               {payload.annex.missingPan > 0 && (
                 <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">

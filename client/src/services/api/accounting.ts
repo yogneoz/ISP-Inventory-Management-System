@@ -3214,14 +3214,22 @@ export interface VatReturnFiledSnapshot {
 }
 
 export interface VatReturnPayload {
+  /**
+   * The filing unit inside the resolved window. `key` is null when the window
+   * spans more than one accounting month; then filing is not available and
+   * `filing.reason` says which month to pick.
+   */
   period: {
-    key: string;
+    key: string | null;
     startDateAD: string;
     endDateAD: string;
     periodId: string | null;
     fiscalYearId: string | null;
     status: 'OPEN' | 'CLOSED';
+    singleMonth: boolean;
   };
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   scope: 'COMPANY' | 'BRANCH';
   branchId: string | null;
   totals: VatReturnTotals;
@@ -3232,12 +3240,35 @@ export interface VatReturnPayload {
   filing: { allowed: boolean; reason: string | null };
 }
 
-/** GET /api/accounting/vat-return — one month, computed from POSTED documents. */
-export async function fetchVatReturn(periodKey: string, branchId?: string): Promise<VatReturnPayload> {
-  const branch = branchId ? `&branchId=${encodeURIComponent(branchId)}` : '';
-  return fetchJson(
-    `/api/accounting/vat-return?periodKey=${encodeURIComponent(periodKey)}${branch}`
-  );
+/**
+ * The window a VAT return read asks for: a BS month, quarter or fiscal year as
+ * its canonical selector, a typed range as `from`/`to`. A `periodKey` alone is
+ * that filing month's window and is kept for the filing actions.
+ */
+export interface VatReturnQuery {
+  periodKey?: string;
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+  from?: string;
+  to?: string;
+  branchId?: string;
+}
+
+/** GET /api/accounting/vat-return — one resolved window of POSTED documents. */
+export async function fetchVatReturn(query: VatReturnQuery): Promise<VatReturnPayload> {
+  const encoded = buildReportingQuery({
+    branchId: query.branchId && query.branchId !== 'ALL' ? query.branchId : undefined,
+    periodKey: query.periodKey,
+    calendar: query.calendar,
+    bsMonth: query.bsMonth,
+    bsQuarter: query.bsQuarter,
+    bsFiscalYear: query.bsFiscalYear,
+    from: query.from,
+    to: query.to,
+  });
+  return fetchJson(`/api/accounting/vat-return${encoded ? `?${encoded}` : ''}`);
 }
 
 /** POST /api/accounting/vat-return/:periodKey/file — needs a closed period. */

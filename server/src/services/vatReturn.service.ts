@@ -120,13 +120,20 @@ export interface VatReturnFiledSnapshot {
 }
 
 export interface VatReturnPayload {
+  /**
+   * The filing unit inside the resolved window: the calendar month the return
+   * can be filed for. `key` is null when the window spans more than one
+   * accounting month, and then `filing.allowed` is false with the reason.
+   */
   period: {
-    key: string;
+    key: string | null;
     startDateAD: string;
     endDateAD: string;
     periodId: string | null;
     fiscalYearId: string | null;
     status: 'OPEN' | 'CLOSED';
+    /** True when the window IS one calendar month. */
+    singleMonth: boolean;
   };
   /** COMPANY for the whole registration; BRANCH for a filtered working view. */
   scope: 'COMPANY' | 'BRANCH';
@@ -301,10 +308,46 @@ function branchBreakdown(rows: VatReturnDocumentRow[]): VatReturnBranchRow[] {
     .sort((a, b) => a.branchId.localeCompare(b.branchId));
 }
 
+/**
+ * The ONE period a return reads.
+ *
+ * A window is the shared, already-resolved AD range (docs/dual-date-reporting
+ * plan §8): the caller resolves a BS month/quarter/fiscal year or an AD range
+ * through `resolveStatementWindow` before this service runs, so every document
+ * query and the ledger tie-out filter the SAME two days. A bare `periodKey` is
+ * the legacy filing month; it is its own one-month window.
+ *
+ * Filing stays on `gl_periods` (§8): a filed return is one accounting month. A
+ * window that is one calendar month is that month; a wider window (a BS month
+ * can cover two accounting months) reports but does not file — the payload says
+ * so instead of guessing which month the operator meant.
+ */
 export interface BuildVatReturnOptions {
-  periodKey: string;
+  /** The filing month, `YYYY-MM`. Ignored when `window` is given. */
+  periodKey?: string;
+  /** The resolved AD bounds this read reports over. */
+  window?: { fromAD: string; toAD: string };
   /** A branch filter is a working view; the filed return is company-wide. */
   branchId?: string | null;
+}
+
+/**
+ * The filing month a window names, or null when the window is not exactly one
+ * calendar month (`1st .. last day`). Pure: no clock, no dimension table.
+ */
+export function filingMonthOfWindow(fromAD: string, toAD: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromAD) || !/^\d{4}-\d{2}-\d{2}$/.test(toAD)) return null;
+  const first = new Date(`${fromAD}T00:00:00Z`);
+  const last = new Date(`${toAD}T00:00:00Z`);
+  if (Number.isNaN(first.getTime()) || Number.isNaN(last.getTime())) return null;
+  const sameMonth =
+    first.getUTCFullYear() === last.getUTCFullYear() &&
+    first.getUTCMonth() === last.getUTCMonth();
+  const lastDayOfMonth = new Date(
+    Date.UTC(last.getUTCFullYear(), last.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  if (!sameMonth || first.getUTCDate() !== 1 || last.getUTCDate() !== lastDayOfMonth) return null;
+  return `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
 /**
@@ -315,12 +358,33 @@ export async function buildVatReturn(
   client: AccountingClient,
   options: BuildVatReturnOptions
 ): Promise<VatReturnPayload> {
-  const { periodKey, startDateAD, endDateAD } = periodBounds(options.periodKey);
+  // A caller that names a window reads exactly those days. A caller that names
+  // only a filing month reads that month — the same one-window rule.
+  const bounds = options.window
+    ? {
+        startDateAD: options.window.fromAD,
+        endDateAD: options.window.toAD,
+        periodKey: filingMonthOfWindow(options.window.fromAD, options.window.toAD),
+      }
+    : (() => {
+        const month = periodBounds(options.periodKey);
+        return { startDateAD: month.startDateAD, endDateAD: month.endDateAD, periodKey: month.periodKey };
+      })();
+  const { startDateAD, endDateAD } = bounds;
+  const periodKey = bounds.periodKey;
   const branchId = options.branchId ? text(options.branchId, 50) || null : null;
 
-  const periodRow = (await client.query(VAT_PERIOD_ROW_SQL, [periodKey])).rows[0] || null;
-  const filedRow = (await client.query(VAT_RETURN_ROW_SQL, [periodKey])).rows[0] || null;
-  const carryRow = (await client.query(VAT_CARRY_FORWARD_SQL, [periodKey])).rows[0] || null;
+  // The filing month's own row, snapshot and carry only exist when the window
+  // IS one accounting month; a wider report has no single period to file.
+  const periodRow = periodKey
+    ? (await client.query(VAT_PERIOD_ROW_SQL, [periodKey])).rows[0] || null
+    : null;
+  const filedRow = periodKey
+    ? (await client.query(VAT_RETURN_ROW_SQL, [periodKey])).rows[0] || null
+    : null;
+  const carryRow = periodKey
+    ? (await client.query(VAT_CARRY_FORWARD_SQL, [periodKey])).rows[0] || null
+    : null;
   const rows = await loadDocuments(client, startDateAD, endDateAD, branchId);
   const documents = accumulate(rows);
 
@@ -395,7 +459,12 @@ export async function buildVatReturn(
 
   const periodStatus: 'OPEN' | 'CLOSED' = periodRow?.status === 'CLOSED' ? 'CLOSED' : 'OPEN';
   let filingReason: string | null = null;
-  if (filed && filed.status === 'FILED') filingReason = `Filed on ${filed.filedOnAD || 'an earlier date'}.`;
+  if (!periodKey) {
+    // §8 keeps filing on gl_periods: one filed return is one accounting month.
+    filingReason =
+      'A VAT return is filed for one accounting month. This window spans more than one — ' +
+      'choose a single month (a BS month can cover two accounting months; file each).';
+  } else if (filed && filed.status === 'FILED') filingReason = `Filed on ${filed.filedOnAD || 'an earlier date'}.`;
   else if (!periodRow) filingReason = `No accounting period exists for ${periodKey}. Open and close it first.`;
   else if (periodStatus !== 'CLOSED') filingReason = `Accounting period ${periodKey} is still open. Close it before filing.`;
   else if (branchId) filingReason = 'A branch-filtered view cannot be filed; the return is company-wide.';
@@ -412,6 +481,7 @@ export async function buildVatReturn(
       periodId: periodRow?.id ? String(periodRow.id) : null,
       fiscalYearId: periodRow?.fiscalYearId ? String(periodRow.fiscalYearId) : null,
       status: periodStatus,
+      singleMonth: periodKey !== null,
     },
     scope: branchId ? 'BRANCH' : 'COMPANY',
     branchId,
@@ -445,22 +515,28 @@ export async function fileVatReturn(
   input: FileVatReturnInput
 ): Promise<{ periodKey: string; returnNumber: string; payload: VatReturnPayload }> {
   const payload = await buildVatReturn(client, { periodKey: input.periodKey, branchId: null });
+  // A filing always names one accounting month, so this is never null here; the
+  // narrow tells the compiler what §8 guarantees (filing stays on gl_periods).
+  const filingKey = payload.period.key;
+  if (!filingKey) {
+    throw new ApiError(400, 'A VAT return is filed for one accounting month.');
+  }
   if (payload.filed && payload.filed.status === 'FILED') {
     throw new ApiError(
       409,
-      `The VAT return for ${payload.period.key} was already filed${payload.filed.filedOnAD ? ` on ${payload.filed.filedOnAD}` : ''}. Unfile it before filing again.`
+      `The VAT return for ${filingKey} was already filed${payload.filed.filedOnAD ? ` on ${payload.filed.filedOnAD}` : ''}. Unfile it before filing again.`
     );
   }
   if (!payload.period.periodId) {
     throw new ApiError(
       409,
-      `No accounting period exists for ${payload.period.key}. Open and close the period before filing its VAT return.`
+      `No accounting period exists for ${filingKey}. Open and close the period before filing its VAT return.`
     );
   }
   if (payload.period.status !== 'CLOSED') {
     throw new ApiError(
       409,
-      `Accounting period ${payload.period.key} is still open. Close the period before filing its VAT return.`
+      `Accounting period ${filingKey} is still open. Close the period before filing its VAT return.`
     );
   }
   const note = text(input.note, 500);
@@ -471,14 +547,14 @@ export async function fileVatReturn(
     );
   }
 
-  const id = `vat-${payload.period.key.replace('-', '')}`;
-  const returnNumber = `VAT-${payload.period.key}`;
+  const id = `vat-${filingKey.replace('-', '')}`;
+  const returnNumber = `VAT-${filingKey}`;
   await client.query(VAT_RETURN_INSERT_SQL, [
     id,
     returnNumber,
     payload.period.fiscalYearId,
     payload.period.periodId,
-    payload.period.key,
+    filingKey,
     payload.totals.outputVat,
     payload.totals.inputVat,
     payload.totals.creditBroughtForward,
@@ -499,8 +575,8 @@ export async function fileVatReturn(
     input.actor,
   ]);
 
-  const filed = await buildVatReturn(client, { periodKey: payload.period.key, branchId: null });
-  return { periodKey: payload.period.key, returnNumber, payload: filed };
+  const filed = await buildVatReturn(client, { periodKey: filingKey, branchId: null });
+  return { periodKey: filingKey, returnNumber, payload: filed };
 }
 
 export interface UnfileVatReturnInput {
