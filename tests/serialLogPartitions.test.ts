@@ -110,6 +110,17 @@ async function cleanupMonth() {
           AND created_at < TIMESTAMPTZ '2034-04-01 00:00:00+00'`
     )
     .catch(() => undefined);
+  // The registry keys are what makes `insertSerial`'s ON CONFLICT DO NOTHING
+  // insert nothing: leaving this file's own keys behind made the *next* run in
+  // the same database read 2 serials where it had just written 3. The rows are
+  // deleted by prefix, the same way the partition rows above are found.
+  await pool
+    .query(
+      `DELETE FROM document_identity_registry
+        WHERE document_type = 'SERIAL_LOG' AND id LIKE $1`,
+      [`${PREFIX}%`]
+    )
+    .catch(() => undefined);
   await pool.query(`DROP TABLE IF EXISTS serial_log_${TEST_MONTH}`).catch(() => undefined);
 }
 
