@@ -26,6 +26,7 @@ import { money } from '../../components/accounting/statementFormat';
 import { api } from '../../services/api';
 import type { ProductAnalysisResponse, ProductAnalysisRow } from '../../services/api/analysis';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 import { exportToCSV } from '../../utils/exportUtils';
 
 type SortKey = 'NET_VALUE' | 'SOLD_QTY' | 'GROSS_MARGIN' | 'MARGIN_PCT' | 'STOCK';
@@ -69,7 +70,14 @@ export const ProductAnalysisRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, products, companyProfile } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'product-analysis' });
+  // The tenant's seeded months come from the same hook every accounting
+  // register uses, so this screen offers the BS presets too.
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    defaultFrom: fiscalYearStartAD,
+    tab: 'product-analysis',
+    ...calendarScope,
+  });
 
   const [productGroup, setProductGroup] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -99,10 +107,10 @@ export const ProductAnalysisRegister: React.FC<AccountingScreenProps> = ({
     let live = true;
     setLoading(true);
     setError('');
+    // The window the shell holds: a BS preset as its canonical selector, a
+    // plain AD range as `from`/`to`. The server names the window it read.
     void api.getProductAnalysis({
-        from: scope.fromDate || undefined,
-        to: scope.asOfDate,
-        branchId: scope.branchId,
+        ...scope.rangeQuery,
         productGroup,
       })
       .then((next) => {
@@ -120,7 +128,7 @@ export const ProductAnalysisRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, scope.asOfDate, scope.fromDate, scope.branchId, productGroup, activationKey, reloadKey]);
+  }, [isVisible, scope.rangeQuery, productGroup, activationKey, reloadKey]);
 
   const term = search.trim().toLowerCase();
   const rows = useMemo(() => {

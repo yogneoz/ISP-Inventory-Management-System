@@ -567,6 +567,80 @@ describe('item-level analysis API (real HTTP + throwaway PostgreSQL)', { skip: s
     assert.equal(byGroup.json.totals.netValue, 11000);
   });
 
+  test('a BS period reads the same days as its AD twin, and its comparison stays AD', async () => {
+    // The month dimension is a fixture: scripts/schema.sql carries `bs_months`
+    // but no calendar, so this suite seeds the one month its documents fall in.
+    // Its bounds are the real calendar's 2083-04 = 2026-07-17 → 2026-08-16, the
+    // month every August document's `*_date_bs` in this fixture already names.
+    const bsFrom = '2026-07-17';
+    const bsTo = '2026-08-16';
+    await throwaway!.pool.query(
+      `INSERT INTO bs_months
+         (bs_year, bs_month, bs_date, ad_date, ad_end_date, bs_end_date,
+          bs_month_name, bs_month_name_np, fiscal_year, fiscal_year_id, quarter)
+       VALUES (2083, 4, '2083-04-01', $1::date, $2::date, '2083-04-31',
+               'Shrawan', 'Shrawan', '2083-84', NULL, 'Q1')
+       ON CONFLICT (bs_year, bs_month) DO NOTHING`,
+      [bsFrom, bsTo]
+    );
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+
+    // A plain AD read names the window it read, like every statement does.
+    const ad = await analysis('sales', `from=${FROM}&to=${TO}&groupBy=PRODUCT`, tokens.super);
+    assert.equal(ad.status, 200, JSON.stringify(ad.json));
+    assert.equal(ad.json.window.calendar, 'AD');
+    assert.equal(ad.json.window.fromAd, FROM);
+    assert.equal(ad.json.window.toAd, TO);
+    assert.equal(ad.json.from, FROM);
+    assert.equal(ad.json.to, TO);
+
+    for (const register of ['sales', 'purchase', 'products'] as const) {
+      const byBs = await analysis(register, 'calendar=BS&bsMonth=2083-04', tokens.super);
+      assert.equal(byBs.status, 200, register + ' ' + JSON.stringify(byBs.json));
+      const byAd = await analysis(register, `from=${bsFrom}&to=${bsTo}`, tokens.super);
+      assert.equal(byAd.status, 200, register + ' ' + JSON.stringify(byAd.json));
+
+      // Generated-at is a clock reading, not a figure.
+      const { window: bsWindow, generatedAt: _bsAt, ...bsFigures } = byBs.json;
+      const { window: _adWindow, generatedAt: _adAt, ...adFigures } = byAd.json;
+      assert.deepEqual(
+        bsFigures,
+        adFigures,
+        register + ': a BS month must read the same days as its AD twin'
+      );
+      assert.equal(bsWindow.calendar, 'BS', register + ' names the calendar it read');
+      assert.equal(bsWindow.fromAd, bsFrom);
+      assert.equal(bsWindow.toAd, bsTo);
+      assert.equal(bsWindow.bsMonth, 4);
+      assert.equal(bsWindow.bsYear, 2083);
+    }
+
+    // The comparison is the AD range the operator picked, under a BS preset too,
+    // and it reads those days — not the BS window's.
+    const compared = await analysis(
+      'sales',
+      'calendar=BS&bsMonth=2083-04&groupBy=PRODUCT&compareFrom=2026-09-01&compareTo=2026-09-30',
+      tokens.super
+    );
+    assert.equal(compared.status, 200, JSON.stringify(compared.json));
+    assert.deepEqual(
+      { from: compared.json.comparison.from, to: compared.json.comparison.to },
+      { from: '2026-09-01', to: '2026-09-30' }
+    );
+    assert.equal(
+      compared.json.comparison.totals.netValue,
+      50000,
+      'the September sale is the comparison, so it must not be the primary window'
+    );
+
+    // A month the dimension does not carry is a coded refusal, not an ignored
+    // parameter that silently reads the AD default.
+    const unseeded = await analysis('sales', 'calendar=BS&bsMonth=2050-01', tokens.super);
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+  });
+
   test('analysis rejects unsupported groupings and missing or malformed dates', async () => {
     const purchaseAgent = await analysis('purchase', `from=${FROM}&to=${TO}&groupBy=AGENT`, tokens.super);
     assert.equal(purchaseAgent.status, 400, JSON.stringify(purchaseAgent.json));

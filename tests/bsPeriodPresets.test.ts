@@ -33,6 +33,7 @@ import {
 } from '../client/src/utils/periodSelection';
 import { reportingRefusal } from '../client/src/utils/reportingRefusal';
 import { getAging, getCashBook } from '../client/src/services/api/accounting';
+import { getProductAnalysis, getSalesAnalysis } from '../client/src/services/api/analysis';
 import { BsPeriodPicker } from '../client/src/components/common/BsPeriodPicker';
 import { AccountingRegisterShell } from '../client/src/components/accounting/AccountingRegisterShell';
 import type { AccountingScope } from '../client/src/components/accounting/AccountingRegisterShell';
@@ -448,5 +449,46 @@ describe('dual-date period controls — the read carries the applied preset', ()
     assert.doesNotMatch(seen[0], /asOf=/, 'a BS preset and an AD day are never sent together');
     assert.match(seen[1], /asOf=2026-07-31/);
     assert.doesNotMatch(seen[1], /bsMonth=|calendar=/, 'an AD read keeps the shape it always had');
+  });
+
+  test('the analysis reads ask for the BS window on screen, and keep their comparison AD', async () => {
+    const seen: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(JSON.stringify({ rows: [], totals: {}, window: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      await getSalesAnalysis({ branchId: 'BR-1', calendar: 'BS', bsMonth: '2083-04', groupBy: 'PRODUCT' });
+      await getProductAnalysis({ branchId: 'BR-1', from: '2026-07-17', to: '2026-07-31' });
+      await getSalesAnalysis({
+        branchId: 'BR-1',
+        calendar: 'BS',
+        bsQuarter: '2082-Q2',
+        compareFrom: '2026-06-16',
+        compareTo: '2026-07-16',
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    assert.match(seen[0], /calendar=BS/);
+    assert.match(seen[0], /bsMonth=2083-04/);
+    assert.doesNotMatch(seen[0], /[?&]from=|&to=/, 'a BS preset sends no AD range beside it');
+    assert.match(seen[0], /groupBy=PRODUCT/);
+
+    assert.match(seen[1], /[?&]from=2026-07-17/);
+    assert.match(seen[1], /[?&]to=2026-07-31/);
+    assert.doesNotMatch(seen[1], /bsMonth=|calendar=/, 'an AD range keeps the shape it always had');
+
+    // A comparison is an AD window the operator picked, so it travels beside a
+    // BS preset instead of being turned into a second calendar.
+    assert.match(seen[2], /bsQuarter=2082-Q2/);
+    assert.doesNotMatch(seen[2], /[?&]from=|&to=/, 'the BS quarter is the only primary period named');
+    assert.match(seen[2], /compareFrom=2026-06-16/);
+    assert.match(seen[2], /compareTo=2026-07-16/);
   });
 });

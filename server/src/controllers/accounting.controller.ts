@@ -649,7 +649,7 @@ export async function post_openingBalances(req: any, res: Response): Promise<any
  * actually filtered; a BS month/quarter/fiscal year was resolved to them before
  * the query ran.
  */
-function withStatementWindow<T extends object>(
+export function withStatementWindow<T extends object>(
   payload: T,
   window: { periodWindow: ReportingWindow }
 ): T & { window: ReportingWindowPayload } {
