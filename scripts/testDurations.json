@@ -214,10 +214,6 @@
       "durationMs": 5538
     },
     {
-      "file": "tests/dayBookWindow.api.test.ts",
-      "durationMs": 4952
-    },
-    {
       "file": "tests/branchPredicates.guard.test.ts",
       "durationMs": 340
     },
@@ -480,6 +476,10 @@
     {
       "file": "tests/databaseSetupBanner.test.ts",
       "durationMs": 3838
+    },
+    {
+      "file": "tests/dayBookWindow.api.test.ts",
+      "durationMs": 4952
     },
     {
       "file": "tests/dbAvailability.test.ts",
@@ -1652,6 +1652,10 @@
     {
       "file": "tests/userPermissions.test.ts",
       "durationMs": 8582
+    },
+    {
+      "file": "tests/vatRegister.api.test.ts",
+      "durationMs": 4147
     },
     {
       "file": "tests/vatReturn.api.test.ts",

@@ -4,7 +4,7 @@ import { formatDualDate } from '../../utils/nepaliCalendar';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
-import { api } from '../../services/api';
+import { getVatRegister } from '../../services/api/accounting';
 import { DocumentLetterhead } from '../../components/common/DocumentLetterhead';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
@@ -14,6 +14,7 @@ import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { RegisterLoadError } from '../../components/common/RegisterLoadError';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
 import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import {
   Receipt,
   FileSpreadsheet,
@@ -80,16 +81,26 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
 
   const vatType = vatTypeFilter === 'TAXABLE' ? 'TAXABLE' : vatTypeFilter === '0%' ? 'ZERO' : undefined;
 
-  // The SAME paged source and filters as Purchase Bills: a window's totals are
-  // the endpoint's aggregate over that window, not a bootstrap slice that could
+  /**
+   * The ONE period the register reads: a BS month, quarter or fiscal year as its
+   * canonical selector, a typed range as `from`/`to`. The server resolves it
+   * through the shared rule before its SQL runs, so the list, the totals and the
+   * export cannot read different days.
+   */
+  const windowParams = period.selection
+    ? periodSelectionParams(period.selection)
+    : { from: period.from || undefined, to: period.to || undefined };
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
+
+  // The SAME rows and totals rule as Purchase Bills: a window's totals are the
+  // endpoint's aggregate over that window, not a bootstrap slice that could
   // silently truncate.
   const vatPager = useKeysetPager<PurchaseInvoice, VatPageMeta>({
     fetchPage: async (cursor) => {
-      const page: any = await api.getPurchaseInvoices({
+      const page = await getVatRegister({
+        ...windowParams,
         branchId: selectedBranchId !== 'ALL' ? selectedBranchId : undefined,
         query: searchQuery.trim() || undefined,
-        dateFromAD: period.from || undefined,
-        dateToAD: period.to || undefined,
         vatType,
         cursor,
         limit: 25,
@@ -108,14 +119,15 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
       selectedBranchId,
       searchQuery,
       vatTypeFilter,
+      period.selection ? JSON.stringify(period.selection) : '',
       period.from,
       period.to,
     ].join('|'),
     refreshKey: sseRefreshKey,
-    // The same rule as Purchase Bills and Returns: wait for the header year, so
-    // the first read carries both date bounds — and read all dates at once when
-    // the install has no fiscal year to wait for.
-    enabled: !period.scopePending,
+    // Nothing is read until the register has a period: wait for the header
+    // year (its window is answered in the same render), and a request with no
+    // period is the coded 400 the server would answer anyway.
+    enabled: !period.scopePending && hasPeriod,
   });
 
   const rows = vatPager.rows;
@@ -125,11 +137,11 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
     rows.filter((inv) => (inv.vatAmount ?? 0) > 0 && !supplierPanOf(inv)).length;
 
   const exportRows = async (searchTerm: string): Promise<PurchaseInvoice[]> => {
-    const page: any = await api.getPurchaseInvoices({
+    // The CSV walk reads the SAME window and filters as the list above.
+    const page = await getVatRegister({
+      ...windowParams,
       branchId: selectedBranchId !== 'ALL' ? selectedBranchId : undefined,
       query: searchTerm.trim() || undefined,
-      dateFromAD: period.from || undefined,
-      dateToAD: period.to || undefined,
       vatType,
       all: true,
     });

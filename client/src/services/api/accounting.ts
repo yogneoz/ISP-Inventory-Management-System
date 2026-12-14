@@ -8,10 +8,79 @@
  */
 import { fetchJson } from './http';
 import { buildReportingQuery, type ReportingWindowPayload } from '../../../../shared/bsReporting';
-import type { BillTerm, CostCenter, NarrationTemplate, NarrationTransactionType } from '../../types';
+import type {
+  BillTerm,
+  CostCenter,
+  NarrationTemplate,
+  NarrationTransactionType,
+  PurchaseInvoice,
+} from '../../types';
 
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
 export type AccountKind = 'CASH' | 'BANK' | 'WALLET' | 'OTHER';
+
+/**
+ * The Purchase VAT Register read: the input-VAT invoices over ONE period.
+ *
+ * A BS month, quarter or fiscal year travels as its canonical selector (never
+ * its AD bounds too), a plain range as `from`/`to`, and the server resolves the
+ * window before its SQL runs and names it back. `all` is the CSV walk: every
+ * filtered row in the same window.
+ */
+export interface VatRegisterQuery {
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+  from?: string;
+  to?: string;
+  branchId?: string;
+  query?: string;
+  supplier?: string;
+  vatType?: 'TAXABLE' | 'ZERO';
+  cursor?: string | null;
+  limit?: number;
+  all?: boolean;
+}
+
+export interface VatRegisterSums {
+  taxable: number;
+  vat: number;
+  grand: number;
+  unpaid: number;
+}
+
+export interface VatRegisterResponse {
+  items: PurchaseInvoice[];
+  data: PurchaseInvoice[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  totalItems: number;
+  statusCounts: Record<string, number>;
+  sums: VatRegisterSums;
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
+}
+
+export async function getVatRegister(query: VatRegisterQuery = {}): Promise<VatRegisterResponse> {
+  const params: Record<string, unknown> = {
+    branchId: query.branchId && query.branchId !== 'ALL' ? query.branchId : undefined,
+    calendar: query.calendar,
+    bsMonth: query.bsMonth,
+    bsQuarter: query.bsQuarter,
+    bsFiscalYear: query.bsFiscalYear,
+    from: query.from,
+    to: query.to,
+    query: query.query,
+    supplier: query.supplier,
+    vatType: query.vatType,
+    cursor: query.cursor || undefined,
+    limit: query.limit,
+    all: query.all ? '1' : undefined,
+  };
+  const encoded = buildReportingQuery(params);
+  return fetchJson<VatRegisterResponse>(`/api/accounting/vat-register${encoded ? `?${encoded}` : ''}`);
+}
 
 export interface AccountingGroup {
   id: string;

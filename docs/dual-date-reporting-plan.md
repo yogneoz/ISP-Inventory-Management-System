@@ -366,9 +366,23 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   `tests/chequeRegister.api.test.ts`: every BS month, quarter and fiscal year lists exactly the
   rows of its AD twin, the three windows have different bounds, a window the cheques are not in
   lists nothing, and a bare, unseeded, conflicting or malformed period is a coded 400.
-  a coded 400. `VatRegister` and the filed VAT return
-  keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
-  this one.
+  a coded 400. `VatRegister` (the Purchase VAT Register screen
+  `client/src/features/finance/VatRegister.tsx`) left the list on 2026-12-14 as well: it opens on
+  the header fiscal year, `BsPeriodPicker` beside the range replaces that window with one
+  canonical selector, and the list, the KPI totals and the IRD CSV walk all read that one applied
+  period. Because `/api/purchase-invoices` also serves Purchase Bills and the bootstrap/pending
+  caches, which ask for a record or a badge count without a period, the register reads its own
+  path instead: `GET /api/accounting/vat-register` (`get_vatRegister` in
+  `server/src/controllers/vatRegister.controller.ts`) resolves the window through
+  `resolveStatementWindow(..., 'TRIAL_BALANCE')` before any SQL runs, reuses the same
+  `purchase_invoices` filter fragment and aggregate builders as Purchase Bills, and names the
+  `window` it read. A request that names no period is the coded 400 `EMPTY_WINDOW`. The proof is
+  `tests/vatRegister.api.test.ts` (3 tests, 429-file shard plan), on a throwaway database with a
+  seeded BS year: every BS month, quarter and fiscal year lists exactly its AD twin's rows, the
+  VAT/taxable totals belong to that window, the three windows have different bounds, the `all=1`
+  export walks the same window, and a bare, unseeded, conflicting or malformed period is a coded
+  400. The filed VAT return keeps its own `gl_periods` month picker (§8) — its BS reporting view
+  is a later change, not this one.
 
 **Phase 4 — company profile. Implemented 2026-12-04.**
 - The settings themselves were already shipped with Phase 1 — migration
