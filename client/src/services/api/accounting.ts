@@ -297,6 +297,8 @@ export interface BranchProfitAndLossMatrixRow {
 
 export interface BranchProfitAndLossMatrixResponse {
   statement: 'BRANCH_PROFIT_AND_LOSS';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   branchId: string | null;
   from: string | null;
   to: string;
@@ -308,6 +310,8 @@ export type BranchBalanceSheetView = 'CLOSING' | 'MOVEMENT';
 
 export interface BranchBalanceSheetMatrixResponse {
   statement: 'BRANCH_BALANCE_SHEET';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   branchId: string | null;
   from: string | null;
   asOf: string;

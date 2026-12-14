@@ -2044,6 +2044,7 @@ test('branch-consolidated register renders every branch column, the total and th
     assert.ok(start, 'the consolidated screen must expose a period start');
     assert.equal(start.value, '2026-07-17');
     assert.deepEqual(calls[0], {
+      branchId: undefined,
       to: (tree.container.querySelector('input[aria-label="Accounting period end"]') as HTMLInputElement).value,
       from: '2026-07-17',
     });
@@ -2097,6 +2098,7 @@ test('branch-consolidated balance sheet switches closing and movement and expose
       'the closing balance sheet shows the period field but sends no period start'
     );
     assert.deepEqual(calls[0], {
+      branchId: undefined,
       to: (tree.container.querySelector('input[aria-label="Accounting period end"]') as HTMLInputElement).value,
       view: 'CLOSING',
     });
@@ -2107,9 +2109,10 @@ test('branch-consolidated balance sheet switches closing and movement and expose
       'the movement selector must request the movement matrix'
     );
     assert.deepEqual(calls[1], {
+      branchId: undefined,
+      from: '2026-07-17',
       to: (tree.container.querySelector('input[aria-label="Accounting period end"]') as HTMLInputElement).value,
       view: 'MOVEMENT',
-      from: '2026-07-17',
     });
     const start = tree.container.querySelector('input[aria-label="Accounting period start"]') as HTMLInputElement | null;
     assert.ok(start, 'the movement balance sheet exposes a period start');
