@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Download, RefreshCw, Wallet } from 'lucide-react';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
 import { JournalLink, VoucherDetailDialog } from '../../components/accounting/VoucherDetailDialog';
@@ -30,6 +31,14 @@ import {
   isOperationAllowed,
 } from '../../utils/permissions';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
+import { useFiscalYearScope } from '../../hooks/useFiscalYearScope';
+import {
+  periodSelectionParams,
+  periodSelectionWindow,
+  type PeriodSelection,
+} from '../../utils/periodSelection';
+import type { HrPayrollPostingsQuery } from '../../services/api/hr';
 
 interface PayrollPostingsRegisterProps {
   currentUser?: User | null;
@@ -58,6 +67,10 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile } = useBootstrapData();
+  // The tenant's seeded months are what the preset picker offers, and the
+  // header's fiscal year is the window a fresh visit opens on.
+  const calendarScope = useAccountingCalendarScope();
+  const fiscalYearScope = useFiscalYearScope();
   // The two money columns carry the symbol in their headers instead of on
   // every cell: fifteen columns have to fit 1280 px, and a repeated
   // "NPR " prefix on 11 px cells cost more width than the header label.
@@ -89,6 +102,9 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
   const [branchId, setBranchId] = useState(initialBranch);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  // A BS preset is a selection of its own: when one is applied it IS the
+  // period, because the resolver refuses a request that names both.
+  const [selection, setSelection] = useState<PeriodSelection | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   // FilterCard keeps the keystroke buffer until the debounce commits it, so the
   // export re-queries with this draft instead of the applied term — otherwise a
@@ -107,8 +123,32 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
     setBranchId(branchOptions[0]?.value || '');
   }, [branchId, branchOptions]);
 
+  // The register is a period read: the shared resolver refuses a request with
+  // no period instead of defaulting one, so a fresh visit opens on the header
+  // fiscal year rather than sending an empty range and showing a refusal.
+  useEffect(() => {
+    if (fromDate || toDate || selection) return;
+    setFromDate(fiscalYearScope.defaultFrom);
+    setToDate(fiscalYearScope.defaultTo);
+  }, [fromDate, toDate, selection, fiscalYearScope.defaultFrom, fiscalYearScope.defaultTo]);
+
+  // Nothing is read until the register has a period: one date end, or none, is
+  // a read of every voucher and the server refuses it.
+  const periodReady = Boolean(selection) || Boolean(fromDate && toDate);
+
+  // The applied window: a BS month, quarter or fiscal year as its one canonical
+  // selector, a plain AD range as `from`/`to`. The server resolves it before
+  // its SQL runs and names the window it read.
+  const periodParams = (): HrPayrollPostingsQuery =>
+    (selection
+      ? periodSelectionParams(selection)
+      : {
+          ...(fromDate ? { from: fromDate } : {}),
+          ...(toDate ? { to: toDate } : {}),
+        }) as HrPayrollPostingsQuery;
+
   const load = useCallback(async () => {
-    if (!allowed || !branchId) {
+    if (!allowed || !branchId || !periodReady) {
       setRows([]);
       setLoading(false);
       return;
@@ -118,18 +158,18 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
     try {
       const next = await api.getHrPayrollPostings({
         branchId: branchId === 'ALL' ? undefined : branchId,
-        from: fromDate || undefined,
-        to: toDate || undefined,
+        ...periodParams(),
         query: searchTerm || undefined,
       });
-      setRows(Array.isArray(next) ? next : []);
+      setRows(Array.isArray(next) ? next : next.rows || []);
     } catch (err: any) {
       setError(err?.message || 'The payroll-postings register could not be loaded.');
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, [allowed, branchId, fromDate, searchTerm, toDate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed, branchId, fromDate, searchTerm, toDate, selection, periodReady]);
 
   useEffect(() => {
     if (!allowed) return;
@@ -140,6 +180,7 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
   const pagination = useClientPagination(rows, PAGE_SIZE, [
     branchId,
     fromDate,
+    selection,
     toDate,
     searchTerm,
   ]);
@@ -168,8 +209,11 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
   }, [rows]);
 
   const clearFilters = () => {
-    setFromDate('');
-    setToDate('');
+    // Clearing the period means the fiscal-year window, not an empty range the
+    // server would refuse.
+    setSelection(null);
+    setFromDate(fiscalYearScope.defaultFrom);
+    setToDate(fiscalYearScope.defaultTo);
     setSearchTerm('');
   };
 
@@ -189,7 +233,7 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
     );
   }
 
-  const filterActive = Boolean(fromDate || toDate || searchTerm);
+  const filterActive = Boolean(fromDate || toDate || searchTerm || selection);
   const branchNote =
     branchId === 'ALL'
       ? 'all branches'
@@ -208,11 +252,10 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
     try {
       const next = await api.getHrPayrollPostings({
         branchId: branchId === 'ALL' ? undefined : branchId,
-        from: fromDate || undefined,
-        to: toDate || undefined,
+        ...periodParams(),
         query: (searchDraftRef.current ?? searchTerm).trim() || undefined,
       });
-      exportRows = Array.isArray(next) ? next : [];
+      exportRows = Array.isArray(next) ? next : next.rows || [];
     } catch (err: any) {
       setError(err?.message || 'The payroll-postings register could not be reloaded for export.');
       return;
@@ -331,10 +374,37 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
                 emptyLabel="No branch matches this search."
               />
             </div>
+            {calendarScope.dualDateEnabled && calendarScope.bsMonths.length > 0 && (
+              <BsPeriodPicker
+                enabled
+                months={calendarScope.bsMonths}
+                fiscalYear={fiscalYearScope.bsFiscalYear}
+                selection={
+                  selection || {
+                    kind: 'AD',
+                    from: fromDate,
+                    to: toDate,
+                  }
+                }
+                onSelect={(next) => {
+                  // A preset is the whole period. It writes its resolved AD
+                  // bounds into the range, so the fields show the days the
+                  // server will read, and typing over them replaces the preset.
+                  const resolved = periodSelectionWindow(next, calendarScope.bsMonths);
+                  if (!resolved) return;
+                  setSelection(next);
+                  setFromDate(resolved.adFrom);
+                  setToDate(resolved.adTo);
+                }}
+              />
+            )}
             <PeriodRangeField
               from={fromDate}
               to={toDate}
               onChange={(range) => {
+                // Typing a range replaces the preset, exactly as a preset
+                // replaces the range.
+                setSelection(null);
                 setFromDate(range.from);
                 setToDate(range.to);
               }}

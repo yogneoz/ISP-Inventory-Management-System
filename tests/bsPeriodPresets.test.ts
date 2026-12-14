@@ -39,6 +39,7 @@ import {
   getBranchProfitAndLossMatrix,
   getCashBook,
 } from '../client/src/services/api/accounting';
+import { getHrPayrollPostings } from '../client/src/services/api/hr';
 import { getProductAnalysis, getSalesAnalysis } from '../client/src/services/api/analysis';
 import { createPartyReconciliation } from '../client/src/services/api/partyReconciliation';
 import { BsPeriodPicker } from '../client/src/components/common/BsPeriodPicker';
@@ -413,6 +414,31 @@ describe('dual-date period controls — the read carries the applied preset', ()
     try {
       await getCashBook({ branchId: 'BR-1', calendar: 'BS', bsMonth: '2083-04' });
       await getCashBook({ branchId: 'BR-1', from: '2026-07-17', to: '2026-07-31' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    assert.match(seen[0], /calendar=BS/);
+    assert.match(seen[0], /bsMonth=2083-04/);
+    assert.doesNotMatch(seen[0], /[?&]from=|&to=/, 'a BS preset sends no AD range beside it');
+    assert.match(seen[1], /[?&]from=2026-07-17/);
+    assert.match(seen[1], /[?&]to=2026-07-31/);
+    assert.doesNotMatch(seen[1], /bsMonth=|calendar=/, 'an AD range keeps the shape it always had');
+  });
+
+  test('the payroll-postings register asks for the BS period on screen', async () => {
+    const seen: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(JSON.stringify({ rows: [], window: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      await getHrPayrollPostings({ branchId: 'BR-1', calendar: 'BS', bsMonth: '2083-04' });
+      await getHrPayrollPostings({ branchId: 'BR-1', from: '2026-07-17', to: '2026-07-31' });
     } finally {
       globalThis.fetch = realFetch;
     }

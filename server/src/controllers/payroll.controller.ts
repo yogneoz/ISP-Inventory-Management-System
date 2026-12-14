@@ -134,6 +134,8 @@ import {
 import { bsDateOrThrow } from '../utils/bsDate';
 import { issueNextDocNumber } from '../utils/docNumber';
 import { roundMoney } from '../utils/money';
+import { resolveStatementWindow } from '../services/accountingStatements.service';
+import { reportingWindowPayload } from '../../../shared/bsReporting';
 
 export interface PayrollScope {
   /** A concrete filter branch; undefined means all branches (global only). */
@@ -1253,9 +1255,16 @@ export async function get_employeeLedger(req: any, res: Response): Promise<any> 
 }
 
 /**
- * GET /api/payroll-runs/postings?branchId=&from=&to=&query= — the Finance
- * payroll-postings register. It is deliberately stricter than a run read:
- * `gl-view` only, POSTED/PAID runs only, and no employee PII or write path.
+ * GET /api/payroll-runs/postings?branchId=&from=&to=&bsMonth=&query= — the
+ * Finance payroll-postings register. It is deliberately stricter than a run
+ * read: `gl-view` only, POSTED/PAID runs only, and no employee PII or write
+ * path.
+ *
+ * The register is a period read: the applied window is resolved HERE, before
+ * any SQL runs, so a BS month, quarter or fiscal year is translated to its AD
+ * bounds and the predicate and the payload name the same days
+ * (docs/dual-date-reporting-plan.md §7). A request with no period is the coded
+ * 400 `EMPTY_WINDOW` rather than a defaulted fiscal-year-to-date window.
  */
 export async function get_payrollPostings(req: any, res: Response): Promise<any> {
   requireDb();
@@ -1264,7 +1273,6 @@ export async function get_payrollPostings(req: any, res: Response): Promise<any>
   }
   const scope = resolveScope(req, res);
   if (!scope) return;
-  if (scope.empty) return res.json([]);
 
   const rawBranch = text(req.query?.branchId, 50);
   const options =
@@ -1273,25 +1281,35 @@ export async function get_payrollPostings(req: any, res: Response): Promise<any>
       : scope.allowed
         ? { branchScope: [...scope.allowed] }
         : {};
-  const from = text(req.query?.from, 10);
-  const to = text(req.query?.to, 10);
-  if (from && !isAccountingDate(from)) {
-    throw new ApiError(400, 'from must be a real date in YYYY-MM-DD form.');
+
+  const query = req.query || {};
+  const hasPeriod = ['from', 'to', 'asOf', 'bsMonth', 'bsQuarter', 'bsFiscalYear'].some(
+    (key) => typeof query[key] === 'string' && String(query[key]).trim() !== ''
+  );
+  if (!hasPeriod) {
+    throw new ApiError(400, 'A period is required: from/to, asOf, bsMonth, bsQuarter or bsFiscalYear.', {
+      code: 'EMPTY_WINDOW',
+    });
   }
-  if (to && !isAccountingDate(to)) {
-    throw new ApiError(400, 'to must be a real date in YYYY-MM-DD form.');
-  }
-  if (from && to && from > to) {
-    throw new ApiError(400, 'from cannot be later than to.');
-  }
+  // A register reads a period: `asOf` is not its shape, so a point-in-time
+  // request is refused by the range resolver rather than silently widened.
+  const window = await resolveStatementWindow(pgPool, query, 'TRIAL_BALANCE', {
+    branchId: rawBranch && rawBranch !== 'ALL' ? rawBranch : null,
+    empty: Boolean(scope.empty),
+  });
+  const windowPayload = reportingWindowPayload(window.periodWindow);
+  if (scope.empty) return res.json({ rows: [], window: windowPayload });
+
+  const from = window.from as string;
+  const to = window.to;
 
   const { sql, params } = buildPayrollPostingsQuery({
     ...options,
-    from: from || null,
-    to: to || null,
-    query: text(req.query?.query, 80) || null,
+    from,
+    to,
+    query: text(query?.query, 80) || null,
   });
-  return res.json((await pgPool.query(sql, params)).rows);
+  return res.json({ rows: (await pgPool.query(sql, params)).rows, window: windowPayload });
 }
 
 /** GET /api/payroll-runs?branchId=&periodKey=&status= */

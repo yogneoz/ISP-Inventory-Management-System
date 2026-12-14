@@ -13,6 +13,7 @@ import type { HrPayrollPostingRow } from '../client/src/services/api/hr';
 import { PayrollPostingsRegister } from '../client/src/features/finance/PayrollPostingsRegister';
 import { formatNumber } from '../client/src/utils/nprFormat';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
+import { resetBsMonthDimensionCache } from '../client/src/hooks/useBsMonthDimension';
 import { inAct, mountTree } from './harness/mount';
 import {
   bootstrapFixture,
@@ -167,6 +168,54 @@ const paidVoucher = {
   ],
 };
 
+/** The seeded BS 2083-84 months the register's preset picker offers. */
+const BS_MONTHS = [
+  ['2083-04', '2026-07-17', '2026-08-16', 'Q1'],
+  ['2083-05', '2026-08-17', '2026-09-16', 'Q1'],
+  ['2083-06', '2026-09-17', '2026-10-17', 'Q1'],
+  ['2083-07', '2026-10-18', '2026-11-16', 'Q2'],
+  ['2083-08', '2026-11-17', '2026-12-15', 'Q2'],
+  ['2083-09', '2026-12-16', '2027-01-14', 'Q2'],
+  ['2083-10', '2027-01-15', '2027-02-12', 'Q3'],
+  ['2083-11', '2027-02-13', '2027-03-14', 'Q3'],
+  ['2083-12', '2027-03-15', '2027-04-13', 'Q3'],
+  ['2084-01', '2027-04-14', '2027-05-14', 'Q4'],
+  ['2084-02', '2027-05-15', '2027-06-14', 'Q4'],
+  ['2084-03', '2027-06-15', '2027-07-16', 'Q4'],
+].map(([bsDate, adDate, adEndDate, quarter]) => {
+  const [year, month] = bsDate.split('-').map(Number);
+  return {
+    bsYear: year,
+    bsMonth: month,
+    bsDate: `${bsDate}-01`,
+    adDate,
+    adEndDate,
+    bsEndDate: `${bsDate}-30`,
+    bsMonthName: 'Month',
+    bsMonthNameNp: 'Month',
+    fiscalYear: '2083-84',
+    quarter,
+  };
+});
+
+/** Chooses an option on a controlled <select>, the way a person does. */
+function chooseOption(container: HTMLElement, ariaLabel: string, value: string): void {
+  const select = container.querySelector(`select[aria-label="${ariaLabel}"]`) as HTMLSelectElement | null;
+  assert.ok(select, `${ariaLabel} select is on screen`);
+  let proto: object | null = select;
+  let setter: ((next: string) => void) | null = null;
+  while (proto && !setter) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+    setter = descriptor?.set ? (next: string) => descriptor.set!.call(select, next) : null;
+    proto = setter ? proto : Object.getPrototypeOf(proto);
+  }
+  inAct(() => {
+    if (setter) setter(value);
+    else select!.value = value;
+    select!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
 test('Finance payroll postings renders the posted snapshot and refuses without gl-view', async () => {
   const filled = { ...bootstrapFixture, userPreferences: { ...bootstrapFixture.userPreferences, activeTab: 'finance-payroll-postings' } };
   const calls: unknown[] = [];
@@ -174,12 +223,14 @@ test('Finance payroll postings renders the posted snapshot and refuses without g
   window.history.replaceState({}, '', '/');
   seedSession('finance-payroll-postings');
   const restoreEventSource = installEventSource();
+  resetBsMonthDimensionCache();
   const voucherReads: string[] = [];
   const restoreApi = installApiStubs({
     getBootstrapState: async () => filled,
+    getBsMonths: async () => ({ months: BS_MONTHS }),
     getHrPayrollPostings: async (query: unknown) => {
       calls.push(query);
-      return [postedRun];
+      return { rows: [postedRun] };
     },
     getAccountingJournal: async (id: unknown) => {
       voucherReads.push(String(id));
@@ -204,11 +255,14 @@ test('Finance payroll postings renders the posted snapshot and refuses without g
     assert.match(text, /JV-PAY-0007/);
     assert.match(text, /JV-PMT-0007/);
     assert.match(text, /BANK/);
-    assert.deepEqual(
-      calls,
-      [{ branchId: undefined, from: undefined, to: undefined, query: undefined }],
-      'the screen must read the all-branch register without accidental filters'
-    );
+    // A fresh visit opens on the header fiscal year: the register reads the
+    // period it names instead of an unbounded list.
+    assert.equal(calls.length, 1);
+    const opening = calls[0] as Record<string, unknown>;
+    assert.equal(opening.branchId, undefined, 'the all-branch register sends no branch');
+    assert.equal(opening.from, '2026-07-17', 'the opening window starts with the header year');
+    assert.equal(typeof opening.to, 'string', 'the opening window carries its end too');
+    assert.equal(opening.calendar, undefined, 'the opening window is a plain AD range');
     assert.doesNotMatch(text, /Discard|Approve|Post payroll|Mark paid/);
 
     // Reconciliation reads the footer, not the page: the loaded run's figures
@@ -254,6 +308,27 @@ test('Finance payroll postings renders the posted snapshot and refuses without g
       ['journal-posted', 'journal-paid'],
       'each link must open its own journal id'
     );
+
+    // A BS month preset replaces the range with its ONE canonical selector, and
+    // the fields show the days the server will read.
+    const monthSelect = tree.container.querySelector(
+      'select[aria-label="BS month"]'
+    ) as HTMLSelectElement | null;
+    assert.ok(monthSelect, 'a dual-date tenant must be offered the BS presets');
+    chooseOption(tree.container, 'BS month', '2083-04');
+    assert.ok(
+      await settleUntil(() => calls.some((call) => (call as any).bsMonth === '2083-04')),
+      `the applied BS month must reach the endpoint: ${JSON.stringify(calls)}`
+    );
+    const preset = calls.find((call) => (call as any).bsMonth === '2083-04') as Record<string, unknown>;
+    assert.equal(preset.calendar, 'BS', 'a preset is sent as its canonical selector');
+    assert.equal(preset.from, undefined, 'a preset never travels with its own range');
+    assert.equal(preset.to, undefined, 'a preset never travels with its own range');
+    const start = tree.container.querySelector(
+      'input[aria-label="Payroll postings from"]'
+    ) as HTMLInputElement | null;
+    assert.ok(start, 'the range stays visible beside the preset');
+    assert.equal(start.value, '2026-07-17', 'the preset writes its resolved AD start');
   } finally {
     tree.unmount();
     restoreApi();
@@ -264,7 +339,7 @@ test('Finance payroll postings renders the posted snapshot and refuses without g
   const restoreRefusalApi = installApiStubs({
     getHrPayrollPostings: async () => {
       refusalReads += 1;
-      return [];
+      return { rows: [] };
     },
   });
   const branchManager = {

@@ -304,8 +304,8 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   international tenant with no calendar control; the shell showing the picker and the applied BS
   period, and showing neither for an AD-only company; and the refusal-to-message mapping.
   `tests/periodRangeBsMode.test.ts` still pins the BS date fields.
-- Not yet on the window: the voucher and month-end registers that build
-  `{ branchId, from, to }` themselves. `AgingRegister` left
+- Not yet on the window: the month-end registers that build `{ branchId, from, to }`
+  themselves. `AgingRegister` left
   this list on 2026-12-14: it reads `scope.asOfQuery`, so its BS month resolves to the month's
   last day, and the aging payload names the `window` it read like every statement.
   `CashBookRegister` left it on 2026-12-14 too: it reads `scope.rangeQuery` for its cash, bank
@@ -343,7 +343,17 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   `tests/dayBookWindow.api.test.ts` (5): every BS month, quarter and fiscal year equals its AD
   twin on a throwaway database with a seeded BS year, the three windows list different rows, a
   branch account sees its own rows, and an unseeded, conflicting or malformed period is a coded
-  400. `VatRegister` and the filed VAT return
+  400.
+  `PayrollPostingsRegister` (the voucher register) left the list on 2026-12-14: it opens on the
+  header fiscal year, `BsPeriodPicker` beside the range replaces that window with one canonical
+  selector, and `GET /api/payroll-runs/postings` resolves it through
+  `resolveStatementWindow(..., 'TRIAL_BALANCE')` before its SQL runs, so the list, the totals and
+  the CSV walk read the same bounds and the payload names the `window` (it now answers
+  `{ rows, window }`). A request with no period is the coded 400 `EMPTY_WINDOW`. The proof runs
+  inside `tests/hrPayrollRun.api.test.ts`, where the posted run already lives: every BS month,
+  quarter and fiscal year lists exactly the rows of its AD twin, the three windows differ, a
+  window the run is not in lists nothing, and a bare, unseeded, conflicting or malformed period is
+  a coded 400. `VatRegister` and the filed VAT return
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.
 
