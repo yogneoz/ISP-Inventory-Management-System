@@ -1,6 +1,7 @@
 /**
  * Party reconciliation API — snapshot sessions, line matches and locking.
  */
+import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
 import { fetchJson } from './http';
 
 export type PartyReconciliationType = 'CUSTOMER' | 'SUPPLIER';
@@ -58,12 +59,22 @@ export interface PartyReconciliationCreate {
   partyType: PartyReconciliationType;
   partyId: string;
   partyName?: string;
-  from: string;
-  to: string;
+  /** Plain AD window. A BS preset sends its canonical selector instead. */
+  from?: string;
+  to?: string;
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
   statementClosingBalance?: number | null;
   notes?: string;
   branchId?: string;
 }
+
+/** A started session: the detail plus the period the server resolved and read. */
+export type PartyReconciliationCreated = PartyReconciliationDetail & {
+  window: ReportingWindowPayload;
+};
 
 export async function listPartyReconciliations(params: {
   branchId?: string;
@@ -87,7 +98,7 @@ export async function getPartyReconciliation(id: string): Promise<PartyReconcili
 
 export async function createPartyReconciliation(
   input: PartyReconciliationCreate
-): Promise<PartyReconciliationDetail> {
+): Promise<PartyReconciliationCreated> {
   return fetchJson('/api/accounting/party-reconciliation', {
     method: 'POST',
     body: JSON.stringify(input),

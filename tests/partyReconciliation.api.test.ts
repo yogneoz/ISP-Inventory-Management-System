@@ -102,7 +102,9 @@ describe('party reconciliation API (real HTTP + throwaway PostgreSQL)', { skip: 
        VALUES ('2026-08-01', '2083-04-17', 2083, 4, 'Shrawan', 'Shrawan', 17, 'Saturday', 'Saturday', '2083/84', 'Q1', TRUE),
               ('2026-08-05', '2083-04-21', 2083, 4, 'Shrawan', 'Shrawan', 21, 'Wednesday', 'Wednesday', '2083/84', 'Q1', FALSE),
               ('2026-08-10', '2083-04-26', 2083, 4, 'Shrawan', 'Shrawan', 26, 'Monday', 'Monday', '2083/84', 'Q1', FALSE),
-              ('2026-08-31', '2083-05-15', 2083, 5, 'Bhadra', 'Bhadra', 15, 'Monday', 'Monday', '2083/84', 'Q1', FALSE)`
+              ('2026-08-31', '2083-05-15', 2083, 5, 'Bhadra', 'Bhadra', 15, 'Monday', 'Monday', '2083/84', 'Q1', FALSE),
+              ('2026-07-17', '2083-04-01', 2083, 4, 'Shrawan', 'Shrawan', 1, 'Friday', 'Friday', '2083/84', 'Q1', FALSE),
+              ('2026-08-16', '2083-04-31', 2083, 4, 'Shrawan', 'Shrawan', 31, 'Sunday', 'Sunday', '2083/84', 'Q1', TRUE)`
     );
     await db.query(
       `INSERT INTO gl_account_groups (id, code, name, account_type, statement_group, normal_balance)
@@ -279,6 +281,142 @@ describe('party reconciliation API (real HTTP + throwaway PostgreSQL)', { skip: 
       tokens.super
     );
     assert.equal(lockAgain.status, 409, JSON.stringify(lockAgain.json));
+  });
+
+  test('a BS month working paper snapshots the same days as its AD twin', async () => {
+    // The month dimension is empty in a throwaway database, so seed the real
+    // 2083-04 (2026-07-17 → 2026-08-16) — the first and last day are already in
+    // bs_day_records above — and drop the cached dimension.
+    await throwaway!.pool.query(
+      `INSERT INTO bs_months
+         (bs_year, bs_month, bs_date, ad_date, ad_end_date, bs_end_date,
+          bs_month_name, bs_month_name_np, fiscal_year, fiscal_year_id, quarter)
+       VALUES (2083, 4, '2083-04-01', '2026-07-17', '2026-08-16', '2083-04-31',
+               'Shrawan', 'Shrawan', '2083-84', NULL, 'Q1')
+       ON CONFLICT (bs_year, bs_month) DO NOTHING`
+    );
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+
+    // The party's first session is locked above, so a second one may start. The
+    // BS request names the month only: the server resolves its AD bounds.
+    const byBs = await request('POST', '/api/accounting/party-reconciliation', tokens.super, {
+      partyType: 'CUSTOMER',
+      partyId: PARTY,
+      partyName: 'PR Customer',
+      calendar: 'BS',
+      bsMonth: '2083-04',
+      statementClosingBalance: 600,
+      branchId: BR_A,
+    });
+    assert.equal(byBs.status, 201, JSON.stringify(byBs.json));
+    assert.equal(byBs.json.window.calendar, 'BS');
+    assert.equal(byBs.json.window.fromAd, '2026-07-17');
+    assert.equal(byBs.json.window.toAd, '2026-08-16');
+    assert.equal(byBs.json.window.bsMonth, 4);
+    assert.equal(byBs.json.session.from, '2026-07-17', 'the stored period is the resolved window start');
+    assert.equal(byBs.json.session.to, '2026-08-16', 'the stored period is the resolved window end');
+    assert.equal(byBs.json.session.fromBS, '2083-04-01 BS');
+    assert.equal(byBs.json.session.toBS, '2083-04-31 BS');
+
+    // One open session per party, so lock this one before starting its twin.
+    const lockedBs = await request(
+      'POST',
+      `/api/accounting/party-reconciliation/${byBs.json.session.id}/lock`,
+      tokens.super
+    );
+    assert.equal(lockedBs.status, 200, JSON.stringify(lockedBs.json));
+
+    const byAd = await request('POST', '/api/accounting/party-reconciliation', tokens.super, {
+      partyType: 'CUSTOMER',
+      partyId: PARTY,
+      partyName: 'PR Customer',
+      from: '2026-07-17',
+      to: '2026-08-16',
+      statementClosingBalance: 600,
+      branchId: BR_A,
+    });
+    assert.equal(byAd.status, 201, JSON.stringify(byAd.json));
+    assert.equal(byAd.json.window.calendar, 'AD');
+    assert.equal(byAd.json.window.fromAd, '2026-07-17');
+    assert.equal(byAd.json.window.toAd, '2026-08-16');
+
+    // The same snapshot lines and the same closing arithmetic: the working paper
+    // is identical apart from the window it names and the ids of its own rows.
+    const figures = (body: any) => ({
+      lines: body.lines.map((line: any) => ({
+        entryDateAD: line.entryDateAD,
+        entryDateBS: line.entryDateBS,
+        reference: line.reference,
+        particulars: line.particulars,
+        debit: line.debit,
+        credit: line.credit,
+      })),
+      totals: body.totals,
+      fromBS: body.session.fromBS,
+      toBS: body.session.toBS,
+      ledgerBalance: body.session.ledgerBalance,
+      lineCount: body.session.lineCount,
+    });
+    assert.deepEqual(
+      figures(byBs.json),
+      figures(byAd.json),
+      'a BS month must snapshot the same days as its AD twin'
+    );
+    assert.equal(byBs.json.totals.debit, 1000);
+    assert.equal(byBs.json.totals.credit, 400);
+    assert.equal(byBs.json.totals.ledgerBalance, 600);
+    assert.equal(byBs.json.lines.length, 2);
+
+    const lockedAd = await request(
+      'POST',
+      `/api/accounting/party-reconciliation/${byAd.json.session.id}/lock`,
+      tokens.super
+    );
+    assert.equal(lockedAd.status, 200, JSON.stringify(lockedAd.json));
+
+    // A month the dimension does not carry is a coded refusal, not a paper on
+    // the resolver's default window.
+    const unseeded = await request('POST', '/api/accounting/party-reconciliation', tokens.super, {
+      partyType: 'CUSTOMER',
+      partyId: PARTY,
+      calendar: 'BS',
+      bsMonth: '2050-01',
+      branchId: BR_A,
+    });
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+
+    // A working paper is a period: with no period at all the shared resolver
+    // refuses, rather than guessing one from today.
+    const noPeriod = await request('POST', '/api/accounting/party-reconciliation', tokens.super, {
+      partyType: 'CUSTOMER',
+      partyId: PARTY,
+      branchId: BR_A,
+    });
+    assert.equal(noPeriod.status, 400, JSON.stringify(noPeriod.json));
+
+    // An end with no start resolves exactly as every other statement does: the
+    // fiscal year containing the end supplies the start, so the paper still has
+    // a defined window instead of an open-ended one.
+    const toOnly = await request('POST', '/api/accounting/party-reconciliation', tokens.super, {
+      partyType: 'CUSTOMER',
+      partyId: PARTY,
+      to: TO,
+      branchId: BR_A,
+    });
+    assert.equal(toOnly.status, 201, JSON.stringify(toOnly.json));
+    assert.equal(
+      toOnly.json.session.from,
+      '2026-07-17',
+      'an omitted start is the fiscal year containing the end'
+    );
+    assert.equal(toOnly.json.window.toAd, TO);
+    await request(
+      'POST',
+      `/api/accounting/party-reconciliation/${toOnly.json.session.id}/lock`,
+      tokens.super
+    );
   });
 
   test('rejects malformed input', async () => {
