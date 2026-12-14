@@ -305,8 +305,7 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   period, and showing neither for an AD-only company; and the refusal-to-message mapping.
   `tests/periodRangeBsMode.test.ts` still pins the BS date fields.
 - Not yet on the window: the registers that build `{ branchId, from, to }` themselves
-  (`BranchConsolidatedRegister`, the book/voucher/month-end
-  registers). `AgingRegister` left
+  (the book/voucher/month-end registers). `AgingRegister` left
   this list on 2026-12-14: it reads `scope.asOfQuery`, so its BS month resolves to the month's
   last day, and the aging payload names the `window` it read like every statement.
   `CashBookRegister` left it on 2026-12-14 too: it reads `scope.rangeQuery` for its cash, bank
@@ -326,7 +325,14 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   quarter or fiscal year freezes the same days the screen shows and the payload names the `window`
   it read. A paper keeps no opening-balance figure — it snapshots the party's posted lines inside
   the window — so the resolved bounds govern the snapshot start and end, and its BS/AD-twin proof
-  compares those lines and their closing arithmetic. `VatRegister` and the filed VAT return
+  compares those lines and their closing arithmetic.
+  `BranchConsolidatedRegister` left the list on 2026-12-14, the last of the statement registers:
+  its P&L/Trading matrix and its balance-sheet movement read `scope.rangeQuery`, and its closing
+  matrix reads `scope.asOfQuery` — a point in time that still carries the preset, so a BS month
+  closes on that month's last day. Both endpoints already resolved through
+  `resolveStatementWindow` and named the `window` they read; the new proof compares every BS month,
+  quarter and fiscal year with its AD twin, so a preset can no longer resolve to a different window
+  on this screen. `VatRegister` and the filed VAT return
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.
 

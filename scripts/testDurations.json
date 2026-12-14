@@ -210,6 +210,10 @@
       "durationMs": 241
     },
     {
+      "file": "tests/branchConsolidatedWindow.api.test.ts",
+      "durationMs": 5538
+    },
+    {
       "file": "tests/branchPredicates.guard.test.ts",
       "durationMs": 340
     },

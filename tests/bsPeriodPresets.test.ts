@@ -32,7 +32,12 @@ import {
   type PeriodSelection,
 } from '../client/src/utils/periodSelection';
 import { reportingRefusal } from '../client/src/utils/reportingRefusal';
-import { getAging, getCashBook } from '../client/src/services/api/accounting';
+import {
+  getAging,
+  getBranchBalanceSheetMatrix,
+  getBranchProfitAndLossMatrix,
+  getCashBook,
+} from '../client/src/services/api/accounting';
 import { getProductAnalysis, getSalesAnalysis } from '../client/src/services/api/analysis';
 import { createPartyReconciliation } from '../client/src/services/api/partyReconciliation';
 import { BsPeriodPicker } from '../client/src/components/common/BsPeriodPicker';
@@ -548,5 +553,43 @@ describe('dual-date period controls — the read carries the applied preset', ()
       },
       'an AD range keeps from/to and sends no calendar parameter'
     );
+  });
+
+  test('the branch-consolidated reads ask for the BS window on screen', async () => {
+    const seen: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(
+        JSON.stringify({ statement: 'BRANCH_PROFIT_AND_LOSS', branches: [], rows: [] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+    try {
+      await getBranchProfitAndLossMatrix({ branchId: 'BR-1', calendar: 'BS', bsMonth: '2083-04' });
+      await getBranchProfitAndLossMatrix({ branchId: 'BR-1', from: '2026-07-17', to: '2026-07-31' });
+      await getBranchBalanceSheetMatrix({ branchId: 'BR-1', calendar: 'BS', bsQuarter: '2083-Q1' });
+      await getBranchBalanceSheetMatrix({ branchId: 'BR-1', to: '2026-08-16', view: 'CLOSING' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    assert.match(seen[0], /\/api\/accounting\/statements\/branch-profit-and-loss/);
+    assert.match(seen[0], /calendar=BS/);
+    assert.match(seen[0], /bsMonth=2083-04/);
+    assert.doesNotMatch(seen[0], /[?&]from=|&to=/, 'a BS preset sends no AD range beside it');
+
+    assert.match(seen[1], /[?&]from=2026-07-17/);
+    assert.match(seen[1], /[?&]to=2026-07-31/);
+    assert.doesNotMatch(seen[1], /bsMonth=|calendar=/, 'an AD range keeps the shape it always had');
+
+    assert.match(seen[2], /\/api\/accounting\/statements\/branch-balance-sheet/);
+    assert.match(seen[2], /bsQuarter=2083-Q1/);
+    assert.doesNotMatch(seen[2], /[?&]from=|&to=/, 'a BS quarter is the only period named');
+
+    // The closing matrix is a point in time: a plain range sends its end alone.
+    assert.match(seen[3], /[?&]to=2026-08-16/);
+    assert.match(seen[3], /view=CLOSING/);
+    assert.doesNotMatch(seen[3], /calendar=|bsMonth=/);
   });
 });

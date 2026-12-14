@@ -31,6 +31,7 @@ import { money } from '../../components/accounting/statementFormat';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { exportToCSV, type CSVColumn } from '../../utils/exportUtils';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 
 type ConsolidatedMatrix = BranchProfitAndLossMatrixResponse | BranchBalanceSheetMatrixResponse;
 
@@ -79,8 +80,15 @@ export const BranchConsolidatedRegister: React.FC<AccountingScreenProps> = ({
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
   // The consolidated statements open at the fiscal-year start; the shared
-  // period field carries it and Query applies any change.
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'accounting-branch-consolidated' });
+  // period field carries it and Query applies any change. The tenant's seeded
+  // months are what the presets offer, so this screen carries the same calendar
+  // scope as every other accounting register.
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    defaultFrom: fiscalYearStartAD,
+    tab: 'accounting-branch-consolidated',
+    ...calendarScope,
+  });
   const [data, setData] = useState<ConsolidatedMatrix | null>(null);
   const [view, setView] = useState<BranchConsolidatedReportView>('PROFIT_AND_LOSS');
   const [balanceView, setBalanceView] = useState<BalanceSheetReportView>('CLOSING');
@@ -97,17 +105,19 @@ export const BranchConsolidatedRegister: React.FC<AccountingScreenProps> = ({
     setLoading(true);
     setError('');
     setData(null);
+    // The applied window travels whole: a BS month, quarter or fiscal year as
+    // its canonical selector, a plain AD range as `from`/`to`. The server
+    // resolves it before any statement SQL runs and names the window it read.
+    // A closing balance sheet is a point in time and refuses a period start, so
+    // it reads `asOfQuery` — which still carries the BS preset when one is
+    // applied — while the movement view and the P&L read the whole range.
     const request =
       statementKind === 'BALANCE_SHEET'
         ? api.getBranchBalanceSheetMatrix({
-            to: scope.asOfDate,
             view: balanceView,
-            ...(balanceView === 'MOVEMENT' && scope.fromDate ? { from: scope.fromDate } : {}),
+            ...(balanceView === 'MOVEMENT' ? scope.rangeQuery : scope.asOfQuery),
           })
-        : api.getBranchProfitAndLossMatrix({
-            to: scope.asOfDate,
-            ...(scope.fromDate ? { from: scope.fromDate } : {}),
-          });
+        : api.getBranchProfitAndLossMatrix(scope.rangeQuery);
     void request
       .then((next) => {
         if (live) setData(next);
@@ -126,8 +136,8 @@ export const BranchConsolidatedRegister: React.FC<AccountingScreenProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isVisible,
-    scope.asOfDate,
-    scope.fromDate,
+    scope.rangeQuery,
+    scope.asOfQuery,
     activationKey,
     reloadKey,
     statementKind,
@@ -197,7 +207,7 @@ export const BranchConsolidatedRegister: React.FC<AccountingScreenProps> = ({
       return record;
     });
     exportToCSV({
-      filename: `${reportSlug(view, balanceView)}-${scope.asOfDate}`,
+      filename: `${reportSlug(view, balanceView)}-${asOf}`,
       data: rows,
       columns,
       reportTitle: reportTitle(view, balanceView),
