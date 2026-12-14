@@ -15,7 +15,8 @@ import { randomUUID } from 'node:crypto';
 import { getPgConnected, pgPool } from '../app';
 import { withTransaction } from '../db/transactions';
 import { ApiError } from '../errors/ApiError';
-import { resolveBranchScope } from './accounting.controller';
+import { resolveBranchScope, withStatementWindow } from './accounting.controller';
+import { resolveStatementWindow } from '../services/accountingStatements.service';
 import { bsDateOrThrow } from '../utils/bsDate';
 import {
   PARTY_RECONCILIATION_GET_SQL,
@@ -30,18 +31,6 @@ import {
   PARTY_RECONCILIATION_TYPES,
   type PartyReconciliationType,
 } from '../models/partyReconciliation.repo';
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function readDate(value: unknown, label: string): string {
-  const raw = typeof value === 'string' ? value.trim() : '';
-  if (!ISO_DATE.test(raw)) throw new ApiError(400, `${label} must be a YYYY-MM-DD date.`);
-  const parsed = new Date(`${raw}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) {
-    throw new ApiError(400, `${label} must be a real calendar date.`);
-  }
-  return raw;
-}
 
 function readPartyType(value: unknown): PartyReconciliationType {
   const text = String(value || '').trim().toUpperCase();
@@ -179,13 +168,6 @@ export async function post_partyReconciliation(req: any, res: Response): Promise
   const partyId = optionalText(body.partyId, 100);
   if (!partyId) throw new ApiError(400, 'Choose the party to reconcile.');
   const partyName = optionalText(body.partyName, 200) || partyId;
-  const from = readDate(body.from, 'From date');
-  const to = readDate(body.to, 'To date');
-  if (from > to) throw new ApiError(400, 'The from date must not be after the to date.');
-  // The working paper stores both calendars, like every other finance write:
-  // the BS half is derived, never taken from the request.
-  const fromBS = await bsDateOrThrow(from);
-  const toBS = await bsDateOrThrow(to);
   const statementClosingBalance = readStatementBalance(body.statementClosingBalance);
   const notes = optionalText(body.notes, 2000);
 
@@ -193,6 +175,32 @@ export async function post_partyReconciliation(req: any, res: Response): Promise
   if (!scope) return;
   if (scope.empty) throw new ApiError(403, 'This account has no branch to reconcile for.');
   const branchId = scope.branchId || null;
+
+  // The period comes from the shared statement window, resolved BEFORE the
+  // snapshot query runs: a BS month, quarter or fiscal year arrives as its one
+  // canonical selector and is translated to its AD bounds here, and a plain AD
+  // range resolves to itself (docs/dual-date-reporting-plan.md §7). The resolver
+  // also owns the refusal: a working paper is a period, so a request with no
+  // period at all, half a range or a reversed one is the coded 400 it always was.
+  // The session body is read first so `calendar` / `bsMonth` reach the resolver.
+  const window = await resolveStatementWindow(
+    pgPool,
+    { ...(req.query || {}), ...body },
+    'TRIAL_BALANCE',
+    { branchId, empty: Boolean(scope.empty) }
+  );
+  if (!window.from) {
+    throw new ApiError(400, 'A reconciliation needs a period start as well as an end.');
+  }
+  // Every figure in the working paper derives from these two bounds: the
+  // snapshot copies the party's posted lines from `from` to `to`, and the
+  // session stores the same pair.
+  const from = window.from;
+  const to = window.to;
+  // The working paper stores both calendars, like every other finance write:
+  // the BS half is derived from the resolved bounds, never taken from the request.
+  const fromBS = await bsDateOrThrow(from);
+  const toBS = await bsDateOrThrow(to);
 
   const snapshot = (
     await pgPool.query(PARTY_RECONCILIATION_SNAPSHOT_SQL, [partyType, partyId, from, to, branchId])
@@ -239,7 +247,11 @@ export async function post_partyReconciliation(req: any, res: Response): Promise
     throw err;
   }
 
-  return res.status(201).json(await detail(id, branchId || undefined));
+  // The payload names the window it read, like every statement, so the screen
+  // labels the new working paper without deriving a calendar of its own.
+  return res.status(201).json(
+    withStatementWindow(await detail(id, branchId || undefined), window)
+  );
 }
 
 /** PATCH /api/accounting/party-reconciliation/:id/lines/:lineId */

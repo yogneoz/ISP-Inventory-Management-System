@@ -298,14 +298,14 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
 - A typed 400 renders as a sentence plus its code (`client/src/utils/reportingRefusal.ts`) instead
   of an empty table: `INVALID_BS_MONTH`, `CONFLICTING_WINDOW`, `BS_PERIOD_NOT_SEEDED`,
   `DUAL_DATE_DISABLED`, `RANGE_REVERSED`, …
-- Tests: `tests/bsPeriodPresets.test.ts` (16) — the canonical params of an AD range, an as-of
+- Tests: `tests/bsPeriodPresets.test.ts` (17) — the canonical params of an AD range, an as-of
   read and each BS kind; the AD bounds each preset resolves to (month, quarter, fiscal year);
   the picker offering only seeded periods and emitting each kind; AD mode without presets; an
   international tenant with no calendar control; the shell showing the picker and the applied BS
   period, and showing neither for an AD-only company; and the refusal-to-message mapping.
   `tests/periodRangeBsMode.test.ts` still pins the BS date fields.
 - Not yet on the window: the registers that build `{ branchId, from, to }` themselves
-  (`BranchConsolidatedRegister`, `PartyReconciliationRegister`, the book/voucher/month-end
+  (`BranchConsolidatedRegister`, the book/voucher/month-end
   registers). `AgingRegister` left
   this list on 2026-12-14: it reads `scope.asOfQuery`, so its BS month resolves to the month's
   last day, and the aging payload names the `window` it read like every statement.
@@ -319,7 +319,14 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   presets at all), and `resolveStatementWindow` now resolves all three `/api/accounting/analysis/*`
   reads, which return the `window` they read. A comparison stays an AD range on purpose — it is
   the two days the operator picked — and because a preset also writes its AD bounds into the
-  register range, "compare previous period" keeps following the window on screen. `VatRegister` and the filed VAT return
+  register range, "compare previous period" keeps following the window on screen.
+  `PartyReconciliationRegister` left the list on 2026-12-14: it starts its working paper from
+  `scope.rangeQuery`, and `POST /api/accounting/party-reconciliation` resolves that window through
+  `resolveStatementWindow(..., 'TRIAL_BALANCE')` BEFORE the snapshot SQL runs, so a BS month,
+  quarter or fiscal year freezes the same days the screen shows and the payload names the `window`
+  it read. A paper keeps no opening-balance figure — it snapshots the party's posted lines inside
+  the window — so the resolved bounds govern the snapshot start and end, and its BS/AD-twin proof
+  compares those lines and their closing arithmetic. `VatRegister` and the filed VAT return
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.
 

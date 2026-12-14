@@ -26,6 +26,7 @@ import {
 import type { AccountingScreenProps } from '../../components/accounting/AccountingRegisterShell';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 import { formatNPR } from '../../utils/nprFormat';
 import { isOperationAllowed } from '../../utils/permissions';
 import { inputClass, labelClass, btnPrimary } from '../../components/common/styleConstants';
@@ -36,7 +37,14 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
   fiscalYearStartAD,
 }) => {
   const { branches, suppliers } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'party-reconciliation' });
+  // The tenant's seeded months are what the period presets offer, so this screen
+  // carries the same calendar scope as every other accounting register.
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    defaultFrom: fiscalYearStartAD,
+    tab: 'party-reconciliation',
+    ...calendarScope,
+  });
   // Reconciliation writes are ledger-posting work: gl-view alone is read-only.
   const canWrite = isOperationAllowed('gl-post', currentUser?.role);
   const [partyType, setPartyType] = useState<PartyReconciliationType>('CUSTOMER');
@@ -54,6 +62,9 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
   const activationKey = useActivationKey('party-reconciliation');
   const isVisible = useTabActive('party-reconciliation') && scope.allowed;
 
+  // The list itself is branch-scoped, but `scope.rangeQuery` is in its
+  // dependencies on purpose: a period change is a scope change, so the panel
+  // reloads with the session the operator can start for the new window.
   useEffect(() => {
     if (!isVisible) return;
     let live = true;
@@ -77,7 +88,7 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, scope.branchId, activationKey, reloadKey]);
+  }, [isVisible, scope.branchId, scope.rangeQuery, activationKey, reloadKey]);
 
   const openSession = (id: string) => {
     setError('');
@@ -96,12 +107,15 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
     setError('');
     setNotice('');
     try {
+      // The applied window travels whole: a BS month, quarter or fiscal year as
+      // its canonical selector, a plain AD range as `from`/`to`. The server
+      // resolves it and snapshots exactly those days, so the working paper the
+      // operator starts is the period on screen.
       const created = await createPartyReconciliation({
         partyType,
         partyId: partyId.trim(),
         partyName: partyName.trim() || undefined,
-        from: scope.fromDate || scope.asOfDate,
-        to: scope.asOfDate,
+        ...scope.rangeQuery,
         statementClosingBalance: statementBalance === '' ? null : Number(statementBalance),
         notes: notes.trim() || undefined,
         branchId: scope.branchId,

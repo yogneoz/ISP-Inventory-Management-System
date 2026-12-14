@@ -34,6 +34,7 @@ import {
 import { reportingRefusal } from '../client/src/utils/reportingRefusal';
 import { getAging, getCashBook } from '../client/src/services/api/accounting';
 import { getProductAnalysis, getSalesAnalysis } from '../client/src/services/api/analysis';
+import { createPartyReconciliation } from '../client/src/services/api/partyReconciliation';
 import { BsPeriodPicker } from '../client/src/components/common/BsPeriodPicker';
 import { AccountingRegisterShell } from '../client/src/components/accounting/AccountingRegisterShell';
 import type { AccountingScope } from '../client/src/components/accounting/AccountingRegisterShell';
@@ -490,5 +491,62 @@ describe('dual-date period controls — the read carries the applied preset', ()
     assert.doesNotMatch(seen[2], /[?&]from=|&to=/, 'the BS quarter is the only primary period named');
     assert.match(seen[2], /compareFrom=2026-06-16/);
     assert.match(seen[2], /compareTo=2026-07-16/);
+  });
+
+  test('the party reconciliation write asks for the BS window on screen', async () => {
+    const seen: Array<{ url: string; body: any }> = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init: any) => {
+      seen.push({
+        url: String(input),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return new Response(JSON.stringify({ session: {}, lines: [], totals: {}, window: {} }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      await createPartyReconciliation({
+        partyType: 'CUSTOMER',
+        partyId: 'CUS-1',
+        branchId: 'BR-1',
+        calendar: 'BS',
+        bsMonth: '2083-04',
+      });
+      await createPartyReconciliation({
+        partyType: 'CUSTOMER',
+        partyId: 'CUS-1',
+        branchId: 'BR-1',
+        from: '2026-07-17',
+        to: '2026-07-31',
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    assert.match(seen[0].url, /\/api\/accounting\/party-reconciliation$/);
+    assert.deepEqual(
+      seen[0].body,
+      {
+        partyType: 'CUSTOMER',
+        partyId: 'CUS-1',
+        branchId: 'BR-1',
+        calendar: 'BS',
+        bsMonth: '2083-04',
+      },
+      'a BS preset sends its one canonical selector, never a from/to beside it'
+    );
+    assert.deepEqual(
+      seen[1].body,
+      {
+        partyType: 'CUSTOMER',
+        partyId: 'CUS-1',
+        branchId: 'BR-1',
+        from: '2026-07-17',
+        to: '2026-07-31',
+      },
+      'an AD range keeps from/to and sends no calendar parameter'
+    );
   });
 });

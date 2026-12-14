@@ -2161,6 +2161,105 @@ test('cash and bank book register renders the endpoint figures', async () => {
   }
 });
 
+test('party reconciliation starts its working paper on the applied window', async () => {
+  // The working paper is a period write: it carries `from`/`to` from the applied
+  // range (a BS preset would send `calendar`/`bsMonth` instead) and never an
+  // ad-hoc `asOf`. This screen calls its endpoint through the module's own
+  // `createPartyReconciliation`, so the request is captured at `fetch`.
+  const bodies: any[] = [];
+  const restored = mountWorkspace(accountant, 'party-reconciliation');
+  const restoreApi = installApiStubs(
+    accountingStubs({
+      getBootstrapState: async () => bootstrapWithTab('party-reconciliation'),
+      getMyPermissions: async () => ({ role: 'ACCOUNTANT', operations: ['gl-view', 'gl-post'], version: 1 }),
+    })
+  );
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init: any) => {
+    const url = String(input);
+    if (url.includes('/api/accounting/party-reconciliation')) {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        bodies.push(body);
+        return new Response(
+          JSON.stringify({
+            session: {
+              id: 'prs-1',
+              partyType: body.partyType,
+              partyId: body.partyId,
+              partyName: body.partyId,
+              branchId: null,
+              from: body.from || '',
+              fromBS: '',
+              to: body.to || '',
+              toBS: '',
+              statementClosingBalance: null,
+              notes: null,
+              status: 'OPEN',
+              createdBy: null,
+              createdAt: '2026-12-14T00:00:00.000Z',
+              lockedAt: null,
+              lockedBy: null,
+              ledgerBalance: 0,
+              lineCount: 0,
+              matchedCount: 0,
+            },
+            lines: [],
+            totals: {
+              debit: 0,
+              credit: 0,
+              ledgerBalance: 0,
+              statementBalance: null,
+              difference: null,
+              lineCount: 0,
+              matchedCount: 0,
+            },
+            window: { calendar: 'AD', fromAd: body.from || '', toAd: body.to || '' },
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ rows: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const tree = mountAppRouteTree();
+
+  try {
+    assert.ok(
+      await settleUntil(() => text(tree.container).includes('Party Reconciliation')),
+      'the party reconciliation register must render'
+    );
+    assert.equal(window.location.pathname, '/finance/party-reconciliation');
+    const partyField = tree.container.querySelector(
+      'input[aria-label="Party id"]'
+    ) as HTMLInputElement | null;
+    assert.ok(partyField, 'the create form exposes the party field');
+    setInputValue(partyField!, 'CUS-KTM-01');
+    const form = partyField!.closest('form');
+    assert.ok(form, 'the party field sits in the create form');
+    // jsdom does not submit a form from a button click, so the submit event is
+    // dispatched the way the browser would raise it.
+    inAct(() => form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    assert.ok(
+      await settleUntil(() => bodies.length === 1),
+      'starting a working paper must reach the endpoint'
+    );
+    assert.equal(bodies[0].to, localTodayAD(), 'the applied window end must reach the write');
+    assert.ok(bodies[0].from, 'the write carries the applied period start, not a bare date');
+    assert.equal(bodies[0].calendar, undefined, 'an AD range sends no calendar parameter');
+    assert.equal(bodies[0].asOf, undefined, 'the write names its window; it never sends an asOf');
+  } finally {
+    globalThis.fetch = realFetch;
+    tree.unmount();
+    restoreApi();
+    restored.restoreEventSource();
+  }
+});
+
 test('bank reconciliation view imports the company-wide workspace and exports unmatched lines', async () => {
   const calls: any[] = [];
   const restored = mountWorkspace(accountant, 'accounting-cash-book');
