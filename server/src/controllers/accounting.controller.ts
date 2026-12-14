@@ -1068,8 +1068,15 @@ export async function get_bankPosition(req: any, res: Response): Promise<any> {
   const window = await statementWindow(req, res, 'TRIAL_BALANCE');
   if (!window) return;
   const accountId = typeof req.query?.accountId === 'string' ? req.query.accountId.trim() : null;
+  // It resolves the same window as the cash book, so it names it too: the bank
+  // view labels its figures from the payload rather than from the screen state.
   return res.json(
-    await withReadReplay(() => buildCashBook(pgPool, window, { kind: 'BANK', accountId: accountId || null }))
+    withStatementWindow(
+      await withReadReplay(() =>
+        buildCashBook(pgPool, window, { kind: 'BANK', accountId: accountId || null })
+      ),
+      window
+    )
   );
 }
 
