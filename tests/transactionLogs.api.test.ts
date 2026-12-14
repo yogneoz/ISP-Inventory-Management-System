@@ -105,7 +105,6 @@ describe('VOL-1 — transaction log source contract', () => {
     const screens = [
       'client/src/features/dashboard/Dashboard.tsx',
       'client/src/features/finance/AuditTrailReports.tsx',
-      'client/src/features/inventory/StockMovementLedger.tsx',
     ];
     for (const screen of screens) {
       const source = fs.readFileSync(path.join(ROOT, screen), 'utf8');
@@ -113,6 +112,17 @@ describe('VOL-1 — transaction log source contract', () => {
       assert.match(source, /dateFromAD:/, `${screen} must bound the read to the fiscal year`);
       assert.match(source, /branchId:/, `${screen} must pass its branch scope`);
     }
+
+    // The stock movement register moved off the periodless log on 2026-12-14
+    // (docs/dual-date-reporting-plan.md §8): it reads its own resolved window,
+    // which also carries the exact opening balances and window totals.
+    const ledgerSource = fs.readFileSync(
+      path.join(ROOT, 'client/src/features/inventory/StockMovementLedger.tsx'),
+      'utf8'
+    );
+    assert.match(ledgerSource, /getStockMovementRegister/, 'StockMovementLedger must read its own register window');
+    assert.match(ledgerSource, /branchId:/, 'StockMovementLedger must pass its branch scope');
+    assert.doesNotMatch(ledgerSource, /getTransactionLogs/, 'StockMovementLedger must not read the periodless log');
 
     const dashboard = fs.readFileSync(path.join(ROOT, screens[0]), 'utf8');
     assert.match(dashboard, /page:\s*1/, 'Dashboard must ask for the first page');
@@ -123,9 +133,8 @@ describe('VOL-1 — transaction log source contract', () => {
     assert.match(audit, /pageSize:\s*txnPageSize/, 'Audit Trail pages the movement log on the server');
     assert.match(audit, /envelope\.capped/, 'Audit Trail must state a capped export');
 
-    const ledger = fs.readFileSync(path.join(ROOT, screens[2]), 'utf8');
-    assert.match(ledger, /all:\s*true/, 'the ledger reads one bounded window, not a page loop');
-    assert.match(ledger, /envelope\.capped/, 'the ledger must state its bounded window');
+    assert.match(ledgerSource, /all:\s*true/, 'the ledger exports the whole window, not a page loop');
+    assert.match(ledgerSource, /capped/, 'the ledger must state its bounded window');
   });
 });
 
