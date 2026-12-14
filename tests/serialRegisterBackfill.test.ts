@@ -31,6 +31,7 @@ import dotenv from 'dotenv';
 import { createApp, registerAllRoutes } from '../server/src/app';
 import { issueAuthToken } from '../server/src/middleware/auth';
 import { backfillSerialLog } from '../server/src/services/serialBackfill.service';
+import { replayOnContention } from '../server/src/db/transactions';
 
 dotenv.config();
 
@@ -147,22 +148,47 @@ describe('SER-2 on-demand serial-register reconcile', () => {
     });
   });
 
+  // A teardown failure must not leave the pool open: an unhandled throw here
+  // skipped `pool.end()` and the process kept its sockets, which is how a red
+  // shard turned into a job that would not finish on its own.
   after(async () => {
-    if (close) await close();
-    if (pool && dbReachable) {
-      await cleanup();
-      await pool.end();
+    try {
+      if (close) await close();
+    } finally {
+      if (pool && dbReachable) {
+        try {
+          await cleanup();
+        } finally {
+          await pool.end();
+        }
+      }
     }
   });
 
+  /**
+   * Fixture cleanup, replayed when PostgreSQL picks it as a deadlock victim.
+   *
+   * `serial_log` is partitioned by month, and its write paths provision the
+   * month's child table with `ensure_serial_log_month_partition()`
+   * (CREATE TABLE ... PARTITION OF). A DELETE through the parent holds a lock on
+   * the parent and takes one on each child it scans; a sibling suite that is
+   * provisioning or dropping a neighbouring child at that moment takes the same
+   * locks in the other order. PostgreSQL detects the cycle and aborts one side
+   * with 40P01, and this teardown was the side with no retry — the shard went red
+   * with "deadlock detected" raised from `after()`. Each statement runs in
+   * autocommit, so an aborted statement released every lock it held; replaying it
+   * is safe and is the same fix the partition suites already use.
+   */
   async function cleanup() {
     if (!pool) return;
-    await pool.query("DELETE FROM serial_log WHERE device_serial LIKE 'SBR-%'");
-    await pool.query("DELETE FROM customer_device_records WHERE id = 'sbr-cdr'");
-    await pool.query("DELETE FROM stock_operations WHERE id LIKE 'sbr-%'");
-    await pool.query("DELETE FROM purchase_invoices WHERE id = 'sbr-pi'");
-    await pool.query("DELETE FROM products WHERE id = 'sbr-prod'");
-    await pool.query("DELETE FROM branches WHERE id LIKE 'sbr-%'");
+    const run = (label: string, text: string) =>
+      replayOnContention(`Serial-register fixture cleanup (${label})`, () => pool!.query(text));
+    await run('serial_log', "DELETE FROM serial_log WHERE device_serial LIKE 'SBR-%'");
+    await run('customer_device_records', "DELETE FROM customer_device_records WHERE id = 'sbr-cdr'");
+    await run('stock_operations', "DELETE FROM stock_operations WHERE id LIKE 'sbr-%'");
+    await run('purchase_invoices', "DELETE FROM purchase_invoices WHERE id = 'sbr-pi'");
+    await run('products', "DELETE FROM products WHERE id = 'sbr-prod'");
+    await run('branches', "DELETE FROM branches WHERE id LIKE 'sbr-%'");
   }
 
   async function serialRow(deviceSerial: string) {
