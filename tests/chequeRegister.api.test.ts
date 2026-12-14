@@ -251,11 +251,141 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     assert.equal(branchB.json.totals.amount, 4000);
   });
 
-  test('rejects a missing/inverted range and an unknown status', async () => {
-    assert.equal((await cheques(`from=${FROM}`, tokens.super)).status, 400);
+  test('refuses a periodless read with the coded 400, and a bad range', async () => {
+    // A register reads the period its caller named: a bare request is refused
+    // rather than answered with an unbounded or defaulted window.
+    const bare = await cheques('', tokens.super);
+    assert.equal(bare.status, 400, JSON.stringify(bare.json));
+    assert.equal(bare.json.code, 'EMPTY_WINDOW');
+
+    const statusOnly = await cheques('status=CLEARED', tokens.super);
+    assert.equal(statusOnly.status, 400, JSON.stringify(statusOnly.json));
+    assert.equal(statusOnly.json.code, 'EMPTY_WINDOW');
+
     assert.equal((await cheques('from=2026-13-01&to=2026-12-31', tokens.super)).status, 400);
     assert.equal((await cheques('from=2027-01-01&to=2026-12-31', tokens.super)).status, 400);
     assert.equal((await cheques(`from=${FROM}&to=${TO}&status=BOGUS`, tokens.super)).status, 400);
+  });
+
+  test('reads a BS month, quarter and fiscal year as the AD twin of its resolved bounds', async () => {
+    // The register is a period read: the preset is the whole window, and the
+    // server resolves it through the shared rule before its SQL runs. Seed the
+    // bundled BS calendar for the fixture's fiscal year so the dimension is a
+    // complete Shrawan-to-Ashad set, not the few days other tests touch.
+    const dates: string[] = [];
+    for (let day = new Date('2026-07-17T00:00:00Z'); day <= new Date('2027-07-16T00:00:00Z'); day.setUTCDate(day.getUTCDate() + 1)) {
+      dates.push(day.toISOString().slice(0, 10));
+    }
+    const db = throwaway!.pool;
+    await ensureBs(db, dates);
+    await db.query('SELECT rebuild_bs_months()');
+
+    const monthRow = (
+      await db.query(
+        `SELECT bs_year AS "bsYear", bs_month AS "bsMonth", quarter,
+                fiscal_year AS "fiscalYear", ad_date::text AS "adFrom",
+                ad_end_date::text AS "adTo"
+           FROM bs_months
+          WHERE ad_date <= $1::date AND ad_end_date >= $1::date`,
+        ['2026-08-10']
+      )
+    ).rows[0];
+    assert.ok(monthRow, 'the seeded BS calendar must cover the fixture cheque dates');
+    const month = `${monthRow.bsYear}-${String(monthRow.bsMonth).padStart(2, '0')}`;
+
+    const quarterFirstYear = (
+      await db.query(
+        `SELECT MIN(bs_year)::int AS year FROM bs_months WHERE fiscal_year = $1 AND quarter = $2`,
+        [monthRow.fiscalYear, monthRow.quarter]
+      )
+    ).rows[0].year;
+    const quarter = `${quarterFirstYear}-${monthRow.quarter}`;
+    const quarterBounds = (
+      await db.query(
+        `SELECT MIN(ad_date)::text AS "adFrom", MAX(ad_end_date)::text AS "adTo"
+           FROM bs_months WHERE fiscal_year = $1 AND quarter = $2`,
+        [monthRow.fiscalYear, monthRow.quarter]
+      )
+    ).rows[0];
+    const fiscalYearBounds = (
+      await db.query(
+        `SELECT MIN(ad_date)::text AS "adFrom", MAX(ad_end_date)::text AS "adTo"
+           FROM bs_months WHERE fiscal_year = $1`,
+        [monthRow.fiscalYear]
+      )
+    ).rows[0];
+
+    const read = (query: string) => cheques(query, tokens.super);
+    const rowsOf = (body: any) => body.rows;
+    const twin = await read(`from=${monthRow.adFrom}&to=${monthRow.adTo}`);
+
+    // 1. BS MONTH — the month's own bounds, and exactly its AD twin's rows.
+    const byMonth = await read(`calendar=BS&bsMonth=${month}`);
+    assert.equal(byMonth.status, 200, JSON.stringify(byMonth.json));
+    assert.equal(byMonth.json.window.calendar, 'BS');
+    assert.equal(byMonth.json.window.fromAd, monthRow.adFrom);
+    assert.equal(byMonth.json.window.toAd, monthRow.adTo);
+    assert.equal(byMonth.json.window.bsMonth, monthRow.bsMonth);
+    assert.match(String(byMonth.json.window.label), /BS/);
+    assert.equal(byMonth.json.from, monthRow.adFrom, 'the payload names the window it read');
+    assert.equal(byMonth.json.to, monthRow.adTo);
+    assert.deepEqual(rowsOf(byMonth.json), rowsOf(twin.json), 'the BS month must list its AD twin rows');
+    // CH-1001, CH-1002 and the branch-B CH-4001 are dated in this month; the
+    // 20 August voucher and the post-dated January cheque are not.
+    assert.equal(byMonth.json.rows.length, 3, 'the fixture cheques sit in this month');
+
+    // 2. BS QUARTER — an AD twin again.
+    const byQuarter = await read(`calendar=BS&bsQuarter=${quarter}`);
+    assert.equal(byQuarter.status, 200, JSON.stringify(byQuarter.json));
+    assert.equal(byQuarter.json.window.fromAd, quarterBounds.adFrom);
+    assert.equal(byQuarter.json.window.toAd, quarterBounds.adTo);
+    const adQuarter = await read(`from=${quarterBounds.adFrom}&to=${quarterBounds.adTo}`);
+    assert.deepEqual(rowsOf(byQuarter.json), rowsOf(adQuarter.json), 'the BS quarter must list its AD twin rows');
+
+    // 3. BS FISCAL YEAR — Shrawan to Ashad, and its AD twin.
+    const byYear = await read(`calendar=BS&bsFiscalYear=${monthRow.fiscalYear}`);
+    assert.equal(byYear.status, 200, JSON.stringify(byYear.json));
+    assert.equal(byYear.json.window.fromAd, fiscalYearBounds.adFrom);
+    assert.equal(byYear.json.window.toAd, fiscalYearBounds.adTo);
+    const adYear = await read(`from=${fiscalYearBounds.adFrom}&to=${fiscalYearBounds.adTo}`);
+    assert.deepEqual(rowsOf(byYear.json), rowsOf(adYear.json), 'the BS fiscal year must list its AD twin rows');
+
+    // The three windows really read different days, so a preset cannot resolve
+    // to a default and still pass.
+    const bounds = [byMonth, byQuarter, byYear].map(
+      (body) => `${body.json.window.fromAd}|${body.json.window.toAd}`
+    );
+    assert.equal(new Set(bounds).size, 3, `the month, quarter and year are different windows: ${bounds}`);
+
+    const awayMonth = (
+      await db.query(
+        `SELECT bs_year AS "bsYear", bs_month AS "bsMonth" FROM bs_months
+          WHERE ad_date > $1::date ORDER BY ad_date LIMIT 1`,
+        [TO]
+      )
+    ).rows[0];
+    const away = await read(
+      `calendar=BS&bsMonth=${awayMonth.bsYear}-${String(awayMonth.bsMonth).padStart(2, '0')}`
+    );
+    assert.equal(away.status, 200, JSON.stringify(away.json));
+    assert.deepEqual(away.json.rows, [], 'a window the cheques are not in lists nothing');
+
+    // 4. REFUSALS — coded 400s, never a 500 and never a defaulted window.
+    const unseeded = await read('calendar=BS&bsMonth=2050-01');
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+
+    const unseededQuarter = await read('calendar=BS&bsQuarter=2050-Q2');
+    assert.equal(unseededQuarter.status, 400, JSON.stringify(unseededQuarter.json));
+    assert.equal(unseededQuarter.json.code, 'BS_PERIOD_NOT_SEEDED');
+
+    const conflicting = await read(`calendar=BS&bsMonth=${month}&to=${monthRow.adTo}`);
+    assert.equal(conflicting.status, 400, JSON.stringify(conflicting.json));
+    assert.equal(conflicting.json.code, 'CONFLICTING_WINDOW');
+
+    const malformed = await read('calendar=BS&bsMonth=2083-13');
+    assert.equal(malformed.status, 400, JSON.stringify(malformed.json));
+    assert.equal(malformed.json.code, 'INVALID_BS_MONTH');
   });
 
   test('a branch-bound user cannot widen or read another branch', async () => {

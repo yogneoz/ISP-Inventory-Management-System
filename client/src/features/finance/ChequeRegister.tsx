@@ -56,6 +56,7 @@ import { useActivationKey, useTabActive } from '../../components/common/KeepMoun
 import { useDialog } from '../../components/common/DialogProvider';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
 import { isOperationAllowed } from '../../utils/permissions';
@@ -117,7 +118,15 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   const { branches, companyProfile } = useBootstrapData();
   const { confirm: confirmDialog } = useDialog();
-  const scope = useAccountingScope(branches, currentUser, { defaultFrom: fiscalYearStartAD, tab: 'cheque-register' });
+  // The company calendar decides whether the BS presets exist at all, so the
+  // scope owns them: a register that skipped these options would draw no preset
+  // picker and could only ever read an AD range.
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    defaultFrom: fiscalYearStartAD,
+    tab: 'cheque-register',
+    ...calendarScope,
+  });
   const [status, setStatus] = useState<'ALL' | ChequeStatus>('ALL');
   const [data, setData] = useState<ChequeRegisterResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -146,10 +155,11 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
     let live = true;
     setLoading(true);
     setError('');
+    // The applied window: a BS month, quarter or fiscal year as its one
+    // canonical selector, a plain AD range as `from`/`to`. The server resolves
+    // it before its SQL runs and names the window it read.
     void getCheques({
-      from: scope.fromDate,
-      to: scope.asOfDate,
-      branchId: scope.branchId,
+      ...scope.rangeQuery,
       status: status === 'ALL' ? undefined : status,
     })
       .then((next) => {
@@ -167,7 +177,8 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, scope.branchId, scope.fromDate, scope.asOfDate, status, activationKey, reloadKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVisible, scope.rangeQuery, status, activationKey, reloadKey]);
 
   // The posting picker only needs bank/till ledgers, and only when a posting or
   // a clearance is actually being recorded.
