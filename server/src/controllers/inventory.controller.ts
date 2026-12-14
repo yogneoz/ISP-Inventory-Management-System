@@ -9,6 +9,9 @@ import { randomUUID } from 'node:crypto';
 import { businessDateAD } from '../../../shared/businessDate';
 import type { Request, Response } from 'express';
 import { bsDateOr400 } from '../utils/bsDate';
+import { ApiError } from '../errors/ApiError';
+import { resolveStatementWindow } from '../services/accountingStatements.service';
+import { reportingWindowPayload } from '../../../shared/bsReporting';
 import { getPgConnected, pgPool, inventoryStock, products, setTransactionLogs, withPrepended, transactionLogs, getUserFromReq, damageRecords, setDamageRecords, withReplaced, branches, setInventoryStock, withAppended, broadcastChange, withTransaction, logAuditEvent, assetRegister, purchaseInvoices, setAssetRegister, stockOperations, customerDeviceRecords, detectDateTypeMismatch, findBsDayRecordForAdDate, issueNextDocNumber, getFiscalYearCodeForDate, getFiscalYearIdForDate, setStockOperations, serialLogs, mutable, setCustomerDeviceRecords, runSerialEditCapture, setSerialLogs, customerMasterRecords, permissionMatrix, userPermissionOverrides, userPermissionSetGrants } from '../app';
 import { DamageRecord, TransactionLog, CustomerDeviceRecord } from '../../../client/src/types';
 import { calculateFixedAssetValues } from '../../../client/src/utils/depreciation';
@@ -154,6 +157,7 @@ import {
   buildSerialLogKeysetQuery,
   buildSerialLogCountQuery,
   buildSerialLogStatusCountQuery,
+  type SerialLogQueryOptions,
   SERIAL_LOG_FIND_IN_STOCK_BY_SERIAL_SQL,
   SERIAL_LOG_ASSIGN_ON_DEPLOY_SQL,
   SERIAL_LOG_RESTORE_ON_UNASSIGN_SQL,
@@ -4809,6 +4813,130 @@ try {
     res.status(500).json({ message: 'Database error' });
   }
 
+}
+
+/**
+ * Serial Log Register — the register's own period read.
+ *
+ *   GET /api/serial-log/register
+ *
+ * The serial register is a PERIOD read, so its window is resolved here, before
+ * any SQL runs: a BS month, quarter or fiscal year arrives as its one canonical
+ * selector and is translated to its AD bounds by the shared rule, a typed AD
+ * range resolves to itself, and a request that names no period is the coded 400
+ * `EMPTY_WINDOW` instead of an unbounded list
+ * (docs/dual-date-reporting-plan.md §8).
+ *
+ * It reads the SAME `serial_log` rows and the SAME filter fragment as
+ * `/api/serial-log`, and its rows, its per-status counts (the KPI totals) and its
+ * `all=1` CSV walk all use those two days. It lives on its own path because the
+ * serial cache, the sellable-unit lookup and the customer form still call
+ * `/api/serial-log` without a period (a lookup, a badge count), and that list
+ * must stay available.
+ */
+export async function get_serialLogRegister(req: any, res: Response): Promise<any> {
+  const query = req.query || {};
+  const hasPeriod = ['from', 'to', 'bsMonth', 'bsQuarter', 'bsFiscalYear'].some(
+    (key) => typeof query[key] === 'string' && String(query[key]).trim() !== ''
+  );
+  if (!hasPeriod) {
+    throw new ApiError(400, 'A period is required: from/to, bsMonth, bsQuarter or bsFiscalYear.', {
+      code: 'EMPTY_WINDOW',
+    });
+  }
+
+  const { branchId, status, query: search, all, cursor, limit } = query;
+  const user = (req as any).user;
+  let branchScope: string[] | undefined;
+  let globalBranchId: unknown;
+  let noBranches = false;
+  // Branch scoping: non-global users may only read their own branches.
+  if (user && user.role !== 'SUPER_ADMIN' && user.role !== 'HEAD_OFFICE_ADMIN') {
+    const allowed = new Set<string>([user.branchId || '', ...(user.allowedBranchIds || [])].filter(Boolean));
+    const requestedBranchId = typeof branchId === 'string' && branchId !== 'ALL' && branchId.trim() !== '' ? branchId : undefined;
+    if (requestedBranchId && !allowed.has(requestedBranchId)) {
+      throw new ApiError(403, 'Forbidden: this account is not authorized for the requested branch.');
+    }
+    branchScope = requestedBranchId ? [requestedBranchId] : [...allowed];
+    noBranches = allowed.size === 0;
+  } else {
+    globalBranchId = branchId;
+  }
+
+  const window = await resolveStatementWindow(pgPool, query, 'TRIAL_BALANCE', {
+    branchId: typeof branchId === 'string' && branchId !== 'ALL' && branchId.trim() !== '' ? branchId : null,
+    empty: noBranches,
+  });
+  const windowPayload = reportingWindowPayload(window.periodWindow);
+
+  // A scoped account with no branch reads nothing, but its payload still names
+  // the window it was asked for.
+  if (noBranches) {
+    return res.json(keysetEnvelope([], null, false, { statusCounts: {}, window: windowPayload }));
+  }
+
+  const opts: SerialLogQueryOptions = {
+    branchScope,
+    globalBranchId,
+    status,
+    query: search,
+    dateFromAD: window.from as string,
+    dateToAD: window.to,
+  };
+
+  const countsByStatus = async () => {
+    const statusQ = buildSerialLogStatusCountQuery(opts);
+    const statusR = await pgPool.query(statusQ.sql, statusQ.params);
+    const counts: Record<string, number> = {};
+    for (const row of statusR.rows) counts[String(row.status)] = Number(row.count);
+    return counts;
+  };
+
+  // CSV export (?all=1): every filtered row in the SAME window, no paging.
+  if (all === '1' || all === 'true') {
+    const [counts, listQ] = await Promise.all([countsByStatus(), Promise.resolve(buildSerialLogQuery(opts))]);
+    const r = await pgPool.query(listQ.sql, listQ.params);
+    return res.json({ data: await withSerialUsage(r.rows), statusCounts: counts, window: windowPayload });
+  }
+
+  const wantsCursor = cursor !== undefined || limit !== undefined;
+  if (wantsCursor && !requireLargeTableScope(res, {
+    branchId, dateFrom: window.from, dateTo: window.to, report: true,
+    table: 'serial_log', cursor, limit,
+  })) return;
+
+  const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'serial_log', 2);
+  if (cursor !== undefined && !parsedCursor) {
+    throw new ApiError(400, 'The serial-log cursor is invalid. Reload the list and retry.', {
+      code: 'INVALID_CURSOR',
+    });
+  }
+
+  const size = keysetLimit(limit, 20, 500);
+  const [statusCounts, listQ] = await Promise.all([
+    countsByStatus(),
+    Promise.resolve(
+      buildSerialLogKeysetQuery(
+        opts,
+        parsedCursor ? [String(parsedCursor[0]), String(parsedCursor[1])] : undefined,
+        size
+      )
+    ),
+  ]);
+  const r = await pgPool.query(listQ.sql, listQ.params);
+  const hasMore = r.rows.length > size;
+  const items = hasMore ? r.rows.slice(0, size) : r.rows;
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last
+    ? encodeKeysetCursor(
+        'serial_log',
+        [cursorTimestamp(last.createdAt), String(last.id)],
+        keysetRowsSoFar(cursor, 'serial_log') + items.length
+      )
+    : null;
+  return res.json(
+    keysetEnvelope(await withSerialUsage(items), nextCursor, hasMore, { statusCounts, window: windowPayload })
+  );
 }
 
 /** Forwarded from inventory.routes.ts (post_serialLog). */

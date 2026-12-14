@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-12-11",
+  "measuredAt": "2026-12-14",
   "files": [
     {
       "file": "tests/acc5OrganisationBoundary.api.test.ts",
@@ -1420,6 +1420,10 @@
     {
       "file": "tests/serialLogUsage.test.ts",
       "durationMs": 1000
+    },
+    {
+      "file": "tests/serialLogWindow.api.test.ts",
+      "durationMs": 4100
     },
     {
       "file": "tests/serialLogsMirrorGate.test.ts",

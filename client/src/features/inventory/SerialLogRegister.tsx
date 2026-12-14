@@ -8,7 +8,10 @@ import { buildSerialLogExportRows, serialLogExportColumns } from '../../utils/se
 import { serialLogEventUse } from '../../utils/serialLogEvent';
 import { sumStatusCounts } from '../../utils/statusCounts';
 import { api } from '../../services/api';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../components/common/PeriodRangeField';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import {
   Download,
   Barcode,
@@ -129,11 +132,17 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
   const { branches } = useBootstrapData();
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [filterBranch, setFilterBranch] = useState<string>('ALL');
-  // Register date range (canonical AD values; DateField converts BS picks).
-  // Applied server-side against the latest-activity day (updated_at falling
-  // back to created_at); an empty bound is open-ended.
-  // One period field: the register reads only when Query applies the draft.
-  const activityRange = usePeriodRangeFilter({ from: '', to: '' });
+  // The ONE period this register reads. The header bar owns the fiscal year,
+  // which opens the register; `BsPeriodPicker` beside the range replaces that
+  // window with one canonical BS month, quarter or fiscal year, and a typed
+  // range clears the preset. The server resolves it through the shared rule
+  // before its SQL runs, so the page, the status counts and the CSV walk cannot
+  // read different days (docs/dual-date-reporting-plan.md §8).
+  const period = useRegisterPeriodFilter();
+  const windowParams = period.selection
+    ? periodSelectionParams(period.selection)
+    : { from: period.from || undefined, to: period.to || undefined };
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
   // Applied (debounced) search text — the server filters on this, not the
   // keystroke-level draft the FilterCard holds.
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -159,15 +168,14 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
   // ---------------------------------------------------------------------------
   const scopeBranch = filterBranch !== 'ALL' ? filterBranch : selectedBranchId !== 'ALL' ? selectedBranchId : 'ALL';
   const fetchSerialPage = useCallback(async (cursor: string | null) => {
-    const envelope = await api.getSerialLogs({
+    const envelope = await api.getSerialRegisterPage({
+      ...windowParams,
       branchId: scopeBranch,
       status: filterStatus,
       query: appliedSearch,
-      dateFromAD: activityRange.from || undefined,
-      dateToAD: activityRange.to || undefined,
       cursor,
       limit: 20,
-    }) as { data?: SerialLog[]; items?: SerialLog[]; nextCursor?: string | null; hasMore?: boolean; statusCounts?: Record<string, number> };
+    });
     return {
       items: (envelope.items || envelope.data || []).map((row) => ({
         ...row,
@@ -177,20 +185,19 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
       hasMore: Boolean(envelope.hasMore),
       meta: { statusCounts: envelope.statusCounts || {} },
     };
-  }, [appliedSearch, branches, activityRange.from, activityRange.to, filterStatus, scopeBranch]);
+  }, [appliedSearch, branches, filterStatus, scopeBranch, windowParams.from, windowParams.to, period.selection]);
 
   // Typeahead preview: ONE bounded read of the same filtered query, under the
   // same branch/status/date filters, so a match can be found and picked without
   // re-walking the register. It never touches `appliedSearch`.
   const fetchSerialPreview = useCallback(async (query: string) => {
-    const page = (await api.getSerialLogs({
+    const page = await api.getSerialRegisterPage({
+      ...windowParams,
       branchId: scopeBranch,
       status: filterStatus,
       query,
-      dateFromAD: activityRange.from || undefined,
-      dateToAD: activityRange.to || undefined,
       limit: 5,
-    })) as { items?: SerialLog[]; data?: SerialLog[] };
+    });
     return (page?.items ?? page?.data ?? []).map((row) => ({
       id: row.id,
       label: row.deviceSerial,
@@ -199,11 +206,23 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
         .join(' · '),
       meta: row.status,
     }));
-  }, [scopeBranch, filterStatus, activityRange.from, activityRange.to]);
+  }, [scopeBranch, filterStatus, windowParams.from, windowParams.to, period.selection]);
 
   const serialPager = useKeysetPager({
     fetchPage: fetchSerialPage,
-    resetKey: [scopeBranch, filterStatus, appliedSearch, activityRange.from, activityRange.to, refreshKey].join('\u0000'),
+    resetKey: [
+      scopeBranch,
+      filterStatus,
+      appliedSearch,
+      period.selection ? JSON.stringify(period.selection) : '',
+      period.from,
+      period.to,
+      refreshKey,
+    ].join('\u0000'),
+    // Nothing is read until the register has a period: wait for the header
+    // year (its window is answered in the same render), and a request with no
+    // period is the coded 400 the server would answer anyway.
+    enabled: !period.scopePending && hasPeriod,
   });
   // The KPI counts and the footer's "of N" are the per-status counts the server
   // computed with the SAME filter fragment as this page (branch + status +
@@ -232,14 +251,13 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
     // is written — falling back to the rows on screen is exactly that mistake.
     let exportRows: DisplayLog[];
     try {
-      const envelope = await api.getSerialLogs({
+      const envelope = await api.getSerialRegisterPage({
+        ...windowParams,
         branchId: scopeBranch,
         status: filterStatus,
         query: searchDraftRef.current ?? appliedSearch,
-        dateFromAD: activityRange.from || undefined,
-        dateToAD: activityRange.to || undefined,
         all: true,
-      }) as { data: SerialLog[] };
+      });
       exportRows = (envelope.data || []).map((row) => ({
         ...row,
         branchName: branches.find((b) => b.id === row.branchId)?.name,
@@ -553,13 +571,13 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
         onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
         fetchPreview={fetchSerialPreview}
         hasActiveFilters={
-          Boolean(appliedSearch) || filterBranch !== 'ALL' || filterStatus !== 'ALL' || Boolean(activityRange.from) || Boolean(activityRange.to)
+          Boolean(appliedSearch) || filterBranch !== 'ALL' || filterStatus !== 'ALL' || !period.isDefault
         }
         onClearAll={() => {
           setAppliedSearch('');
           setFilterBranch('ALL');
           setFilterStatus('ALL');
-          activityRange.reset();
+          period.clearToFiscalYear();
         }}
         filterChildren={
           <>
@@ -598,16 +616,23 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
                 startAriaLabel="Activity from"
                 endAriaLabel="Activity to"
                 requireEnd={false}
-                from={activityRange.draft.from}
-                to={activityRange.draft.to}
+                from={period.draft.from}
+                to={period.draft.to}
                 onChange={(next) => {
-                  activityRange.setFrom(next.from);
-                  activityRange.setTo(next.to);
+                  period.setFrom(next.from);
+                  period.setTo(next.to);
                 }}
-                onApply={activityRange.apply}
-                pending={activityRange.pending}
+                onApply={period.applyPeriod}
+                pending={period.pending}
               />
             </div>
+            <BsPeriodPicker
+              enabled={period.dualDateEnabled}
+              months={period.bsMonths}
+              fiscalYear={period.bsFiscalYear}
+              selection={period.pickerSelection}
+              onSelect={period.selectBsPeriod}
+            />
           </>
         }
         rightChildren={

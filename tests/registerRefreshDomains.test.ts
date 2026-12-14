@@ -746,11 +746,13 @@ describe('Wired self-fetching registers — pinned api surface + refresh wiring'
 
   test('SerialLogRegister: api surface pinned; refreshKey wiring on the paged fetch and its render site', () => {
     const source = readFeatureSource('inventory/SerialLogRegister.tsx');
-    // getSerialLogs supplies the grid (paged load + all:true CSV export);
-    // the rest are the edit modal's duplicate-serial lookup and the two
-    // serial-edit mutations. No other data load may appear.
+    // getSerialRegisterPage supplies the grid (paged load + all:true CSV
+    // export) and reads ONE resolved period window — the periodless
+    // /api/serial-log stays for the cache, the sellable lookup and the
+    // customer form. The rest are the edit modal's duplicate-serial lookup and
+    // the two serial-edit mutations. No other data load may appear.
     assert.deepEqual(serverCallsIn(source), [
-      'getSerialLogs',
+      'getSerialRegisterPage',
       'lookupSerial',
       'updateDeviceSerials',
       'updateDeviceSerialsDual',
