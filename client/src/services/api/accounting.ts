@@ -2968,6 +2968,11 @@ export interface AccountingJournalListQuery {
   branchId?: string;
   from?: string;
   to?: string;
+  /** The canonical BS preset; it replaces `from`/`to`, never joins them. */
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
   status?: string;
   query?: string;
   /** Exact voucher family, e.g. CASH_RECEIPT. */
@@ -2982,6 +2987,8 @@ export interface AccountingJournalListQuery {
 export interface AccountingJournalListResponse {
   data: AccountingJournal[];
   items?: AccountingJournal[];
+  /** The reporting window the page resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
   page: number;
   pageSize: number;
   totalItems?: number;
@@ -3045,6 +3052,10 @@ export async function getAccountingJournals(
 ): Promise<AccountingJournalListResponse> {
   const params = new URLSearchParams();
   if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.calendar) params.set('calendar', query.calendar);
+  if (query.bsMonth) params.set('bsMonth', query.bsMonth);
+  if (query.bsQuarter) params.set('bsQuarter', query.bsQuarter);
+  if (query.bsFiscalYear) params.set('bsFiscalYear', query.bsFiscalYear);
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
   if (query.status) params.set('status', query.status);

@@ -214,6 +214,10 @@
       "durationMs": 5538
     },
     {
+      "file": "tests/dayBookWindow.api.test.ts",
+      "durationMs": 4952
+    },
+    {
       "file": "tests/branchPredicates.guard.test.ts",
       "durationMs": 340
     },

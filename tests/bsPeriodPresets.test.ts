@@ -33,6 +33,7 @@ import {
 } from '../client/src/utils/periodSelection';
 import { reportingRefusal } from '../client/src/utils/reportingRefusal';
 import {
+  getAccountingJournals,
   getAging,
   getBranchBalanceSheetMatrix,
   getBranchProfitAndLossMatrix,
@@ -422,6 +423,35 @@ describe('dual-date period controls — the read carries the applied preset', ()
     assert.match(seen[1], /[?&]from=2026-07-17/);
     assert.match(seen[1], /[?&]to=2026-07-31/);
     assert.doesNotMatch(seen[1], /bsMonth=|calendar=/, 'an AD range keeps the shape it always had');
+  });
+
+  test('the day-book read asks for the BS period on screen, never a second period', async () => {
+    const seen: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(JSON.stringify({ data: [], page: 1, pageSize: 25, nextCursor: null }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      await getAccountingJournals({ branchId: 'BR-1', calendar: 'BS', bsMonth: '2083-04', limit: 25 });
+      await getAccountingJournals({ branchId: 'BR-1', calendar: 'BS', bsQuarter: '2083-Q1', limit: 25 });
+      await getAccountingJournals({ branchId: 'BR-1', from: '2026-07-17', to: '2026-07-31', limit: 25 });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    assert.match(seen[0], /[?&]branchId=BR-1/);
+    assert.match(seen[0], /calendar=BS/);
+    assert.match(seen[0], /bsMonth=2083-04/);
+    assert.doesNotMatch(seen[0], /[?&]from=|&to=/, 'a BS month sends no AD range beside it');
+    assert.match(seen[1], /bsQuarter=2083-Q1/);
+    assert.doesNotMatch(seen[1], /bsMonth=/, 'one preset at a time');
+    assert.match(seen[2], /[?&]from=2026-07-17/);
+    assert.match(seen[2], /[?&]to=2026-07-31/);
+    assert.doesNotMatch(seen[2], /bsMonth=|bsQuarter=|calendar=/, 'an AD range keeps the shape it always had');
   });
 
   test('the aging read asks for the BS month on screen, not the AD day it replaced', async () => {

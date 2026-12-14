@@ -420,10 +420,36 @@ export async function post_reopenPeriod(req: any, res: Response): Promise<any> {
 export async function get_journals(req: any, res: Response): Promise<any> {
   const scope = resolveBranchScope(req, res);
   if (!scope) return;
-  const { cursor, limit } = req.query || {};
+  // The day book is a period read, so the applied window is resolved HERE,
+  // before any SQL runs: a BS month, quarter or fiscal year arrives as its one
+  // canonical selector and is translated to its AD bounds, and a plain AD range
+  // resolves to itself (docs/dual-date-reporting-plan.md §7). The resolver also
+  // owns the refusals — no period at all is the coded 400 `EMPTY_WINDOW`, never
+  // a silently defaulted window, and a malformed or reversed date is the 400 it
+  // always was. The page names the window it read.
+  const query = req.query || {};
+  // A register reads the period its caller named. The shared resolver would
+  // otherwise default a bare request to fiscal-year-to-date, which is the
+  // statement contract and not a register one: the day book refuses a request
+  // with no period rather than showing a window nobody asked for.
+  const hasPeriod = ['from', 'to', 'asOf', 'bsMonth', 'bsQuarter', 'bsFiscalYear'].some(
+    (key) => typeof query[key] === 'string' && String(query[key]).trim() !== ''
+  );
+  if (!hasPeriod) {
+    throw new ApiError(400, 'A period is required: from/to, asOf, bsMonth, bsQuarter or bsFiscalYear.', {
+      code: 'EMPTY_WINDOW',
+    });
+  }
+  const window = await resolveStatementWindow(pgPool, query, 'TRIAL_BALANCE', {
+    branchId: scope.branchId || null,
+    empty: Boolean(scope.empty),
+  });
+  const from = window.from as string;
+  const to = window.to;
+  const { cursor, limit } = query;
   const wantsCursor = cursor !== undefined || limit !== undefined;
   if (wantsCursor && !requireLargeTableScope(res, {
-    branchId: scope.branchId, dateFrom: req.query?.from, dateTo: req.query?.to, report: true,
+    branchId: scope.branchId, dateFrom: from, dateTo: to, report: true,
   })) return;
   const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'gl_journals', 3);
   if (cursor !== undefined && !parsedCursor) {
@@ -436,15 +462,15 @@ export async function get_journals(req: any, res: Response): Promise<any> {
   );
   if (scope.empty) {
     return wantsCursor
-      ? res.json(keysetEnvelope([], null, false))
-      : res.json({ data: [], page, pageSize, totalItems: 0 });
+      ? res.json(withStatementWindow(keysetEnvelope([], null, false), window))
+      : res.json(withStatementWindow({ data: [], page, pageSize, totalItems: 0 }, window));
   }
   const opts: JournalListOptions = {
     branchId: scope.branchId,
     periodId: typeof req.query?.periodId === 'string' ? req.query.periodId : undefined,
     status: req.query?.status,
-    from: req.query?.from,
-    to: req.query?.to,
+    from,
+    to,
     query: req.query?.query,
     sourceType: req.query?.sourceType,
     page,
@@ -476,7 +502,7 @@ export async function get_journals(req: any, res: Response): Promise<any> {
           String(last.id),
         ])
       : null;
-    return res.json(keysetEnvelope(items, nextCursor, hasMore));
+    return res.json(withStatementWindow(keysetEnvelope(items, nextCursor, hasMore), window));
   }
   const pageQuery = buildJournalPageQuery(opts);
   const countQuery = buildJournalCountQuery(opts);
@@ -486,17 +512,22 @@ export async function get_journals(req: any, res: Response): Promise<any> {
       pgPool.query(countQuery.sql, countQuery.params as any[]),
     ])
   );
-  return res.json({
-    data: rows.rows.map((row: any) => ({
-      ...row,
-      exchangeRate: Number(row.exchangeRate),
-      totalDebit: Number(row.totalDebit),
-      totalCredit: Number(row.totalCredit),
-    })),
-    page,
-    pageSize,
-    totalItems: Number(count.rows[0]?.count) || 0,
-  });
+  return res.json(
+    withStatementWindow(
+      {
+        data: rows.rows.map((row: any) => ({
+          ...row,
+          exchangeRate: Number(row.exchangeRate),
+          totalDebit: Number(row.totalDebit),
+          totalCredit: Number(row.totalCredit),
+        })),
+        page,
+        pageSize,
+        totalItems: Number(count.rows[0]?.count) || 0,
+      },
+      window
+    )
+  );
 }
 
 /** GET /api/accounting/journals/:id */

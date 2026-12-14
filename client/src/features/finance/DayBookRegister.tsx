@@ -19,6 +19,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import {
   AlertCircle,
   ClipboardList,
@@ -43,7 +44,7 @@ import { btnGhost, btnPrimary, inputClass, labelClass, filterLabelClass } from '
 import { api } from '../../services/api';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
-import type { AccountingJournal } from '../../services/api/accounting';
+import type { AccountingJournal, AccountingJournalListQuery } from '../../services/api/accounting';
 import type { User } from '../../types';
 import { localTodayAD } from '../../utils/localDate';
 import { formatMoney } from '../../utils/nprFormat';
@@ -59,6 +60,13 @@ import {
   isOperationAllowed,
 } from '../../utils/permissions';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
+import { useFiscalYearScope } from '../../hooks/useFiscalYearScope';
+import {
+  periodSelectionParams,
+  periodSelectionWindow,
+  type PeriodSelection,
+} from '../../utils/periodSelection';
 
 export interface DayBookRegisterProps {
   currentUser?: User | null;
@@ -90,6 +98,10 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile } = useBootstrapData();
+  // The tenant's seeded months are what the preset picker offers, and the
+  // header's fiscal year is the window a fresh visit opens on.
+  const calendarScope = useAccountingCalendarScope();
+  const fiscalYearScope = useFiscalYearScope();
   const allowed = isOperationAllowed('gl-view', currentUser?.role);
   const canReverse = isOperationAllowed('gl-reverse', currentUser?.role);
   const canSeeAll = hasGlobalBranchScope(currentUser);
@@ -142,6 +154,9 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   const [searchTerm, setSearchTerm] = useState(() => urlScope().query);
   const [fromDate, setFromDate] = useState(() => urlScope().fromDate);
   const [toDate, setToDate] = useState(() => urlScope().toDate);
+  // A BS preset is a selection of its own: when one is applied it IS the
+  // period, because the resolver refuses a request that names both.
+  const [selection, setSelection] = useState<PeriodSelection | null>(null);
   const [sourceType, setSourceType] = useState(() => urlScope().sourceType);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [reversalTarget, setReversalTarget] = useState<AccountingJournal | null>(null);
@@ -158,6 +173,34 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
     setBranchId(branchOptions[0]?.value || '');
   }, [branchId, branchOptions]);
 
+  // The day book is a period read: the shared resolver refuses a request with
+  // no period at all instead of defaulting one, so a fresh visit opens on the
+  // header fiscal year rather than sending an empty range and showing a refusal.
+  useEffect(() => {
+    if (fromDate || toDate || selection) return;
+    setFromDate(fiscalYearScope.defaultFrom);
+    setToDate(fiscalYearScope.defaultTo);
+  }, [fromDate, toDate, selection, fiscalYearScope.defaultFrom, fiscalYearScope.defaultTo]);
+
+  // The register reads nothing until it has a period: a request with one date
+  // end, or with none, is a read of every voucher and the server refuses it.
+  // The header fiscal year fills both ends in the same render it resolves.
+  const periodReady = Boolean(selection) || Boolean(fromDate && toDate);
+
+  // The applied window: a BS month, quarter or fiscal year as its one canonical
+  // selector, a plain AD range as `from`/`to`. The server resolves it before its
+  // SQL runs and names the window it read.
+  const periodParams = (): AccountingJournalListQuery =>
+    (selection
+      ? periodSelectionParams(selection)
+      : {
+          ...(fromDate ? { from: fromDate } : {}),
+          ...(toDate ? { to: toDate } : {}),
+        }) as AccountingJournalListQuery;
+  // A stable identity for the pager's reset key: the selection object itself is
+  // new on every render, the period it describes is not.
+  const periodKey = selection ? JSON.stringify(periodSelectionParams(selection)) : `${fromDate}|${toDate}`;
+
   // The applied scope is the link: branch, period, voucher family and the
   // committed search. `replaceState`, so filtering never fills the Back stack.
   useEffect(() => {
@@ -167,8 +210,12 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   const fetchJournalsPage = useCallback(async (cursor: string | null) => {
     const result = await api.getAccountingJournals({
       branchId: branchId === 'ALL' ? undefined : branchId,
-      from: fromDate || undefined,
-      to: toDate || undefined,
+      ...(selection
+        ? (periodSelectionParams(selection) as AccountingJournalListQuery)
+        : {
+            ...(fromDate ? { from: fromDate } : {}),
+            ...(toDate ? { to: toDate } : {}),
+          }),
       query: searchTerm || undefined,
       sourceType: sourceType || undefined,
       cursor,
@@ -179,12 +226,13 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
       nextCursor: result.nextCursor ?? null,
       hasMore: Boolean(result.hasMore),
     };
-  }, [branchId, fromDate, searchTerm, sourceType, toDate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId, fromDate, searchTerm, sourceType, toDate, selection]);
 
   const journalPager = useKeysetPager({
     fetchPage: fetchJournalsPage,
-    resetKey: [branchId, fromDate, toDate, searchTerm, sourceType, sseRefreshKey].join('\u0000'),
-    enabled: allowed && Boolean(branchId),
+    resetKey: [branchId, periodKey, searchTerm, sourceType, sseRefreshKey].join('\u0000'),
+    enabled: allowed && Boolean(branchId) && periodReady,
   });
   const rows = journalPager.rows;
   const loading = journalPager.loading;
@@ -192,8 +240,11 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
 
   const clearFilters = () => {
     setSearchTerm('');
-    setFromDate('');
-    setToDate('');
+    // Clearing the period means the fiscal-year window, not an empty range the
+    // server would refuse.
+    setSelection(null);
+    setFromDate(fiscalYearScope.defaultFrom);
+    setToDate(fiscalYearScope.defaultTo);
     setSourceType('');
   };
 
@@ -257,8 +308,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
       for (;;) {
         const page = await api.getAccountingJournals({
           branchId: branchId === 'ALL' ? undefined : branchId,
-          from: fromDate || undefined,
-          to: toDate || undefined,
+          ...periodParams(),
           query: searchTerm || undefined,
           sourceType: sourceType || undefined,
           cursor,
@@ -330,7 +380,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
     );
   }
 
-  const filterActive = Boolean(searchTerm || fromDate || toDate || sourceType);
+  const filterActive = Boolean(searchTerm || fromDate || toDate || sourceType || selection);
 
   return (
     <div className="printable-document space-y-2">
@@ -411,10 +461,37 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
                 inputClassName="h-8 text-xs font-semibold"
               />
             </div>
+            {calendarScope.dualDateEnabled && calendarScope.bsMonths.length > 0 && (
+              <BsPeriodPicker
+                enabled
+                months={calendarScope.bsMonths}
+                fiscalYear={fiscalYearScope.bsFiscalYear}
+                selection={
+                  selection || {
+                    kind: 'AD',
+                    from: fromDate,
+                    to: toDate,
+                  }
+                }
+                onSelect={(next) => {
+                  // A preset is the whole period. It writes its resolved AD
+                  // bounds into the range, so the fields show the days the
+                  // server will read, and typing over them replaces the preset.
+                  const resolved = periodSelectionWindow(next, calendarScope.bsMonths);
+                  if (!resolved) return;
+                  setSelection(next);
+                  setFromDate(resolved.adFrom);
+                  setToDate(resolved.adTo);
+                }}
+              />
+            )}
             <PeriodRangeField
               from={fromDate}
               to={toDate}
               onChange={(range) => {
+                // Typing a range replaces the preset, exactly as a preset
+                // replaces the range.
+                setSelection(null);
                 setFromDate(range.from);
                 setToDate(range.to);
               }}

@@ -304,8 +304,8 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   international tenant with no calendar control; the shell showing the picker and the applied BS
   period, and showing neither for an AD-only company; and the refusal-to-message mapping.
   `tests/periodRangeBsMode.test.ts` still pins the BS date fields.
-- Not yet on the window: the registers that build `{ branchId, from, to }` themselves
-  (the book/voucher/month-end registers). `AgingRegister` left
+- Not yet on the window: the voucher and month-end registers that build
+  `{ branchId, from, to }` themselves. `AgingRegister` left
   this list on 2026-12-14: it reads `scope.asOfQuery`, so its BS month resolves to the month's
   last day, and the aging payload names the `window` it read like every statement.
   `CashBookRegister` left it on 2026-12-14 too: it reads `scope.rangeQuery` for its cash, bank
@@ -332,7 +332,18 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   closes on that month's last day. Both endpoints already resolved through
   `resolveStatementWindow` and named the `window` they read; the new proof compares every BS month,
   quarter and fiscal year with its AD twin, so a preset can no longer resolve to a different window
-  on this screen. `VatRegister` and the filed VAT return
+  on this screen.
+  `DayBookRegister` (the book register) left the list on 2026-12-14: the header fiscal year is
+  the window a fresh visit opens on, `BsPeriodPicker` beside the range replaces that window with
+  one canonical selector, and `GET /api/accounting/journals` resolves it through
+  `resolveStatementWindow(..., 'TRIAL_BALANCE')` before any SQL runs, so the keyset read, the
+  paged read and the CSV walk all use the same bounds and name the `window` they read. A request
+  with no period at all is now the coded 400 `EMPTY_WINDOW` instead of a defaulted
+  fiscal-year-to-date window, because a register reads the period its caller named. The proof is
+  `tests/dayBookWindow.api.test.ts` (5): every BS month, quarter and fiscal year equals its AD
+  twin on a throwaway database with a seeded BS year, the three windows list different rows, a
+  branch account sees its own rows, and an unseeded, conflicting or malformed period is a coded
+  400. `VatRegister` and the filed VAT return
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.
 

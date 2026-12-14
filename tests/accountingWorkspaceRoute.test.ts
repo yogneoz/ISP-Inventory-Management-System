@@ -38,6 +38,7 @@ import { localTodayAD } from '../client/src/utils/localDate';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
 import { formatNPR } from '../client/src/utils/nprFormat';
 import { inAct } from './harness/mount';
+import { resetBsMonthDimensionCache } from '../client/src/hooks/useBsMonthDimension';
 import {
   bootstrapFixture,
   installApiStubs,
@@ -80,6 +81,54 @@ const BRANCHES = [
   { id: 'WH001', code: 'WH001', name: 'Warehouse', address: 'Kathmandu', active: true },
   { id: 'BRH01', code: 'BRH01', name: 'Branch 2', address: 'Pokhara', active: true },
 ];
+
+/** The seeded BS 2083-84 months the day book presets offer. */
+const DAY_BOOK_MONTHS = [
+  ['2083-04', '2026-07-17', '2026-08-16', 'Q1'],
+  ['2083-05', '2026-08-17', '2026-09-16', 'Q1'],
+  ['2083-06', '2026-09-17', '2026-10-17', 'Q1'],
+  ['2083-07', '2026-10-18', '2026-11-16', 'Q2'],
+  ['2083-08', '2026-11-17', '2026-12-15', 'Q2'],
+  ['2083-09', '2026-12-16', '2027-01-14', 'Q2'],
+  ['2083-10', '2027-01-15', '2027-02-12', 'Q3'],
+  ['2083-11', '2027-02-13', '2027-03-14', 'Q3'],
+  ['2083-12', '2027-03-15', '2027-04-13', 'Q3'],
+  ['2084-01', '2027-04-14', '2027-05-14', 'Q4'],
+  ['2084-02', '2027-05-15', '2027-06-14', 'Q4'],
+  ['2084-03', '2027-06-15', '2027-07-16', 'Q4'],
+].map(([bsDate, adDate, adEndDate, quarter]) => {
+  const [year, month] = bsDate.split('-').map(Number);
+  return {
+    bsYear: year,
+    bsMonth: month,
+    bsDate: `${bsDate}-01`,
+    adDate,
+    adEndDate,
+    bsEndDate: `${bsDate}-30`,
+    bsMonthName: 'Month',
+    bsMonthNameNp: 'Month',
+    fiscalYear: '2083-84',
+    quarter,
+  };
+});
+
+/** Chooses an option on a controlled <select>, the way a person does. */
+function chooseOption(container: HTMLElement, ariaLabel: string, value: string): void {
+  const select = container.querySelector(`select[aria-label="${ariaLabel}"]`) as HTMLSelectElement | null;
+  assert.ok(select, `${ariaLabel} select is on screen`);
+  let proto: object | null = select;
+  let setter: ((next: string) => void) | null = null;
+  while (proto && !setter) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+    setter = descriptor?.set ? (next: string) => descriptor.set!.call(select, next) : null;
+    proto = setter ? proto : Object.getPrototypeOf(proto);
+  }
+  inAct(() => {
+    if (setter) setter(value);
+    else select!.value = value;
+    select!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 
 const bootstrap = {
   ...bootstrapFixture,
@@ -2453,6 +2502,90 @@ test('aging register renders buckets and unmatched credits and switches AR/AP', 
           call.to === localTodayAD() && call.asOf === undefined && call.branchId === undefined
       ),
       `the shared branch/as-of scope must reach the aging endpoint as its window end: ${JSON.stringify(calls)}`
+    );
+  } finally {
+    tree.unmount();
+    restoreApi();
+    restored.restoreEventSource();
+  }
+});
+
+test('day book opens on the header fiscal year and reads a BS preset as its window', async () => {
+  // A register reads a period it names. The day book opens on the header
+  // year's window, and a BS month preset replaces that window with its ONE
+  // canonical selector: `calendar=BS&bsMonth=…`, never a preset beside a
+  // range, because the server refuses a request that names two periods.
+  const calls: Array<Record<string, unknown>> = [];
+  const restored = mountWorkspace(accountant, 'day-book');
+  const restoreApi = installApiStubs(
+    accountingStubs({
+      getBootstrapState: async () => bootstrapWithTab('day-book'),
+      getBsMonths: async () => ({ months: DAY_BOOK_MONTHS }),
+      getAccountingJournals: async (query: Record<string, unknown> = {}) => {
+        calls.push(query);
+        return {
+          data: [
+            {
+              id: 'j-1',
+              journalNo: 'JV-0001',
+              journalDateAD: '2026-07-20',
+              journalDateBS: '2083-04-04',
+              branchId: 'WH001',
+              branchName: 'Warehouse',
+              sourceType: 'MANUAL',
+              voucherType: 'MANUAL',
+              memo: 'Opening rent',
+              status: 'POSTED',
+              totalDebit: 1250,
+              totalCredit: 1250,
+            },
+          ],
+          page: 1,
+          pageSize: 25,
+          totalItems: 1,
+          nextCursor: null,
+          hasMore: false,
+        };
+      },
+    })
+  );
+  resetBsMonthDimensionCache();
+  const tree = mountAppRouteTree();
+
+  try {
+    assert.ok(
+      await settleUntil(() => text(tree.container).includes('JV-0001')),
+      'the day book must render the register rows'
+    );
+    assert.equal(window.location.pathname, '/finance/day-book');
+    assert.equal(calls.length > 0, true, 'the register must read its period');
+    assert.equal(calls[0].from, '2026-07-17', 'a fresh visit opens on the header fiscal year');
+    assert.equal(typeof calls[0].to, 'string', 'both ends of the window reach the read');
+    assert.ok(String(calls[0].to) > String(calls[0].from), 'the window is a forward range');
+    assert.equal(calls[0].calendar, undefined, 'the opening window is an AD range');
+
+    const monthSelect = tree.container.querySelector(
+      'select[aria-label="BS month"]'
+    ) as HTMLSelectElement | null;
+    assert.ok(monthSelect, 'a dual-date tenant must be offered the BS presets');
+    chooseOption(tree.container, 'BS month', '2083-04');
+    assert.ok(
+      await settleUntil(() => calls.some((call) => call.bsMonth === '2083-04')),
+      `the applied BS month must reach the endpoint: ${JSON.stringify(calls)}`
+    );
+    const preset = calls.find((call) => call.bsMonth === '2083-04')!;
+    assert.equal(preset.calendar, 'BS', 'a preset is sent as its canonical selector');
+    assert.equal(preset.from, undefined, 'a preset never travels with its own range');
+    assert.equal(preset.to, undefined, 'a preset never travels with its own range');
+    // The fields show the days the server will read.
+    const start = tree.container.querySelector(
+      'input[aria-label="Day book from"]'
+    ) as HTMLInputElement | null;
+    assert.ok(start, 'the range stays visible beside the preset');
+    assert.equal(start.value, '2026-07-17', 'the preset writes its resolved AD start');
+    assert.ok(
+      calls[calls.length - 1].bsMonth === '2083-04',
+      'the read after the preset is the preset, not a stale range'
     );
   } finally {
     tree.unmount();
