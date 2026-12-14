@@ -301,9 +301,11 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   period, and showing neither for an AD-only company; and the refusal-to-message mapping.
   `tests/periodRangeBsMode.test.ts` still pins the BS date fields.
 - Not yet on the window: the registers that build `{ branchId, from, to }` themselves
-  (`FinanceDashboard`, `AgingRegister`, `CashBookRegister`, `BranchConsolidatedRegister`,
+  (`CashBookRegister`, `BranchConsolidatedRegister`,
   `InvoiceAnalysisRegister`, `ProductAnalysisRegister`, `PartyReconciliationRegister`, the
-  book/voucher/month-end registers). They read the same days as before and are unaffected; each
+  book/voucher/month-end registers). `AgingRegister` left this list on 2026-12-14: it reads
+  `scope.asOfQuery`, so its BS month resolves to the month's last day, and the aging payload
+  names the `window` it read like every statement. They read the same days as before and are unaffected; each
   adopts `periodWindow` when its own payload is touched. `VatRegister` and the filed VAT return
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.

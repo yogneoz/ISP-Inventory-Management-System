@@ -38,11 +38,9 @@ export const AgingRegister: React.FC<AccountingScreenProps> = ({
     let live = true;
     setLoading(true);
     setError('');
-    void api.getAging({
-        type: agingType,
-        branchId: scope.query.branchId,
-        asOf: scope.asOfDate,
-      })
+    // `asOfQuery` carries the BS preset when one is applied, so a BS month ages
+    // as of that month's last day instead of the AD day it replaced.
+    void api.getAging({ type: agingType, ...scope.asOfQuery })
       .then((next) => {
         if (live) setData(next);
       })
@@ -58,7 +56,7 @@ export const AgingRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, scope.branchId, scope.asOfDate, agingType, activationKey, reloadKey]);
+  }, [isVisible, scope.asOfQuery, agingType, activationKey, reloadKey]);
 
   // A previous type's response must never render under the new AR/AP header
   // while the refetch is in flight.

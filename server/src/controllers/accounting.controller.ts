@@ -1014,14 +1014,21 @@ export async function get_aging(req: any, res: Response): Promise<any> {
     branchId: scope.branchId || null,
     empty: Boolean(scope.empty),
   });
+  // The aging read is a point in time, so a BS preset resolves to its month's
+  // last day before the SQL runs (`BALANCE_SHEET` mode). The payload names the
+  // window it read, like every other statement, so the screen labels the
+  // figures without deriving a calendar of its own.
   return res.json(
-    await withReadReplay(() =>
-      buildAging(pgPool, {
-        type: rawType as AgingType,
-        asOf: window.to,
-        branchId: window.branchId,
-        empty: window.empty,
-      })
+    withStatementWindow(
+      await withReadReplay(() =>
+        buildAging(pgPool, {
+          type: rawType as AgingType,
+          asOf: window.to,
+          branchId: window.branchId,
+          empty: window.empty,
+        })
+      ),
+      window
     )
   );
 }

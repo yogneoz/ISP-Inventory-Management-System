@@ -1197,6 +1197,8 @@ export interface AgingResponse {
     difference: number;
     reconciled: boolean;
   };
+  /** The window the read resolved, in both calendars. */
+  window?: ReportingWindowPayload;
 }
 
 export interface AgingQuery {
@@ -1205,6 +1207,13 @@ export interface AgingQuery {
   branchId?: string;
   /** As-of date in YYYY-MM-DD form; the server defaults to today. */
   asOf?: string;
+  /** The applied range's end - the shape `scope.asOfQuery` produces. */
+  to?: string;
+  /** A BS preset replaces `asOf`/`to`: the endpoint resolves its last day. */
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
 }
 
 export interface ControlReconciliationResponse {
@@ -2384,10 +2393,21 @@ export async function reopenBankReconciliationSession(
 }
 
 export async function getAging(query: AgingQuery): Promise<AgingResponse> {
-  const params = new URLSearchParams({ type: query.type });
-  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
-  if (query.asOf) params.set('asOf', query.asOf);
-  return fetchJson(`/api/accounting/aging?${params.toString()}`);
+  // The whole point-in-time query travels, including `calendar`/`bsMonth`/
+  // `bsQuarter`. Sending only an `asOf` day made a BS month preset age the same
+  // AD day as before, so the register offered a period control it ignored.
+  const encoded = buildReportingQuery({
+    branchId: query.branchId && query.branchId !== 'ALL' ? query.branchId : undefined,
+    calendar: query.calendar,
+    bsMonth: query.bsMonth,
+    bsQuarter: query.bsQuarter,
+    bsFiscalYear: query.bsFiscalYear,
+    asOf: query.asOf,
+    to: query.to,
+  });
+  return fetchJson(
+    `/api/accounting/aging?type=${encodeURIComponent(query.type)}${encoded ? `&${encoded}` : ''}`
+  );
 }
 
 export async function getControlReconciliation(

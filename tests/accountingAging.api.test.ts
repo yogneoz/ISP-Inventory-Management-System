@@ -413,6 +413,62 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
     assert.equal(data.totals.controlBalance, 1900);
     assert.equal(data.totals.difference, 0);
     assert.ok(!data.parties.some((party: any) => party.partyId === 'CUST-C'), 'a later branch document must be excluded');
+    // The read names the window it resolved, like every other statement.
+    assert.equal(data.asOf, '2026-07-31');
+    assert.ok(data.window, 'the aging payload must carry the window it read');
+    assert.equal(data.window.calendar, 'AD');
+    assert.equal(data.window.fromAd, '2026-07-31', 'a point-in-time window is that one day');
+    assert.equal(data.window.toAd, '2026-07-31');
+    assert.equal(data.window.bsFrom, null, 'an AD read invents no BS day');
+  });
+
+  test('a BS month preset ages as of that month’s last day, not the AD day it replaced', async () => {
+    // The throwaway database seeds only the calendar days the postings use, so
+    // the month dimension is built from them: one row per month whose end is
+    // the last seeded day. The assertion is that the BS selector resolves to
+    // exactly that day, whatever the seeded span is.
+    await throwaway!.pool.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+
+    const month = await throwaway!.pool.query(
+      `SELECT bs_year, bs_month, ad_end_date::text AS "adEnd"
+         FROM bs_months
+        WHERE ad_date <= $1::date AND ad_end_date >= $1::date
+        ORDER BY ad_date
+        LIMIT 1`,
+      ['2026-07-31']
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the as-of day');
+    const label = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+
+    const byBs = await get(
+      `/api/accounting/aging?type=AR&branchId=${BR_A}&calendar=BS&bsMonth=${label}`,
+      tokens.super
+    );
+    assert.equal(byBs.status, 200, JSON.stringify(byBs.json));
+    const byAd = await aging('AR', BR_A, month.rows[0].adEnd);
+    assert.equal(byAd.status, 200, JSON.stringify(byAd.json));
+
+    const { window: _bsWindow, ...bsFigures } = byBs.json;
+    const { window: _adWindow, ...adFigures } = byAd.json;
+    assert.deepEqual(
+      bsFigures,
+      adFigures,
+      'a BS month must age the same days as its last AD day'
+    );
+    assert.equal(byBs.json.window.calendar, 'BS');
+    assert.equal(byBs.json.window.toAd, month.rows[0].adEnd);
+    assert.equal(byBs.json.window.bsMonth, Number(month.rows[0].bs_month));
+
+    // A month the dimension does not carry is a coded refusal, never an
+    // ignored parameter that quietly ages today.
+    const unseeded = await get(
+      '/api/accounting/aging?type=AR&calendar=BS&bsMonth=2050-01',
+      tokens.super
+    );
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
   });
 
   test('a branch report is scoped and the company roll-up equals the branch controls', async () => {
