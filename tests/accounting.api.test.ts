@@ -918,7 +918,11 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     assert.equal(detail.json.reversalJournalNo, reversed.json.journalNo);
     assert.equal(detail.json.reversalOfNo, null);
 
-    const listed = await get('/api/accounting/journals?query=ACC%20TEST%20reversal%20original', tokens.super);
+    // The register reads a period it names: a bare list request is refused.
+    const listed = await get(
+      `/api/accounting/journals?from=${JOURNAL_DATE}&to=${JOURNAL_DATE}&query=ACC%20TEST%20reversal%20original`,
+      tokens.super
+    );
     const listedOriginal = listed.json.data.find((row: any) => row.id === original.json.id);
     assert.ok(listedOriginal);
     assert.equal(listedOriginal.reversalJournalId, reversed.json.id);
@@ -963,7 +967,7 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     // The Day Book's document-type filter is an exact voucher family: it keeps
     // the matching postings and drops the rest.
     const byFamily = await get(
-      '/api/accounting/journals?sourceType=SALES_INVOICE&query=ACC%20TEST%20operational',
+      `/api/accounting/journals?from=${JOURNAL_DATE}&to=${JOURNAL_DATE}&sourceType=SALES_INVOICE&query=ACC%20TEST%20operational`,
       tokens.accountant
     );
     assert.equal(byFamily.status, 200, JSON.stringify(byFamily.json));
@@ -972,7 +976,7 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
       'the document-type filter must keep the matching family'
     );
     const otherFamily = await get(
-      '/api/accounting/journals?sourceType=MANUAL&query=ACC%20TEST%20operational',
+      `/api/accounting/journals?from=${JOURNAL_DATE}&to=${JOURNAL_DATE}&sourceType=MANUAL&query=ACC%20TEST%20operational`,
       tokens.accountant
     );
     assert.equal(otherFamily.status, 200, JSON.stringify(otherFamily.json));
@@ -1010,7 +1014,10 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
   });
 
   test('a control account reconciles to its subledger and exposes a real difference', async () => {
-    const listed = await get('/api/accounting/journals?query=ACC%20TEST%20sale%20on%20account', tokens.super);
+    const listed = await get(
+      `/api/accounting/journals?from=${JOURNAL_DATE}&to=${JOURNAL_DATE}&query=ACC%20TEST%20sale%20on%20account`,
+      tokens.super
+    );
     assert.equal(listed.status, 200);
     const journal = listed.json.data.find((row: any) => row.branchId === BR);
     assert.ok(journal, 'the posted journal must be listed');
@@ -1080,7 +1087,10 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     });
     assert.equal(whJournal.status, 201, JSON.stringify(whJournal.json));
 
-    const own = await get('/api/accounting/journals?query=ACC%20TEST', tokens.accountant);
+    const own = await get(
+      `/api/accounting/journals?from=${JOURNAL_DATE}&to=${JOURNAL_DATE}&query=ACC%20TEST`,
+      tokens.accountant
+    );
     assert.equal(own.status, 200);
     assert.ok(own.json.data.length > 0);
     assert.ok(own.json.data.every((row: any) => row.branchId === BR));
@@ -1188,7 +1198,12 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
   });
 
   test('an account with no branch scope gets an empty ledger and cannot post', async () => {
-    const listed = await get('/api/accounting/journals', tokens.empty);
+    // The register reads a period it names; an empty scope answers that read
+    // with an empty page rather than a refusal.
+    const listed = await get(
+      `/api/accounting/journals?from=${JOURNAL_DATE}&to=${JOURNAL_DATE}`,
+      tokens.empty
+    );
     assert.equal(listed.status, 200);
     assert.deepEqual(listed.json.data, []);
     assert.equal(listed.json.totalItems, 0);
@@ -1207,7 +1222,10 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     assert.equal((await get('/api/accounting/journals', tokens.noView)).status, 403);
 
     assert.equal((await get('/api/accounting/accounts', tokens.auditor)).status, 200);
-    assert.equal((await get('/api/accounting/journals', tokens.auditor)).status, 200);
+    assert.equal(
+      (await get(`/api/accounting/journals?from=${JOURNAL_DATE}&to=${JOURNAL_DATE}`, tokens.auditor)).status,
+      200
+    );
 
     const auditorPost = await post('/api/accounting/journals', tokens.auditor, {
       journalDateAD: JOURNAL_DATE,
