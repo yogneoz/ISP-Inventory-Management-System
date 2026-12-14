@@ -1,4 +1,5 @@
 import { API_BASE, apiHeaders, fetchJson } from './http';
+import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
 
 /** One employee row from the HR master. Numeric amounts arrive as pg strings. */
 export interface EmployeeRecord {
@@ -1914,7 +1915,18 @@ export interface HrPayrollPostingsQuery {
   branchId?: string;
   from?: string;
   to?: string;
+  /** The canonical BS preset; it replaces `from`/`to`, never joins them. */
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
   query?: string;
+}
+
+export interface HrPayrollPostingsResponse {
+  rows: HrPayrollPostingRow[];
+  /** The reporting window the register resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
 }
 
 export interface HrPayrollDraftInput {
@@ -2037,9 +2049,13 @@ export async function getHrPayrollRuns(
 /** Finance ledger-view only: POSTED/PAID runs, no draft or approved rows. */
 export async function getHrPayrollPostings(
   options: HrPayrollPostingsQuery = {}
-): Promise<HrPayrollPostingRow[]> {
+): Promise<HrPayrollPostingsResponse> {
   const params = new URLSearchParams();
   if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  if (options.calendar) params.set('calendar', options.calendar);
+  if (options.bsMonth) params.set('bsMonth', options.bsMonth);
+  if (options.bsQuarter) params.set('bsQuarter', options.bsQuarter);
+  if (options.bsFiscalYear) params.set('bsFiscalYear', options.bsFiscalYear);
   if (options.from) params.set('from', options.from);
   if (options.to) params.set('to', options.to);
   if (options.query) params.set('query', options.query);

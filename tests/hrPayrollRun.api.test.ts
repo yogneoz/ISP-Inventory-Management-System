@@ -767,13 +767,13 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(postedList.json.length, 1);
 
     const postedPostings = await get(
-      `/api/payroll-runs/postings?branchId=${BRANCH}`,
+      `/api/payroll-runs/postings?branchId=${BRANCH}&from=${RUN_DATE}&to=${RUN_DATE}`,
       financeToken
     );
     assert.equal(postedPostings.status, 200, JSON.stringify(postedPostings.json));
-    assert.equal(postedPostings.json.length, 1);
-    assert.equal(postedPostings.json[0].status, 'POSTED');
-    assert.equal(postedPostings.json[0].journalNo, runJournal.journalNo);
+    assert.equal(postedPostings.json.rows.length, 1);
+    assert.equal(postedPostings.json.rows[0].status, 'POSTED');
+    assert.equal(postedPostings.json.rows[0].journalNo, runJournal.journalNo);
 
     const payByHr = await post(
       `/api/payroll-runs/${draftRun.id}/pay`,
@@ -883,20 +883,27 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
   });
 
   test('serves a read-only, gl-view-only Finance payroll-postings register', async () => {
-    const unauth = await fetch(`http://127.0.0.1:${port}/api/payroll-runs/postings?branchId=${BRANCH}`);
+    const window = `from=${RUN_DATE}&to=${RUN_DATE}`;
+    const unauth = await fetch(
+      `http://127.0.0.1:${port}/api/payroll-runs/postings?branchId=${BRANCH}&${window}`
+    );
     assert.equal(unauth.status, 401);
 
-    const hrRead = await get(`/api/payroll-runs/postings?branchId=${BRANCH}`, hrToken);
+    const hrRead = await get(`/api/payroll-runs/postings?branchId=${BRANCH}&${window}`, hrToken);
     assert.equal(hrRead.status, 403, JSON.stringify(hrRead.json));
 
     const otherBranchRead = await get(
-      `/api/payroll-runs/postings?branchId=${BRANCH}`,
+      `/api/payroll-runs/postings?branchId=${BRANCH}&${window}`,
       otherAuditorToken
     );
     assert.equal(otherBranchRead.status, 403, JSON.stringify(otherBranchRead.json));
 
-    const widen = await get('/api/payroll-runs/postings?branchId=ALL', auditorToken);
+    const widen = await get(`/api/payroll-runs/postings?branchId=ALL&${window}`, auditorToken);
     assert.equal(widen.status, 403, JSON.stringify(widen.json));
+
+    const bare = await get('/api/payroll-runs/postings?branchId=' + BRANCH, auditorToken);
+    assert.equal(bare.status, 400, JSON.stringify(bare.json));
+    assert.equal(bare.json.code, 'EMPTY_WINDOW');
 
     const invalidDate = await get(
       '/api/payroll-runs/postings?from=2027-13-01',
@@ -917,13 +924,13 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
     );
     assert.equal(draft.status, 201, JSON.stringify(draft.json));
     const withDraftHidden = await get(
-      `/api/payroll-runs/postings?branchId=${BRANCH}`,
+      `/api/payroll-runs/postings?branchId=${BRANCH}&from=${RUN_DATE}&to=${RUN_DATE}`,
       auditorToken
     );
     assert.equal(withDraftHidden.status, 200, JSON.stringify(withDraftHidden.json));
-    assert.equal(withDraftHidden.json.length, 1);
-    assert.equal(withDraftHidden.json[0].status, 'PAID');
-    assert.ok(withDraftHidden.json.every((row: any) => row.id !== draft.json.id));
+    assert.equal(withDraftHidden.json.rows.length, 1);
+    assert.equal(withDraftHidden.json.rows[0].status, 'PAID');
+    assert.ok(withDraftHidden.json.rows.every((row: any) => row.id !== draft.json.id));
 
     const approvedDraft = await post(
       `/api/payroll-runs/${draft.json.id}/approve`,
@@ -933,12 +940,12 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(approvedDraft.status, 200, JSON.stringify(approvedDraft.json));
     assert.equal(approvedDraft.json.status, 'APPROVED');
     const withApprovedHidden = await get(
-      `/api/payroll-runs/postings?branchId=${BRANCH}`,
+      `/api/payroll-runs/postings?branchId=${BRANCH}&from=${RUN_DATE}&to=${RUN_DATE}`,
       auditorToken
     );
     assert.equal(withApprovedHidden.status, 200, JSON.stringify(withApprovedHidden.json));
-    assert.equal(withApprovedHidden.json.length, 1);
-    assert.ok(withApprovedHidden.json.every((row: any) => row.id !== draft.json.id));
+    assert.equal(withApprovedHidden.json.rows.length, 1);
+    assert.ok(withApprovedHidden.json.rows.every((row: any) => row.id !== draft.json.id));
 
     // Fixture cleanup only: delete directly so the later discard test keeps its
     // one-audit assertion, and the register read itself remains write-free.
@@ -960,8 +967,11 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
       auditorToken
     );
     assert.equal(register.status, 200, JSON.stringify(register.json));
-    assert.equal(register.json.length, 1);
-    const row = register.json[0];
+    assert.equal(register.json.window.calendar, 'AD');
+    assert.equal(register.json.window.fromAd, RUN_DATE);
+    assert.equal(register.json.window.toAd, RUN_DATE);
+    assert.equal(register.json.rows.length, 1);
+    const row = register.json.rows[0];
     assert.match(row.runNo, /^PR-/);
     assert.equal(row.branchId, BRANCH);
     assert.equal(row.branchName, 'Payrun Draft Branch');
@@ -993,18 +1003,18 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(row.paidDateAD, RUN_DATE);
 
     const noMatch = await get(
-      `/api/payroll-runs/postings?branchId=${BRANCH}&from=2027-05-01`,
+      `/api/payroll-runs/postings?branchId=${BRANCH}&from=2027-05-01&to=2027-05-31`,
       auditorToken
     );
     assert.equal(noMatch.status, 200, JSON.stringify(noMatch.json));
-    assert.deepEqual(noMatch.json, []);
+    assert.deepEqual(noMatch.json.rows, []);
     const byRunNo = await get(
-      `/api/payroll-runs/postings?branchId=${BRANCH}&query=${encodeURIComponent(row.runNo)}`,
+      `/api/payroll-runs/postings?branchId=${BRANCH}&from=${RUN_DATE}&to=${RUN_DATE}&query=${encodeURIComponent(row.runNo)}`,
       auditorToken
     );
     assert.equal(byRunNo.status, 200, JSON.stringify(byRunNo.json));
-    assert.equal(byRunNo.json.length, 1);
-    assert.equal(byRunNo.json[0].id, draftRun.id);
+    assert.equal(byRunNo.json.rows.length, 1);
+    assert.equal(byRunNo.json.rows[0].id, draftRun.id);
 
     const afterRun = await pool!.query(
       `SELECT status, journal_id, paid_journal_id, gross_total::text, net_total::text
@@ -1405,5 +1415,129 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(recreated.json.status, 'DRAFT');
     assert.equal(recreated.json.preparedBy, HR_MANAGER.email);
     assert.equal(await auditCount('DISCARD_PAYROLL_RUN_DRAFT'), 1);
+  });
+
+  test('reads a BS month, quarter and fiscal year as the AD twin of its resolved bounds', async () => {
+    // The payroll-postings register is a period read: the preset is the whole
+    // window, and the server resolves it through the shared rule before its SQL
+    // runs. The seeded BS calendar of the fixture is the only reference.
+    const window = (async (bsYear: number, bsMonth: number) => {
+      const row = (
+        await pool!.query(
+          `SELECT bs_year AS "bsYear", bs_month AS "bsMonth", quarter,
+                  fiscal_year AS "fiscalYear", ad_date::text AS "adFrom",
+                  ad_end_date::text AS "adTo"
+             FROM bs_months
+            WHERE bs_year = $1 AND bs_month = $2`,
+          [bsYear, bsMonth]
+        )
+      ).rows[0];
+      return row;
+    });
+    const runMonth = (
+      await pool!.query(
+        `SELECT bs_year AS "bsYear", bs_month AS "bsMonth", quarter,
+                fiscal_year AS "fiscalYear"
+           FROM bs_months
+          WHERE ad_date <= $1 AND ad_end_date >= $1`,
+        [RUN_DATE]
+      )
+    ).rows[0];
+    assert.ok(runMonth, 'the seeded BS calendar must cover the run date');
+    const monthRow = await window(runMonth.bsYear, runMonth.bsMonth);
+    const month = `${runMonth.bsYear}-${String(runMonth.bsMonth).padStart(2, '0')}`;
+
+    const quarterFirstYear = (
+      await pool!.query(
+        `SELECT MIN(bs_year)::int AS year FROM bs_months WHERE fiscal_year = $1 AND quarter = $2`,
+        [runMonth.fiscalYear, runMonth.quarter]
+      )
+    ).rows[0].year;
+    const quarter = `${quarterFirstYear}-${runMonth.quarter}`;
+    const quarterBounds = (
+      await pool!.query(
+        `SELECT MIN(ad_date)::text AS "adFrom", MAX(ad_end_date)::text AS "adTo"
+           FROM bs_months WHERE fiscal_year = $1 AND quarter = $2`,
+        [runMonth.fiscalYear, runMonth.quarter]
+      )
+    ).rows[0];
+    const fiscalYearBounds = (
+      await pool!.query(
+        `SELECT MIN(ad_date)::text AS "adFrom", MAX(ad_end_date)::text AS "adTo"
+           FROM bs_months WHERE fiscal_year = $1`,
+        [runMonth.fiscalYear]
+      )
+    ).rows[0];
+
+    const read = (query: string) => get(`/api/payroll-runs/postings?branchId=${BRANCH}&${query}`, auditorToken);
+    const rowsOf = (body: any) => body.rows;
+
+    // 1. BS MONTH — the month's own bounds, and exactly its AD twin's rows.
+    const byMonth = await read(`calendar=BS&bsMonth=${month}`);
+    assert.equal(byMonth.status, 200, JSON.stringify(byMonth.json));
+    assert.equal(byMonth.json.window.calendar, 'BS');
+    assert.equal(byMonth.json.window.fromAd, monthRow.adFrom);
+    assert.equal(byMonth.json.window.toAd, monthRow.adTo);
+    assert.equal(byMonth.json.window.bsMonth, runMonth.bsMonth);
+    assert.match(String(byMonth.json.window.label), /BS/);
+    const adMonth = await read(`from=${monthRow.adFrom}&to=${monthRow.adTo}`);
+    assert.equal(adMonth.status, 200, JSON.stringify(adMonth.json));
+    assert.equal(adMonth.json.window.calendar, 'AD');
+    assert.deepEqual(rowsOf(byMonth.json), rowsOf(adMonth.json), 'the BS month must list its AD twin rows');
+    assert.equal(byMonth.json.rows.length, 1, 'the posted run sits in this month');
+
+    // 2. BS QUARTER — an AD twin again, and a wider window than the month.
+    const byQuarter = await read(`calendar=BS&bsQuarter=${quarter}`);
+    assert.equal(byQuarter.status, 200, JSON.stringify(byQuarter.json));
+    assert.equal(byQuarter.json.window.fromAd, quarterBounds.adFrom);
+    assert.equal(byQuarter.json.window.toAd, quarterBounds.adTo);
+    const adQuarter = await read(`from=${quarterBounds.adFrom}&to=${quarterBounds.adTo}`);
+    assert.deepEqual(rowsOf(byQuarter.json), rowsOf(adQuarter.json), 'the BS quarter must list its AD twin rows');
+
+    // 3. BS FISCAL YEAR — Shrawan to Ashad, and its AD twin.
+    const byYear = await read(`calendar=BS&bsFiscalYear=${runMonth.fiscalYear}`);
+    assert.equal(byYear.status, 200, JSON.stringify(byYear.json));
+    assert.equal(byYear.json.window.fromAd, fiscalYearBounds.adFrom);
+    assert.equal(byYear.json.window.toAd, fiscalYearBounds.adTo);
+    const adYear = await read(`from=${fiscalYearBounds.adFrom}&to=${fiscalYearBounds.adTo}`);
+    assert.deepEqual(rowsOf(byYear.json), rowsOf(adYear.json), 'the BS fiscal year must list its AD twin rows');
+
+    // The three windows really read different days, so a preset cannot resolve
+    // to a default and still pass.
+    const bounds = [byMonth, byQuarter, byYear].map((body) => `${body.json.window.fromAd}|${body.json.window.toAd}`);
+    assert.equal(new Set(bounds).size, 3, `the month, quarter and year are different windows: ${bounds}`);
+    const otherMonth = (
+      await pool!.query(
+        `SELECT bs_year AS "bsYear", bs_month AS "bsMonth" FROM bs_months
+          WHERE ad_date > $1::date ORDER BY ad_date LIMIT 1`,
+        [RUN_DATE]
+      )
+    ).rows[0];
+    const away = await read(
+      `calendar=BS&bsMonth=${otherMonth.bsYear}-${String(otherMonth.bsMonth).padStart(2, '0')}`
+    );
+    assert.equal(away.status, 200, JSON.stringify(away.json));
+    assert.deepEqual(away.json.rows, [], 'a window the run is not in lists nothing');
+
+    // 4. REFUSALS — coded 400s, never a 500 and never a defaulted window.
+    const bare = await get(`/api/payroll-runs/postings?branchId=${BRANCH}`, auditorToken);
+    assert.equal(bare.status, 400, JSON.stringify(bare.json));
+    assert.equal(bare.json.code, 'EMPTY_WINDOW');
+
+    const unseeded = await read('calendar=BS&bsMonth=2050-01');
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+
+    const unseededQuarter = await read('calendar=BS&bsQuarter=2050-Q2');
+    assert.equal(unseededQuarter.status, 400, JSON.stringify(unseededQuarter.json));
+    assert.equal(unseededQuarter.json.code, 'BS_PERIOD_NOT_SEEDED');
+
+    const conflicting = await read(`calendar=BS&bsMonth=${month}&to=${monthRow.adTo}`);
+    assert.equal(conflicting.status, 400, JSON.stringify(conflicting.json));
+    assert.equal(conflicting.json.code, 'CONFLICTING_WINDOW');
+
+    const malformed = await read('calendar=BS&bsMonth=2083-13');
+    assert.equal(malformed.status, 400, JSON.stringify(malformed.json));
+    assert.equal(malformed.json.code, 'INVALID_BS_MONTH');
   });
 });
