@@ -6,6 +6,7 @@
  */
 import type { Express } from 'express';
 import { get_status, get_auditTrail, get_transactionLogs, get_approvalRequests, post_approvalRequests, post_process, post_cancel } from '../controllers/misc.controller';
+import { get_stockMovementRegister } from '../controllers/stockMovementRegister.controller';
 import { get_globalSearch } from '../controllers/globalSearch.controller';
 import { requirePermission, requireRole } from '../app';
 import { ensurePostgresConnection, pgPool, realPoolInstance, setIsPgConnected } from '../app';
@@ -25,6 +26,10 @@ app.get('/api/audit-trail', requirePermission('admin-audit'), async (req, res, n
 app.get('/api/global-search', async (req, res, next) => { get_globalSearch(req as any, res as any).catch(next); });
 
 app.get('/api/transaction-logs', async (req, res, next) => { get_transactionLogs(req as any, res as any).catch(next); });
+
+// The movement ledger's period read (docs/dual-date-reporting-plan.md §8): one
+// resolved window before any SQL, and a coded 400 when the request names no period.
+app.get('/api/stock-movements/register', async (req, res, next) => { get_stockMovementRegister(req as any, res as any).catch(next); });
 
 app.get('/api/approval-requests', async (req, res, next) => { get_approvalRequests(req as any, res as any).catch(next); });
 

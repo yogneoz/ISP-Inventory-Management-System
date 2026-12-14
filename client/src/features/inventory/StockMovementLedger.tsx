@@ -3,7 +3,11 @@ import { TransactionLog, Product, Branch, InventoryStock, StockOperation, Shipme
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
 import { formatDualDate, formatBSDate } from '../../utils/nepaliCalendar';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../components/common/PeriodRangeField';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import {
   BookOpen,
   Download
@@ -12,9 +16,9 @@ import { useClientPagination, TablePagination } from '../../components/common/Ta
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
+import { utilityAlert } from '../../components/common/DialogProvider';
 import { linkButton } from '../../components/common/styleConstants';
 import { api } from '../../services/api';
-import { indexStockByProductBranch, stockOnHandAt } from '../../utils/stockIndex';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
 interface StockMovementLedgerProps {
@@ -36,50 +40,68 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
   dateMode,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
-  const { branches, damageRecords, products, purchaseOrders, stock, stockOperations } = useBootstrapData();
-  // STOCK-1: one index per stock array; the closing-balance matrix below reads
-  // one quantity per (product, branch) pair instead of scanning per pair.
-  const stockIndex = useMemo(() => indexStockByProductBranch(stock), [stock]);
+  const { branches, products } = useBootstrapData();
 
   const [activeBranchId, setActiveBranchId] = useState<string>(selectedBranchId);
 
-  // The year's transaction log is no longer in the bootstrap. This screen
-  // reads its own bounded window for the selected fiscal year/branch and
-  // merges it with the stock-operation and damage-record arrays it still
-  // receives; the window is capped by the server and the notice below says so.
-  const [transactionLogs, setTransactionLogs] = useState<TransactionLog[]>([]);
-  const [logsLoading, setLogsLoading] = useState(true);
-  const [logsError, setLogsError] = useState('');
-  const [logsCapped, setLogsCapped] = useState(false);
+  // The header bar owns the fiscal year. This register opens on that year's
+  // window and offers its BS month/quarter presets; ONE resolved window drives
+  // the rows, the opening/closing figures and both exports, and the server
+  // computes the opening balances for the whole window so paging cannot move
+  // them (docs/dual-date-reporting-plan.md §8).
+  const period = useRegisterPeriodFilter();
+  const windowParams = period.selection
+    ? periodSelectionParams(period.selection)
+    : { from: period.from || undefined, to: period.to || undefined };
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
+  const startDateAD = period.from;
+  const endDateAD = period.to;
+
   const [logsRetryKey, setLogsRetryKey] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    setLogsLoading(true);
-    setLogsError('');
-    api.getTransactionLogs({
-      branchId: activeBranchId,
-      dateFromAD: fiscalYearStartAD,
-      dateToAD: fiscalYearEndAD,
-      all: true,
-    })
-      .then((envelope) => {
-        if (!alive) return;
-        setTransactionLogs(Array.isArray(envelope.data) ? envelope.data : []);
-        setLogsCapped(Boolean(envelope.capped));
-      })
-      .catch((err: any) => {
-        if (alive) setLogsError(err?.message || 'Failed to load the transaction log.');
-      })
-      .finally(() => {
-        if (alive) setLogsLoading(false);
+  const movementPager = useKeysetPager<TransactionLog, {
+    opening: Array<{ productId: string | null; branchId: string | null; openingQty: number }>;
+    totals: Array<{ productId: string | null; branchId: string | null; receivedQty: number; deliveredQty: number; damagedQty: number }>;
+    totalItems: number;
+    capped: boolean;
+  }>({
+    fetchPage: async (cursor) => {
+      const page = await api.getStockMovementRegister({
+        ...windowParams,
+        branchId: activeBranchId !== 'ALL' ? activeBranchId : undefined,
+        cursor,
+        limit: 200,
       });
-    return () => { alive = false; };
-  }, [activeBranchId, fiscalYearStartAD, fiscalYearEndAD, sseRefreshKey, logsRetryKey]);
-  // One period field: `startDateAD`/`endDateAD` are the applied range every
-  // filter below reads; choosing dates only edits a draft until Query applies it.
-  const ledgerRange = usePeriodRangeFilter({ from: '', to: '' });
-  const startDateAD = ledgerRange.from;
-  const endDateAD = ledgerRange.to;
+      return {
+        items: page.items || page.data || [],
+        nextCursor: page.nextCursor ?? null,
+        hasMore: Boolean(page.hasMore),
+        meta: {
+          opening: page.opening || [],
+          totals: page.totals || [],
+          totalItems: Number(page.totalItems ?? 0),
+          capped: Boolean(page.capped),
+        },
+      };
+    },
+    resetKey: [
+      activeBranchId,
+      period.selection ? JSON.stringify(period.selection) : '',
+      period.from,
+      period.to,
+      logsRetryKey,
+      sseRefreshKey,
+    ].join('\u0000'),
+    // Nothing is read until both window bounds exist.
+    enabled: !period.scopePending && hasPeriod,
+  });
+  const windowRows = movementPager.rows;
+  const logsLoading = movementPager.loading;
+  const logsError = movementPager.error || '';
+  const logsCapped = Boolean(movementPager.meta?.capped);
+  const windowRowTotal = Number(movementPager.meta?.totalItems ?? 0);
+  const openingPairs = movementPager.meta?.opening || [];
+  const totalsPairs = movementPager.meta?.totals || [];
+
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   // FilterCard owns the keystroke draft; an export clicked before the debounce
@@ -94,142 +116,35 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
 
   const categories = Array.from(new Set(products.map((p) => p.category)));
 
-  // Older stock-operation records may predate transaction-log creation. Add
-  // them as ledger movements unless a persisted transaction already exists
-  // for the operation, so historical cards and current live events reconcile.
-  const operationLedgerLogs: TransactionLog[] = stockOperations.flatMap((operation) => {
-    if (!['DAMAGE', 'PULLOUT', 'STOCK_OUT', 'CONSUMABLE_ISSUE', 'DISPOSAL', 'MANUAL_ADJUSTMENT'].includes(operation.type)) return [];
-    const items = operation.items?.length
-      ? operation.items
-      : operation.productId
-      ? [{
-          productId: operation.productId,
-          productName: operation.productName || '',
-          sku: '',
-          quantity: Math.abs(Number(operation.quantityChanged) || 0),
-          unitCost: Number(operation.costPerUnit) || 0,
-          totalValue: operation.totalValue,
-        }]
-      : [];
-    return items
-      .filter((item) => !(operation.type === 'PULLOUT' && (item as { condition?: string }).condition === 'DAMAGED_STOCK'))
-      .map((item, index) => {
-        const product = products.find((candidate) => candidate.id === item.productId);
-        const quantity = Number(item.quantity) || 0;
-        const isOutbound = operation.type === 'DAMAGE' || operation.type === 'DISPOSAL'
-          || (operation.type === 'MANUAL_ADJUSTMENT' && (Number(item.quantity) || 0) < 0);
-        const changeType = operation.type === 'MANUAL_ADJUSTMENT'
-          ? 'MANUAL_ADJUSTMENT' as TransactionLog['changeType']
-          : (operation.type as TransactionLog['changeType']);
-        return {
-          id: `operation-ledger-${operation.id}-${item.productId}-${index}`,
-          transactionNumber: `${operation.referenceNumber}-${index + 1}`,
-          productId: item.productId,
-          productSku: product?.sku || item.sku || '',
-          productName: product?.name || item.productName || 'Product',
-          branchId: operation.branchId,
-          changeType,
-          quantityBefore: 0,
-          quantityChanged: isOutbound ? -quantity : quantity,
-          quantityAfter: 0,
-          unitCost: Number(item.unitCost) || Number(operation.costPerUnit) || product?.costPrice || 0,
-          referenceDocId: operation.referenceNumber,
-          timestampAD: operation.dateAD,
-          timestampBS: operation.dateBS,
-        };
-      });
-  }).filter((operationLog) => !transactionLogs.some((log) => log.referenceDocId === operationLog.referenceDocId));
-
-  // Damage lifecycle ledger: damage_records that were NOT created through a
-  // stock operation (e.g. physical audit tagging, demo data, or manual stock
-  // PATCH with changeType=DAMAGE) are reconciled as DAMAGE movements, so the
-  // ledger always reflects damaged stock even when a matching transaction log
-  // was never persisted.
-  const damageRecordLedgerLogs: TransactionLog[] = damageRecords.flatMap((damageRec) => {
-    const product = products.find((candidate) => candidate.id === damageRec.productId);
-    const quantity = Number(damageRec.quantityDamaged) || 0;
-    if (quantity <= 0) return [];
-    // Skip when a stock operation or transaction log already covers this
-    // damage record (avoids double counting).
-    const alreadyCovered =
-      stockOperations.some((op) =>
-        op.type === 'DAMAGE' &&
-        op.branchId === damageRec.branchId &&
-        op.items?.some((item) =>
-          item.productId === damageRec.productId &&
-          Math.abs(Number(item.quantity) || 0) >= quantity &&
-          (op.dateAD ? String(op.dateAD).slice(0, 10) === damageRec.damageDateAD : true)
-        )
-      ) ||
-      transactionLogs.some((log) =>
-        log.changeType === 'DAMAGE' &&
-        log.productId === damageRec.productId &&
-        log.branchId === damageRec.branchId &&
-        String(log.timestampAD || '').slice(0, 10) === damageRec.damageDateAD &&
-        Math.abs(Number(log.quantityChanged) || 0) >= quantity
-      );
-    if (alreadyCovered) return [];
-
-    return [{
-      id: `damage-record-ledger-${damageRec.id}`,
-      transactionNumber: `DAMAGE-${damageRec.damageReference}`,
-      productId: damageRec.productId,
-      productSku: product?.sku || '',
-      productName: product?.name || (damageRec as any).productName || 'Product',
-      branchId: damageRec.branchId,
-      changeType: 'DAMAGE' as TransactionLog['changeType'],
-      quantityBefore: 0,
-      quantityChanged: -quantity,
-      quantityAfter: 0,
-      unitCost: Number(damageRec.unitCost) || product?.costPrice || 0,
-      referenceDocId: damageRec.damageReference || damageRec.id,
-      timestampAD: damageRec.damageDateAD,
-      timestampBS: damageRec.damageDateBS || '',
-    }];
-  });
-
-  const effectiveTransactionLogs = [...transactionLogs, ...operationLedgerLogs, ...damageRecordLedgerLogs]
-    .sort((a, b) => {
-      const byTime = String(b.timestampAD || '').localeCompare(String(a.timestampAD || ''));
-      return byTime !== 0 ? byTime : String(b.id || '').localeCompare(String(a.id || ''));
-    });
-
   // Date Presets
-  const applyPreset = (preset: 'THIS_MONTH' | 'LAST_30_DAYS' | 'THIS_YEAR' | 'ALL_TIME') => {
+  // A preset is an explicit choice, so it applies at once rather than waiting
+  // for Query like a typed date does. There is no "all time": the server reads a
+  // named period, and a periodless request is the coded 400 EMPTY_WINDOW.
+  const applyPreset = (preset: 'THIS_MONTH' | 'LAST_30_DAYS' | 'THIS_YEAR') => {
     const today = new Date();
     const iso = (date: Date) => date.toISOString().split('T')[0];
-    // A preset is an explicit choice, so it applies at once rather than waiting
-    // for Query like a typed date does.
-    if (preset === 'ALL_TIME') return ledgerRange.applyNow({ from: '', to: '' });
     if (preset === 'THIS_MONTH') {
-      return ledgerRange.applyNow({
+      return period.applyNow({
         from: iso(new Date(today.getFullYear(), today.getMonth(), 1)),
         to: iso(today),
       });
     }
     if (preset === 'LAST_30_DAYS') {
-      return ledgerRange.applyNow({
+      return period.applyNow({
         from: iso(new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000)),
         to: iso(today),
       });
     }
-    return ledgerRange.applyNow({
+    return period.applyNow({
       from: iso(new Date(today.getFullYear(), 0, 1)),
       to: iso(today),
     });
   };
 
-  // Filter logs based on branch, date, search. Kept as a function of the term so
-  // the export can apply the live FilterCard draft while the table keeps the
-  // debounced (applied) search.
-  const filterLogs = (searchTerm: string) => effectiveTransactionLogs.filter((log) => {
-    if (activeBranchId !== 'ALL' && log.branchId !== activeBranchId) return false;
-
-    // Extract date YYYY-MM-DD
-    const logDate = String(log.timestampAD || '').split('T')[0];
-    if (startDateAD && logDate < startDateAD) return false;
-    if (endDateAD && logDate > endDateAD) return false;
-
+  // Rows arrive already scoped to the applied window and branch by the server,
+  // so only this screen's own category and search filters apply here. Kept as a
+  // function of the term so an export can use the live FilterCard draft.
+  const filterLogs = (searchTerm: string) => windowRows.filter((log) => {
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase().trim();
       const matchName = (log?.productName || '').toLowerCase().includes(q);
@@ -244,89 +159,52 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
       const matchedProd = products.find((p) => p.id === log.productId || p.sku === log.productSku);
       if (matchedProd?.category !== selectedCategory) return false;
     }
-
     return true;
   });
   const filteredLogs = filterLogs(searchQuery);
 
-  // Calculate product-level ledger metrics (Opening, Received, Delivered, Damaged, Closing)
+  // Opening balances and the window's own movement totals are the server's
+  // figures for the WHOLE window (stock on hand minus every later movement),
+  // summed here across the branches in scope. Closing is derived from those
+  // three, so the matrix, the KPI strip and the summary export cannot disagree
+  // with the rows, and a page boundary cannot move an opening balance.
+  const openingByProduct = new Map<string, number>();
+  for (const pair of openingPairs) {
+    if (!pair.productId) continue;
+    openingByProduct.set(pair.productId, (openingByProduct.get(pair.productId) || 0) + Number(pair.openingQty || 0));
+  }
+  const movementByProduct = new Map<string, { received: number; delivered: number; damaged: number }>();
+  for (const pair of totalsPairs) {
+    if (!pair.productId) continue;
+    const current = movementByProduct.get(pair.productId) || { received: 0, delivered: 0, damaged: 0 };
+    current.received += Number(pair.receivedQty || 0);
+    current.delivered += Number(pair.deliveredQty || 0);
+    current.damaged += Number(pair.damagedQty || 0);
+    movementByProduct.set(pair.productId, current);
+  }
+
   const productLedgerMatrix = products.map((prod) => {
-    let currentOnHand = 0;
-    const branchScope = activeBranchId === 'ALL' ? branches : branches.filter((b) => b.id === activeBranchId);
-
-    branchScope.forEach((b) => {
-      currentOnHand += stockOnHandAt(stockIndex, prod.id, b.id);
-    });
-
-    // Get logs for this product in current branch scope
-    const prodLogs = effectiveTransactionLogs.filter((l) => {
-      if (l.productId !== prod.id) return false;
-      if (activeBranchId !== 'ALL' && l.branchId !== activeBranchId) return false;
-      return true;
-    });
-
-    // Split logs: Before startDateAD (to find opening balance) vs Within Period
-    let receivedQty = 0;
-    let deliveredQty = 0;
-    let damagedQty = 0;
-    let totalAfterPeriodQtyChanges = 0;
-
-    prodLogs.forEach((l) => {
-      const logDate = String(l.timestampAD || '').split('T')[0];
-
-      if (startDateAD && logDate < startDateAD) {
-        // Log is BEFORE start date
-      } else if (endDateAD && logDate > endDateAD) {
-        // Log occurred AFTER period end
-        totalAfterPeriodQtyChanges += l.quantityChanged;
-      } else {
-        // Log is WITHIN period. Classification is sign-based so every
-        // changeType (including TRANSFER_OUT/TRANSFER_IN and the
-        // PHYSICAL_AUDIT_* reconciliations) lands in the right bucket:
-        // positive quantityChanged restocks usable QOH, negative depletes it.
-        // Two exceptions carry their own column semantics:
-        // - DAMAGE moves usable units into the damaged pool (tracked in the
-        //   Damaged column, not Delivered — its qtyChanged is negative).
-        // - DISPOSAL shrinks the DAMAGED pool only; quantity_on_hand never
-        //   held those units, so it must not move the QOH matrix at all.
-        if (l.changeType === 'DISPOSAL') {
-          // Damaged-pool write-off: no QOH effect, skip the matrix.
-        } else if (l.changeType === 'DAMAGE') {
-          damagedQty += Math.abs(l.quantityChanged);
-        } else if (l.quantityChanged > 0) {
-          receivedQty += Math.abs(l.quantityChanged);
-        } else if (l.quantityChanged < 0) {
-          deliveredQty += Math.abs(l.quantityChanged);
-        }
-      }
-    });
-
-    // Opening Qty = CurrentOnHand - (net movement in period) - (net movement after period)
-    const netPeriodMovement = receivedQty - deliveredQty - damagedQty;
-    const openingQty = currentOnHand - totalAfterPeriodQtyChanges - netPeriodMovement;
-    const closingQty = openingQty + netPeriodMovement;
-
-    // Financial Values
     const unitCost = prod.costPrice;
-    const openingValue = openingQty * unitCost;
-    const receivedValue = receivedQty * unitCost;
-    const deliveredValue = deliveredQty * unitCost;
-    const damagedValue = damagedQty * unitCost;
-    const closingValue = closingQty * unitCost;
+    const openingQty = openingByProduct.get(prod.id) || 0;
+    const moved = movementByProduct.get(prod.id) || { received: 0, delivered: 0, damaged: 0 };
+    const receivedQty = moved.received;
+    const deliveredQty = moved.delivered;
+    const damagedQty = moved.damaged;
+    const closingQty = openingQty + receivedQty - deliveredQty - damagedQty;
 
     return {
       prod,
       unitCost,
       openingQty,
-      openingValue,
+      openingValue: openingQty * unitCost,
       receivedQty,
-      receivedValue,
+      receivedValue: receivedQty * unitCost,
       deliveredQty,
-      deliveredValue,
+      deliveredValue: deliveredQty * unitCost,
       damagedQty,
-      damagedValue,
+      damagedValue: damagedQty * unitCost,
       closingQty,
-      closingValue,
+      closingValue: closingQty * unitCost,
     };
   });
 
@@ -440,8 +318,9 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
     });
   };
 
-  // Export Transaction Logs CSV
-  const exportLogsCSV = () => {
+  // Export Transaction Logs CSV — the WHOLE applied window, read from the
+  // server, not just the page on screen.
+  const exportLogsCSV = async () => {
     const columns = [
       { key: 'transactionNumber', label: 'Transaction #' },
       { key: 'timestampAD', label: 'Timestamp (AD)' },
@@ -469,11 +348,34 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
       },
       { key: 'referenceDocId', label: 'Ref Document ID' },
     ];
+    let exportRows: TransactionLog[];
+    try {
+      const envelope = await api.getStockMovementRegister({
+        ...windowParams,
+        branchId: activeBranchId !== 'ALL' ? activeBranchId : undefined,
+        all: true,
+      });
+      exportRows = envelope.items || envelope.data || [];
+    } catch {
+      // A failed full read must write no file: the loaded page would look like
+      // the whole window.
+      utilityAlert('Export cancelled: the window could not be read. No file was written.');
+      return;
+    }
     exportToCSV({
       filename: 'Stock_Movement_Logs_Detail',
       reportTitle: 'Stock Movement Event & Transaction Logs Report',
       branchName: activeBranchId && activeBranchId !== 'ALL' ? branches.find((b) => b.id === activeBranchId)?.name || `Branch ${activeBranchId}` : 'All Branches (Consolidated)',
-      data: filterLogs(searchDraftRef.current ?? searchQuery),
+      data: filterLogs(searchDraftRef.current ?? searchQuery) && exportRows.filter((row) => {
+        const term = (searchDraftRef.current ?? searchQuery).toLowerCase().trim();
+        if (selectedCategory !== 'ALL') {
+          const matched = products.find((p) => p.id === row.productId || p.sku === row.productSku);
+          if (matched?.category !== selectedCategory) return false;
+        }
+        if (!term) return true;
+        return [row.productName, row.productSku, row.transactionNumber, row.changeType]
+          .some((value) => String(value || '').toLowerCase().includes(term));
+      }),
       columns,
     });
   };
@@ -546,13 +448,13 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
         onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
         hasActiveFilters={
           Boolean(searchQuery) || activeBranchId !== 'ALL' || selectedCategory !== 'ALL' ||
-          Boolean(startDateAD) || Boolean(endDateAD)
+          !period.isDefault
         }
         onClearAll={() => {
           setSearchQuery('');
           setActiveBranchId('ALL');
           setSelectedCategory('ALL');
-          ledgerRange.reset();
+          period.clearToFiscalYear();
         }}
         rightChildren={
           <div className="flex items-center gap-1.5 text-[11px]">
@@ -566,10 +468,6 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
             <span className="text-slate-400">•</span>
             <button onClick={() => applyPreset('THIS_YEAR')} className={`${linkButton} font-semibold hover:underline cursor-pointer text-indigo-500 dark:text-indigo-400`}>
               This Year
-            </button>
-            <span className="text-slate-400">•</span>
-            <button onClick={() => applyPreset('ALL_TIME')} className={`${linkButton} font-semibold hover:underline cursor-pointer text-rose-500 dark:text-rose-400`}>
-              All Time
             </button>
             <span className="text-slate-300 dark:text-slate-700">|</span>
             <div className="flex h-8 items-center gap-1 rounded-lg border p-0.5 bg-slate-100 border-slate-200 dark:bg-slate-900 dark:border-slate-800">
@@ -597,16 +495,23 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
                 startAriaLabel="Movement date from"
                 endAriaLabel="Movement date to"
                 requireEnd={false}
-                from={ledgerRange.draft.from}
-                to={ledgerRange.draft.to}
+                from={period.draft.from}
+                to={period.draft.to}
                 onChange={(next) => {
-                  ledgerRange.setFrom(next.from);
-                  ledgerRange.setTo(next.to);
+                  period.setFrom(next.from);
+                  period.setTo(next.to);
                 }}
-                onApply={ledgerRange.apply}
-                pending={ledgerRange.pending}
+                onApply={period.applyPeriod}
+                pending={period.pending}
               />
             </div>
+            <BsPeriodPicker
+              enabled={period.dualDateEnabled}
+              months={period.bsMonths}
+              fiscalYear={period.bsFiscalYear}
+              selection={period.pickerSelection}
+              onSelect={period.selectBsPeriod}
+            />
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Branch Location</label>
               <select
@@ -652,7 +557,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
         >
           {logsError ? (
             <span className="flex flex-wrap items-center gap-2">
-              <span>{logsError} Showing only the operation and damage rows already loaded.</span>
+              <span>{logsError}</span>
               <button
                 type="button"
                 onClick={() => setLogsRetryKey((v) => v + 1)}
@@ -662,10 +567,10 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
               </button>
             </span>
           ) : logsLoading ? (
-            <span>Loading stock transaction logs…</span>
+            <span>Loading the movement window…</span>
           ) : (
             <span>
-              Showing the most recent 5,000 movements for this fiscal year. Narrow the branch or date range to see older rows.
+              Showing the first page of this window ({windowRowTotal} movement(s) in it). Narrow the range to see fewer rows.
             </span>
           )}
         </div>

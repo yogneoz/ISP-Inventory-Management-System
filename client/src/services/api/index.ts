@@ -729,6 +729,7 @@ export const api = {
   getAuditTrail: inventory.getAuditTrail,
   getAuditTrailPage: inventory.getAuditTrailPage,
   getTransactionLogs: inventory.getTransactionLogs,
+  getStockMovementRegister: inventory.getStockMovementRegister,
   getSerialRegisterPage: inventory.getSerialRegisterPage,
 
   // Warranty registers (WTY-6): supplier-side and seller-side coverage
