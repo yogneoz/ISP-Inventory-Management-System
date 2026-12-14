@@ -139,7 +139,7 @@ test('serial log: a date edit sends nothing; Query sends the applied range', asy
   const restored = mountScreen('complete-serial-inventory');
   const restoreApi = installApiStubs({
     getBootstrapState: async () => bootstrapWithTab('complete-serial-inventory'),
-    getSerialLogs: (async (query: any) => {
+    getSerialRegisterPage: (async (query: any) => {
       calls.push(query);
       return { items: [], data: [], nextCursor: null, hasMore: false, statusCounts: {} };
     }) as any,
@@ -167,9 +167,11 @@ test('serial log: a date edit sends nothing; Query sends the applied range', asy
       await settleUntil(() => calls.length > before),
       'Query must load the applied range'
     );
+    // The register sends the ONE resolved window (from/to, or the canonical
+    // BS selector) — never a private date pair of its own.
     const applied = calls[calls.length - 1];
-    assert.equal(applied.dateFromAD, '2026-03-01');
-    assert.equal(applied.dateToAD, '2026-03-31');
+    assert.equal(applied.from, '2026-03-01');
+    assert.equal(applied.to, '2026-03-31');
   } finally {
     tree.unmount();
     restoreApi();

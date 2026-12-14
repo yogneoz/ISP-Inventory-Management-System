@@ -5,7 +5,7 @@
  * position of this domain's first route.
  */
 import type { Express } from 'express';
-import { get_stock, patch_Id, patch_reorderLevel, post_bulkReorderLevels, post_reconcileAudit, post_assets, patch_status, get_stockOperations, post_stockOperations, post_reverse, post_reverseConsumable, post_reversePullout, post_reverseStockOut, post_receive, get_customerDevicesPage, get_customerDevicesOverview, post_customerDevices, patch_status2, get_lookup, get_exchangeLookup, post_exchangeRefusal, post_dual, post_exchange, get_serialLog } from '../controllers/inventory.controller';
+import { get_stock, patch_Id, patch_reorderLevel, post_bulkReorderLevels, post_reconcileAudit, post_assets, patch_status, get_stockOperations, post_stockOperations, post_reverse, post_reverseConsumable, post_reversePullout, post_reverseStockOut, post_receive, get_customerDevicesPage, get_customerDevicesOverview, post_customerDevices, patch_status2, get_lookup, get_exchangeLookup, post_exchangeRefusal, post_dual, post_exchange, get_serialLog, get_serialLogRegister } from '../controllers/inventory.controller';
 import {
   get_assetCustody,
   get_serialCustody,
@@ -160,5 +160,9 @@ app.post('/api/customer-devices/exchange', requireRole(...CPE_EXCHANGE_ROLES), a
 app.post('/api/customer-devices/exchange/refusal', requireRole(...CPE_EXCHANGE_ROLES), async (req, res, next) => { post_exchangeRefusal(req as any, res as any).catch(next); });
 
 app.get('/api/serial-log', requireRole('SUPER_ADMIN', 'HEAD_OFFICE_ADMIN', 'INVENTORY_MANAGER', 'BRANCH_MANAGER', 'FRONT_DESK', 'AUDITOR', 'PROCUREMENT_OFFICER', 'FIELD_TECHNICIAN'), async (req, res, next) => { get_serialLog(req as any, res as any).catch(next); });
+
+// The register's period read (docs/dual-date-reporting-plan.md §8): one resolved
+// window before any SQL, and a coded 400 when the request names no period.
+app.get('/api/serial-log/register', requireRole('SUPER_ADMIN', 'HEAD_OFFICE_ADMIN', 'INVENTORY_MANAGER', 'BRANCH_MANAGER', 'FRONT_DESK', 'AUDITOR', 'PROCUREMENT_OFFICER', 'FIELD_TECHNICIAN'), async (req, res, next) => { get_serialLogRegister(req as any, res as any).catch(next); });
 
 }

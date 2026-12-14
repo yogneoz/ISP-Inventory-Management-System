@@ -333,6 +333,25 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   `resolveStatementWindow` and named the `window` they read; the new proof compares every BS month,
   quarter and fiscal year with its AD twin, so a preset can no longer resolve to a different window
   on this screen.
+  `SerialLogRegister` (the serial log register) left the list on 2026-12-14: it
+  opens on the header fiscal year, `BsPeriodPicker` beside the range replaces that
+  window with one canonical selector, and the typed range clears the preset;
+  nothing is read until both bounds exist. It reads its own path,
+  `GET /api/serial-log/register` (`get_serialLogRegister` in
+  `server/src/controllers/inventory.controller.ts`), which resolves the window
+  through `resolveStatementWindow(..., 'TRIAL_BALANCE')` BEFORE any SQL runs and
+  reuses the same `serial_log` filter fragment and status-count builder as
+  `GET /api/serial-log`, so the cursor page, the per-status counts (the register's
+  KPI totals) and the `all=1` CSV walk all read the same two days, and the payload
+  names the `window` it read. A request that names no period is the coded 400
+  `EMPTY_WINDOW`. It lives on its own path because the serial cache, the sellable
+  unit lookup and the customer form still call `/api/serial-log` without a period
+  (a lookup, a badge count), and that list must stay available. The proof is
+  `tests/serialLogWindow.api.test.ts` (2), on a throwaway database with a seeded
+  BS year: every BS month, quarter and fiscal year lists exactly its AD twin's
+  rows and status counts, the three windows have different bounds, a window the
+  serials are not in lists and counts nothing, the export walks the same window,
+  and a bare, unseeded, conflicting or malformed period is a coded 400.
   `DayBookRegister` (the book register) left the list on 2026-12-14: the header fiscal year is
   the window a fresh visit opens on, `BsPeriodPicker` beside the range replaces that window with
   one canonical selector, and `GET /api/accounting/journals` resolves it through

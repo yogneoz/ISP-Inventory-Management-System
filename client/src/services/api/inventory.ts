@@ -19,6 +19,7 @@ import type {
   FixedAssetOverview,
 } from '../../types';
 import { fetchJson, getActiveBranchId } from './http';
+import { buildReportingQuery, type ReportingWindowPayload } from '../../../../shared/bsReporting';
 
 // Re-used by getSerialLogs for the history JSON column
 export function safeParseHistory(v: unknown): SerialLog['history'] {
@@ -1027,6 +1028,64 @@ export async function getAssetCustodyBySerial(serial: string): Promise<AssetCust
   return fetchJson(`/api/assets/custody-by-serial/${encodeURIComponent(serial)}`);
 }
 
+
+/** The canonical period of a serial-register read (`buildReportingQuery` order). */
+export interface SerialRegisterQuery {
+  branchId?: string;
+  status?: string;
+  query?: string;
+  cursor?: string | null;
+  limit?: number;
+  all?: boolean;
+  from?: string;
+  to?: string;
+  calendar?: 'BS' | 'AD';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+}
+
+export interface SerialRegisterPage {
+  items?: SerialLog[];
+  data?: SerialLog[];
+  nextCursor?: string | null;
+  hasMore?: boolean;
+  statusCounts?: Record<string, number>;
+  /** The window the server resolved before it ran its SQL. */
+  window?: ReportingWindowPayload;
+}
+
+/**
+ * The serial register's own period read: `/api/serial-log/register`.
+ *
+ * The array/meta pairs the register pages and exports are the same lists the
+ * server read inside ONE resolved window — a BS month, quarter or fiscal year
+ * resolves to its AD bounds before any SQL runs, and a periodless request is
+ * refused with the coded 400 `EMPTY_WINDOW` (docs/dual-date-reporting-plan.md §8).
+ * The periodless `/api/serial-log` stays as it is for the cache, the sellable
+ * lookup and the customer form.
+ */
+export async function getSerialRegisterPage(params: SerialRegisterQuery = {}): Promise<SerialRegisterPage> {
+  const search = new URLSearchParams(buildReportingQuery({
+    branchId: params.branchId && params.branchId !== 'ALL' ? params.branchId : undefined,
+    calendar: params.calendar,
+    bsMonth: params.bsMonth,
+    bsQuarter: params.bsQuarter,
+    bsFiscalYear: params.bsFiscalYear,
+    from: params.from,
+    to: params.to,
+  }));
+  if (params.status && params.status !== 'ALL') search.append('status', params.status);
+  if (params.query) search.append('query', params.query);
+  if (params.all) {
+    search.append('all', '1');
+  } else {
+    if (params.cursor) search.append('cursor', params.cursor);
+    if (params.limit !== undefined) search.append('limit', String(params.limit));
+  }
+  const queryString = search.toString() ? `?${search.toString()}` : '';
+  return fetchJson<SerialRegisterPage>(`/api/serial-log/register${queryString}`);
+}
 
 /** One recorded price change, newest first. */
 export interface ProductPriceHistoryEntry {
