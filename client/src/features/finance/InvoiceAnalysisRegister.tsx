@@ -117,9 +117,9 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
   const { branches, products, companyProfile } = useBootstrapData();
   const copy = COPY[side];
   // The tab that rendered this screen owns the address bar, and the tenant's
-  // seeded months are what the period presets offer. A preset resolves to its
-  // AD bounds and the invoice read below takes those, so the quarterly sales and
-  // purchase report needs no calendar parameter on the server.
+  // seeded months are what the period presets offer. The invoice read below
+  // takes the applied window (`rangeQuery`), so a BS quarter reaches the server
+  // as its own selector and resolves there to the days the screen shows.
   const calendarScope = useAccountingCalendarScope();
   const scope = useAccountingScope(branches, currentUser, {
     defaultFrom: fiscalYearStartAD,
@@ -220,21 +220,22 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
     let live = true;
     setLoading(true);
     setError('');
+    // The applied window travels whole: a BS month, quarter or fiscal year as
+    // its canonical selector, a plain AD range as `from`/`to`. The comparison
+    // stays the AD range the operator picked, and because a preset also writes
+    // its AD bounds into the range, "previous period" keeps following the
+    // window on screen.
     const request =
       side === 'SALES'
         ? api.getSalesAnalysis({
-            from: scope.fromDate || undefined,
-            to: scope.asOfDate,
-            branchId: scope.branchId,
+            ...scope.rangeQuery,
             groupBy,
             productGroup,
             includeProducts,
             ...comparisonQuery,
           })
         : api.getPurchaseAnalysis({
-            from: scope.fromDate || undefined,
-            to: scope.asOfDate,
-            branchId: scope.branchId,
+            ...scope.rangeQuery,
             groupBy,
             productGroup,
             includeProducts,
@@ -261,9 +262,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
   }, [
     isVisible,
     side,
-    scope.asOfDate,
-    scope.fromDate,
-    scope.branchId,
+    scope.rangeQuery,
     groupBy,
     productGroup,
     includeProducts,

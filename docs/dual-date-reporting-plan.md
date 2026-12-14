@@ -237,7 +237,10 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   `statements/bs-summary`, `statements/profit-and-loss`, `statements/balance-sheet` (point in
   time — the period's last day), `statements/balance-sheet-movement`, the branch P&L and branch
   balance-sheet matrices, `statements/cash-flow`, the group and account drill-downs, and
-  `cash-book`. `GET /api/accounting/bs-months` serves the dimension the pickers need.
+  `cash-book`. The three item-level analysis reads (`/api/accounting/analysis/sales`,
+  `/purchase`, `/products`) joined them on 2026-12-14 — a BS month, quarter or fiscal year resolves
+  to its AD bounds before the invoice SQL runs, and `compareFrom`/`compareTo` stay the AD range the
+  operator picked. `GET /api/accounting/bs-months` serves the dimension the pickers need.
 - Refusals are the resolver's coded 400s (`BS_PERIOD_NOT_SEEDED`, `CONFLICTING_WINDOW`,
   `INVALID_BS_MONTH`, `INVALID_BS_QUARTER`, `INVALID_BS_FISCAL_YEAR`, `INVALID_CALENDAR`,
   `DUAL_DATE_DISABLED`) instead of an empty statement.
@@ -284,9 +287,10 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   `bsMonth` / `bsQuarter` / `bsFiscalYear`, and the returned `window` is what the screen shows as
   the period (`AccountingRegisterShell.periodWindow`: `label`, BS range, `fromAd → toAd`).
 - The quarterly sales and purchase report is the existing `InvoiceAnalysisRegister` (Sales and
-  Purchase Analysis) with the same presets: a BS quarter resolves to its AD bounds and the invoice
-  read takes `from`/`to`, so a Shrawan–Ashadh quarter needs no new endpoint and no calendar
-  parameter on the analysis routes.
+  Purchase Analysis) with the same presets. Phase 3 first sent only the preset's AD bounds; since
+  2026-12-14 the invoice read takes `scope.rangeQuery`, so a Shrawan–Ashadh quarter travels as
+  `bsQuarter` and the analysis routes resolve it through the shared statement window (see the list
+  at the end of this phase).
 - `client/src/services/api/accounting.ts` — `StatementQuery` gains `calendar`, `bsMonth`,
   `bsQuarter`, `bsFiscalYear`, `asOf`; `statementQuery` builds through `buildReportingQuery`, so
   client and server share one parameter order; the statement responses carry `window`; and
@@ -294,22 +298,28 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
 - A typed 400 renders as a sentence plus its code (`client/src/utils/reportingRefusal.ts`) instead
   of an empty table: `INVALID_BS_MONTH`, `CONFLICTING_WINDOW`, `BS_PERIOD_NOT_SEEDED`,
   `DUAL_DATE_DISABLED`, `RANGE_REVERSED`, …
-- Tests: `tests/bsPeriodPresets.test.ts` (13) — the canonical params of an AD range, an as-of
+- Tests: `tests/bsPeriodPresets.test.ts` (16) — the canonical params of an AD range, an as-of
   read and each BS kind; the AD bounds each preset resolves to (month, quarter, fiscal year);
   the picker offering only seeded periods and emitting each kind; AD mode without presets; an
   international tenant with no calendar control; the shell showing the picker and the applied BS
   period, and showing neither for an AD-only company; and the refusal-to-message mapping.
   `tests/periodRangeBsMode.test.ts` still pins the BS date fields.
 - Not yet on the window: the registers that build `{ branchId, from, to }` themselves
-  (`BranchConsolidatedRegister`, `InvoiceAnalysisRegister`, `ProductAnalysisRegister`,
-  `PartyReconciliationRegister`, the book/voucher/month-end registers). `AgingRegister` left
+  (`BranchConsolidatedRegister`, `PartyReconciliationRegister`, the book/voucher/month-end
+  registers). `AgingRegister` left
   this list on 2026-12-14: it reads `scope.asOfQuery`, so its BS month resolves to the month's
   last day, and the aging payload names the `window` it read like every statement.
   `CashBookRegister` left it on 2026-12-14 too: it reads `scope.rangeQuery` for its cash, bank
   and wallet books, so a BS month, quarter or fiscal year travels as the canonical selector and
   resolves to that window's AD bounds; both endpoints it calls (`cash-book`, `bank-position`)
   already answered through `resolveStatementWindow` and now name the `window` they read. They read the same days as before and are unaffected; each
-  adopts `periodWindow` when its own payload is touched. `VatRegister` and the filed VAT return
+  adopts `periodWindow` when its own payload is touched.
+  `InvoiceAnalysisRegister` and `ProductAnalysisRegister` left the list on 2026-12-14: both read
+  `scope.rangeQuery`, the product screen gained the calendar scope it never had (so it offers the
+  presets at all), and `resolveStatementWindow` now resolves all three `/api/accounting/analysis/*`
+  reads, which return the `window` they read. A comparison stays an AD range on purpose — it is
+  the two days the operator picked — and because a preset also writes its AD bounds into the
+  register range, "compare previous period" keeps following the window on screen. `VatRegister` and the filed VAT return
   keep their own `gl_periods` month picker (§8) — their BS reporting view is a later change, not
   this one.
 

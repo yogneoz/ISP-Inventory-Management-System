@@ -17,7 +17,10 @@ import { getPgConnected, pgPool } from '../app';
 import { withReadReplay } from '../db/transactions';
 import { ApiError } from '../errors/ApiError';
 import { roundMoney } from '../utils/money';
-import { resolveBranchScope } from './accounting.controller';
+import { resolveBranchScope, withStatementWindow } from './accounting.controller';
+import { resolveStatementWindow } from '../services/accountingStatements.service';
+import { hasBsPeriodSelector } from '../../../shared/bsReporting';
+import { parseRequestedWindow } from '../services/bsReporting.service';
 import {
   ANALYSIS_GROUPS,
   buildInvoiceAnalysisQuery,
@@ -143,19 +146,37 @@ function optionalDay(value: unknown, label: string): string | undefined {
   return raw;
 }
 
-/** The period both analysis registers read. At least the end is required. */
-function analysisWindow(req: any): { from?: string; to?: string } {
-  const from = optionalDay(req.query?.from, 'From date');
-  const to = optionalDay(req.query?.to, 'To date');
-  if (!to) throw new ApiError(400, 'A to date is required for the analysis registers.');
-  if (from && from > to) throw new ApiError(400, 'The from date must not be after the to date.');
-  return { from, to };
+/**
+ * The period both analysis registers read, resolved by the shared statement
+ * window: a BS month, quarter or fiscal year is translated to its AD bounds
+ * BEFORE any SQL runs, so the invoice predicates keep filtering the same DATE
+ * columns (docs/dual-date-reporting-plan.md §7). A plain AD range resolves to
+ * itself and gains the same `window` every statement returns.
+ *
+ * These registers read a PERIOD, so a request that names no end at all stays
+ * the 400 it always was: the shared resolver would take today, which is never
+ * the period an operator asked to compare.
+ */
+async function analysisWindow(req: any, scope: { branchId: string | null; empty: boolean }) {
+  const requested = parseRequestedWindow(req.query || {});
+  if (!hasBsPeriodSelector(requested)) {
+    const from = optionalDay(req.query?.from, 'From date');
+    const to = optionalDay(req.query?.to, 'To date');
+    if (!to) throw new ApiError(400, 'A to date is required for the analysis registers.');
+    if (from && from > to) throw new ApiError(400, 'The from date must not be after the to date.');
+  }
+  return resolveStatementWindow(pgPool, req.query || {}, 'TRIAL_BALANCE', {
+    branchId: scope.branchId,
+    empty: scope.empty,
+  });
 }
 
 /**
- * The optional comparison window. Either both bounds are supplied or
- * neither: a half-specified window would silently compare against a range
- * the operator never asked for.
+ * The optional comparison window. Either both bounds are supplied or neither:
+ * a half-specified window would silently compare against a range the operator
+ * never asked for. It stays an AD range — the two days the operator picked —
+ * even when the primary window is a BS preset, so the comparison is never a
+ * second calendar spelled differently.
  */
 function comparisonWindow(req: any): { from: string; to: string } | null {
   const rawFrom = optionalDay(req.query?.compareFrom, 'Comparison from date');
@@ -319,7 +340,10 @@ async function respondInvoiceAnalysis(req: any, res: Response, side: AnalysisSid
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
   const scope = resolveBranchScope(req, res);
   if (!scope) return;
-  const window = analysisWindow(req);
+  const window = await analysisWindow(req, {
+    branchId: scope.branchId || null,
+    empty: Boolean(scope.empty),
+  });
   const groupBy = resolveGroupBy(side, req.query?.groupBy);
   const includeProducts =
     String(req.query?.includeProducts ?? '') === '1' || String(req.query?.includeProducts ?? '') === 'true';
@@ -332,7 +356,7 @@ async function respondInvoiceAnalysis(req: any, res: Response, side: AnalysisSid
   const query = buildInvoiceAnalysisQuery({
     side,
     groupBy,
-    fromDateAD: window.from,
+    fromDateAD: window.from ?? undefined,
     toDateAD: window.to,
     branchId: branchId || undefined,
     productGroup,
@@ -381,7 +405,7 @@ async function respondInvoiceAnalysis(req: any, res: Response, side: AnalysisSid
     comparison,
     generatedAt: new Date().toISOString(),
   };
-  return res.json(body);
+  return res.json(withStatementWindow(body, window));
 }
 
 /** GET /api/accounting/analysis/sales */
@@ -424,12 +448,15 @@ export async function get_productAnalysis(req: any, res: Response): Promise<any>
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
   const scope = resolveBranchScope(req, res);
   if (!scope) return;
-  const window = analysisWindow(req);
+  const window = await analysisWindow(req, {
+    branchId: scope.branchId || null,
+    empty: Boolean(scope.empty),
+  });
   const productGroup = optionalText(req.query?.productGroup);
   const emptyScope = Boolean(scope.empty);
 
   const query = buildProductAnalysisQuery({
-    fromDateAD: window.from,
+    fromDateAD: window.from ?? undefined,
     toDateAD: window.to,
     branchId: scope.branchId || undefined,
     productGroup,
@@ -508,5 +535,5 @@ export async function get_productAnalysis(req: any, res: Response): Promise<any>
     },
     generatedAt: new Date().toISOString(),
   };
-  return res.json(body);
+  return res.json(withStatementWindow(body, window));
 }

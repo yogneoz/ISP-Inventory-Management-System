@@ -7,6 +7,7 @@
  * the alternative — shipping every invoice line to the browser — is the cost
  * this register exists to avoid.
  */
+import { buildReportingQuery, type ReportingWindowPayload } from '../../../../shared/bsReporting';
 import { fetchJson } from './http';
 
 export type AnalysisSide = 'SALES' | 'PURCHASE';
@@ -50,6 +51,8 @@ export interface InvoiceAnalysisResponse {
   totals: AnalysisRow;
   /** The previous period, when one was requested. */
   comparison?: { from: string; to: string; totals: AnalysisRow } | null;
+  /** The window the server read; a BS preset is already resolved to these days. */
+  window: ReportingWindowPayload;
   generatedAt: string;
 }
 
@@ -97,13 +100,20 @@ export interface ProductAnalysisResponse {
     grossMargin: number;
     marginPct: number;
   };
+  /** The window the server read; a BS preset is already resolved to these days. */
+  window: ReportingWindowPayload;
   generatedAt: string;
 }
 
 export interface AnalysisQuery {
+  branchId?: string;
+  /** Plain AD window. A BS preset sends its canonical selector instead. */
   from?: string;
   to?: string;
-  branchId?: string;
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
   groupBy?: AnalysisGroupBy;
   /** Product-group NAME; products.product_group stores the name. */
   productGroup?: string;
@@ -114,18 +124,28 @@ export interface AnalysisQuery {
 }
 
 function analysisQuery(query: AnalysisQuery): string {
-  const params = new URLSearchParams();
-  if (query.from) params.set('from', query.from);
-  if (query.to) params.set('to', query.to);
-  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
-  if (query.groupBy) params.set('groupBy', query.groupBy);
+  // The reporting window goes through the shared builder first, so a BS month,
+  // quarter or fiscal year travels as its one canonical selector (never a
+  // hand-computed from/to beside it, which the API refuses) and the parameters
+  // keep the order the server parses.
+  const window = buildReportingQuery({
+    branchId: query.branchId && query.branchId !== 'ALL' ? query.branchId : undefined,
+    calendar: query.calendar,
+    bsMonth: query.bsMonth,
+    bsQuarter: query.bsQuarter,
+    bsFiscalYear: query.bsFiscalYear,
+    from: query.from,
+    to: query.to,
+  });
+  const filters = new URLSearchParams();
+  if (query.groupBy) filters.set('groupBy', query.groupBy);
   if (query.productGroup && query.productGroup !== 'ALL') {
-    params.set('productGroup', query.productGroup);
+    filters.set('productGroup', query.productGroup);
   }
-  if (query.includeProducts) params.set('includeProducts', '1');
-  if (query.compareFrom) params.set('compareFrom', query.compareFrom);
-  if (query.compareTo) params.set('compareTo', query.compareTo);
-  const encoded = params.toString();
+  if (query.includeProducts) filters.set('includeProducts', '1');
+  if (query.compareFrom) filters.set('compareFrom', query.compareFrom);
+  if (query.compareTo) filters.set('compareTo', query.compareTo);
+  const encoded = [window, filters.toString()].filter(Boolean).join('&');
   return encoded ? `?${encoded}` : '';
 }
 
