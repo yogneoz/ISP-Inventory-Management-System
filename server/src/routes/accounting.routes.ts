@@ -51,6 +51,7 @@ import {
   post_unfileVatReturn,
 } from '../controllers/vatReturn.controller';
 import { get_tscRegister } from '../controllers/tscRegister.controller';
+import { get_vatRegister } from '../controllers/vatRegister.controller';
 import {
   get_productAnalysis,
   get_purchaseAnalysis,
@@ -503,6 +504,12 @@ export function registerAccountingRoutes(app: Express) {
   // the period it depends on.
   app.get('/api/accounting/vat-return', requirePermission('gl-view'), async (req, res, next) => {
     get_vatReturn(req as any, res as any).catch(next);
+  });
+  // The purchase VAT register: the input-VAT invoices over ONE resolved period.
+  // A period read, like the other registers — a request that names no period is
+  // the coded 400 `EMPTY_WINDOW`, and the payload names the window it read.
+  app.get('/api/accounting/vat-register', requirePermission('gl-view'), async (req, res, next) => {
+    get_vatRegister(req as any, res as any).catch(next);
   });
   // Read-only TSC register, grouped by Nepali BS month. It reports the same
   // documents as the VAT return but reads `tsc_amount`, never `vat_amount`.

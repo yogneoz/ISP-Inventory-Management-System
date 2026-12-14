@@ -1485,7 +1485,10 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // the existing branch-scoped lookup endpoint.
     'finance/DepreciationRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview'],
     'finance/FixedAssetRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview', 'lookupFixedAsset'],
-    'finance/VatRegister.tsx': ['getPurchaseInvoices'],
+    // The register owns its period read: the VAT register endpoint resolves the
+    // window before its SQL runs, so the screen never reads purchase invoices
+    // through the unbounded list.
+    'finance/VatRegister.tsx': ['getVatRegister'],
     'inventory/BranchStockTracking.tsx': [],
     'inventory/ExportStock.tsx': ['getCustomerDeviceExport', 'getCustomerDevicePage'],
     // CSV alignment (product-group round): the importer validates each row's
