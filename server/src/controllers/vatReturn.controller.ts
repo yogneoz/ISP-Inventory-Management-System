@@ -19,7 +19,9 @@ import {
 import { withTransaction } from '../db/transactions';
 import { getUserFromReq } from '../middleware/auth';
 import { resolveBranchScope } from './accounting.controller';
-import type { AccountingClient } from '../services/accounting.service';
+import { periodBounds, type AccountingClient } from '../services/accounting.service';
+import { resolveStatementWindow } from '../services/accountingStatements.service';
+import { reportingWindowPayload } from '../../../shared/bsReporting';
 
 function actorOf(req: any): string | null {
   const user = getUserFromReq(req);
@@ -33,20 +35,54 @@ function periodKeyFrom(req: any): string {
   return key;
 }
 
-/** GET /api/accounting/vat-return?periodKey=YYYY-MM */
+/**
+ * GET /api/accounting/vat-return
+ *
+ * One resolved window, resolved HERE before any document SQL runs: a BS month,
+ * quarter or fiscal year is one canonical selector, a typed range is its own
+ * days, and a bare `periodKey=YYYY-MM` is that month's window. The rows, the
+ * totals and the ledger tie-out all read the same two bounds, and the payload
+ * names the `window` it read.
+ *
+ * No period at all is the coded 400 `EMPTY_WINDOW` instead of the resolver's
+ * defaulted fiscal-year-to-date, because a return reads the period its caller
+ * named. §8 keeps FILING on `gl_periods`: a window that is one calendar month
+ * can be filed, a wider one reports and says why it cannot.
+ */
 export async function get_vatReturn(req: any, res: Response): Promise<any> {
   const scope = resolveBranchScope(req, res);
   if (!scope) return;
   if (scope.empty) {
     return res.status(403).json({ message: 'Forbidden: this account has no branch scope.' });
   }
-  const payload = await buildVatReturn(pgPool as unknown as AccountingClient, {
-    periodKey: periodKeyFrom(req),
+  const query = req.query || {};
+  const hasWindowSelector = ['from', 'to', 'bsMonth', 'bsQuarter', 'bsFiscalYear'].some(
+    (key) => typeof query[key] === 'string' && String(query[key]).trim() !== ''
+  );
+  const rawKey = typeof query.periodKey === 'string' ? query.periodKey.trim() : '';
+  if (!hasWindowSelector && !rawKey) {
+    throw new ApiError(400, 'A period is required: a period key, or from/to, bsMonth, bsQuarter or bsFiscalYear.', {
+      code: 'EMPTY_WINDOW',
+    });
+  }
+  // A filing month is its own window, so one rule reads both callers.
+  const windowQuery = hasWindowSelector
+    ? query
+    : (() => {
+        const month = periodBounds(rawKey);
+        return { from: month.startDateAD, to: month.endDateAD };
+      })();
+  const window = await resolveStatementWindow(pgPool as any, windowQuery, 'TRIAL_BALANCE', {
     // A branch account is pinned to its own branch; a global account may filter
     // by any branch, and no filter at all means the company return.
     branchId: scope.branchId || null,
+    empty: false,
   });
-  return res.json(payload);
+  const payload = await buildVatReturn(pgPool as unknown as AccountingClient, {
+    window: { fromAD: window.from as string, toAD: window.to },
+    branchId: scope.branchId || null,
+  });
+  return res.json({ ...payload, window: reportingWindowPayload(window.periodWindow) });
 }
 
 /** POST /api/accounting/vat-return/:periodKey/file */

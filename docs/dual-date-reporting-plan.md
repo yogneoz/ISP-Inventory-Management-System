@@ -381,8 +381,22 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   seeded BS year: every BS month, quarter and fiscal year lists exactly its AD twin's rows, the
   VAT/taxable totals belong to that window, the three windows have different bounds, the `all=1`
   export walks the same window, and a bare, unseeded, conflicting or malformed period is a coded
-  400. The filed VAT return keeps its own `gl_periods` month picker (§8) — its BS reporting view
-  is a later change, not this one.
+  400.
+  The filed VAT return (`VatReturn`) left the list on 2026-12-14, the last surface in this flow with
+  its own month picker. Its screen now opens on the header fiscal year, `BsPeriodPicker` beside the
+  range replaces that window with one canonical selector, and the typed range clears the preset;
+  nothing is read until both bounds exist. `GET /api/accounting/vat-return` (`get_vatReturn`)
+  resolves that window through `resolveStatementWindow(..., 'TRIAL_BALANCE')` BEFORE any document
+  SQL runs — the annex rows, the totals and the 5210/2210 tie-out all read the same two days — and
+  the payload names the `window` it read. A request that names no period is the coded 400
+  `EMPTY_WINDOW`; `periodKey=YYYY-MM` still reads that one month, which is its own window. §8 keeps
+  FILING on `gl_periods`: a window that is exactly one calendar month names its `period.key` and
+  files as before, a wider window (a BS month can span two accounting months) reports and says why
+  it cannot file. Coded refusals (`BS_PERIOD_NOT_SEEDED`, `CONFLICTING_WINDOW`, `INVALID_BS_MONTH`)
+  are unchanged. The proof is `tests/vatReturnWindow.api.test.ts` (3): every BS month, quarter and
+  fiscal year returns exactly its AD twin's rows AND totals, the three windows differ, a window
+  with no documents lists nothing, one calendar month names its filing key while a wider one does
+  not, and a bare, unseeded, conflicting or malformed period is a coded 400.
 
 **Phase 4 — company profile. Implemented 2026-12-04.**
 - The settings themselves were already shipped with Phase 1 — migration
@@ -447,10 +461,15 @@ silently running nowhere.
 `SerialLogRegister`, `StockValuation`, `DamagedStockTracking`, `PhysicalStockAudit`,
 `WarrantyRegister`, `ConsumablesRegisterPanel`),
 the finance registers built on `AccountingRegisterShell` (book ledger, vouchers, lender
-statement, TDS worklist, payroll postings, customer/vendor ledger), `VatRegister` and the filed
-VAT return (its `period_id` is a calendar month; a BS month maps to 1–2 `gl_periods`, so the VAT
-return keeps filing on `gl_periods` and only *reports* in BS), and the vendor-TDS worklist in
-Milestone 2.
+statement, TDS worklist, payroll postings, customer/vendor ledger), `VatRegister`, the filed VAT
+return, and the vendor-TDS worklist in Milestone 2.
+
+The filed VAT return shipped on 2026-12-14 and keeps this section's rule: its READ is one resolved
+window (a BS month, quarter or fiscal year, or a typed AD range) resolved before any SQL, while its
+FILING stays on `gl_periods` — a filed return is one accounting month, and a BS month can map to
+1–2 `gl_periods`. A window that is exactly one calendar month therefore names its filing month and
+files exactly as before; a wider window reports the same documents and total and refuses to file
+with a sentence saying to pick a month.
 
 ## 9. Finalized decisions (2026-12-03)
 
