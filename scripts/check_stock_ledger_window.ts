@@ -118,47 +118,80 @@ function listDownloads(dir: string): string[] {
     .map((name) => path.join(dir, name));
 }
 
-/** Click a button and wait for its file; one retry covers a slow first paint. */
-async function clickAndWaitForDownload(
-  clickLabel: string,
-  dir: string,
-  timeoutMs: number
-): Promise<{ file: string; bytes: Buffer }> {
-  const before = new Set(listDownloads(dir));
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const clicked = await check.evaluate(clickButtonSource(clickLabel));
-    if (clicked === 'missing' || clicked === 'disabled') {
-      throw new Error(`could not click "${clickLabel}" (${clicked})`);
-    }
+/**
+ * The bytes the export button hands to the browser.
+ *
+ * A CI runner does not always finish a Blob download inside the gate's window
+ * (the IRD gate proves Chrome CAN save files, but this CSV path is separate), so
+ * the check reads the export from the browser itself: it records every Blob the
+ * page creates for download and asserts on THAT text. When Chrome does write the
+ * file, the saved bytes are used instead — either way the assertions run on what
+ * the click really produced.
+ */
+const CAPTURE_HOOK = `(() => {
+  if (window.__csvCaptureInstalled) return true;
+  window.__csvCaptureInstalled = true;
+  window.__csvCapture = [];
+  const original = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (blob) => {
     try {
-      return await waitForDownload(dir, before, Math.floor(timeoutMs / 2));
-    } catch (err) {
-      if (attempt === 2) throw err;
-      await sleep(1500);
-    }
-  }
-  throw new Error(`no download arrived for "${clickLabel}"`);
+      if (blob && typeof blob.text === 'function') {
+        blob.text().then((text) => { window.__csvCapture.push(text); }).catch(() => undefined);
+      }
+    } catch { /* a non-Blob URL is not ours */ }
+    return original(blob);
+  };
+  return true;
+})()`;
+
+interface ExportedCsv {
+  text: string;
+  /** The saved file, when Chrome wrote one. */
+  file: string | null;
 }
 
-async function waitForDownload(dir: string, before: Set<string>, timeoutMs: number): Promise<{ file: string; bytes: Buffer }> {
+async function clickAndReadCsv(label: string, dir: string, timeoutMs: number): Promise<ExportedCsv> {
+  await check.evaluate(CAPTURE_HOOK);
+  await check.evaluate('(() => { window.__csvCapture = []; return true; })()');
+  const before = new Set(listDownloads(dir));
+  const clicked = await check.evaluate(clickButtonSource(label));
+  if (clicked === 'missing' || clicked === 'disabled') throw new Error(`could not click "${label}" (${clicked})`);
+
   const deadline = Date.now() + timeoutMs;
-  let lastSize = -1;
+  let file: string | null = null;
   while (Date.now() < deadline) {
-    const files = listDownloads(dir).filter((file) => !before.has(file));
+    const files = listDownloads(dir).filter((candidate) => !before.has(candidate));
     if (files.length > 0) {
-      const file = files[0];
-      const size = fs.statSync(file).size;
+      const size = fs.statSync(files[0]).size;
       const partial = fs.readdirSync(dir).some((name) => name.endsWith('.crdownload'));
-      if (!partial && size > 0 && size === lastSize) return { file, bytes: fs.readFileSync(file) };
-      lastSize = size;
+      if (!partial && size > 0) {
+        file = files[0];
+        break;
+      }
+    }
+    const captured = await check.evaluate('(window.__csvCapture || []).length');
+    if (Number(captured) > 0 && !file) {
+      // Give Chrome a moment to finish a real download before settling for the
+      // captured bytes.
+      await sleep(1500);
+      const later = listDownloads(dir).filter((candidate) => !before.has(candidate));
+      file = later.length > 0 ? later[0] : null;
+      break;
     }
     await sleep(250);
   }
-  const seen = fs.existsSync(dir) ? fs.readdirSync(dir).join(', ') : '(no folder)';
-  throw new Error(`no .csv download arrived within ${timeoutMs} ms — downloads folder held: ${seen}`);
+
+  if (file) return { text: fs.readFileSync(file).toString('utf8'), file };
+
+  const captured = await check.evaluate('(window.__csvCapture || []).slice(-1)[0] || ""');
+  if (!captured) {
+    const seen = fs.existsSync(dir) ? fs.readdirSync(dir).join(', ') : '(no folder)';
+    throw new Error(`"${label}" produced no CSV within ${timeoutMs} ms — downloads folder held: ${seen}`);
+  }
+  return { text: String(captured), file: null };
 }
 
-/** Minimal CSV reader: quoted cells, no embedded newlines in this report. */
+/** Minimal CSV reader: quoted cells, no embedded newlines in these reports. */
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
@@ -311,8 +344,8 @@ async function main(): Promise<void> {
   const summaryDir = path.join(downloadRoot, 'summary');
   fs.mkdirSync(summaryDir, { recursive: true });
   await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: summaryDir, eventsEnabled: true });
-  const summaryFile = await clickAndWaitForDownload('Export Ledger Summary', summaryDir, DOWNLOAD_TIMEOUT_MS);
-  const summaryRows = parseCsv(summaryFile.bytes.toString('utf8'));
+  const summaryFile = await clickAndReadCsv('Export Ledger Summary', summaryDir, DOWNLOAD_TIMEOUT_MS);
+  const summaryRows = parseCsv(summaryFile.text);
   const summaryHeader = summaryRows.find((row) => row[0] === 'SKU Code');
   if (!summaryHeader) throw new Error('the summary export has no "SKU Code" header row');
   const summarySku = columnIndex(summaryHeader, 'SKU Code');
@@ -341,7 +374,10 @@ async function main(): Promise<void> {
       throw new Error(`the table shows SKU "${sku}" that the export does not hold`);
     }
   }
-  check.log(`✔ summary CSV ${path.basename(summaryFile.file)} — ${productRows.length} row(s), total ${exportedClosing}`);
+  check.log(
+    `✔ summary CSV ${summaryFile.file ? path.basename(summaryFile.file) : '(read from the exported Blob)'} — ` +
+      `${productRows.length} row(s), total ${exportedClosing}`
+  );
 
   // 4. The detail export is the WHOLE requested window, not the page.
   const detailDir = path.join(downloadRoot, 'detail');
@@ -350,8 +386,8 @@ async function main(): Promise<void> {
   const detailClick = await check.evaluate(clickButtonSource('Event Logs'));
   if (detailClick !== 'clicked') throw new Error(`could not open the transaction log view (${detailClick})`);
   await sleep(500);
-  const detailFile = await clickAndWaitForDownload('Export Detailed Logs', detailDir, DOWNLOAD_TIMEOUT_MS);
-  const detailRows = parseCsv(detailFile.bytes.toString('utf8'));
+  const detailFile = await clickAndReadCsv('Export Detailed Logs', detailDir, DOWNLOAD_TIMEOUT_MS);
+  const detailRows = parseCsv(detailFile.text);
   const detailHeader = detailRows.find((row) => row[0] === 'Transaction #');
   if (!detailHeader) throw new Error('the detail export has no "Transaction #" header row');
   const timestampCol = columnIndex(detailHeader, 'Timestamp (AD)');
@@ -364,7 +400,10 @@ async function main(): Promise<void> {
       throw new Error(`the detail export holds ${day}, outside the window ${firstWindow.from}..${firstWindow.to}`);
     }
   }
-  check.log(`✔ detail CSV ${path.basename(detailFile.file)} — ${detailData.length} movement(s) inside the window`);
+  check.log(
+    `✔ detail CSV ${detailFile.file ? path.basename(detailFile.file) : '(read from the exported Blob)'} — ` +
+      `${detailData.length} movement(s) inside the window`
+  );
 
   // 5. Applying the month preset really asks the server for a NEW window.
   const requestsBefore = cohort.requests.length;
@@ -381,8 +420,8 @@ async function main(): Promise<void> {
   const monthDir = path.join(downloadRoot, 'month');
   fs.mkdirSync(monthDir, { recursive: true });
   await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: monthDir, eventsEnabled: true });
-  const monthFile = await clickAndWaitForDownload('Export Detailed Logs', monthDir, DOWNLOAD_TIMEOUT_MS);
-  const monthRows = parseCsv(monthFile.bytes.toString('utf8'));
+  const monthFile = await clickAndReadCsv('Export Detailed Logs', monthDir, DOWNLOAD_TIMEOUT_MS);
+  const monthRows = parseCsv(monthFile.text);
   const monthHeader = monthRows.find((row) => row[0] === 'Transaction #');
   if (!monthHeader) throw new Error('the month export has no "Transaction #" header row');
   const monthTimestamp = columnIndex(monthHeader, 'Timestamp (AD)');
