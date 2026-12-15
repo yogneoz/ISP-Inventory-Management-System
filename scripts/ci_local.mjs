@@ -136,6 +136,11 @@ export const JOBS = [
         args: ['run', 'check:ird-registers'],
       },
       {
+        label: 'stock movement ledger window (needs a browser and a seeded demo account)',
+        cmd: 'npm',
+        args: ['run', 'check:stock-ledger-browser'],
+      },
+      {
         label: 'production boot timing (needs a browser and a seeded demo account)',
         cmd: 'npm',
         args: ['run', 'check:boot-timing', '--', '--budget-ms', '12000'],

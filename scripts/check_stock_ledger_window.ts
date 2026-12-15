@@ -1,0 +1,437 @@
+#!/usr/bin/env -S npx tsx
+/**
+ * Stock movement ledger — real browser window check.
+ *
+ * WHY A BROWSER CHECK
+ * `tests/stockMovementRegisterWindow.api.test.ts` proves the endpoint, and
+ * `tests/registerRefreshDomains.test.ts` proves which call the screen makes.
+ * Neither can tell whether a signed-in user's click reaches the handler, whether
+ * Chrome saves the CSV, or whether the rows, the opening/closing figures and
+ * both exports really come from ONE resolved window. This check drives the
+ * PRODUCTION build in headless Chrome and reads what the browser really did.
+ *
+ * WHAT IT PROVES
+ *   1. The register opens on the header fiscal year and reads
+ *      `/api/stock-movements/register` with both window bounds in the request.
+ *   2. Every summary-matrix row balances: opening + received - delivered -
+ *      damaged = closing, for the row the server computed.
+ *   3. "Export Ledger Summary" saves a real CSV whose data rows are the rows on
+ *      screen and whose TOTAL_SUMMARY row equals the table's own total.
+ *   4. "Export Detailed Logs" saves a CSV whose every timestamp falls inside the
+ *      window bounds the page requested — the export is the window, not the page.
+ *   5. Applying the "This Month" preset sends a NEW window, and the detail CSV
+ *      saved afterwards falls inside THAT window.
+ *
+ * USAGE
+ *   npm run check:stock-ledger-browser                # needs dist/ and Redis
+ *   npm run check:stock-ledger-browser -- --build     # build first
+ *   npm run check:stock-ledger-browser -- --base-url http://localhost:3000
+ *
+ * ENV: the same as `check:ird-registers` (BOOT_TRACE_EMAIL / BOOT_TRACE_PASSWORD,
+ * BOOT_TRACE_BROWSER, BOOT_TRACE_NO_SANDBOX). STOCK_LEDGER_CHECK_KEEP=1 keeps the
+ * temp profile and downloads.
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  BROWSER_LAUNCH_ATTEMPTS,
+  BrowserCheck,
+  describeLaunchOutcome,
+  sleep,
+} from './browserHarness.mjs';
+
+const args = process.argv.slice(2);
+const argValue = (name: string): string | undefined => {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
+};
+const hasFlag = (name: string): boolean => args.includes(name);
+
+const BASE_URL_ARG = argValue('--base-url');
+const ROUTE = '/inventory/stock/ledger';
+const REGISTER_PATH = '/api/stock-movements/register';
+const VALUATION_ROUTE = '/inventory/stock/valuation';
+const VALUATION_PATH = '/api/stock-valuation/register';
+const DOWNLOAD_TIMEOUT_MS = 60000;
+
+const check = new BrowserCheck({
+  title: 'Stock movement ledger window',
+  profilePrefix: 'stock-ledger-',
+  keepTemp: process.env.STOCK_LEDGER_CHECK_KEEP === '1',
+});
+
+interface Cohort {
+  /** Every register request the page made, newest last. */
+  requests: string[];
+}
+
+/** Page-side reader: header label -> column index, plus the body rows. */
+/**
+ * The valuation screen's own table. Other tabs stay mounted after their first
+ * visit, so the reader is scoped by the column it alone prints.
+ */
+const VALUATION_TABLE_SOURCE = `(() => {
+  const table = Array.from(document.querySelectorAll('table')).find((candidate) =>
+    Array.from(candidate.querySelectorAll('thead th')).some((th) => (th.textContent || '').trim() === 'Closing On Hand')
+  );
+  if (!table) return null;
+  const headerCells = Array.from(table.querySelectorAll('thead th')).map((th) => (th.textContent || '').trim());
+  const bodyRows = Array.from(table.querySelectorAll('tbody tr')).map((tr) =>
+    Array.from(tr.children).map((td) => (td.textContent || '').trim())
+  );
+  const footerCells = Array.from(table.querySelectorAll('tfoot td, tfoot th')).map((cell) => (cell.textContent || '').trim());
+  return { headerCells, bodyRows, footerCells };
+})()`;
+
+const TABLE_SOURCE = `(() => {
+  const table = Array.from(document.querySelectorAll('table')).find((candidate) =>
+    Array.from(candidate.querySelectorAll('thead th')).some((th) => (th.textContent || '').trim() === 'Closing Value (NPR)')
+  );
+  if (!table) return null;
+  const headerCells = Array.from(table.querySelectorAll('thead th')).map((th) => (th.textContent || '').trim());
+  const bodyRows = Array.from(table.querySelectorAll('tbody tr')).map((tr) =>
+    Array.from(tr.children).map((td) => (td.textContent || '').trim())
+  );
+  const footerCells = Array.from(table.querySelectorAll('tfoot td, tfoot th')).map((cell) => (cell.textContent || '').trim());
+  return { headerCells, bodyRows, footerCells };
+})()`;
+
+function clickButtonSource(label: string): string {
+  return `(() => {
+    const wanted = ${JSON.stringify(label)};
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const match = buttons.find((button) => (button.textContent || '').trim().includes(wanted));
+    if (!match) return 'missing';
+    if (match.disabled) return 'disabled';
+    match.click();
+    return 'clicked';
+  })()`;
+}
+
+function listDownloads(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.toLowerCase().endsWith('.csv'))
+    .map((name) => path.join(dir, name));
+}
+
+async function waitForDownload(dir: string, before: Set<string>, timeoutMs: number): Promise<{ file: string; bytes: Buffer }> {
+  const deadline = Date.now() + timeoutMs;
+  let lastSize = -1;
+  while (Date.now() < deadline) {
+    const files = listDownloads(dir).filter((file) => !before.has(file));
+    if (files.length > 0) {
+      const file = files[0];
+      const size = fs.statSync(file).size;
+      const partial = fs.readdirSync(dir).some((name) => name.endsWith('.crdownload'));
+      if (!partial && size > 0 && size === lastSize) return { file, bytes: fs.readFileSync(file) };
+      lastSize = size;
+    }
+    await sleep(250);
+  }
+  const seen = fs.existsSync(dir) ? fs.readdirSync(dir).join(', ') : '(no folder)';
+  throw new Error(`no .csv download arrived within ${timeoutMs} ms — downloads folder held: ${seen}`);
+}
+
+/** Minimal CSV reader: quoted cells, no embedded newlines in this report. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const cells: string[] = [];
+    let cell = '';
+    let quoted = false;
+    for (let index = 0; index < line.length; index += 1) {
+      const char = line[index];
+      if (quoted) {
+        if (char === '"' && line[index + 1] === '"') {
+          cell += '"';
+          index += 1;
+        } else if (char === '"') {
+          quoted = false;
+        } else {
+          cell += char;
+        }
+      } else if (char === '"') {
+        quoted = true;
+      } else if (char === ',') {
+        cells.push(cell);
+        cell = '';
+      } else {
+        cell += char;
+      }
+    }
+    cells.push(cell);
+    rows.push(cells);
+  }
+  return rows;
+}
+
+function columnIndex(header: string[], label: string): number {
+  const index = header.findIndex((cell) => cell === label);
+  if (index === -1) throw new Error(`the export has no "${label}" column (it has: ${header.join(' | ')})`);
+  return index;
+}
+
+const qty = (cell: string | undefined): number => Number(String(cell ?? '').replace(/[^0-9.-]/g, '')) || 0;
+
+function requestedWindow(url: string): { from: string; to: string } {
+  const parsed = new URL(url, 'http://placeholder');
+  const from = parsed.searchParams.get('from') || '';
+  const to = parsed.searchParams.get('to') || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    throw new Error(`the register request did not carry an AD from/to window: ${url}`);
+  }
+  return { from, to };
+}
+
+async function main(): Promise<void> {
+  if (typeof WebSocket !== 'function') {
+    throw new Error('This check needs Node.js 22+ for its built-in WebSocket (DevTools Protocol).');
+  }
+  if (hasFlag('--build')) {
+    check.log('Building production bundles…');
+    const build = spawnSync('npm', ['run', 'build'], { stdio: 'inherit', shell: true });
+    if (build.status !== 0) throw new Error('npm run build failed');
+  } else if (!BASE_URL_ARG) {
+    check.assertBuildExists();
+  }
+
+  const baseUrl = BASE_URL_ARG ? BASE_URL_ARG.replace(/\/$/, '') : await check.startServer();
+  check.baseUrl = baseUrl;
+  const session = await check.login({});
+  check.log(`\nStock movement ledger — ${baseUrl}`);
+  check.log(`Account: ${check.email}\n`);
+
+  const client = await check.launchBrowser();
+  await client.send('Page.enable');
+  await client.send('Runtime.enable');
+  await client.send('Network.enable');
+
+  // Record every register read, so the window each export came from is known.
+  const cohort: Cohort = { requests: [] };
+  const valuationRequests: string[] = [];
+  client.on('Network.requestWillBeSent', (params: any) => {
+    const url = String(params?.request?.url || '');
+    if (url.includes(REGISTER_PATH)) cohort.requests.push(url);
+    if (url.includes(VALUATION_PATH)) valuationRequests.push(url);
+  });
+
+  const downloadRoot = check.tempDir('stock-ledger-downloads-');
+
+  await check.seedSession(session);
+  await client.send('Page.navigate', { url: `${baseUrl}${ROUTE}` });
+  await check.waitForEvaluation('document.readyState === "complete"', 30000, `${ROUTE} to load`);
+  // The window request is what the assertions are about, so wait for the page
+  // to make it before reading the table.
+  const requestDeadline = Date.now() + 45000;
+  while (Date.now() < requestDeadline && cohort.requests.length === 0) await sleep(250);
+  if (cohort.requests.length === 0) throw new Error('the ledger made no register read');
+  const firstWindow = requestedWindow(cohort.requests[0]);
+
+  // A loading/empty placeholder is one cell wide: wait for a row that carries
+  // the full column count, so the assertions below are never vacuous.
+  const WAIT_ROWS_SOURCE = `(() => {
+    const table = ${TABLE_SOURCE};
+    if (!table) return false;
+    return table.bodyRows.some((row) => row.length === table.headerCells.length);
+  })()`;
+  await check.waitForEvaluation(WAIT_ROWS_SOURCE, 45000, 'the ledger to list its window rows');
+
+  const table = await check.evaluate(TABLE_SOURCE);
+  const header: string[] = table.headerCells;
+  const footer: string[] = table.footerCells;
+  // A loading/empty placeholder is ONE cell wide; only a real product row has
+  // the full column count, so the arithmetic below can never be vacuous.
+  const rowsText: string[][] = (table.bodyRows as string[][]).filter((row) => row.length === header.length);
+  if (rowsText.length === 0) {
+    const notice = await check.evaluate('(document.body.innerText || "").slice(0, 400)');
+    throw new Error(`the ledger listed no product row for ${firstWindow.from}..${firstWindow.to}: ${notice}`);
+  }
+  const openingCol = columnIndex(header, 'Opening Qty');
+  const receivedCol = columnIndex(header, 'Received Qty');
+  const deliveredCol = columnIndex(header, 'Delivered Qty');
+  const damagedCol = columnIndex(header, 'Damaged Qty');
+  const closingCol = columnIndex(header, 'Closing Qty');
+
+  // 2. Every row balances with the server's own figures.
+  let tableClosing = 0;
+  for (const row of rowsText) {
+    // The movement columns print magnitudes with a sign for display, so the
+    // balance is opening + |received| - |delivered| - |damaged| = closing.
+    const opening = qty(row[openingCol]);
+    const received = Math.abs(qty(row[receivedCol]));
+    const delivered = Math.abs(qty(row[deliveredCol]));
+    const damaged = Math.abs(qty(row[damagedCol]));
+    const closing = qty(row[closingCol]);
+    if (opening + received - delivered - damaged !== closing) {
+      throw new Error(
+        `row "${row[0]}" does not balance: ${opening} + ${received} - ${delivered} - ${damaged} != ${closing}`
+      );
+    }
+    tableClosing += closing;
+  }
+  const footerClosing = qty(footer[closingCol]);
+  if (footerClosing !== tableClosing) {
+    throw new Error(`the footer closes at ${footerClosing}, the rows sum to ${tableClosing}`);
+  }
+  check.log(`✔ ${rowsText.length} row(s) balance and the footer closes at ${footerClosing} for ${firstWindow.from}..${firstWindow.to}`);
+
+  // 3. The summary export is the table's rows and the table's total.
+  const summaryDir = path.join(downloadRoot, 'summary');
+  fs.mkdirSync(summaryDir, { recursive: true });
+  await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: summaryDir, eventsEnabled: true });
+  const beforeSummary = new Set(listDownloads(summaryDir));
+  const summaryClick = await check.evaluate(clickButtonSource('Export Ledger Summary'));
+  if (summaryClick !== 'clicked') throw new Error(`could not click "Export Ledger Summary" (${summaryClick})`);
+  const summaryFile = await waitForDownload(summaryDir, beforeSummary, DOWNLOAD_TIMEOUT_MS);
+  const summaryRows = parseCsv(summaryFile.bytes.toString('utf8'));
+  const summaryHeader = summaryRows.find((row) => row[0] === 'SKU Code');
+  if (!summaryHeader) throw new Error('the summary export has no "SKU Code" header row');
+  const summarySku = columnIndex(summaryHeader, 'SKU Code');
+  const summaryClosing = columnIndex(summaryHeader, 'Closing Qty');
+  const headerIndex = summaryRows.indexOf(summaryHeader);
+  const productRows = summaryRows.slice(headerIndex + 1).filter((row) => row[summarySku] && row[summarySku] !== 'TOTAL_SUMMARY');
+  const totalRow = summaryRows.find((row) => row[summarySku] === 'TOTAL_SUMMARY');
+  if (!totalRow) throw new Error('the summary export has no TOTAL_SUMMARY row');
+  // The table is paginated; the export is the whole filtered window, so it
+  // must hold at least the page on screen and the same closing total.
+  if (productRows.length < rowsText.length) {
+    throw new Error(`the export holds ${productRows.length} product row(s), the table shows ${rowsText.length}`);
+  }
+  const exportedClosing = qty(totalRow[summaryClosing]);
+  if (exportedClosing !== footerClosing) {
+    throw new Error(`the exported total closes at ${exportedClosing}, the table at ${footerClosing}`);
+  }
+  // The page on screen must be inside the exported window: every SKU it prints
+  // (the cell reads "Name" then "SKU: X") has to be in the file.
+  const exportedSkus = new Set(productRows.map((row) => row[summarySku]));
+  for (const row of rowsText) {
+    const match = /SKU:\s*([^\s•]+)/.exec(String(row[0] || ''));
+    const sku = match ? match[1] : '';
+    if (!sku) throw new Error(`the table row "${row[0]}" prints no SKU`);
+    if (!exportedSkus.has(sku)) {
+      throw new Error(`the table shows SKU "${sku}" that the export does not hold`);
+    }
+  }
+  check.log(`✔ summary CSV ${path.basename(summaryFile.file)} — ${productRows.length} row(s), total ${exportedClosing}`);
+
+  // 4. The detail export is the WHOLE requested window, not the page.
+  const detailDir = path.join(downloadRoot, 'detail');
+  fs.mkdirSync(detailDir, { recursive: true });
+  await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: detailDir, eventsEnabled: true });
+  const detailClick = await check.evaluate(clickButtonSource('Event Logs'));
+  if (detailClick !== 'clicked') throw new Error(`could not open the transaction log view (${detailClick})`);
+  await sleep(500);
+  const beforeDetail = new Set(listDownloads(detailDir));
+  const detailExport = await check.evaluate(clickButtonSource('Export Detailed Logs'));
+  if (detailExport !== 'clicked') throw new Error(`could not click "Export Detailed Logs" (${detailExport})`);
+  const detailFile = await waitForDownload(detailDir, beforeDetail, DOWNLOAD_TIMEOUT_MS);
+  const detailRows = parseCsv(detailFile.bytes.toString('utf8'));
+  const detailHeader = detailRows.find((row) => row[0] === 'Transaction #');
+  if (!detailHeader) throw new Error('the detail export has no "Transaction #" header row');
+  const timestampCol = columnIndex(detailHeader, 'Timestamp (AD)');
+  const detailData = detailRows.slice(detailRows.indexOf(detailHeader) + 1).filter((row) => row[0]);
+  if (detailData.length === 0) throw new Error('the detail export holds no movement rows');
+  for (const row of detailData) {
+    const day = String(row[timestampCol] || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`the detail export holds a bad timestamp "${row[timestampCol]}"`);
+    if (day < firstWindow.from || day > firstWindow.to) {
+      throw new Error(`the detail export holds ${day}, outside the window ${firstWindow.from}..${firstWindow.to}`);
+    }
+  }
+  check.log(`✔ detail CSV ${path.basename(detailFile.file)} — ${detailData.length} movement(s) inside the window`);
+
+  // 5. Applying the month preset really asks the server for a NEW window.
+  const requestsBefore = cohort.requests.length;
+  const presetClick = await check.evaluate(clickButtonSource('This Month'));
+  if (presetClick !== 'clicked') throw new Error(`could not apply the "This Month" preset (${presetClick})`);
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline && cohort.requests.length === requestsBefore) await sleep(250);
+  if (cohort.requests.length === requestsBefore) throw new Error('the month preset sent no register read');
+  const monthWindow = requestedWindow(cohort.requests[cohort.requests.length - 1]);
+  if (monthWindow.from === firstWindow.from && monthWindow.to === firstWindow.to) {
+    throw new Error(`the month preset asked for the same window (${monthWindow.from}..${monthWindow.to})`);
+  }
+  await sleep(750);
+  const monthDir = path.join(downloadRoot, 'month');
+  fs.mkdirSync(monthDir, { recursive: true });
+  await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: monthDir, eventsEnabled: true });
+  const beforeMonth = new Set(listDownloads(monthDir));
+  const monthExport = await check.evaluate(clickButtonSource('Export Detailed Logs'));
+  if (monthExport !== 'clicked') throw new Error(`could not export the month window (${monthExport})`);
+  const monthFile = await waitForDownload(monthDir, beforeMonth, DOWNLOAD_TIMEOUT_MS);
+  const monthRows = parseCsv(monthFile.bytes.toString('utf8'));
+  const monthHeader = monthRows.find((row) => row[0] === 'Transaction #');
+  if (!monthHeader) throw new Error('the month export has no "Transaction #" header row');
+  const monthTimestamp = columnIndex(monthHeader, 'Timestamp (AD)');
+  const monthData = monthRows.slice(monthRows.indexOf(monthHeader) + 1).filter((row) => row[0]);
+  for (const row of monthData) {
+    const day = String(row[monthTimestamp] || '').slice(0, 10);
+    if (day < monthWindow.from || day > monthWindow.to) {
+      throw new Error(`the month export holds ${day}, outside ${monthWindow.from}..${monthWindow.to}`);
+    }
+  }
+  check.log(
+    `✔ month preset read ${monthWindow.from}..${monthWindow.to} and exported ${monthData.length} movement(s) inside it`
+  );
+
+  // 6. The valuation screen, converted the same way, values the window it names.
+  await client.send('Page.navigate', { url: `${baseUrl}${VALUATION_ROUTE}` });
+  await check.waitForEvaluation('document.readyState === "complete"', 30000, `${VALUATION_ROUTE} to load`);
+  const valuationDeadline = Date.now() + 45000;
+  while (Date.now() < valuationDeadline && valuationRequests.length === 0) await sleep(250);
+  if (valuationRequests.length === 0) throw new Error('the valuation screen made no register read');
+  const valuationWindow = requestedWindow(valuationRequests[0]);
+  await check.waitForEvaluation(
+    `(() => { const t = ${VALUATION_TABLE_SOURCE}; return !!t && t.bodyRows.some((row) => row.length === t.headerCells.length); })()`,
+    45000,
+    'the valuation to list its window rows'
+  );
+  const valuationTable = await check.evaluate(VALUATION_TABLE_SOURCE);
+  const valuationHeader: string[] = valuationTable.headerCells;
+  const valuationRows: string[][] = (valuationTable.bodyRows as string[][]).filter(
+    (row) => row.length === valuationHeader.length
+  );
+  if (valuationRows.length === 0) throw new Error('the valuation listed no product row');
+  const vOpening = columnIndex(valuationHeader, 'Opening');
+  const vReceived = columnIndex(valuationHeader, 'Received');
+  const vDelivered = columnIndex(valuationHeader, 'Delivered');
+  const vDamaged = columnIndex(valuationHeader, 'Damaged');
+  const vClosing = columnIndex(valuationHeader, 'Closing On Hand');
+  for (const row of valuationRows) {
+    const opening = qty(row[vOpening]);
+    const received = Math.abs(qty(row[vReceived]));
+    const delivered = Math.abs(qty(row[vDelivered]));
+    const damaged = Math.abs(qty(row[vDamaged]));
+    const closing = qty(row[vClosing]);
+    if (opening + received - delivered - damaged !== closing) {
+      throw new Error(`valuation row "${row[0]}" does not balance: ${opening} + ${received} - ${delivered} - ${damaged} != ${closing}`);
+    }
+  }
+  check.log(
+    `✔ valuation ${valuationRows.length} row(s) balance for ${valuationWindow.from}..${valuationWindow.to}`
+  );
+
+  check.log(`\n✔ Stock movement ledger window OK — one resolved window drives the table, the totals and both CSVs.`);
+  check.log(`  ${describeLaunchOutcome(check.browserLaunchAttempts)} (limit ${BROWSER_LAUNCH_ATTEMPTS}).`);
+  check.appendStepSummary([
+    '',
+    '### Stock movement ledger window',
+    '',
+    `- ${rowsText.length} row(s), footer closing ${footerClosing}, window ${firstWindow.from}..${firstWindow.to}`,
+    `- summary CSV ${productRows.length} row(s), total ${exportedClosing}`,
+    `- detail CSV ${detailData.length} movement(s); month preset ${monthWindow.from}..${monthWindow.to} with ${monthData.length}`,
+    `- valuation ${valuationRows.length} row(s) balance for ${valuationWindow.from}..${valuationWindow.to}`,
+  ]);
+}
+
+main()
+  .catch((err) => check.fail(String((err as Error)?.message || err)))
+  .finally(async () => {
+    await check.shutdown();
+    setTimeout(() => process.exit(process.exitCode || 0), 300);
+  });

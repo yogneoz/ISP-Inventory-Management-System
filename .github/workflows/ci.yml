@@ -440,6 +440,14 @@ jobs:
         env:
           BOOT_TRACE_NO_SANDBOX: '1'
         run: npm run check:ird-registers
+      # The movement ledger's table, opening/closing figures and BOTH CSV
+      # exports are a client path the type check cannot see. This drives the
+      # same production build, reads the window the page requested, balances
+      # every row, and opens the two saved CSVs to prove they are that window.
+      - name: Stock movement ledger — real window, real CSV downloads
+        env:
+          BOOT_TRACE_NO_SANDBOX: '1'
+        run: npm run check:stock-ledger-browser
 
   # The suite is partitioned at the test-file level. Each shard runs the file
   # list in the duration-balanced plan (scripts/testShardPlan.json) rather than

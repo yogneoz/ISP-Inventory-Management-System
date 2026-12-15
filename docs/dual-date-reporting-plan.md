@@ -376,6 +376,34 @@ The screen says so: choosing a non-Nepal zone is allowed for display and shows a
   AND window totals, a second keyset page carries the same whole-window opening, a branch account
   sees only its own rows and balance, a window with no movements lists and totals nothing, and a
   bare, unseeded, conflicting or malformed period is a coded 400.
+  `StockValuation` (the stock valuation screen) left the list on 2026-12-14: it opens on the header
+  fiscal year, `BsPeriodPicker` beside the range replaces that window with one canonical selector,
+  and nothing is read until both bounds exist. It reads its own path,
+  `GET /api/stock-valuation/register` (`get_stockValuationRegister` in
+  `server/src/controllers/stockValuationRegister.controller.ts`, SQL in
+  `server/src/models/stockValuationRegister.repo.ts`), which resolves the window through
+  `resolveStatementWindow(..., 'TRIAL_BALANCE')` before any SQL and refuses a request with no
+  period as the coded 400 `EMPTY_WINDOW`. The old screen valued the CURRENT stock array and then
+  filtered rows by each pair's latest movement date, so a BS period moved only the filter and the
+  figures stayed "as of now"; that client-side path is gone. The window now owns the arithmetic:
+  closing is the authoritative `inventory_stock` quantity minus every movement after the window's
+  last day, opening is the same baseline minus every movement from its first day onward, and the
+  window's own receipts, dispatches and damage travel beside them — one row per product/branch
+  pair, `FULL OUTER JOIN`-ed so a pair with movements but no stock row is still seen. Damaged stock
+  follows the same rule over `damaged_qty` and the DAMAGE/DISPOSAL movements. A pair appears only
+  when it holds stock at the window end or moved inside it. The screen values those quantities at
+  the product's cost and selling price, so the itemized table, the category share, the branch
+  matrix, the KPI strip and the CSV all read one window. State the behaviour change plainly: the
+  figures are now as of the window end, not as of today, and the "activity range" filter became the
+  window itself. The proof is `tests/stockValuationWindow.api.test.ts` (2), on a throwaway database
+  with a seeded BS year: every BS month, quarter and fiscal year returns exactly its AD twin's
+  rows (openings, in-window movement and closings included), a quiet window values every pair at
+  the same quantity in and out, a pair that holds nothing yet is left out of the earlier window,
+  a branch account sees only its own rows and is refused another branch, and a bare, unseeded,
+  conflicting or malformed period is a coded 400. The browser gate
+  `scripts/check_stock_ledger_window.ts` (`npm run check:stock-ledger-browser`, wired into
+  `ci.yml`) covers the movement ledger's table, totals and both CSVs in the same production build,
+  and balances the valuation screen's own table in the window it names.
   `DayBookRegister` (the book register) left the list on 2026-12-14: the header fiscal year is
   the window a fresh visit opens on, `BsPeriodPicker` beside the range replaces that window with
   one canonical selector, and `GET /api/accounting/journals` resolves it through
@@ -506,6 +534,11 @@ silently running nowhere.
 the finance registers built on `AccountingRegisterShell` (book ledger, vouchers, lender
 statement, TDS worklist, payroll postings, customer/vendor ledger), `VatRegister`, the filed VAT
 return, and the vendor-TDS worklist in Milestone 2.
+
+The stock valuation screen shipped on 2026-12-14 and extended the opening-balance rule to a
+stock-on-hand report: an as-of quantity is a server figure over the whole window too (the
+authoritative stock minus the later movements), so "value the stock at the end of a BS quarter"
+means that quarter's last day rather than today.
 
 The stock movement ledger shipped on 2026-12-14 with one extra rule this section settles for every
 running-balance surface: an OPENING balance is a server figure over the whole window, never a
