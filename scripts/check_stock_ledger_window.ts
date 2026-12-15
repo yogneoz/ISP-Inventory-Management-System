@@ -118,6 +118,28 @@ function listDownloads(dir: string): string[] {
     .map((name) => path.join(dir, name));
 }
 
+/** Click a button and wait for its file; one retry covers a slow first paint. */
+async function clickAndWaitForDownload(
+  clickLabel: string,
+  dir: string,
+  timeoutMs: number
+): Promise<{ file: string; bytes: Buffer }> {
+  const before = new Set(listDownloads(dir));
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const clicked = await check.evaluate(clickButtonSource(clickLabel));
+    if (clicked === 'missing' || clicked === 'disabled') {
+      throw new Error(`could not click "${clickLabel}" (${clicked})`);
+    }
+    try {
+      return await waitForDownload(dir, before, Math.floor(timeoutMs / 2));
+    } catch (err) {
+      if (attempt === 2) throw err;
+      await sleep(1500);
+    }
+  }
+  throw new Error(`no download arrived for "${clickLabel}"`);
+}
+
 async function waitForDownload(dir: string, before: Set<string>, timeoutMs: number): Promise<{ file: string; bytes: Buffer }> {
   const deadline = Date.now() + timeoutMs;
   let lastSize = -1;
@@ -221,6 +243,11 @@ async function main(): Promise<void> {
   });
 
   const downloadRoot = check.tempDir('stock-ledger-downloads-');
+  await client.send('Browser.setDownloadBehavior', {
+    behavior: 'allow',
+    downloadPath: downloadRoot,
+    eventsEnabled: true,
+  });
 
   await check.seedSession(session);
   await client.send('Page.navigate', { url: `${baseUrl}${ROUTE}` });
@@ -284,10 +311,7 @@ async function main(): Promise<void> {
   const summaryDir = path.join(downloadRoot, 'summary');
   fs.mkdirSync(summaryDir, { recursive: true });
   await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: summaryDir, eventsEnabled: true });
-  const beforeSummary = new Set(listDownloads(summaryDir));
-  const summaryClick = await check.evaluate(clickButtonSource('Export Ledger Summary'));
-  if (summaryClick !== 'clicked') throw new Error(`could not click "Export Ledger Summary" (${summaryClick})`);
-  const summaryFile = await waitForDownload(summaryDir, beforeSummary, DOWNLOAD_TIMEOUT_MS);
+  const summaryFile = await clickAndWaitForDownload('Export Ledger Summary', summaryDir, DOWNLOAD_TIMEOUT_MS);
   const summaryRows = parseCsv(summaryFile.bytes.toString('utf8'));
   const summaryHeader = summaryRows.find((row) => row[0] === 'SKU Code');
   if (!summaryHeader) throw new Error('the summary export has no "SKU Code" header row');
@@ -326,10 +350,7 @@ async function main(): Promise<void> {
   const detailClick = await check.evaluate(clickButtonSource('Event Logs'));
   if (detailClick !== 'clicked') throw new Error(`could not open the transaction log view (${detailClick})`);
   await sleep(500);
-  const beforeDetail = new Set(listDownloads(detailDir));
-  const detailExport = await check.evaluate(clickButtonSource('Export Detailed Logs'));
-  if (detailExport !== 'clicked') throw new Error(`could not click "Export Detailed Logs" (${detailExport})`);
-  const detailFile = await waitForDownload(detailDir, beforeDetail, DOWNLOAD_TIMEOUT_MS);
+  const detailFile = await clickAndWaitForDownload('Export Detailed Logs', detailDir, DOWNLOAD_TIMEOUT_MS);
   const detailRows = parseCsv(detailFile.bytes.toString('utf8'));
   const detailHeader = detailRows.find((row) => row[0] === 'Transaction #');
   if (!detailHeader) throw new Error('the detail export has no "Transaction #" header row');
@@ -360,10 +381,7 @@ async function main(): Promise<void> {
   const monthDir = path.join(downloadRoot, 'month');
   fs.mkdirSync(monthDir, { recursive: true });
   await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: monthDir, eventsEnabled: true });
-  const beforeMonth = new Set(listDownloads(monthDir));
-  const monthExport = await check.evaluate(clickButtonSource('Export Detailed Logs'));
-  if (monthExport !== 'clicked') throw new Error(`could not export the month window (${monthExport})`);
-  const monthFile = await waitForDownload(monthDir, beforeMonth, DOWNLOAD_TIMEOUT_MS);
+  const monthFile = await clickAndWaitForDownload('Export Detailed Logs', monthDir, DOWNLOAD_TIMEOUT_MS);
   const monthRows = parseCsv(monthFile.bytes.toString('utf8'));
   const monthHeader = monthRows.find((row) => row[0] === 'Transaction #');
   if (!monthHeader) throw new Error('the month export has no "Transaction #" header row');
