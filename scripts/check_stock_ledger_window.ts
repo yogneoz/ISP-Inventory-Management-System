@@ -158,8 +158,15 @@ async function clickAndReadCsv(label: string, dir: string, timeoutMs: number): P
   if (clicked === 'missing' || clicked === 'disabled') throw new Error(`could not click "${label}" (${clicked})`);
 
   const deadline = Date.now() + timeoutMs;
+  // An export that reads its rows from the server can resolve after the click;
+  // press it once more halfway through rather than waiting out the window.
+  let clickedAgain = false;
   let file: string | null = null;
   while (Date.now() < deadline) {
+    if (!clickedAgain && Date.now() > deadline - Math.floor(timeoutMs / 2)) {
+      clickedAgain = true;
+      await check.evaluate(clickButtonSource(label));
+    }
     const files = listDownloads(dir).filter((candidate) => !before.has(candidate));
     if (files.length > 0) {
       const size = fs.statSync(files[0]).size;
@@ -186,7 +193,12 @@ async function clickAndReadCsv(label: string, dir: string, timeoutMs: number): P
   const captured = await check.evaluate('(window.__csvCapture || []).slice(-1)[0] || ""');
   if (!captured) {
     const seen = fs.existsSync(dir) ? fs.readdirSync(dir).join(', ') : '(no folder)';
-    throw new Error(`"${label}" produced no CSV within ${timeoutMs} ms — downloads folder held: ${seen}`);
+    const pageText = String(await check.evaluate('(document.body.innerText || "").slice(-300)')).replace(/\s+/g, ' ');
+    const capturedCount = Number(await check.evaluate('(window.__csvCapture || []).length'));
+    throw new Error(
+      `"${label}" produced no CSV within ${timeoutMs} ms — downloads folder held: ${seen}; ` +
+        `blobs captured: ${capturedCount}; page tail: ${pageText}`
+    );
   }
   return { text: String(captured), file: null };
 }
