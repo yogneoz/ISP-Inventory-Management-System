@@ -54,6 +54,8 @@ const ROUTE = '/inventory/stock/ledger';
 const REGISTER_PATH = '/api/stock-movements/register';
 const VALUATION_ROUTE = '/inventory/stock/valuation';
 const VALUATION_PATH = '/api/stock-valuation/register';
+const DAMAGED_ROUTE = '/inventory/stock/damaged';
+const DAMAGED_PATH = '/api/damaged-stock/register';
 const DOWNLOAD_TIMEOUT_MS = 60000;
 
 const check = new BrowserCheck({
@@ -83,6 +85,22 @@ const VALUATION_TABLE_SOURCE = `(() => {
   );
   const footerCells = Array.from(table.querySelectorAll('tfoot td, tfoot th')).map((cell) => (cell.textContent || '').trim());
   return { headerCells, bodyRows, footerCells };
+})()`;
+
+/**
+ * The damaged-stock matrix. Other tabs stay mounted, so the reader is scoped by
+ * the column only this table prints.
+ */
+const DAMAGED_TABLE_SOURCE = `(() => {
+  const table = Array.from(document.querySelectorAll('table')).find((candidate) =>
+    Array.from(candidate.querySelectorAll('thead th')).some((th) => (th.textContent || '').trim() === 'Total Damaged')
+  );
+  if (!table) return null;
+  const headerCells = Array.from(table.querySelectorAll('thead th')).map((th) => (th.textContent || '').trim());
+  const bodyRows = Array.from(table.querySelectorAll('tbody tr')).map((tr) =>
+    Array.from(tr.children).map((td) => (td.textContent || '').trim())
+  );
+  return { headerCells, bodyRows };
 })()`;
 
 const TABLE_SOURCE = `(() => {
@@ -333,10 +351,12 @@ async function main(): Promise<void> {
   // Record every register read, so the window each export came from is known.
   const cohort: Cohort = { requests: [] };
   const valuationRequests: string[] = [];
+  const damagedRequests: string[] = [];
   client.on('Network.requestWillBeSent', (params: any) => {
     const url = String(params?.request?.url || '');
     if (url.includes(REGISTER_PATH)) cohort.requests.push(url);
     if (url.includes(VALUATION_PATH)) valuationRequests.push(url);
+    if (url.includes(DAMAGED_PATH)) damagedRequests.push(url);
   });
 
   const downloadRoot = check.tempDir('stock-ledger-downloads-');
@@ -554,6 +574,128 @@ async function main(): Promise<void> {
     `✔ valuation ${valuationRows.length} row(s) balance for ${valuationWindow.from}..${valuationWindow.to}`
   );
 
+  // 7. The damaged-stock matrix, converted the same way, reports the window it names.
+  await client.send('Page.navigate', { url: `${baseUrl}${DAMAGED_ROUTE}` });
+  await check.waitForEvaluation('document.readyState === "complete"', 30000, `${DAMAGED_ROUTE} to load`);
+  const damagedDeadline = Date.now() + 45000;
+  while (Date.now() < damagedDeadline && damagedRequests.length === 0) await sleep(250);
+  if (damagedRequests.length === 0) throw new Error('the damaged-stock matrix made no register read');
+  const damagedWindow = requestedWindow(damagedRequests[0]);
+  // The demo book carries no damaged units on hand today, so the default filter
+  // would print the empty placeholder: tick "Show SKUs with 0 Damaged" so the
+  // matrix lists its window rows (and every one of them must still value to 0).
+  const zeroToggle = await check.evaluate(`(() => {
+    try {
+      const label = Array.from(document.querySelectorAll('label')).find((candidate) =>
+        (candidate.textContent || '').includes('Show SKUs with 0 Damaged')
+      );
+      const box = label && label.querySelector('input[type="checkbox"]');
+      if (!box) return 'missing';
+      if (box.checked) return 'already';
+      box.click();
+      return 'checked';
+    } catch (err) {
+      return 'error: ' + String((err && (err.stack || err.message)) || err);
+    }
+  })()`);
+  if (String(zeroToggle).startsWith('error:')) throw new Error('the zero-damage toggle threw: ' + zeroToggle);
+  if (zeroToggle === 'missing') throw new Error('the damaged matrix has no "Show SKUs with 0 Damaged" toggle');
+  if (zeroToggle === 'checked') await sleep(500);
+  await check.waitForEvaluation(
+    `(() => { const t = ${DAMAGED_TABLE_SOURCE}; return !!t && t.bodyRows.some((row) => row.length === t.headerCells.length); })()`,
+    45000,
+    'the damaged matrix to list its window rows'
+  );
+  const damagedTable = await check.evaluate(DAMAGED_TABLE_SOURCE);
+  const damagedHeader: string[] = damagedTable.headerCells;
+  const damagedRows: string[][] = (damagedTable.bodyRows as string[][]).filter(
+    (row) => row.length === damagedHeader.length
+  );
+  if (damagedRows.length === 0) throw new Error('the damaged matrix listed no product row');
+  const dCost = columnIndex(damagedHeader, 'Unit Cost (NPR)');
+  const dDamaged = columnIndex(damagedHeader, 'Total Damaged');
+  const dIdentified = columnIndex(damagedHeader, 'Identified In Window');
+  const dDisposed = columnIndex(damagedHeader, 'Disposed In Window');
+  const dLoss = columnIndex(damagedHeader, 'Estimated Loss');
+
+  // The page must print the window the server resolved for its own request.
+  const windowBar = String(await check.evaluate(`(() => {
+    const line = String(document.body.innerText || '').split(String.fromCharCode(10)).find((row) => row.includes('Window:'));
+    if (!line) return '';
+    const value = line.slice(line.indexOf('Window:') + 'Window:'.length).trim();
+    return value.split(' \u2014 ')[0].trim();
+  })()`));
+  if (!windowBar) throw new Error('the damaged matrix printed no resolved window');
+  if (!windowBar.includes(damagedWindow.from) || !windowBar.includes(damagedWindow.to)) {
+    throw new Error(`the damaged matrix prints "${windowBar}", its request asked for ${damagedWindow.from}..${damagedWindow.to}`);
+  }
+
+  // Money is the client's own arithmetic over the server's quantities.
+  let damagedUnits = 0;
+  for (const row of damagedRows) {
+    const cost = qty(row[dCost]);
+    const damaged = qty(row[dDamaged]);
+    const identified = qty(row[dIdentified]);
+    const disposed = qty(row[dDisposed]);
+    if (identified < 0 || disposed < 0) throw new Error(`row "${row[0]}" prints a negative window figure`);
+    const loss = row[dLoss] === '-' ? 0 : qty(row[dLoss]);
+    if (Math.abs(loss - damaged * cost) > 0.5) {
+      throw new Error(`row "${row[0]}" values ${damaged} damaged at ${cost} as ${loss}`);
+    }
+    damagedUnits += damaged;
+  }
+
+  // The export is the whole matrix for the same window, not the page on screen.
+  const damagedDir = path.join(downloadRoot, 'damaged');
+  fs.mkdirSync(damagedDir, { recursive: true });
+  await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: damagedDir, eventsEnabled: true });
+  const damagedFile = await clickAndReadCsv('Export Damage CSV (BS Date)', damagedDir, DOWNLOAD_TIMEOUT_MS);
+  const damagedCsv = parseCsv(damagedFile.text);
+  const damagedCsvHeader = damagedCsv.find((row) => row[0] === 'SKU Code');
+  if (!damagedCsvHeader) throw new Error('the damaged export has no "SKU Code" header row');
+  const csvDamaged = columnIndex(damagedCsvHeader, 'Total Damaged Qty');
+  const csvWindow = columnIndex(damagedCsvHeader, 'Window');
+  const damagedCsvRows = damagedCsv
+    .slice(damagedCsv.indexOf(damagedCsvHeader) + 1)
+    .filter((row) => row[0] && row[0] !== 'TOTAL_SUMMARY');
+  if (damagedCsvRows.length < damagedRows.length) {
+    throw new Error(`the damaged export holds ${damagedCsvRows.length} row(s), the table shows ${damagedRows.length}`);
+  }
+  for (const row of damagedCsvRows) {
+    if (String(row[csvWindow] || '').trim() !== windowBar) {
+      throw new Error(`the damaged export names window "${row[csvWindow]}", the page "${windowBar}"`);
+    }
+  }
+  const csvDamagedUnits = damagedCsvRows.reduce((sum, row) => sum + qty(row[csvDamaged]), 0);
+  // The table is paginated; the KPI bar and the export both cover the whole
+  // matrix, so the export's total must equal the figure the page prints.
+  const kpiDamaged = qty(String(await check.evaluate(`(() => {
+    const span = Array.from(document.querySelectorAll('span')).find((candidate) =>
+      (candidate.textContent || '').includes('Total Damaged Units')
+    );
+    const value = span && span.querySelector('b');
+    return value ? value.textContent.trim() : '';
+  })()`)));
+  // The window's OWN damage activity (the demo book has records inside the
+  // fiscal year): the identified and disposed columns must carry it.
+  const csvIdentified = columnIndex(damagedCsvHeader, 'Identified In Window');
+  const csvDisposed = columnIndex(damagedCsvHeader, 'Disposed In Window');
+  const identifiedUnits = damagedCsvRows.reduce((sum, row) => sum + qty(row[csvIdentified]), 0);
+  const disposedUnits = damagedCsvRows.reduce((sum, row) => sum + qty(row[csvDisposed]), 0);
+  if (identifiedUnits <= 0 || disposedUnits <= 0) {
+    throw new Error(
+      `the damaged export reports ${identifiedUnits} identified and ${disposedUnits} disposed unit(s) ` +
+        `for ${damagedWindow.from}..${damagedWindow.to} — the window holds damage records`
+    );
+  }
+  if (csvDamagedUnits !== kpiDamaged) {
+    throw new Error(`the damaged export totals ${csvDamagedUnits} damaged unit(s), the page prints ${kpiDamaged}`);
+  }
+  check.log(
+    `✔ damaged matrix ${damagedRows.length} row(s) for ${damagedWindow.from}..${damagedWindow.to}; ` +
+      `CSV ${damagedCsvRows.length} row(s), ${csvDamagedUnits} damaged on hand, ${identifiedUnits} identified / ${disposedUnits} disposed inside it`
+  );
+
   check.log(`\n✔ Stock movement ledger window OK — one resolved window drives the table, the totals and both CSVs.`);
   check.log(`  ${describeLaunchOutcome(check.browserLaunchAttempts)} (limit ${BROWSER_LAUNCH_ATTEMPTS}).`);
   check.appendStepSummary([
@@ -564,6 +706,7 @@ async function main(): Promise<void> {
     `- summary CSV ${productRows.length} row(s), total ${exportedClosing}`,
     `- detail CSV ${detailData.length} movement(s); month preset ${monthWindow.from}..${monthWindow.to} with ${monthData.length}`,
     `- valuation ${valuationRows.length} row(s) balance for ${valuationWindow.from}..${valuationWindow.to}`,
+    `- damaged matrix ${damagedRows.length} row(s) for ${damagedWindow.from}..${damagedWindow.to}; CSV ${damagedCsvRows.length} row(s), ${csvDamagedUnits} damaged unit(s)`,
   ]);
 }
 

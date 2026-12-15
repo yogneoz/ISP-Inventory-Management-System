@@ -1,7 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Product, Branch, InventoryStock, User, StockOperation, DamageRecord } from '../../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Product, Branch, InventoryStock, User, StockOperation } from '../../types';
 import { NavTab } from '../../components/layout/Sidebar';
 import { api } from '../../services/api';
+import type { DamagedStockRow } from '../../services/api/inventory';
 import { canUserDisposeDamagedStock, isOperationAllowed } from '../../utils/permissions';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
@@ -10,8 +11,11 @@ import { useActivationKey } from '../../components/common/KeepMounted';
 import { useBsCalendarGate } from '../../utils/bsCalendarGate';
 import { localTodayAD } from '../../utils/localDate';
 import { parseLineQuantity } from '../../utils/lineQuantity';
-import { DateField } from '../../components/DateField';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../components/common/PeriodRangeField';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
+import { linkButton } from '../../components/common/styleConstants';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import {
   AlertTriangle,
@@ -33,7 +37,6 @@ import {
   Layers,
   Lock,
   Download,
-  FileSpreadsheet,
   Undo2,
 } from 'lucide-react';
 import { useClientPagination, TablePagination } from '../../components/common/TablePagination';
@@ -56,6 +59,21 @@ interface DamagedStockTrackingProps {
   onNavigateTab?: (tab: NavTab) => void;
 }
 
+/**
+ * Damaged stock as of ONE resolved period window.
+ *
+ * The window is resolved on the server (`GET /api/damaged-stock/register`,
+ * `resolveStatementWindow(..., 'TRIAL_BALANCE')`), which also computes each
+ * product/branch pair's usable and damaged quantity at the window end from the
+ * authoritative stock baseline minus later movements, plus the units identified
+ * and disposed INSIDE the window from `damage_records`. A BS month, quarter or
+ * fiscal year therefore moves the FIGURES, not just a client-side date filter
+ * (docs/dual-date-reporting-plan.md §8).
+ *
+ * The adjust / dispose / reverse actions still act on TODAY's stock row from
+ * the bootstrap slice: a window figure describes a past day and must never be
+ * written back as the current balance.
+ */
 export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
   currentUser,
   selectedBranchId,
@@ -204,75 +222,111 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
   // applies must use the text the operator can see, not the previous search.
   const searchDraftRef = useRef<string | null>(null);
   const [filterCategory, setFilterCategory] = useState('ALL');
-  // Report date range (canonical AD values; DateField converts BS picks). A
-  // range narrows the damage records counted in the matrix by damageDateAD;
-  // an empty bound is open-ended.
-  // One damage-date field: the report narrows to the applied range only, so a
-  // date edit changes nothing until Query applies it.
-  const damageRange = usePeriodRangeFilter({ from: '', to: '' });
-  const reportDateFromAD = damageRange.from;
-  const reportDateToAD = damageRange.to;
-  const hasDateRange = Boolean(reportDateFromAD || reportDateToAD);
+  const [activeBranchId, setActiveBranchId] = useState<string>(selectedBranchId);
+
+  // The header fiscal year opens the register; BsPeriodPicker replaces it with
+  // one canonical BS month/quarter/year; a typed range clears the preset.
+  const period = useRegisterPeriodFilter();
+  const windowParams = period.selection
+    ? periodSelectionParams(period.selection)
+    : { from: period.from || undefined, to: period.to || undefined };
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
+  const selectionKey = period.selection ? JSON.stringify(period.selection) : '';
+
+  const [rows, setRows] = useState<DamagedStockRow[]>([]);
+  const [windowLabel, setWindowLabel] = useState<string>('');
+  const [capped, setCapped] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    setActiveBranchId(selectedBranchId);
+  }, [selectedBranchId]);
+
+  // Nothing is read until both window bounds exist.
+  useEffect(() => {
+    if (period.scopePending || !hasPeriod) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    api.getDamagedStockRegister({
+      ...windowParams,
+      branchId: activeBranchId !== 'ALL' ? activeBranchId : undefined,
+    })
+      .then((payload) => {
+        if (cancelled) return;
+        setRows(Array.isArray(payload?.rows) ? payload.rows : []);
+        setCapped(Boolean(payload?.capped));
+        setWindowLabel(String((payload?.window as any)?.label || ''));
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setRows([]);
+        setCapped(false);
+        setError(err?.message || 'The damaged stock matrix could not be read.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // windowParams is derived from the period, so the period keys are the deps.
+    // The activation key re-runs the read when the tab is re-activated.
+  }, [activeBranchId, period.from, period.to, selectionKey, period.scopePending, hasPeriod, retryKey, damagedStockActivationKey]);
 
   const categories = Array.from(new Set(products.map((p) => p.category)));
 
   const activeBranches = useMemo(
-    () => (selectedBranchId === 'ALL' ? branches : branches.filter((b) => b.id === selectedBranchId)),
-    [selectedBranchId, branches]
+    () => (activeBranchId === 'ALL' ? branches : branches.filter((b) => b.id === activeBranchId)),
+    [activeBranchId, branches]
   );
 
   // STOCK-1: one index per stock array; the per-pair reads below are O(1).
+  // These rows are TODAY's balances and feed the action modals only.
   const stockIndex = useMemo(() => indexStockByProductBranch(stock), [stock]);
 
-  // Compute damaged stock quantity per product across visible branches
-  const productsWithDamaged = products.map((prod) => {
+  const rowsByProduct = useMemo(() => {
+    const map = new Map<string, DamagedStockRow[]>();
+    rows.forEach((row) => {
+      const list = map.get(row.productId);
+      if (list) list.push(row);
+      else map.set(row.productId, [row]);
+    });
+    return map;
+  }, [rows]);
+
+  // The matrix: one product row, one cell per visible branch, every figure from
+  // the server's window read.
+  const productsWithDamaged = useMemo(() => products.map((prod) => {
+    const pairRows = rowsByProduct.get(prod.id) || [];
     const branchData = activeBranches.map((b) => {
-      const item = stockRowAt(stockIndex, prod.id, b.id);
-
-      // Get damage records for this product + branch, narrowed by the report
-      // date range when one is set.
-      const prodDamageRecords = (damageRecords || []).filter(
-        (dr) => {
-          if (dr.productId !== prod.id || dr.branchId !== b.id) return false;
-          const d = (dr.damageDateAD || '').split('T')[0];
-          if (reportDateFromAD && d < reportDateFromAD) return false;
-          if (reportDateToAD && d > reportDateToAD) return false;
-          return true;
-        }
-      );
-
-      // Calculate quantities by status
-      const identifiedOrUnderReview = prodDamageRecords
-        .filter((dr) => dr.status === 'IDENTIFIED' || dr.status === 'UNDER_REVIEW')
-        .reduce((sum, dr) => sum + Number(dr.quantityDamaged), 0);
-      const disposedOrWrittenOff = prodDamageRecords
-        .filter((dr) => dr.status === 'DISPOSED' || dr.status === 'WRITTEN_OFF')
-        .reduce((sum, dr) => sum + Number(dr.quantityDamaged), 0);
-
-      // Use damage_records if available, otherwise fallback to stock.damagedQty.
-      // The undated fallback is skipped while a date range is active so the
-      // matrix only counts records whose damage date is inside the range.
-      const damagedQty = (!hasDateRange && prodDamageRecords.length > 0)
-        ? identifiedOrUnderReview
-        : hasDateRange
-        ? identifiedOrUnderReview
-        : Number(item?.damagedQty) || 0;
-
+      const row = pairRows.find((candidate) => candidate.branchId === b.id);
       return {
         branch: b,
-        damagedQty,
-        usableQty: Number(item?.quantityOnHand) || 0,
-        damageRecords: prodDamageRecords,
-        disposedQty: disposedOrWrittenOff,
+        damagedQty: Number(row?.damagedOnHandQty || 0),
+        usableQty: Number(row?.usableQty || 0),
+        identifiedQty: Number(row?.identifiedQty || 0),
+        disposedQty: Number(row?.disposedQty || 0),
+        openRecords: Number(row?.openRecords || 0),
+        // The action buttons act on today's stock, never on a window figure.
+        liveStock: stockRowAt(stockIndex, prod.id, b.id) || null,
       };
     });
     const totalDamagedQty = branchData.reduce((sum, bd) => sum + Number(bd.damagedQty), 0);
     const totalUsableQty = branchData.reduce((sum, bd) => sum + Number(bd.usableQty), 0);
+    const totalIdentifiedQty = branchData.reduce((sum, bd) => sum + Number(bd.identifiedQty), 0);
+    const totalDisposedQty = branchData.reduce((sum, bd) => sum + Number(bd.disposedQty), 0);
 
     const totalLossValuation = totalDamagedQty * (prod.costPrice || 0);
 
-    return { prod, branchData, totalDamagedQty, totalUsableQty, totalLossValuation };
-  });
+    return { prod, branchData, totalDamagedQty, totalUsableQty, totalIdentifiedQty, totalDisposedQty, totalLossValuation };
+  }), [products, activeBranches, rowsByProduct, stockIndex]);
 
   const filterVisibleProducts = (searchTerm: string) => productsWithDamaged
     .filter(({ prod, totalDamagedQty }) => {
@@ -295,7 +349,13 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
     (filterCategory !== 'ALL' || searchTerm.trim()) ? filterVisibleProducts(searchTerm) : productsWithDamaged;
   const displayProducts = displayProductsFor(localSearch);
 
-  const damagedPagination = useClientPagination(visibleProducts, 20, [filterCategory, localSearch, reportDateFromAD, reportDateToAD]);
+  const damagedPagination = useClientPagination(visibleProducts, 20, [
+    filterCategory,
+    localSearch,
+    period.from,
+    period.to,
+    selectionKey,
+  ]);
   const grandTotalDamagedUnits = displayProducts.reduce((sum, item) => sum + item.totalDamagedQty, 0);
   const grandTotalLossValuation = displayProducts.reduce((sum, item) => sum + item.totalLossValuation, 0);
   const affectedSKUsCount = displayProducts.filter((item) => item.totalDamagedQty > 0).length;
@@ -330,6 +390,8 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
       { key: 'costPrice', label: 'Unit Cost Price (NPR)', formatter: (_: any, item: (typeof displayProducts)[0]) => item.prod.costPrice || 0 },
       { key: 'totalUsableQty', label: 'Total Usable Stock', formatter: (_: any, item: (typeof displayProducts)[0]) => item.totalUsableQty },
       { key: 'totalDamagedQty', label: 'Total Damaged Qty', formatter: (_: any, item: (typeof displayProducts)[0]) => item.totalDamagedQty },
+      { key: 'totalIdentifiedQty', label: 'Identified In Window', formatter: (_: any, item: (typeof displayProducts)[0]) => item.totalIdentifiedQty },
+      { key: 'totalDisposedQty', label: 'Disposed In Window', formatter: (_: any, item: (typeof displayProducts)[0]) => item.totalDisposedQty },
       { key: 'totalLossValuation', label: 'Total Loss Valuation (NPR)', formatter: (_: any, item: (typeof displayProducts)[0]) => item.totalLossValuation },
       {
         key: 'quarantineStatus',
@@ -337,12 +399,13 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
         formatter: (_: any, item: (typeof displayProducts)[0]) => (item.totalDamagedQty > 0 ? 'QUARANTINE / LOSS WRITE-OFF NEEDED' : 'NORMAL (NO DAMAGE)'),
       },
       ...dynamicCols,
+      { key: 'window', label: 'Window', formatter: () => windowLabel },
     ];
 
     const branchName =
-      selectedBranchId === 'ALL'
+      activeBranchId === 'ALL'
         ? 'All Branches (Consolidated)'
-        : branches.find((b) => b.id === selectedBranchId)?.name || `Branch ${selectedBranchId}`;
+        : branches.find((b) => b.id === activeBranchId)?.name || `Branch ${activeBranchId}`;
 
     exportToCSV({
       filename: 'Damaged_Stock_Matrix_Report',
@@ -473,10 +536,10 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
     }
     for (const prodItem of visibleProducts) {
       if (prodItem.totalDamagedQty > 0) {
-        for (const b of activeBranches) {
-          const s = stockRowAt(stockIndex, prodItem.prod.id, b.id);
+        for (const bd of prodItem.branchData) {
+          const s = bd.liveStock;
           if (s && s.damagedQty && s.damagedQty > 0) {
-            openDisposalModal(s, prodItem.prod, b);
+            openDisposalModal(s, prodItem.prod, bd.branch);
             return;
           }
         }
@@ -536,7 +599,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
       {/* Header & Actions — shared PageHeader (single h2 per screen rule) */}
       <PageHeader
         title="Damaged Stock Matrix & Branch Loss Tracking"
-        description="Consolidated breakdown of damaged stock units, write-off accounting, and physical disposal workflows."
+        description="Consolidated breakdown of damaged stock units, write-off accounting, and physical disposal workflows, as of the resolved period window."
         icon={<AlertTriangle className="h-5 w-5 text-amber-500" />}
         actions={
           <>
@@ -544,7 +607,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
               type="button"
               onClick={handleExportDamagedStockReport}
               className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold border cursor-pointer shadow-xs transition-all text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-300 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/80 dark:border-emerald-700/60"
-              title="Export full Damaged Stock Matrix & Financial Loss with uniform BS Date (YYYY-MM-DD)"
+              title="Export the damaged stock matrix for the resolved window"
             >
               <Download className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Export Damage CSV (BS Date)</span>
@@ -671,7 +734,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
           {
             label: 'Total Damaged Units',
             value: `${(grandTotalDamagedUnits ?? 0).toLocaleString('en-IN')} Pcs`,
-            hint: 'Across all filtered branch stores',
+            hint: 'Damaged units on hand at the window end',
             icon: AlertTriangle,
             tone: 'text-amber-500 dark:text-amber-400',
           },
@@ -708,13 +771,14 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
         onSearchApply={setLocalSearch}
         onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
         hasActiveFilters={
-          Boolean(localSearch) || filterCategory !== 'ALL' || hasDateRange || showZeroDamaged
+          Boolean(localSearch) || filterCategory !== 'ALL' || showZeroDamaged || activeBranchId !== 'ALL' || !period.isDefault
         }
         onClearAll={() => {
           setLocalSearch('');
           setFilterCategory('ALL');
-          damageRange.reset();
           setShowZeroDamaged(false);
+          setActiveBranchId('ALL');
+          period.clearToFiscalYear();
         }}
         filterChildren={
           <>
@@ -733,21 +797,43 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                 ))}
               </select>
             </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Branch Location</label>
+              <select
+                value={activeBranchId}
+                onChange={(e) => setActiveBranchId(e.target.value)}
+                className={`h-8 w-40 rounded-lg border bg-white px-2.5 text-xs text-slate-700 border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-200 cursor-pointer`}
+              >
+                <option value="ALL">All Branch Locations</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            </div>
             <div className="min-w-fit">
               <PeriodRangeField
                 mode={dateMode}
-                label="Damage date"
-                startAriaLabel="Damage date from"
-                endAriaLabel="Damage date to"
+                label="Damage window"
+                startAriaLabel="Damage window from"
+                endAriaLabel="Damage window to"
                 requireEnd={false}
-                from={damageRange.draft.from}
-                to={damageRange.draft.to}
+                from={period.draft.from}
+                to={period.draft.to}
                 onChange={(next) => {
-                  damageRange.setFrom(next.from);
-                  damageRange.setTo(next.to);
+                  period.setFrom(next.from);
+                  period.setTo(next.to);
                 }}
-                onApply={damageRange.apply}
-                pending={damageRange.pending}
+                onApply={period.apply}
+                pending={period.pending}
+              />
+            </div>
+            <div className="min-w-fit">
+              <BsPeriodPicker
+                enabled={period.dualDateEnabled}
+                months={period.bsMonths}
+                fiscalYear={period.bsFiscalYear}
+                selection={period.pickerSelection}
+                onSelect={period.selectBsPeriod}
               />
             </div>
             <label className="inline-flex h-8 items-center gap-2 text-xs font-semibold text-slate-500 cursor-pointer">
@@ -763,6 +849,29 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
         }
       />
 
+      {(windowLabel || loading || error || capped) && (
+        <div className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${error
+          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30'
+          : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'}`}>
+          {error ? (
+            <span>
+              {error}{' '}
+              <button
+                onClick={() => setRetryKey((key) => key + 1)}
+                className={`${linkButton} font-bold hover:underline cursor-pointer`}
+              >
+                Retry
+              </button>
+            </span>
+          ) : (
+            <span>
+              {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
+              {capped ? ' — capped at the largest matrix the server returns in one read.' : ''}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* MATRIX TABLE */}
       <div className={`rounded-2xl border shadow-xs overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
         <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
@@ -773,6 +882,8 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                 <th className="px-2.5 py-1.5 font-semibold">SKU / Barcode</th>
                 <th className="px-2.5 py-1.5 font-semibold text-right">Unit Cost (NPR)</th>
                 <th className="px-2.5 py-1.5 font-semibold text-center">Total Damaged</th>
+                <th className="px-2.5 py-1.5 font-semibold text-center">Identified In Window</th>
+                <th className="px-2.5 py-1.5 font-semibold text-center">Disposed In Window</th>
                 <th className="px-2.5 py-1.5 font-semibold text-right">Estimated Loss</th>
                 {activeBranches.map((b) => (
                   <th key={b.id} className="px-2.5 py-1.5 font-semibold text-center border-l border-slate-200 dark:border-slate-800">
@@ -787,14 +898,20 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {visibleProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={5 + activeBranches.length} className="p-8 text-center text-slate-400">
+                  <td colSpan={7 + activeBranches.length} className="p-8 text-center text-slate-400">
                     <CheckCircle2 className={`h-8 w-8 mx-auto mb-2 opacity-80 text-emerald-500 dark:text-emerald-400`} />
-                    <div className="font-semibold text-sm">No Damaged Stock Found</div>
-                    <div className="text-xs text-slate-500">All products in filtered selection are currently healthy with zero recorded damage.</div>
+                    <div className="font-semibold text-sm">
+                      {loading ? 'Reading the damaged stock for this window…' : 'No Damaged Stock Found'}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {loading
+                        ? 'The matrix fills as soon as the server resolves the window.'
+                        : 'All products in filtered selection are currently healthy with zero recorded damage.'}
+                    </div>
                   </td>
                 </tr>
               ) : (
-                damagedPagination.pagedItems.map(({ prod, totalDamagedQty, totalLossValuation }) => (
+                damagedPagination.pagedItems.map(({ prod, totalDamagedQty, totalIdentifiedQty, totalDisposedQty, totalLossValuation, branchData }) => (
                   <tr
                     key={prod.id}
                     className={`hover:bg-slate-500/5 transition-colors ${totalDamagedQty > 0 ? 'bg-amber-50/30 dark:bg-amber-950/10' : ''}`}
@@ -822,24 +939,17 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                         <span className="text-slate-400 font-mono">0</span>
                       )}
                     </td>
+                    <td className="p-2.5 text-center font-mono text-slate-600 dark:text-slate-300">{totalIdentifiedQty}</td>
+                    <td className="p-2.5 text-center font-mono text-slate-600 dark:text-slate-300">{totalDisposedQty}</td>
                     <td className={`p-2.5 text-right font-mono font-bold text-rose-600 dark:text-rose-400`}>
                       {totalLossValuation > 0 ? formatNPR(totalLossValuation ?? 0) : '-'}
                     </td>
 
                     {/* Branch Cells */}
-                    {activeBranches.map((b) => {
-                      const s = stockRowAt(stockIndex, prod.id, b.id) || {
-                        id: `stk-${prod.id}-${b.id}`,
-                        productId: prod.id,
-                        branchId: b.id,
-                        quantityOnHand: 0,
-                        damagedQty: 0,
-                        reservedQty: 0,
-                        incomingQty: 0,
-                        lastUpdated: new Date().toISOString(),
-                      };
-
-                      const localDamaged = s.damagedQty || 0;
+                    {branchData.map((bd) => {
+                      const b = bd.branch;
+                      const s = bd.liveStock;
+                      const localDamaged = bd.damagedQty;
 
                       return (
                         <td
@@ -857,12 +967,12 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                                 <span className="text-xs text-slate-400 font-mono">0 damaged</span>
                               )}
                               <span className="text-[10px] text-slate-400">
-                                ({s.quantityOnHand} usable)
+                                ({bd.usableQty} usable)
                               </span>
                             </div>
 
                             <div className="flex items-center gap-1">
-                              {localDamaged > 0 && (
+                              {localDamaged > 0 && s && (
                                 <button
                                   onClick={() => openDisposalModal(s, prod, b)}
                                   title={canDispose ? "Dispose & Write-Off Damaged Stock" : "Restricted: Requires Inventory Manager or Super Admin role"}
@@ -886,7 +996,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                                 </button>
                               )}
 
-                              {canAdjustDamageCount && onUpdateStockLevel && (
+                              {canAdjustDamageCount && onUpdateStockLevel && s && (
                                 <button
                                   onClick={() => openDamagedStockEdit(s, prod, b)}
                                   title="Adjust local damaged stock balance (Stock Manager)"

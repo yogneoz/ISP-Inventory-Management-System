@@ -470,6 +470,10 @@
       "durationMs": 686
     },
     {
+      "file": "tests/damagedStockWindow.api.test.ts",
+      "durationMs": 6200
+    },
+    {
       "file": "tests/dashboardBudgetAlerts.test.ts",
       "durationMs": 4854
     },
@@ -1570,6 +1574,10 @@
       "durationMs": 222
     },
     {
+      "file": "tests/stockMovementRegisterWindow.api.test.ts",
+      "durationMs": 4400
+    },
+    {
       "file": "tests/stockOperationCustody.api.test.ts",
       "durationMs": 36360
     },
@@ -1580,10 +1588,6 @@
     {
       "file": "tests/stockValuationWindow.api.test.ts",
       "durationMs": 9000
-    },
-    {
-      "file": "tests/stockMovementRegisterWindow.api.test.ts",
-      "durationMs": 4400
     },
     {
       "file": "tests/subledgerGrouping.test.ts",

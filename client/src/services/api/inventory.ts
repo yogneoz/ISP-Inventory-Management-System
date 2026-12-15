@@ -1212,6 +1212,67 @@ export async function getStockValuationRegister(
   return fetchJson<StockValuationRegisterPayload>(`/api/stock-valuation/register${queryString}`);
 }
 
+/** One product/branch pair of the damaged-stock matrix, read over the window. */
+export interface DamagedStockRow {
+  productId: string;
+  branchId: string;
+  /** The stock row the adjust/dispose actions act on, when the pair has one. */
+  stockId: string | null;
+  /** Usable quantity at the window end (stock on hand minus later movements). */
+  usableQty: number;
+  /** Damaged quantity at the window end (damaged stock minus later damage). */
+  damagedOnHandQty: number;
+  /** Units IDENTIFIED or UNDER_REVIEW inside the window. */
+  identifiedQty: number;
+  /** Units DISPOSED or WRITTEN_OFF inside the window. */
+  disposedQty: number;
+  /** Damage records still open inside the window. */
+  openRecords: number;
+  /** Every damage record inside the window, whatever its status. */
+  recordedQty: number;
+}
+
+export interface DamagedStockRegisterQuery {
+  branchId?: string;
+  from?: string;
+  to?: string;
+  calendar?: 'BS' | 'AD';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+}
+
+export interface DamagedStockRegisterPayload {
+  rows?: DamagedStockRow[];
+  capped?: boolean;
+  /** The window the server resolved before it ran its SQL. */
+  window?: ReportingWindowPayload;
+}
+
+/**
+ * The damaged-stock matrix's own period read: `/api/damaged-stock/register`.
+ *
+ * The usable and damaged quantities are computed in SQL for the window END, and
+ * the identified/disposed units for the window itself, so a BS month, quarter or
+ * fiscal year moves the figures instead of a client-side date filter. A
+ * periodless request is the coded 400 `EMPTY_WINDOW`.
+ */
+export async function getDamagedStockRegister(
+  params: DamagedStockRegisterQuery = {}
+): Promise<DamagedStockRegisterPayload> {
+  const search = new URLSearchParams(buildReportingQuery({
+    branchId: params.branchId && params.branchId !== 'ALL' ? params.branchId : undefined,
+    calendar: params.calendar,
+    bsMonth: params.bsMonth,
+    bsQuarter: params.bsQuarter,
+    bsFiscalYear: params.bsFiscalYear,
+    from: params.from,
+    to: params.to,
+  }));
+  const queryString = search.toString() ? `?${search.toString()}` : '';
+  return fetchJson<DamagedStockRegisterPayload>(`/api/damaged-stock/register${queryString}`);
+}
+
 /** One recorded price change, newest first. */
 export interface ProductPriceHistoryEntry {
   id: string;
