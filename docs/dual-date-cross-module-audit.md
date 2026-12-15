@@ -6,7 +6,7 @@ Scope is the authorized cross-module follow-up to `docs/dual-date-reporting-plan
 
 | Module | Gaps | Status |
 | --- | ---: | --- |
-| Dashboards | 2 | Open |
+| Dashboards | 2 | Fixed |
 | Finance & Accounting | 16 | Open |
 | HR | 10 | Open |
 | My Workplace | 0 | Zero gaps |
@@ -32,8 +32,8 @@ Endpoints reviewed:
 - `/api/accounting/statements/*`, `/api/accounting/cash-book`, `/api/accounting/bank-position`, `/api/accounting/aging` — already resolve through `resolveStatementWindow`; no gap.
 - `/api/reports/financial-summary`, `/api/reports/financial-summaries` — fiscal-year reads with no range query; no gap.
 
-- [ ] **D-1 — FinanceDashboard Budgets tab ignores the chosen period.** `client/src/features/finance/FinanceDashboard.tsx:1711`, `client/src/components/accounting/BudgetVariancePanel.tsx:92`, `BudgetAllocationPanel.tsx:142`. Type **C** (selector/preset does not move the Budgets view). Severity: medium. Planned fix: pass the shell's applied window (`rangeQuery`) into the budget panels and send the canonical selector; show the resolved `window` label. Planned test: BS month/quarter parity with AD twins and the on-screen window label for the Budgets tab.
-- [ ] **D-2 — Budget variance endpoints accept raw `from`/`to` without the shared window resolver.** `server/src/controllers/budget.controller.ts:321,340,358,399,458` (alerts, utilisation, lines, departments, variance). Type **B**. Severity: high. Planned fix: resolve each query through `resolveStatementWindow(..., 'TRIAL_BALANCE')` before SQL, return `window` metadata, keep legacy AD bounds working. Planned test: BS month/quarter AD parity, start/end inclusive behavior, `BS_PERIOD_NOT_SEEDED` 400 for an unseeded BS period, and response `window` metadata.
+- [x] **D-1 — FinanceDashboard Budgets tab ignores the chosen period.** `client/src/features/finance/FinanceDashboard.tsx:1711`, `client/src/components/accounting/BudgetVariancePanel.tsx:92`, `BudgetAllocationPanel.tsx:142`. Type **C** (selector/preset does not move the Budgets view). Severity: medium. Planned fix: pass the shell's applied window (`rangeQuery`) into the budget panels and send the canonical selector; show the resolved `window` label. Planned test: BS month/quarter parity with AD twins and the on-screen window label for the Budgets tab.
+- [x] **D-2 — Budget variance endpoints accept raw `from`/`to` without the shared window resolver.** `server/src/controllers/budget.controller.ts:321,340,358,399,458` (alerts, utilisation, lines, departments, variance). Type **B**. Severity: high. Planned fix: resolve each query through `resolveStatementWindow(..., 'TRIAL_BALANCE')` before SQL, return `window` metadata, keep legacy AD bounds working. Planned test: BS month/quarter AD parity, start/end inclusive behavior, `BS_PERIOD_NOT_SEEDED` 400 for an unseeded BS period, and response `window` metadata.
 
 ## 2. Finance & Accounting
 

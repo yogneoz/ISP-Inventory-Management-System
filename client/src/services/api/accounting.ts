@@ -1570,12 +1570,19 @@ export async function deleteNarrationTemplate(
 
 export type BudgetAccountType = 'INCOME' | 'EXPENSE';
 
-export interface BudgetQuery {
+export interface BudgetPeriodQuery {
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface BudgetQuery extends BudgetPeriodQuery {
   fiscalYearId: string;
   /** Omit or pass ALL for the company roll-up (variance reads only). */
   branchId?: string;
-  from?: string;
-  to?: string;
 }
 
 export interface BudgetLine {
@@ -1757,6 +1764,7 @@ export interface BudgetVarianceResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   rows: BudgetVarianceRow[];
   totals: {
     budget: number;
@@ -1792,6 +1800,7 @@ export interface BudgetOverspendAlertsResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   alerts: BudgetOverspendAlert[];
   totals: {
     alertCount: number;
@@ -1831,6 +1840,7 @@ export interface BudgetBranchUtilisationResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   branches: BudgetBranchUtilisationRow[];
   totals: BudgetVarianceResponse['totals'];
   tieOut: {
@@ -1875,6 +1885,7 @@ export interface BudgetVarianceLinesResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   account: BudgetVarianceRow;
   entries: BudgetVarianceLine[];
   totals: {
@@ -1972,6 +1983,7 @@ export interface BudgetDepartmentResponse {
   status: BudgetAllocationStatus;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   departments: BudgetDepartmentRow[];
   groups: Array<{
     accountGroup: string;
@@ -2006,6 +2018,10 @@ export interface BudgetDepartmentResponse {
 function budgetQueryString(query: BudgetQuery): string {
   const params = new URLSearchParams({ fiscalYearId: query.fiscalYearId });
   if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.calendar) params.set('calendar', query.calendar);
+  if (query.bsMonth) params.set('bsMonth', query.bsMonth);
+  if (query.bsQuarter) params.set('bsQuarter', query.bsQuarter);
+  if (query.bsFiscalYear) params.set('bsFiscalYear', query.bsFiscalYear);
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
   return `?${params.toString()}`;
@@ -2094,6 +2110,10 @@ export async function getAccountingBudgetVarianceLines(
     accountId: query.accountId,
   });
   if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.calendar) params.set('calendar', query.calendar);
+  if (query.bsMonth) params.set('bsMonth', query.bsMonth);
+  if (query.bsQuarter) params.set('bsQuarter', query.bsQuarter);
+  if (query.bsFiscalYear) params.set('bsFiscalYear', query.bsFiscalYear);
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
   if (query.limit) params.set('limit', String(query.limit));

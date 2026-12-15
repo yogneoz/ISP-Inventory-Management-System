@@ -470,6 +470,53 @@ describe('budget variance API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () 
     );
   });
 
+  test('budget variance endpoints resolve BS presets before SQL and expose window metadata', async () => {
+    await pool!.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+    const month = await pool!.query(
+      `SELECT bs_year, bs_month, ad_date::text AS "adFrom", ad_end_date::text AS "adTo"
+         FROM bs_months
+        WHERE ad_date <= $1::date AND ad_end_date >= $1::date
+        ORDER BY ad_date
+        LIMIT 1`,
+      ['2026-08-10']
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the posting month');
+    const bsLabel = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+    const ad = `from=${month.rows[0].adFrom}&to=${month.rows[0].adTo}`;
+    const bs = `calendar=BS&bsMonth=${bsLabel}`;
+    const paths: Array<[string, string]> = [
+      ['variance', `/api/accounting/budgets/variance?fiscalYearId=${fiscalYearId}&branchId=${BR}`],
+      ['utilisation', `/api/accounting/budgets/variance/utilisation?fiscalYearId=${fiscalYearId}&branchId=${BR}`],
+      ['alerts', `/api/accounting/budgets/variance/alerts?fiscalYearId=${fiscalYearId}&branchId=${BR}`],
+      ['lines', `/api/accounting/budgets/variance/lines?fiscalYearId=${fiscalYearId}&branchId=${BR}&accountId=${accounts.over}`],
+      ['departments', `/api/accounting/budgets/variance/departments?fiscalYearId=${fiscalYearId}&branchId=${BR}`],
+    ];
+    for (const [label, base] of paths) {
+      const bsRes = await get(`${base}&${bs}`, tokens.super);
+      assert.equal(bsRes.status, 200, `${label} BS: ${JSON.stringify(bsRes.json)}`);
+      const adRes = await get(`${base}&${ad}`, tokens.super);
+      assert.equal(adRes.status, 200, `${label} AD: ${JSON.stringify(adRes.json)}`);
+      const { window: bsWindow, ...bsData } = bsRes.json;
+      const { window: adWindow, ...adData } = adRes.json;
+      assert.deepEqual(bsData, adData, `${label} BS preset must equal its AD bounds`);
+      assert.equal(bsWindow?.calendar, 'BS', `${label} names a BS window`);
+      assert.equal(bsWindow?.bsMonth, Number(month.rows[0].bs_month));
+      assert.equal(bsWindow?.fromAd, month.rows[0].adFrom);
+      assert.equal(bsWindow?.toAd, month.rows[0].adTo);
+      assert.equal(adWindow?.calendar, 'AD', `${label} names an AD window`);
+      assert.equal(adWindow?.fromAd, month.rows[0].adFrom);
+      assert.equal(adWindow?.toAd, month.rows[0].adTo);
+    }
+    const unseeded = await get(
+      `/api/accounting/budgets/variance?fiscalYearId=${fiscalYearId}&branchId=${BR}&calendar=BS&bsMonth=2050-01`,
+      tokens.super
+    );
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+  });
+
   test('branch utilisation cards group the same rows and tie to the variance totals', async () => {
     const all = await get(
       `/api/accounting/budgets/variance/utilisation?fiscalYearId=${fiscalYearId}&from=${realFrom}&to=${realTo}`,

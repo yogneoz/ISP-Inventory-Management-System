@@ -23,6 +23,7 @@ import type {
   BudgetBranchUtilisationResponse,
   BudgetImportError,
   BudgetLine,
+  BudgetPeriodQuery,
   BudgetResponse,
   BudgetVarianceResponse,
   BudgetVarianceRow,
@@ -38,6 +39,8 @@ export interface BudgetVariancePanelProps {
   fiscalYearCode: string;
   from: string;
   to: string;
+  /** Canonical applied period: a BS selector or AD bounds, never both. */
+  periodQuery?: BudgetPeriodQuery;
   /** `ALL` is the consolidated read; every other value is a concrete branch. */
   branchId: string;
   canManage: boolean;
@@ -56,10 +59,12 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
   fiscalYearCode,
   from,
   to,
+  periodQuery,
   branchId,
   canManage,
   reloadToken = 0,
 }) => {
+  const requestPeriodKey = JSON.stringify(periodQuery || { from, to });
   const concrete = branchId !== 'ALL';
   const [variance, setVariance] = useState<BudgetVarianceResponse | null>(null);
   const [utilisation, setUtilisation] = useState<BudgetBranchUtilisationResponse | null>(null);
@@ -89,18 +94,9 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
     setLoading(true);
     setError('');
     setUtilisation(null);
-    const varianceRequest = api.getAccountingBudgetVariance({
-      fiscalYearId,
-      branchId,
-      from,
-      to,
-    });
-    const utilisationRequest = api.getAccountingBudgetVarianceUtilisation({
-      fiscalYearId,
-      branchId,
-      from,
-      to,
-    });
+    const requestQuery = { ...(periodQuery ?? { from, to }), fiscalYearId, branchId };
+    const varianceRequest = api.getAccountingBudgetVariance(requestQuery);
+    const utilisationRequest = api.getAccountingBudgetVarianceUtilisation(requestQuery);
     const setupRequest = concrete
       ? api.getAccountingBudget({ fiscalYearId, branchId })
       : Promise.resolve(null);
@@ -135,7 +131,8 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
     return () => {
       live = false;
     };
-  }, [fiscalYearId, branchId, from, to, concrete, version, reloadToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fiscalYearId, branchId, requestPeriodKey, concrete, version, reloadToken]);
 
   const overBudget = useMemo(
     () => (variance?.rows || []).filter((row) => row.variance < 0).length,
@@ -369,8 +366,8 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
               Budget vs actual
             </h3>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              FY {fiscalYearCode} · {concrete ? branchId : 'all branches'} · full-year budget against
-              posted journal lines from {from} to {to}
+              FY {fiscalYearCode} · {concrete ? branchId : 'all branches'} · budget against posted
+              journal lines for {variance?.window?.label || `${variance?.from || from} to ${variance?.to || to}`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -700,6 +697,7 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
           fiscalYearCode={fiscalYearCode}
           from={from}
           to={to}
+          periodQuery={periodQuery}
           branchId={branchId}
           canManage={canManage}
           locked={locked}
@@ -966,7 +964,7 @@ export const BudgetVariancePanel: React.FC<BudgetVariancePanelProps> = ({
             title: `${drillAccount.code} · ${drillAccount.name}`,
             subtitle: `FY ${variance?.fiscalYearCode || fiscalYearCode} · ${
               branchId === 'ALL' ? 'all branches' : branchId
-            } · ${variance?.from || from} to ${variance?.to || to}`,
+            } · ${variance?.window?.label || `${variance?.from || from} to ${variance?.to || to}`}`,
             fiscalYearId,
             accountId: drillAccount.accountId,
             branchId,
