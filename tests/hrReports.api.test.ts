@@ -395,11 +395,15 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
       'leaveLiability',
       'period',
       'scope',
+      'window',
     ]);
     assert.deepEqual(response.json.period, {
       fromAD: yearStart,
       toAD: `${balanceYear}-12-31`,
     });
+    assert.equal(response.json.window.calendar, 'AD');
+    assert.equal(response.json.window.fromAd, yearStart);
+    assert.equal(response.json.window.toAd, `${balanceYear}-12-31`);
     assert.equal(response.json.scope.branchId, null, 'a multi-branch reader has no single branch scope');
     assert.equal(response.json.headcount.total, 6, 'four inactive employees stay out');
     assert.deepEqual(
@@ -636,11 +640,15 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
       'scope',
       'ssf',
       'statutory',
+      'window',
     ]);
     assert.deepEqual(response.json.period, {
       fromAD: '2026-09-01',
       toAD: '2026-10-31',
     });
+    assert.equal(response.json.window.calendar, 'AD');
+    assert.equal(response.json.window.fromAd, '2026-09-01');
+    assert.equal(response.json.window.toAd, '2026-10-31');
     assert.equal(response.json.scope.branchId, null);
     assert.deepEqual(response.json.basis, {
       source: 'payroll_run_lines',

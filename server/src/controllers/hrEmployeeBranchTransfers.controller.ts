@@ -14,10 +14,25 @@ import { ApiError } from '../errors/ApiError';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
+import {
   buildEmployeeBranchTransferLogQuery,
 } from '../models/hrEmployeeBranchTransfers.repo';
 
-const TRANSFER_FILTERS = new Set(['branchId', 'dateFrom', 'dateTo']);
+const TRANSFER_FILTERS = new Set([
+  'branchId',
+  'dateFrom',
+  'dateTo',
+  'from',
+  'to',
+  'calendar',
+  'bsMonth',
+  'bsQuarter',
+  'bsFiscalYear',
+]);
 
 function parseDate(value: unknown, label: string): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -37,8 +52,6 @@ function parseDate(value: unknown, label: string): string {
 
 function readFilters(req: any): {
   branchId: string | null;
-  dateFrom: string | null;
-  dateTo: string | null;
 } {
   const query = req.query || {};
   for (const key of Object.keys(query)) {
@@ -55,12 +68,9 @@ function readFilters(req: any): {
 
   const rawBranch = typeof query.branchId === 'string' ? query.branchId.trim() : '';
   const branchId = rawBranch && rawBranch !== 'ALL' ? rawBranch.slice(0, 50) : null;
-  const dateFrom = query.dateFrom ? parseDate(query.dateFrom, 'dateFrom') : null;
-  const dateTo = query.dateTo ? parseDate(query.dateTo, 'dateTo') : null;
-  if (dateFrom && dateTo && dateFrom > dateTo) {
-    throw new ApiError(400, 'dateFrom must be on or before dateTo.');
-  }
-  return { branchId, dateFrom, dateTo };
+  if (query.dateFrom) parseDate(query.dateFrom, 'dateFrom');
+  if (query.dateTo) parseDate(query.dateTo, 'dateTo');
+  return { branchId };
 }
 
 /** GET /api/hr/branch-transfers */
@@ -75,8 +85,15 @@ export async function get_hrEmployeeBranchTransfers(req: any, res: Response): Pr
     throw new ApiError(403, 'Forbidden: this account is not authorized for the requested branch.');
   }
   if (allowed !== null && allowed.size === 0) {
-    return res.json([]);
+    return res.json({ rows: [], window: null });
   }
+
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    normalizeStatementQuery(req.query),
+    'TRIAL_BALANCE',
+    { branchId: filters.branchId, empty: false }
+  );
 
   const { sql, params } = buildEmployeeBranchTransferLogQuery({
     branchId: filters.branchId,
@@ -85,10 +102,13 @@ export async function get_hrEmployeeBranchTransfers(req: any, res: Response): Pr
       : allowed === null
         ? null
         : [...allowed],
-    dateFrom: filters.dateFrom,
-    dateTo: filters.dateTo,
+    dateFrom: period?.from ?? null,
+    dateTo: period?.to ?? null,
   });
 
   const { rows } = await pgPool.query(sql, params);
-  return res.json(rows);
+  return res.json({
+    rows,
+    window: period ? statementWindowJson(period) : null,
+  });
 }

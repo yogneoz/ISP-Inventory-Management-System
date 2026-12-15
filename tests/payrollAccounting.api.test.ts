@@ -535,23 +535,28 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     // The directory log filters on either side of the move and by AD date.
     const log = await get(`/api/hr/branch-transfers?branchId=${TR_BRANCH}`);
     assert.equal(log.status, 200, JSON.stringify(log.json));
-    assert.equal(log.json.length, 1, JSON.stringify(log.json));
-    assert.equal(log.json[0].employeeCode, 'PAYT-002');
-    assert.equal(log.json[0].employeeName, 'Pay Test Two');
-    assert.equal(log.json[0].fromBranchName, 'PAY Test Branch');
-    assert.equal(log.json[0].toBranchName, 'PAY Transfer Branch');
-    assert.equal(log.json[0].reason, 'Coverage at the transfer branch');
-    assert.equal(log.json[0].status, 'APPROVED');
+    assert.equal(log.json.rows.length, 1, JSON.stringify(log.json));
+    assert.equal(log.json.window, null);
+    assert.equal(log.json.rows[0].employeeCode, 'PAYT-002');
+    assert.equal(log.json.rows[0].employeeName, 'Pay Test Two');
+    assert.equal(log.json.rows[0].fromBranchName, 'PAY Test Branch');
+    assert.equal(log.json.rows[0].toBranchName, 'PAY Transfer Branch');
+    assert.equal(log.json.rows[0].reason, 'Coverage at the transfer branch');
+    assert.equal(log.json.rows[0].status, 'APPROVED');
     const insideDates = await get(
       `/api/hr/branch-transfers?dateFrom=2026-09-01&dateTo=2026-09-30`
     );
     assert.equal(insideDates.status, 200, JSON.stringify(insideDates.json));
-    assert.equal(insideDates.json.length, 1, JSON.stringify(insideDates.json));
+    assert.equal(insideDates.json.rows.length, 1, JSON.stringify(insideDates.json));
+    assert.equal(insideDates.json.window.calendar, 'AD');
+    assert.equal(insideDates.json.window.fromAd, '2026-09-01');
+    assert.equal(insideDates.json.window.toAd, '2026-09-30');
     const outsideDates = await get(
       `/api/hr/branch-transfers?dateFrom=2000-01-01&dateTo=2000-01-02`
     );
     assert.equal(outsideDates.status, 200, JSON.stringify(outsideDates.json));
-    assert.deepEqual(outsideDates.json, []);
+    assert.deepEqual(outsideDates.json.rows, []);
+    assert.equal(outsideDates.json.window.fromAd, '2000-01-01');
     assert.equal(
       (await get('/api/hr/branch-transfers?dateFrom=2026-02-30')).status,
       400,

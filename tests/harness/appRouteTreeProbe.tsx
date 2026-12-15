@@ -120,6 +120,7 @@ const API_STUBS: AnyApi = {
   getLocalFor: async () => ({ slice: undefined }),
   getSettings: async () => ({ settings: {}, preferences: {} }),
   getBsCalendarYears: async () => [],
+  getBsMonths: async () => ({ months: [] }),
   getSerialLogs: async () => [],
   getStock: async () => [],
   getStockOperations: async () => [],

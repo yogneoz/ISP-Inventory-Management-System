@@ -1224,7 +1224,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
         <Payroll currentUser={currentUser} fiscalYears={fiscalYears} />
     )),
     screenRoute('hr-reports', (
-        <HrReports currentUser={currentUser} />
+        <HrReports currentUser={currentUser} dateMode={dateMode} />
     )),
     screenRoute('hr-recruitment', (
         <Recruitment

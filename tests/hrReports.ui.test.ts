@@ -13,6 +13,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { HrReports } from '../client/src/features/hr/HrReports';
+import { BootstrapDataProvider } from '../client/src/contexts/AppProviders';
+import type { BsMonthRow } from '../shared/bsReporting';
 import type { HrPayrollReport, HrWorkforceReport } from '../client/src/services/api/hr';
 import { applyEffectivePermissions } from '../client/src/utils/permissions';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
@@ -381,6 +383,21 @@ const emptyPayrollReport: HrPayrollReport = {
   },
 };
 
+const BS_MONTHS: BsMonthRow[] = [
+  {
+    bsYear: 2083,
+    bsMonth: 4,
+    bsDate: '2083-04-01',
+    adDate: '2026-07-17',
+    adEndDate: '2026-08-16',
+    bsEndDate: '2083-04-30',
+    bsMonthName: 'Shrawan',
+    bsMonthNameNp: 'Shrawan',
+    fiscalYear: '2083-84',
+    quarter: 'Q1',
+  },
+];
+
 const emptyReport: HrWorkforceReport = {
   period: { fromAD: '2026-01-01', toAD: '2026-11-09' },
   asOf: '2026-11-09',
@@ -419,7 +436,7 @@ test('HR Reports is route/nav/preload wired and renders payroll and statutory re
 
   const app = readScreenRoutes();
   assert.match(app, /screenRoute\('hr-reports'/);
-  assert.match(app, /<HrReports currentUser=\{currentUser\} \/>/);
+  assert.match(app, /<HrReports currentUser=\{currentUser\} dateMode=\{dateMode\} \/>/);
   const paths = readFileSync('client/src/routes/appPaths.ts', 'utf8');
   assert.match(paths, /'hr-reports': '\/people\/reports'/);
   const tabs = readFileSync('client/src/routes/tabPermissions.ts', 'utf8');
@@ -447,6 +464,7 @@ test('the real /people/reports route renders all report families and refetches b
   const restoreEventSource = installEventSource();
   const restoreApi = installApiStubs({
     getBootstrapState: async () => filled,
+    getBsMonths: async () => ({ months: BS_MONTHS }),
     getHrWorkforceReport: async (options: unknown) => {
       workforceCalls.push(options);
       return report;
@@ -511,30 +529,40 @@ test('the real /people/reports route renders all report families and refetches b
       1,
       'the screen must read the payroll aggregate exactly once on mount'
     );
-    assert.match(workforceCalls[0].dateFrom, /^\d{4}-\d{2}-\d{2}$/);
-    assert.match(workforceCalls[0].dateTo, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(workforceCalls[0].from, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(workforceCalls[0].to, /^\d{4}-\d{2}-\d{2}$/);
     assert.deepEqual(payrollCalls[0], workforceCalls[0], 'both reports must use the same period');
+    assert.equal(
+      tree.container.querySelector('#hr-report-period'),
+      null,
+      'the AD-only preset dropdown is replaced by the shared period controls'
+    );
 
-    const period = tree.container.querySelector('#hr-report-period') as HTMLSelectElement | null;
-    assert.ok(period, 'the screen must expose its period selector');
+    let monthSelect: HTMLSelectElement | null = null;
+    assert.ok(
+      await settleUntil(() => {
+        monthSelect = tree.container.querySelector(
+          'select[aria-label="BS month"]'
+        ) as HTMLSelectElement | null;
+        return Boolean(monthSelect);
+      }),
+      'the BS month preset renders'
+    );
     const valueSetter = Object.getOwnPropertyDescriptor(
       window.HTMLSelectElement.prototype,
       'value'
     )?.set;
     inAct(() => {
-      valueSetter?.call(period, 'LAST_30_DAYS');
-      period!.dispatchEvent(new Event('change', { bubbles: true }));
+      valueSetter?.call(monthSelect, '2083-04');
+      monthSelect!.dispatchEvent(new Event('change', { bubbles: true }));
     });
     assert.ok(
       await settleUntil(() => workforceCalls.length === 2 && payrollCalls.length === 2),
-      'changing the period must refetch both reports'
+      'selecting a BS month must refetch both reports'
     );
-    assert.notEqual(
-      workforceCalls[1].dateFrom,
-      workforceCalls[0].dateFrom,
-      'the selected period must reach the workforce API'
-    );
-    assert.deepEqual(payrollCalls[1], workforceCalls[1], 'both reports must follow the period');
+    assert.equal(workforceCalls[1].calendar, 'BS');
+    assert.equal(workforceCalls[1].bsMonth, '2083-04');
+    assert.deepEqual(payrollCalls[1], workforceCalls[1], 'both reports must follow the BS preset');
 
     const refresh = tree.container.querySelector('button[aria-label="Refresh HR report"]');
     assert.ok(refresh, 'the screen needs its refresh control');
@@ -556,7 +584,13 @@ test('an empty scope renders explicit empty states for every report family', asy
     getHrWorkforceReport: async () => emptyReport,
     getHrPayrollReport: async () => emptyPayrollReport,
   });
-  const tree = mountTree(createElement(HrReports, { currentUser: smokeUser }));
+  const tree = mountTree(
+    createElement(
+      BootstrapDataProvider,
+      { initial: { branches: [] } },
+      createElement(HrReports, { currentUser: smokeUser, dateMode: 'AD' })
+    )
+  );
   try {
     assert.ok(
       await settleUntil(() =>
@@ -599,7 +633,13 @@ test('an empty scope renders explicit empty states for every report family', asy
     getHrWorkforceReport: async () => noSeparations,
     getHrPayrollReport: async () => payrollReport,
   });
-  const noSeparationsTree = mountTree(createElement(HrReports, { currentUser: smokeUser }));
+  const noSeparationsTree = mountTree(
+    createElement(
+      BootstrapDataProvider,
+      { initial: { branches: [] } },
+      createElement(HrReports, { currentUser: smokeUser, dateMode: 'AD' })
+    )
+  );
   try {
     assert.ok(
       await settleUntil(() =>
@@ -636,7 +676,13 @@ test('a role without the HR read grant gets the refusal without calling the endp
     role: 'FRONT_DESK',
     branchId: 'WH001',
   } as any;
-  const tree = mountTree(createElement(HrReports, { currentUser: frontDesk }));
+  const tree = mountTree(
+    createElement(
+      BootstrapDataProvider,
+      { initial: { branches: [] } },
+      createElement(HrReports, { currentUser: frontDesk, dateMode: 'AD' })
+    )
+  );
   try {
     assert.match(tree.container.textContent || '', /do not have permission to view HR reports/i);
     assert.equal(reads, 0, 'the refusal must not call the workforce report endpoint');

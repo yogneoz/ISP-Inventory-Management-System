@@ -34,6 +34,11 @@ import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
 import { isAccountingDate, isUniqueViolation } from '../services/accounting.service';
+import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
 import { resolveBsDateForLedger } from '../utils/bsDate';
 import {
   HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL,
@@ -380,8 +385,14 @@ export async function get_hrLeaveRequests(req: any, res: Response): Promise<any>
   const employeeId = optionalText(req.query?.employeeId, 50);
   if (employeeId) await assertEmployeeReadable(req, employeeId);
   const status = parseRequestStatusFilter(req.query?.status);
-  const from = optionalDate(req.query?.from, 'from');
-  const to = optionalDate(req.query?.to, 'to');
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    normalizeStatementQuery(req.query),
+    'TRIAL_BALANCE',
+    { branchId: scope.branchId, empty: scope.empty }
+  );
+  const from = period ? period.from : null;
+  const to = period ? period.to : null;
   if (from && to && from > to) throw new ApiError(400, 'from must not be after to.');
   const rows = (
     await pgPool.query(HR_LEAVE_REQUEST_LIST_SQL, [
@@ -393,6 +404,7 @@ export async function get_hrLeaveRequests(req: any, res: Response): Promise<any>
       to,
     ])
   ).rows;
+  if (period) res.setHeader('X-Reporting-Window', encodeURIComponent(JSON.stringify(statementWindowJson(period))));
   return res.json(rows.map(requestResponse));
 }
 
