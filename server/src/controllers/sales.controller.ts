@@ -80,6 +80,11 @@ import {
 import { intFromEnv } from '../utils/envGuard';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import { ApiError } from '../errors/ApiError';
+import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
 import { postSalesInvoiceLedger, reverseInvoiceJournal } from '../services/invoicePosting.service';
 import { resolveInvoiceTerms } from '../services/billTerms.service';
 import {
@@ -1349,12 +1354,22 @@ export async function get_customerLedger(req: any, res: Response): Promise<any> 
       return res.status(503).json({ message: 'The customer statement requires the accounting database.' });
     }
 
+    const periodQuery = normalizeStatementQuery(req.query);
+    const period = await resolveOptionalStatementWindow(
+      pgPool,
+      periodQuery,
+      'TRIAL_BALANCE',
+      { branchId: (branchId as string | undefined) ?? null, empty: false }
+    );
+    const from = period?.from ?? (fromAd as string | undefined) ?? null;
+    const to = period?.to ?? (toAd as string | undefined) ?? null;
+
     if (
       paged &&
       !requireLargeTableScope(res, {
         branchId,
-        dateFrom: fromAd,
-        dateTo: toAd,
+        dateFrom: from ?? undefined,
+        dateTo: to ?? undefined,
         report: true,
       })
     ) {
@@ -1374,13 +1389,14 @@ export async function get_customerLedger(req: any, res: Response): Promise<any> 
         partyId: customer.id,
         partyName: customer.customerName,
         branchId: branchId as string | undefined,
-        from: fromAd,
-        to: toAd,
+        from,
+        to,
       });
       return res.json(
         keysetEnvelope(statement.ledger, null, false, {
           customer: { id: customer.id, customerId: customer.customerId, name: customer.customerName },
           ...statement,
+          ...(period ? { window: statementWindowJson(period) } : {}),
           ledger: statement.ledger,
           totalEntries: statement.ledger.length,
           exportAll: true,
@@ -1405,8 +1421,8 @@ export async function get_customerLedger(req: any, res: Response): Promise<any> 
       partyId: customer.id,
       partyName: customer.customerName,
       branchId: branchId as string | undefined,
-      from: fromAd,
-      to: toAd,
+      from,
+      to,
     } as const;
 
     if (paged) {
@@ -1429,6 +1445,7 @@ export async function get_customerLedger(req: any, res: Response): Promise<any> 
         keysetEnvelope(statement.ledger, nextCursor, page.hasMore, {
           customer: { id: customer.id, customerId: customer.customerId, name: customer.customerName },
           ...statement,
+          ...(period ? { window: statementWindowJson(period) } : {}),
           ledger: statement.ledger,
           totalEntries: page.totalEntries,
         })
@@ -1440,10 +1457,14 @@ export async function get_customerLedger(req: any, res: Response): Promise<any> 
     res.json({
       customer: { id: customer.id, customerId: customer.customerId, name: customer.customerName },
       ...statement,
+      ...(period ? { window: statementWindowJson(period) } : {}),
     });
   } catch (err: any) {
     if (err instanceof ApiError) {
-      return res.status(err.status).json({ message: err.message });
+      return res.status(err.status).json({
+        message: err.message,
+        ...(err.code ? { code: err.code } : {}),
+      });
     }
     console.error('Error building customer ledger:', err);
     res.status(500).json({ message: `Database error: ${err.message}` });

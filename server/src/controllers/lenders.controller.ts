@@ -15,6 +15,11 @@ import { allowedBranchScope } from '../middleware/branchScope';
 import { resolveBranchScope } from './accounting.controller';
 import { logAuditEvent } from '../services/audit.service';
 import { postJournalLegs, type JournalLeg } from '../services/accounting.service';
+import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
 import { reverseSourceJournal } from '../services/invoicePosting.service';
 import { ACCOUNT_BY_ID_SQL } from '../models/accounting.repo';
 import { bsDateOrThrow } from '../utils/bsDate';
@@ -1809,10 +1814,16 @@ export async function get_lenderTdsWorklist(req: any, res: Response): Promise<an
     totals: { count: 0, principal: 0, interest: 0, cash: 0 },
   };
   if (scope.empty) return res.json(empty);
-  const from = isoDateOrNull(req.query?.from);
-  const to = isoDateOrNull(req.query?.to);
-  if (from && to && from > to) throw new ApiError(400, 'The from date must not be after the to date.');
   const branchId = scope.branchId || null;
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    normalizeStatementQuery(req.query),
+    'TRIAL_BALANCE',
+    { branchId, empty: false }
+  );
+  const from = period?.from ?? isoDateOrNull(req.query?.from);
+  const to = period?.to ?? isoDateOrNull(req.query?.to);
+  if (!period && from && to && from > to) throw new ApiError(400, 'The from date must not be after the to date.');
   const rows = (
     await pgPool.query(LENDER_TDS_WORKLIST_SQL, [from, to, branchId])
   ).rows as any[];
@@ -1829,6 +1840,7 @@ export async function get_lenderTdsWorklist(req: any, res: Response): Promise<an
   return res.json({
     from,
     to,
+    ...(period ? { window: statementWindowJson(period) } : {}),
     branchId: branchId || 'ALL',
     entries,
     totals: {
@@ -1924,9 +1936,15 @@ export async function get_lenderStatement(req: any, res: Response): Promise<any>
   const branchId = scope.branchId || null;
   const lender = await readLender(id, branchId);
   if (!lender) throw new ApiError(404, 'Lender not found.');
-  const from = isoDateOrNull(req.query?.from);
-  const to = isoDateOrNull(req.query?.to);
-  if (from && to && from > to) throw new ApiError(400, 'The from date must not be after the to date.');
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    normalizeStatementQuery(req.query),
+    'TRIAL_BALANCE',
+    { branchId, empty: false }
+  );
+  const from = period?.from ?? isoDateOrNull(req.query?.from);
+  const to = period?.to ?? isoDateOrNull(req.query?.to);
+  if (!period && from && to && from > to) throw new ApiError(400, 'The from date must not be after the to date.');
   let control = (await pgPool.query(LOAN_PAYABLE_ACCOUNT_SQL)).rows[0] as
     | { id: string; code: string; name: string }
     | undefined;
@@ -2092,6 +2110,7 @@ export async function get_lenderStatement(req: any, res: Response): Promise<any>
       : null,
     from,
     to,
+    ...(period ? { window: statementWindowJson(period) } : {}),
     branchId: branchId || 'ALL',
     openingBalance,
     entries,

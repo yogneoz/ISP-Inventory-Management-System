@@ -130,6 +130,8 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
     await pool!.query("DELETE FROM transaction_logs WHERE product_id LIKE 'pcb-%'");
     await pool!.query("DELETE FROM products WHERE id LIKE 'pcb-%'");
     await pool!.query("DELETE FROM customer_records WHERE id LIKE 'pcb-%'");
+    await pool!.query("DELETE FROM gl_subledgers WHERE party_id = 'pcb-supplier'");
+    await pool!.query("DELETE FROM suppliers WHERE id = 'pcb-supplier'");
     await purgeAuditLogs(pool!, 'DELETE FROM audit_logs WHERE branch_id = $1', [BR]);
     await pool!.query('DELETE FROM branches WHERE id = $1', [BR]);
   }
@@ -543,6 +545,69 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
     );
     assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
     assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+
+    const supplier = await post('/api/suppliers', {
+      id: 'pcb-supplier',
+      supplierCode: 'PCB-SUP',
+      name: 'PCB Vendor Ledger',
+      status: 'ACTIVE',
+    });
+    assert.equal(supplier.status, 201, JSON.stringify(supplier.json));
+    const vendorPost = await post('/api/accounting/journals', {
+      journalDateAD: today,
+      branchId: BR,
+      sourceType: 'MANUAL',
+      sourceId: 'pcb-vendor-ledger',
+      memo: 'PCB vendor ledger seed',
+      lines: [
+        { accountId: accounts.revenue, debit: 80, credit: 0 },
+        {
+          accountId: accounts.ap, debit: 0, credit: 80,
+          subledgerType: 'SUPPLIER', partyId: 'pcb-supplier', partyName: 'PCB Vendor Ledger',
+        },
+      ],
+    });
+    assert.equal(vendorPost.status, 201, JSON.stringify(vendorPost.json));
+
+    const vendorBs = await get(
+      `/api/vendors/pcb-supplier/ledger?branchId=${BR}&calendar=BS&bsMonth=${label}`
+    );
+    const vendorAd = await get(
+      `/api/vendors/pcb-supplier/ledger?branchId=${BR}&from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`
+    );
+    assert.equal(vendorBs.status, 200, JSON.stringify(vendorBs.json));
+    assert.equal(vendorAd.status, 200, JSON.stringify(vendorAd.json));
+    const { window: vendorBsWindow, ...vendorBsFigures } = vendorBs.json;
+    const { window: vendorAdWindow, ...vendorAdFigures } = vendorAd.json;
+    assert.deepEqual(vendorBsFigures, vendorAdFigures, 'a BS month must read the same vendor ledger as its AD twin');
+    assert.equal(vendorBsWindow.calendar, 'BS');
+    assert.equal(vendorAdWindow.calendar, 'AD');
+    assert.equal(vendorBsWindow.fromAd, month.rows[0].adStart);
+    assert.equal(vendorBsWindow.toAd, month.rows[0].adEnd);
+    assert.equal(vendorBsWindow.bsMonth, Number(month.rows[0].bs_month));
+
+    const vendorBoundary = await get(
+      `/api/vendors/pcb-supplier/ledger?branchId=${BR}&from=${today}&to=${today}`
+    );
+    assert.equal(vendorBoundary.status, 200, JSON.stringify(vendorBoundary.json));
+    assert.ok(vendorBoundary.json.ledger.length >= 1);
+    assert.ok(vendorBoundary.json.ledger.every((line: any) => line.dateAD === today));
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const vendorBefore = await get(
+      `/api/vendors/pcb-supplier/ledger?branchId=${BR}&from=${OPENING_DATE}&to=${yesterday}`
+    );
+    assert.equal(vendorBefore.status, 200, JSON.stringify(vendorBefore.json));
+    assert.equal(vendorBefore.json.ledger.length, 0);
+
+    const vendorUnseeded = await get(
+      `/api/vendors/pcb-supplier/ledger?branchId=${BR}&calendar=BS&bsMonth=2050-01`
+    );
+    assert.equal(vendorUnseeded.status, 400, JSON.stringify(vendorUnseeded.json));
+    assert.equal(vendorUnseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+
+    // The vendor fixture is only for the window probe; remove its journal so
+    // the later AP reconciliation sees the payment test's own postings.
+    await pool!.query('DELETE FROM gl_journals WHERE id = $1', [vendorPost.json.id]);
   });
 
   test('reversing each payment posts a contra journal and restores the book', async () => {

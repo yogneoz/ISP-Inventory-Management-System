@@ -15,6 +15,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import {
   AlertTriangle,
   BookOpen,
@@ -136,8 +139,10 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [ledgerBook, setLedgerBook] = useState<AccountingSubledger | null>(null);
-  const [ledgerFrom, setLedgerFrom] = useState('');
-  const [ledgerTo, setLedgerTo] = useState('');
+  const period = useRegisterPeriodFilter();
+  const periodParams = periodSelectionParams(
+    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+  );
   const [ledgerRefreshKey, setLedgerRefreshKey] = useState(0);
   // Collapse state is deliberately independent of the loaded rows: Refresh
   // replaces the payload but must not reopen groups the operator closed.
@@ -341,8 +346,7 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
   const fetchLedgerPage = async (cursor: string | null) => {
     if (!ledgerBook) return { items: [], nextCursor: null, hasMore: false };
     const response = await api.getAccountingSubledgerEntries(ledgerBook.id, {
-      from: ledgerFrom || undefined,
-      to: ledgerTo || undefined,
+      ...periodParams,
       branchId: branchId === 'ALL' ? undefined : branchId,
       cursor,
       limit: 100,
@@ -357,7 +361,14 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
 
   const ledgerPager = useKeysetPager({
     fetchPage: fetchLedgerPage,
-    resetKey: [ledgerBook?.id || '', ledgerFrom, ledgerTo, branchId, ledgerRefreshKey].join('\u0000'),
+    resetKey: [
+      ledgerBook?.id || '',
+      period.from,
+      period.to,
+      JSON.stringify(period.selection),
+      branchId,
+      ledgerRefreshKey,
+    ].join('\u0000'),
     enabled: Boolean(ledgerBook),
   });
   // The ledger header (account, parties, control totals) is the page's `meta`
@@ -376,9 +387,9 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
   }, [ledgerEntries]);
 
   const openLedger = (book: AccountingSubledger) => {
+    void fiscalYearStartAD;
+    void fiscalYearEndAD;
     setLedgerBook(book);
-    setLedgerFrom(fiscalYearStartAD || '');
-    setLedgerTo(fiscalYearEndAD || '');
     setLedgerRefreshKey((key) => key + 1);
   };
 
@@ -858,27 +869,42 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {ledgerBook.subledgerType} {ledgerBook.partyId ? 'party' : 'account-wide'} book behind{' '}
                   <span className="font-mono">{ledgerBook.accountCode}</span> {ledgerBook.accountName}. Showing{' '}
-                  {branchId === 'ALL' ? 'all branches' : branchId}. Rows are read by book id, not by the account.
+                  {branchId === 'ALL' ? 'all branches' : branchId}.
+                  {ledger?.window?.label ? ` Window: ${ledger.window.label}.` : ''} Rows are read by book id, not by the account.
                 </p>
               </div>
-              <div className="flex items-end gap-2">
+              <div className="flex flex-wrap items-end gap-2">
                 <PeriodRangeField
-                  from={ledgerFrom}
-                  to={ledgerTo}
+                  from={period.draft.from}
+                  to={period.draft.to}
                   onChange={(range) => {
-                    setLedgerFrom(range.from);
-                    setLedgerTo(range.to);
+                    period.setFrom(range.from);
+                    period.setTo(range.to);
                   }}
-                  label="Period (AD)"
+                  label="Period"
                   startAriaLabel="Book ledger from"
                   endAriaLabel="Book ledger to"
                   requireEnd={false}
+                  pending={period.pending}
                   mode={dateMode}
+                />
+                <BsPeriodPicker
+                  enabled={period.dualDateEnabled}
+                  months={period.bsMonths}
+                  fiscalYear={period.bsFiscalYear}
+                  selection={period.pickerSelection}
+                  onSelect={period.selectBsPeriod}
                 />
                 <button
                   type="button"
                   className={rowAction}
-                  onClick={() => setLedgerRefreshKey((key) => key + 1)}
+                  onClick={() => {
+                    if (period.pending) {
+                      period.applyPeriod();
+                      return;
+                    }
+                    setLedgerRefreshKey((key) => key + 1);
+                  }}
                   disabled={ledgerLoading}
                 >
                   {ledgerLoading ? 'Reading…' : 'Apply'}

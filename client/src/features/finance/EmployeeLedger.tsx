@@ -12,6 +12,9 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import {
   AlertTriangle,
   BookOpen,
@@ -35,7 +38,6 @@ import type { Branch } from '../../types';
 import { createLatestOnly } from '../../utils/latestOnly';
 import { exportToCSV, type CSVColumn } from '../../utils/exportUtils';
 import { formatMoney, formatNumber } from '../../utils/nprFormat';
-import { localTodayAD } from '../../utils/localDate';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
 interface EmployeeLedgerProps {
@@ -116,8 +118,11 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
   const { branches } = useBootstrapData();
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [selectedEmployeeLabel, setSelectedEmployeeLabel] = useState('');
-  const [fromAD, setFromAD] = useState(() => fiscalYearStartAD || '');
-  const [toAD, setToAD] = useState(() => localTodayAD());
+  void fiscalYearStartAD;
+  const period = useRegisterPeriodFilter();
+  const periodParams = periodSelectionParams(
+    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+  );
   const [ledger, setLedger] = useState<EmployeeLedgerResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -129,12 +134,12 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
     return branch ? `${branch.code} · ${branch.name}` : branchId || '—';
   }, [branches, ledger?.branchId]);
 
-  const fetchLedger = async (employeeId: string, from: string, to: string) => {
+  const fetchLedger = async (employeeId: string, query: Record<string, string> = periodParams) => {
     if (!employeeId) {
       setLedger(null);
       return;
     }
-    if (from && to && from > to) {
+    if (query.from && query.to && query.from > query.to) {
       setError('From date must not be after To date.');
       setLedger(null);
       return;
@@ -143,10 +148,7 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
     setLoading(true);
     setError('');
     try {
-      const data = await api.getEmployeeLedger(employeeId, {
-        from: from || undefined,
-        to: to || undefined,
-      });
+      const data = await api.getEmployeeLedger(employeeId, query);
       if (!fetchSeq.isCurrent(ticket)) return;
       setLedger(data);
       setSelectedEmployeeLabel(`${data.employee.name} (${data.employee.employeeCode})`);
@@ -173,7 +175,7 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
     setSelectedEmployeeLabel(focusRequest.partyLabel || focusRequest.partyId);
     setLedger(null);
     setError('');
-    void fetchLedger(focusRequest.partyId, fromAD, toAD);
+    void fetchLedger(focusRequest.partyId, periodParams);
     // The token is the explicit re-focus signal; the current range is captured
     // when the directory click happens, not every time the user edits a date.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -181,11 +183,11 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
 
   useEffect(() => {
     if (!isVisible || !selectedEmployeeId) return;
-    void fetchLedger(selectedEmployeeId, fromAD, toAD);
-    // Date edits apply through the Apply/Refresh action; this effect is the
-    // mount/re-activation read for the currently selected employee.
+    void fetchLedger(selectedEmployeeId, periodParams);
+    // Date edits apply through the Apply/Refresh action; a BS preset writes
+    // its resolved bounds into the applied period and re-reads at once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activationKey, isVisible]);
+  }, [activationKey, isVisible, period.from, period.to, period.selection]);
 
   const summaryAccounts = useMemo(() => {
     const accountsWithEntries = new Set((ledger?.entries || []).map((entry) => entry.accountId));
@@ -278,16 +280,20 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
     }
     setSelectedEmployeeId(employee.id);
     setSelectedEmployeeLabel(`${employee.name} (${employee.employeeCode})`);
-    void fetchLedger(employee.id, fromAD, toAD);
+    void fetchLedger(employee.id, periodParams);
   };
 
   const handleApply = () => {
     if (!selectedEmployeeId) return;
-    void fetchLedger(selectedEmployeeId, fromAD, toAD);
+    if (period.pending) {
+      period.applyPeriod();
+      return;
+    }
+    void fetchLedger(selectedEmployeeId, periodParams);
   };
 
   const handleRefresh = () => {
-    if (selectedEmployeeId) void fetchLedger(selectedEmployeeId, fromAD, toAD);
+    if (selectedEmployeeId) void fetchLedger(selectedEmployeeId, periodParams);
   };
 
   const handleExport = () => {
@@ -344,7 +350,9 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
       filename: `Employee_Ledger_${employee.employeeCode}`,
       data: rows,
       columns: EXPORT_COLUMNS,
-      reportTitle: `Employee Ledger — ${employee.name} (${employee.employeeCode})`,
+      reportTitle: `Employee Ledger — ${employee.name} (${employee.employeeCode})${
+        ledger.window?.label ? ` — ${ledger.window.label}` : ''
+      }`,
       branchName: branchLabel,
     });
   };
@@ -419,19 +427,29 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
           />
         </div>
         <div className="lg:col-span-7">
-          <PeriodRangeField
-            from={fromAD}
-            to={toAD}
-            onChange={(range) => {
-              setFromAD(range.from);
-              setToAD(range.to);
-            }}
-            label="Period (AD)"
-            startAriaLabel="Employee ledger from"
-            endAriaLabel="Employee ledger to"
-            requireEnd={false}
-            mode={dateMode}
-          />
+          <div className="flex flex-wrap items-end gap-2">
+            <PeriodRangeField
+              from={period.draft.from}
+              to={period.draft.to}
+              onChange={(range) => {
+                period.setFrom(range.from);
+                period.setTo(range.to);
+              }}
+              label="Period"
+              startAriaLabel="Employee ledger from"
+              endAriaLabel="Employee ledger to"
+              requireEnd={false}
+              pending={period.pending}
+              mode={dateMode}
+            />
+            <BsPeriodPicker
+              enabled={period.dualDateEnabled}
+              months={period.bsMonths}
+              fiscalYear={period.bsFiscalYear}
+              selection={period.pickerSelection}
+              onSelect={period.selectBsPeriod}
+            />
+          </div>
         </div>
         <div className="flex items-end lg:col-span-1">
           <button
@@ -484,8 +502,9 @@ export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
                 </p>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {ledger.from || 'Beginning'} to {ledger.to || 'latest posted'} ·{' '}
-                {ledger.entries.length} posted line{ledger.entries.length === 1 ? '' : 's'}
+                {ledger.window?.label ||
+                  `${ledger.from || 'Beginning'} to ${ledger.to || 'latest posted'}`}{' '}
+                · {ledger.entries.length} posted line{ledger.entries.length === 1 ? '' : 's'}
               </p>
             </div>
           </div>

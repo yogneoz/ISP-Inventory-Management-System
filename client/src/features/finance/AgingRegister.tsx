@@ -17,6 +17,7 @@ import type { AccountingScreenProps } from '../../components/accounting/Accounti
 import { AgingView, agingKpis } from '../../components/accounting/AgingView';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 
 export const AgingRegister: React.FC<AccountingScreenProps> = ({
   dateMode,
@@ -24,7 +25,11 @@ export const AgingRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-aging' });
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    tab: 'accounting-aging',
+    ...calendarScope,
+  });
   const [agingType, setAgingType] = useState<AgingType>('AR');
   const [data, setData] = useState<AgingResponse | null>(null);
   const [loading, setLoading] = useState(false);

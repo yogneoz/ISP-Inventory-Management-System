@@ -10,6 +10,9 @@ import { ModalPanel } from '../common/ModalPanel';
 import { useDialog } from '../common/DialogProvider';
 import { money } from './statementFormat';
 import { PeriodRangeField } from '../common/PeriodRangeField';
+import { BsPeriodPicker } from '../common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import {
   getLenderTdsWorklist,
   recordLenderTdsEvidence,
@@ -34,8 +37,10 @@ const labelClass = 'mb-1 block text-[11px] font-semibold text-slate-600 dark:tex
 export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUser, dateMode }) => {
   const { alert: alertDialog } = useDialog();
   const canManage = isOperationAllowed('gl-subledger-manage', currentUser?.role);
-  const [draft, setDraft] = useState({ from: '', to: '' });
-  const [applied, setApplied] = useState({ from: '', to: '' });
+  const period = useRegisterPeriodFilter();
+  const periodParams = periodSelectionParams(
+    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+  );
   const [data, setData] = useState<LenderTdsWorklistData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -44,14 +49,11 @@ export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUse
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async (range: { from: string; to: string }) => {
+  const load = useCallback(async (params: Record<string, string>) => {
     setLoading(true);
     setError('');
     try {
-      const result = await getLenderTdsWorklist({
-        from: range.from || undefined,
-        to: range.to || undefined,
-      });
+      const result = await getLenderTdsWorklist(params);
       setData(result);
     } catch (err: any) {
       setError(err?.message || 'The TDS cleanup worklist could not be read.');
@@ -61,8 +63,9 @@ export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUse
   }, []);
 
   useEffect(() => {
-    void load(applied);
-  }, [applied, load]);
+    void load(periodParams);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period.from, period.to, period.selection, load]);
 
   const openEvidence = (row: LenderTdsWorklistEntry) => {
     setSelected(row);
@@ -92,7 +95,7 @@ export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUse
         tdsExemptionReference: reference.trim(),
       });
       setSelected(null);
-      await load(applied);
+      await load(periodParams);
     } catch (err: any) {
       alertDialog(`Failed to record the TDS evidence: ${err?.message || 'Database error'}`);
     } finally {
@@ -116,41 +119,56 @@ export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUse
           </h2>
           <p className="mt-0.5 text-[10px] text-slate-500">
             Posted repayments with interest and no TDS withheld, but no recorded reason.
+            {data?.window?.label ? ` · ${data.window.label}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {/* One range control on the header calendar; Apply below is still the
               only thing that re-reads the worklist. */}
           <PeriodRangeField
-            from={draft.from}
-            to={draft.to}
-            onChange={(range) => setDraft(range)}
-            label="Period (AD)"
+            from={period.draft.from}
+            to={period.draft.to}
+            onChange={(range) => {
+              period.setFrom(range.from);
+              period.setTo(range.to);
+            }}
+            label="Period"
             startAriaLabel="TDS worklist from"
             endAriaLabel="TDS worklist to"
             requireEnd={false}
+            pending={period.pending}
             mode={dateMode}
+          />
+          <BsPeriodPicker
+            enabled={period.dualDateEnabled}
+            months={period.bsMonths}
+            fiscalYear={period.bsFiscalYear}
+            selection={period.pickerSelection}
+            onSelect={period.selectBsPeriod}
           />
           <button
             type="button"
-            onClick={() => setApplied({ ...draft })}
+            onClick={() => {
+              if (period.pending) {
+                period.applyPeriod();
+                return;
+              }
+              void load(periodParams);
+            }}
             className="flex h-9 cursor-pointer items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
           >
             Apply
           </button>
           <button
             type="button"
-            onClick={() => {
-              setDraft({ from: '', to: '' });
-              setApplied({ from: '', to: '' });
-            }}
+            onClick={() => period.clearToFiscalYear()}
             className="h-9 cursor-pointer rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             Clear
           </button>
           <button
             type="button"
-            onClick={() => void load(applied)}
+            onClick={() => void load(periodParams)}
             disabled={loading}
             className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >

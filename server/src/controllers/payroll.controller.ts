@@ -134,7 +134,12 @@ import {
 import { bsDateOrThrow } from '../utils/bsDate';
 import { issueNextDocNumber } from '../utils/docNumber';
 import { roundMoney } from '../utils/money';
-import { resolveStatementWindow } from '../services/accountingStatements.service';
+import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  resolveStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
 import { reportingWindowPayload } from '../../../shared/bsReporting';
 
 export interface PayrollScope {
@@ -1189,9 +1194,15 @@ export async function get_employeeLedger(req: any, res: Response): Promise<any> 
   const rawBranch = text(req.query?.branchId, 50);
   const branchId = rawBranch && rawBranch !== 'ALL' ? rawBranch : String(employee.branchId);
   if (!assertInScope(scope, branchId, res)) return;
-  const from = optionalDate(req.query?.from, 'from');
-  const to = optionalDate(req.query?.to, 'to');
-  if (from && to && from > to) throw new ApiError(400, 'from must not be after to.');
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    normalizeStatementQuery(req.query),
+    'TRIAL_BALANCE',
+    { branchId, empty: false }
+  );
+  const from = period?.from ?? ((typeof req.query?.from === 'string' ? req.query.from.trim() : '') || null);
+  const to = period?.to ?? ((typeof req.query?.to === 'string' ? req.query.to.trim() : '') || null);
+  if (!period && from && to && from > to) throw new ApiError(400, 'from must not be after to.');
 
   const [entries, accountRows, unlinkedRows] = await Promise.all([
     pgPool.query(EMPLOYEE_LEDGER_ENTRIES_SQL, [id, branchId, from, to]),
@@ -1231,6 +1242,7 @@ export async function get_employeeLedger(req: any, res: Response): Promise<any> 
     branchId,
     from,
     to,
+    ...(period ? { window: statementWindowJson(period) } : {}),
     currency: 'NPR',
     accounts,
     entries: lines,

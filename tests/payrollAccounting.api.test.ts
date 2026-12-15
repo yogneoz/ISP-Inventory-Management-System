@@ -1236,6 +1236,55 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(after.json.totals.closingBalance, -1350);
     assert.equal(account(after.json.accounts, '5220').presentedOpeningBalance, 500);
     assert.equal(account(after.json.accounts, '5220').presentedClosingBalance, 500);
+
+    await pool!.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+    const month = await pool!.query(
+      `SELECT bs_year, bs_month, ad_date::text AS "adStart", ad_end_date::text AS "adEnd"
+         FROM bs_months
+        WHERE ad_date <= $1::date AND ad_end_date >= $1::date
+        ORDER BY ad_date
+        LIMIT 1`,
+      [RUN_DATE]
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the payroll date');
+    const label = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+
+    const byBs = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&calendar=BS&bsMonth=${label}`
+    );
+    const byAd = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`
+    );
+    assert.equal(byBs.status, 200, JSON.stringify(byBs.json));
+    assert.equal(byAd.status, 200, JSON.stringify(byAd.json));
+    const { window: bsWindow, ...bsFigures } = byBs.json;
+    const { window: adWindow, ...adFigures } = byAd.json;
+    assert.deepEqual(bsFigures, adFigures, 'a BS month must read the same employee ledger as its AD twin');
+    assert.equal(bsWindow.calendar, 'BS');
+    assert.equal(adWindow.calendar, 'AD');
+    assert.equal(bsWindow.fromAd, month.rows[0].adStart);
+    assert.equal(bsWindow.toAd, month.rows[0].adEnd);
+    assert.equal(bsWindow.bsMonth, Number(month.rows[0].bs_month));
+
+    const exactDay = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&from=${RUN_DATE}&to=${RUN_DATE}`
+    );
+    assert.equal(exactDay.status, 200, JSON.stringify(exactDay.json));
+    assert.ok(exactDay.json.entries.length > 0);
+    assert.ok(exactDay.json.entries.every((entry: any) => entry.entryDateAD === RUN_DATE));
+    const beforeDay = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&from=2026-09-01&to=2026-09-29`
+    );
+    assert.equal(beforeDay.status, 200, JSON.stringify(beforeDay.json));
+    assert.equal(beforeDay.json.entries.length, 0);
+
+    const unseeded = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&calendar=BS&bsMonth=2050-01`
+    );
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
   });
 
   test('a second payment is refused with no extra journal', async () => {

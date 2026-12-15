@@ -20,6 +20,7 @@ import { BankReconciliationPanel } from '../../components/accounting/BankReconci
 import { WalletReconciliationPanel } from '../../components/accounting/WalletReconciliationPanel';
 import { VoucherDetailDialog } from '../../components/accounting/VoucherDetailDialog';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 
 export const CashBookRegister: React.FC<AccountingScreenProps> = ({
   dateMode,
@@ -27,7 +28,11 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
-  const scope = useAccountingScope(branches, currentUser, { tab: 'accounting-cash-book' });
+  const calendarScope = useAccountingCalendarScope();
+  const scope = useAccountingScope(branches, currentUser, {
+    tab: 'accounting-cash-book',
+    ...calendarScope,
+  });
   const [data, setData] = useState<CashBookResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

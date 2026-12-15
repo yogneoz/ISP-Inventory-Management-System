@@ -468,4 +468,59 @@ describe('customer ledger statement cursor (real HTTP + PostgreSQL)', { skip: sk
     assert.equal(withCursor.status, 400, JSON.stringify(withCursor.json));
     assert.equal(withCursor.json.code, 'INVALID_CURSOR');
   });
+
+  test('a BS month resolves the same customer ledger window as its AD twin, including export and boundaries', async () => {
+    await postJournal('clc-boundary-tomorrow', 77, tomorrow);
+    await pool!.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+    const month = await pool!.query(
+      `SELECT bs_year, bs_month, ad_date::text AS "adStart", ad_end_date::text AS "adEnd"
+         FROM bs_months
+        WHERE ad_date <= $1::date AND ad_end_date >= $1::date
+        ORDER BY ad_date
+        LIMIT 1`,
+      [today]
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the posting day');
+    const label = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+
+    const byBs = await statement(CUSTOMER_A, `branchId=${BR}&calendar=BS&bsMonth=${label}`);
+    const byAd = await statement(
+      CUSTOMER_A,
+      `branchId=${BR}&from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`
+    );
+    assert.equal(byBs.status, 200, JSON.stringify(byBs.json));
+    assert.equal(byAd.status, 200, JSON.stringify(byAd.json));
+    const { window: bsWindow, ...bsFigures } = byBs.json;
+    const { window: adWindow, ...adFigures } = byAd.json;
+    assert.deepEqual(bsFigures, adFigures, 'a BS month must read the same customer ledger as its AD twin');
+    assert.equal(bsWindow.calendar, 'BS');
+    assert.equal(adWindow.calendar, 'AD');
+    assert.equal(bsWindow.fromAd, month.rows[0].adStart);
+    assert.equal(bsWindow.toAd, month.rows[0].adEnd);
+    assert.equal(bsWindow.bsMonth, Number(month.rows[0].bs_month));
+
+    // Inclusive start/end boundaries on the canonical from/to params.
+    const throughTomorrow = await statement(CUSTOMER_A, `branchId=${BR}&from=${today}&to=${tomorrow}`);
+    assert.equal(throughTomorrow.status, 200, JSON.stringify(throughTomorrow.json));
+    assert.ok(throughTomorrow.json.ledger.some((line: any) => line.dateAD === today));
+    assert.ok(throughTomorrow.json.ledger.some((line: any) => line.dateAD === tomorrow));
+    const todayOnly = await statement(CUSTOMER_A, `branchId=${BR}&from=${today}&to=${today}`);
+    assert.equal(todayOnly.status, 200, JSON.stringify(todayOnly.json));
+    assert.ok(todayOnly.json.ledger.every((line: any) => line.dateAD === today));
+    assert.ok(!todayOnly.json.ledger.some((line: any) => line.dateAD === tomorrow));
+
+    // Paged and all=1 export modes carry the same resolved window metadata.
+    const paged = await statement(CUSTOMER_A, `branchId=${BR}&calendar=BS&bsMonth=${label}&limit=${PAGE_SIZE}`);
+    const exported = await statement(CUSTOMER_A, `branchId=${BR}&calendar=BS&bsMonth=${label}&all=1`);
+    assert.equal(paged.status, 200, JSON.stringify(paged.json));
+    assert.equal(exported.status, 200, JSON.stringify(exported.json));
+    assert.deepEqual(paged.json.window, bsWindow);
+    assert.deepEqual(exported.json.window, bsWindow);
+
+    const unseeded = await statement(CUSTOMER_A, `branchId=${BR}&calendar=BS&bsMonth=2050-01`);
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+  });
 });

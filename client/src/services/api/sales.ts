@@ -5,6 +5,7 @@
 import { fetchJson } from './http';
 import { fetchBlob } from './blob';
 import type { SalesInvoice, SalesReturn, CustomerPayment } from '../../types';
+import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
 
 // Paged mode (params.page set): returns a { data, page, pageSize,
 // totalItems } envelope so the register never loads the whole ledger.
@@ -220,15 +221,33 @@ export interface CustomerLedgerResponse {
   hasMore?: boolean;
   totalEntries?: number;
   tieOut: PartyLedgerTieOut;
+  window?: ReportingWindowPayload;
+}
+
+export interface CustomerLedgerQuery {
+  from?: string;
+  to?: string;
+  fromAd?: string;
+  toAd?: string;
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+  branchId?: string;
+  cursor?: string | null;
+  limit?: number;
+  all?: boolean;
 }
 
 export async function getCustomerLedger(
   customerId: string,
-  params?: { fromAd?: string; toAd?: string; branchId?: string; cursor?: string | null; limit?: number; all?: boolean }
+  params?: CustomerLedgerQuery
 ): Promise<CustomerLedgerResponse> {
   const queryParams = new URLSearchParams();
-  if (params?.fromAd) queryParams.set('fromAd', params.fromAd);
-  if (params?.toAd) queryParams.set('toAd', params.toAd);
+  for (const key of ['from', 'to', 'fromAd', 'toAd', 'calendar', 'bsMonth', 'bsQuarter', 'bsFiscalYear'] as const) {
+    const value = params?.[key];
+    if (value) queryParams.set(key, value);
+  }
   if (params?.branchId) queryParams.set('branchId', params.branchId);
   if (params?.cursor) queryParams.set('cursor', params.cursor);
   if (params?.limit) queryParams.set('limit', String(params.limit));
@@ -240,7 +259,7 @@ export async function getCustomerLedger(
 /** Explicit full-statement read for the CSV export; never used by the pager. */
 export async function exportCustomerLedger(
   customerId: string,
-  params?: { fromAd?: string; toAd?: string; branchId?: string }
+  params?: Omit<CustomerLedgerQuery, 'cursor' | 'limit' | 'all'>
 ): Promise<CustomerLedgerResponse> {
   return getCustomerLedger(customerId, { ...params, all: true });
 }

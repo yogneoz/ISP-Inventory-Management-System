@@ -17,6 +17,11 @@ import { intFromEnv } from '../utils/envGuard';
 import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope, keysetLimit, keysetRowsSoFar, requireLargeTableScope } from '../utils/keysetCursor';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import { ApiError } from '../errors/ApiError';
+import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
 import { postPurchaseInvoiceLedger, reverseInvoiceJournal } from '../services/invoicePosting.service';
 import { resolveInvoiceTerms } from '../services/billTerms.service';
 import { postVendorPaymentLedger, reverseVendorPaymentJournal } from '../services/paymentPosting.service';
@@ -1726,22 +1731,32 @@ export async function get_ledger(req: any, res: Response): Promise<any> {
       return res.status(503).json({ message: 'The vendor statement requires the accounting database.' });
     }
 
+    const period = await resolveOptionalStatementWindow(
+      pgPool,
+      normalizeStatementQuery(req.query),
+      'TRIAL_BALANCE',
+      { branchId: (branchId as string | undefined) ?? null, empty: false }
+    );
     const statement = await buildPartyLedger(pgPool, {
       side: 'SUPPLIER',
       partyId: supplier.id,
       partyName: supplier.name,
       branchId: branchId as string | undefined,
-      from: fromAd,
-      to: toAd,
+      from: period?.from ?? fromAd,
+      to: period?.to ?? toAd,
     });
 
     res.json({
       supplier: { id: supplier.id, name: supplier.name },
       ...statement,
+      ...(period ? { window: statementWindowJson(period) } : {}),
     });
   } catch (err: any) {
     if (err instanceof ApiError) {
-      return res.status(err.status).json({ message: err.message });
+      return res.status(err.status).json({
+        message: err.message,
+        ...(err.code ? { code: err.code } : {}),
+      });
     }
     console.error('Error building vendor ledger:', err);
     res.status(500).json({ message: `Database error: ${err.message}` });
