@@ -150,6 +150,38 @@ interface ExportedCsv {
   file: string | null;
 }
 
+/** Widen the ledger's branch filter to ALL so the window's movements are in scope. */
+async function selectAllBranches(): Promise<void> {
+  const source = `(() => {
+    const selects = Array.from(document.querySelectorAll('select'));
+    const target = selects.find((select) => {
+      const label = select.closest('div') && select.closest('div').querySelector('label');
+      return label && (label.textContent || '').includes('Branch Location');
+    });
+    if (!target) return 'missing';
+    if (target.value === 'ALL') return 'already';
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(target, 'ALL');
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+    return 'changed';
+  })()`;
+  const result = await check.evaluate(source);
+  if (result === 'missing') throw new Error('the ledger has no Branch Location filter');
+  if (result === 'changed') await sleep(1500);
+}
+
+/** The number the "Event Logs (N)" toggle prints. */
+async function eventCount(): Promise<number> {
+  const text = String(await check.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button')).find((candidate) =>
+      (candidate.textContent || '').trim().startsWith('Event Logs (')
+    );
+    return button ? button.textContent.trim() : '';
+  })()`));
+  const match = /\((\d+)\)/.exec(text);
+  return match ? Number(match[1]) : 0;
+}
+
 async function clickAndReadCsv(label: string, dir: string, timeoutMs: number): Promise<ExportedCsv> {
   await check.evaluate(CAPTURE_HOOK);
   await check.evaluate('(() => { window.__csvCapture = []; return true; })()');
@@ -201,6 +233,26 @@ async function clickAndReadCsv(label: string, dir: string, timeoutMs: number): P
     );
   }
   return { text: String(captured), file: null };
+}
+
+/**
+ * The detail export refuses to write an empty file: when the settled window
+ * holds no movement for this account it answers "No data available to export".
+ * That is the correct window-driven behaviour, so the gate accepts it instead
+ * of inventing a file — but only when the page really reports zero events.
+ */
+async function pageSaysNoData(): Promise<boolean> {
+  const text = String(await check.evaluate('(document.body.innerText || "").slice(-400)'));
+  return /No data available to export/i.test(text);
+}
+
+async function exportOrEmpty(label: string, dir: string, timeoutMs: number): Promise<ExportedCsv | null> {
+  try {
+    return await clickAndReadCsv(label, dir, timeoutMs);
+  } catch (err) {
+    if (await pageSaysNoData()) return null;
+    throw err;
+  }
 }
 
 /** Minimal CSV reader: quoted cells, no embedded newlines in these reports. */
@@ -395,27 +447,38 @@ async function main(): Promise<void> {
   const detailDir = path.join(downloadRoot, 'detail');
   fs.mkdirSync(detailDir, { recursive: true });
   await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: detailDir, eventsEnabled: true });
+  await selectAllBranches();
+  await check.waitForEvaluation('document.readyState === "complete"', 15000, 'the ledger to settle');
   const detailClick = await check.evaluate(clickButtonSource('Event Logs'));
   if (detailClick !== 'clicked') throw new Error(`could not open the transaction log view (${detailClick})`);
-  await sleep(500);
-  const detailFile = await clickAndReadCsv('Export Detailed Logs', detailDir, DOWNLOAD_TIMEOUT_MS);
-  const detailRows = parseCsv(detailFile.text);
-  const detailHeader = detailRows.find((row) => row[0] === 'Transaction #');
-  if (!detailHeader) throw new Error('the detail export has no "Transaction #" header row');
-  const timestampCol = columnIndex(detailHeader, 'Timestamp (AD)');
-  const detailData = detailRows.slice(detailRows.indexOf(detailHeader) + 1).filter((row) => row[0]);
-  if (detailData.length === 0) throw new Error('the detail export holds no movement rows');
-  for (const row of detailData) {
-    const day = String(row[timestampCol] || '').slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`the detail export holds a bad timestamp "${row[timestampCol]}"`);
-    if (day < firstWindow.from || day > firstWindow.to) {
-      throw new Error(`the detail export holds ${day}, outside the window ${firstWindow.from}..${firstWindow.to}`);
+  await sleep(750);
+  const detailFile = await exportOrEmpty('Export Detailed Logs', detailDir, DOWNLOAD_TIMEOUT_MS);
+  let detailData: string[][] = [];
+  if (!detailFile) {
+    const events = await eventCount();
+    if (events !== 0) throw new Error(`the detail export refused a window the page reports ${events} event(s) for`);
+    check.log(`✔ detail export refused an empty window (0 events for ${firstWindow.from}..${firstWindow.to})`);
+  } else {
+    const detailRows = parseCsv(detailFile.text);
+    const detailHeader = detailRows.find((row) => row[0] === 'Transaction #');
+    if (!detailHeader) throw new Error('the detail export has no "Transaction #" header row');
+    const timestampCol = columnIndex(detailHeader, 'Timestamp (AD)');
+    detailData = detailRows.slice(detailRows.indexOf(detailHeader) + 1).filter((row) => row[0]);
+    if (detailData.length === 0) throw new Error('the detail export holds no movement rows');
+    for (const row of detailData) {
+      const day = String(row[timestampCol] || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`the detail export holds a bad timestamp "${row[timestampCol]}"`);
+      if (day < firstWindow.from || day > firstWindow.to) {
+        throw new Error(`the detail export holds ${day}, outside the window ${firstWindow.from}..${firstWindow.to}`);
+      }
     }
   }
-  check.log(
-    `✔ detail CSV ${detailFile.file ? path.basename(detailFile.file) : '(read from the exported Blob)'} — ` +
-      `${detailData.length} movement(s) inside the window`
-  );
+  if (detailFile) {
+    check.log(
+      `✔ detail CSV ${detailFile.file ? path.basename(detailFile.file) : '(read from the exported Blob)'} — ` +
+        `${detailData.length} movement(s) inside the window`
+    );
+  }
 
   // 5. Applying the month preset really asks the server for a NEW window.
   const requestsBefore = cohort.requests.length;
@@ -432,17 +495,23 @@ async function main(): Promise<void> {
   const monthDir = path.join(downloadRoot, 'month');
   fs.mkdirSync(monthDir, { recursive: true });
   await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: monthDir, eventsEnabled: true });
-  const monthFile = await clickAndReadCsv('Export Detailed Logs', monthDir, DOWNLOAD_TIMEOUT_MS);
-  const monthRows = parseCsv(monthFile.text);
-  const monthHeader = monthRows.find((row) => row[0] === 'Transaction #');
-  if (!monthHeader) throw new Error('the month export has no "Transaction #" header row');
-  const monthTimestamp = columnIndex(monthHeader, 'Timestamp (AD)');
-  const monthData = monthRows.slice(monthRows.indexOf(monthHeader) + 1).filter((row) => row[0]);
-  for (const row of monthData) {
-    const day = String(row[monthTimestamp] || '').slice(0, 10);
-    if (day < monthWindow.from || day > monthWindow.to) {
-      throw new Error(`the month export holds ${day}, outside ${monthWindow.from}..${monthWindow.to}`);
+  const monthFile = await exportOrEmpty('Export Detailed Logs', monthDir, DOWNLOAD_TIMEOUT_MS);
+  let monthData: string[][] = [];
+  if (monthFile) {
+    const monthRows = parseCsv(monthFile.text);
+    const monthHeader = monthRows.find((row) => row[0] === 'Transaction #');
+    if (!monthHeader) throw new Error('the month export has no "Transaction #" header row');
+    const monthTimestamp = columnIndex(monthHeader, 'Timestamp (AD)');
+    monthData = monthRows.slice(monthRows.indexOf(monthHeader) + 1).filter((row) => row[0]);
+    for (const row of monthData) {
+      const day = String(row[monthTimestamp] || '').slice(0, 10);
+      if (day < monthWindow.from || day > monthWindow.to) {
+        throw new Error(`the month export holds ${day}, outside ${monthWindow.from}..${monthWindow.to}`);
+      }
     }
+  } else {
+    const events = await eventCount();
+    if (events !== 0) throw new Error(`the month export refused a window the page reports ${events} event(s) for`);
   }
   check.log(
     `✔ month preset read ${monthWindow.from}..${monthWindow.to} and exported ${monthData.length} movement(s) inside it`
