@@ -530,21 +530,29 @@ describe('Paged-tab audit guard — no self-fetching data loads', () => {
     assertEveryRenderSiteWired('AssetDeployments', /refreshToken=\{registerRefresh\.fixedAssets\}/);
   });
 
-  test('DamagedStockTracking API surface is pinned to calendar gating + write flows', () => {
+  test('DamagedStockTracking API surface is pinned to its window read + write flows', () => {
     const source = readFeatureSource('inventory/DamagedStockTracking.tsx');
-    // The rendered grid (damageRecords, stock, products,
-    // branches) comes from props. The ONLY api calls
-    // allowed are the three below — none of them loads
-    // the data the component renders:
+    // The matrix is a SERVER read over one resolved window (§8): the damaged and
+    // usable quantities are as of the window end, so the screen no longer counts
+    // bootstrap damage records itself. The write flows stay as they were.
     assert.deepEqual(serverCallsIn(source), [
       'createStockOperation', // disposal write-off mutation; fallback when the parent passes no onCreateOperation
+      'getDamagedStockRegister', // the window read: one row per product/branch pair
       'getStockOperations', // damage-reversal flow: resolve the originating DAMAGE op id from a reference
       'reverseStockOperation', // the reversal mutation itself (guarded endpoint; the page reloads after)
     ]);
-    // No data-loading effect may exist here. The BS-calendar check moved into
-    // the shared gate hook (DF-10), which owns the single day-record read, the
-    // local-date fix and the re-check on activation / BS_CALENDAR signal.
-    assert.equal(useEffectCount(source), 0);
+    // The window controller is the shared one, and the old client-side
+    // "damage date" filter is gone.
+    assert.match(source, /useRegisterPeriodFilter\(\)/, 'the matrix must open on the shared register window');
+    assert.doesNotMatch(source, /usePeriodRangeFilter/, 'the client-side damage-date filter must not come back');
+    // Two effects: the branch prop sync and the window read. The read re-runs on
+    // re-activation, like every other self-fetching register.
+    assert.equal(useEffectCount(source), 2);
+    assert.match(
+      source,
+      /retryKey, damagedStockActivationKey\]/,
+      'the window read must re-run when the tab is re-activated'
+    );
     assert.match(
       source,
       /useBsCalendarGate\(damagedStockActivationKey\)/,

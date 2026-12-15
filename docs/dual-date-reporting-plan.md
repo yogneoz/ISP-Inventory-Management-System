@@ -540,6 +540,11 @@ stock-on-hand report: an as-of quantity is a server figure over the whole window
 authoritative stock minus the later movements), so "value the stock at the end of a BS quarter"
 means that quarter's last day rather than today.
 
+The damaged-stock matrix shipped on 2026-12-15 on the valuation's rule: the usable and damaged
+quantities are AS OF the window end (the authoritative stock minus every later movement), while the
+units identified and disposed are the window's own `damage_records`. The adjust, dispose and
+reverse actions still write against TODAY's stock row, never the window figure.
+
 The stock movement ledger shipped on 2026-12-14 with one extra rule this section settles for every
 running-balance surface: an OPENING balance is a server figure over the whole window, never a
 reconstruction from the rows the client happens to hold. It is the authoritative on-hand quantity
