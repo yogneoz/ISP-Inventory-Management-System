@@ -11,6 +11,7 @@ import React, { act, createElement as h } from 'react';
 import { mountTree } from './harness/mount';
 import { WarrantyRegister } from '../client/src/features/inventory/warranty/WarrantyRegister';
 import { api } from '../client/src/services/api';
+import { BootstrapDataProvider } from '../client/src/contexts/AppProviders';
 
 const user = {
   id: 'u-claims',
@@ -39,6 +40,14 @@ const claim = {
   open: true,
   createdAt: '2026-11-02T00:00:00.000Z',
 } as any;
+
+/** The register's shared period hook reads the app bootstrap context. */
+const withinBootstrap = (node: React.ReactElement) =>
+  h(
+    BootstrapDataProvider as any,
+    { initial: { companyProfile: null, products: [], branches: [], suppliers: [], stock: [], purchaseOrders: [] } },
+    node
+  ) as any;
 
 const settle = async () => {
   await act(async () => {
@@ -143,12 +152,14 @@ describe('warranty claims tab', () => {
 
   test('opens the vendor-side claims register with SLA, detail and transitions', async () => {
     const tree = mountTree(
-      h(WarrantyRegister, {
-        coverageType: 'VENDOR',
-        selectedBranchId: 'ALL',
-        dateMode: 'AD',
-        currentUser: user,
-      } as any)
+      withinBootstrap(
+        h(WarrantyRegister, {
+          coverageType: 'VENDOR',
+          selectedBranchId: 'ALL',
+          dateMode: 'AD',
+          currentUser: user,
+        } as any)
+      )
     );
 
     try {
@@ -181,12 +192,14 @@ describe('warranty claims tab', () => {
 
   test('opens the recovery tab with aging, vendor credit and shortfall', async () => {
     const tree = mountTree(
-      h(WarrantyRegister, {
-        coverageType: 'VENDOR',
-        selectedBranchId: 'ALL',
-        dateMode: 'AD',
-        currentUser: user,
-      } as any)
+      withinBootstrap(
+        h(WarrantyRegister, {
+          coverageType: 'VENDOR',
+          selectedBranchId: 'ALL',
+          dateMode: 'AD',
+          currentUser: user,
+        } as any)
+      )
     );
 
     try {

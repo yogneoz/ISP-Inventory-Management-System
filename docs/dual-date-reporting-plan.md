@@ -557,6 +557,16 @@ actions still write against TODAY's records, and only the rows the operator type
 override the server's window figure. The matrix CSV carries the window label and the same filter
 as the table.
 
+The suppliers and sellers warranty register shipped on 2026-12-15 on the same rule: the window
+selects the coverages whose warranty STARTED inside it (`warranty_coverages.start_date_ad`), while
+the state pill, the days remaining and the KPI counts (valid, expiring within 30 days, expired) are
+read AS OF the window's last day. The register reads `GET /api/warranties/register` with
+`coverageType=VENDOR|SELLER`, which resolves the window through
+`resolveStatementWindow(..., 'TRIAL_BALANCE')` before any SQL and returns the window payload with
+the counts; the older `/api/warranties/vendor|seller` list paths stay as they were and read today.
+The CSV export carries a `Window` column and reads the same window in full. Correcting dates still
+goes through the audited supersede flow.
+
 The stock movement ledger shipped on 2026-12-14 with one extra rule this section settles for every
 running-balance surface: an OPENING balance is a server figure over the whole window, never a
 reconstruction from the rows the client happens to hold. It is the authoritative on-hand quantity

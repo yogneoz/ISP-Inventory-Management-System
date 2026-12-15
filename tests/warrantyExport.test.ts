@@ -180,7 +180,7 @@ describe('warranty export wiring', () => {
 
   test('the register requests every filtered row and maps it through the projection', () => {
     const source = read('client/src/features/inventory/warranty/WarrantyRegister.tsx');
-    assert.match(source, /all: true/);
+    assert.match(source, /fetchWarrantyRegisterExport\(/);
     assert.match(source, /buildWarrantyExportRows\(/);
     assert.match(source, /warrantyExportColumns\(/);
     assert.match(source, /Exporting…|Export CSV/);
@@ -190,6 +190,19 @@ describe('warranty export wiring', () => {
     const source = read('client/src/services/api/warranty.ts');
     assert.match(source, /all\?: boolean/);
     assert.match(source, /if \(params\.all\) search\.append\('all', '1'\)/);
+    // The register's own window path appends all=1 for the CSV walk.
+    assert.match(source, /export async function fetchWarrantyRegisterExport[\s\S]*?search\.append\('all', '1'\)/);
+  });
+
+  test('each exported row names the resolved window it read', () => {
+    const [out] = buildWarrantyExportRows([row()], true, 'BS Shrawan 2083 (2026-07-17..2026-08-16)');
+    assert.equal(out.window, 'BS Shrawan 2083 (2026-07-17..2026-08-16)');
+    assert.ok(
+      warrantyExportColumns(true).some((column) => column.label === 'Window'),
+      'the export must carry the window column'
+    );
+    const [unlabelled] = buildWarrantyExportRows([row()], false);
+    assert.equal(unlabelled.window, '', 'no window label means an empty cell, never a made-up window');
   });
 
   test('the server answers all=1 with the unpaged builder on both paths', () => {

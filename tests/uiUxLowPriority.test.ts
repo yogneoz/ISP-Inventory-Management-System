@@ -190,12 +190,16 @@ describe('UIX-11 — the warranty start range is one filter group', () => {
 
   test('both ends of the range sit in one labelled group with a single Query', async () => {
     const tree = mountTree(
-      h(WarrantyRegister, {
-        coverageType: 'VENDOR',
-        selectedBranchId: 'ALL',
-        dateMode: 'AD',
-        currentUser: user,
-      } as any)
+      h(
+        BootstrapDataProvider as any,
+        { initial: { companyProfile: null, products: [], branches: [], suppliers: [], stock: [], purchaseOrders: [] } },
+        h(WarrantyRegister, {
+          coverageType: 'VENDOR',
+          selectedBranchId: 'ALL',
+          dateMode: 'AD',
+          currentUser: user,
+        } as any)
+      ) as any
     );
 
     try {

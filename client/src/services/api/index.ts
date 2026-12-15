@@ -739,6 +739,8 @@ export const api = {
   fetchVendorWarranties: warranty.fetchVendorWarranties,
   fetchSellerWarranties: warranty.fetchSellerWarranties,
   fetchWarrantyCursorPage: warranty.fetchWarrantyCursorPage,
+  fetchWarrantyRegister: warranty.fetchWarrantyRegister,
+  fetchWarrantyRegisterExport: warranty.fetchWarrantyRegisterExport,
   updateWarrantyCoverage: warranty.updateWarrantyCoverage,
 
   // Warranty claims / RMA lifecycle
