@@ -590,6 +590,27 @@ describe('Paged-tab audit guard — no self-fetching data loads', () => {
     assert.match(readFeatureSource('inventory/warranty/WarrantyEditModal.tsx'), /api\.updateWarrantyCoverage\b/);
   });
 
+  test('ConsumablesRegisterPanel reads one resolved window and keeps the reversal flow', () => {
+    const source = readFeatureSource('inventory/stockops/ConsumablesRegisterPanel.tsx');
+    // §8: the consumables issue register is a server read over one resolved window.
+    assert.deepEqual(serverCallsIn(source).sort(), [
+      'fetchConsumablesRegister',
+      'fetchConsumablesRegisterExport',
+      'reverseConsumableIssue',
+    ]);
+    assert.match(source, /useRegisterPeriodFilter\(\)/, 'the register must open on the shared register window');
+    assert.match(source, /<BsPeriodPicker/, 'the register must offer the BS month/quarter presets');
+    assert.doesNotMatch(
+      source,
+      /usePeriodRangeFilter/,
+      'the old open-ended issue-date range must not come back'
+    );
+    // Nothing is read until the header year has resolved a window.
+    assert.match(source, /enabled: !period\.scopePending && hasPeriod/);
+    // The reversal still goes through the guarded mutation.
+    assert.match(source, /api\.reverseConsumableIssue\(/);
+  });
+
   test('PhysicalStockAudit reads one resolved window and keeps its write flows', () => {
     const source = readFeatureSource('inventory/PhysicalStockAudit.tsx');
     // §8: the consolidated matrix is a server read over one resolved window.
@@ -618,7 +639,7 @@ describe('Paged-tab audit guard — no self-fetching data loads', () => {
     // paged fetch whenever its sseRefreshKey bumps.
     const source = readFeatureSource('inventory/stockops/ConsumablesRegisterPanel.tsx');
     assert.match(source, /const fetchConsumablePage = useCallback/);
-    assert.match(source, /useKeysetPager\(/);
+    assert.match(source, /useKeysetPager[<(]/);
     assert.match(source, /sseRefreshKey \?\? 0/);
     // App.tsx feeds the SSE-driven counter into EVERY render site of the
     // tab (11 today) — a newly added unwired render site fails here, as
@@ -1648,7 +1669,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // is booked against (that technician's orders), so the document and the
     // ledger share one identity.
     'inventory/stockops/ConsumableIssuePanel.tsx': ['getCustodyEmployees', 'getFieldWorkOrders', 'searchCustomers'],
-    'inventory/stockops/ConsumablesRegisterPanel.tsx': ['getStockOperations', 'reverseConsumableIssue'],
+    'inventory/stockops/ConsumablesRegisterPanel.tsx': ['fetchConsumablesRegister', 'fetchConsumablesRegisterExport', 'reverseConsumableIssue'],
     'inventory/stockops/CreatePulloutPanel.tsx': [],
     'inventory/stockops/CreateTransferPanel.tsx': [],
     'inventory/stockops/DamageTrackingPanel.tsx': ['getStockOperations', 'reverseStockOperation'],

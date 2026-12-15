@@ -477,6 +477,8 @@ export const api = {
 
   // Stock Operations (Pullout, Damage, Stock Out)
   getStockOperations: inventory.getStockOperations,
+  fetchConsumablesRegister: inventory.fetchConsumablesRegister,
+  fetchConsumablesRegisterExport: inventory.fetchConsumablesRegisterExport,
   createStockOperation: inventory.createStockOperation,
   receiveStockOperation: inventory.receiveStockOperation,
   reverseStockOperation: inventory.reverseStockOperation,

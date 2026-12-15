@@ -45,7 +45,7 @@ a client cannot forge it. That part is done and should not be reworked.
 | Month dimension consumers | **None.** `bs_months` is read by nothing in `server/src` or `client/src`; `rebuild_bs_months()` is called from five seeding paths in `admin.controller.ts` (642, 1426, 1541, 1669, 1890). It is a correct, maintained dimension with no readers. |
 | BS-native report | `BS_LEDGER_SUMMARY_SQL` (`server/src/models/accounting.repo.ts:1571`) groups posted lines by `bs_year`/`bs_month`/`quarter`/`fiscal_year` of `d.ad_date = l.journal_date_ad`, returning the AD **and** BS range per row. Screen: `client/src/features/finance/BsLedgerSummaryRegister.tsx`. The AD window is still the query parameter. |
 | Quarter rule | `getNepaliQuarter(monthBS)` (`client/src/utils/nepaliCalendar.ts:545`): months 4–6 = Q1 (Shrawan–Ashwin), 7–9 = Q2 (Kartik–Poush), 10–12 = Q3 (Magh–Chaitra), 1–3 = Q4 (Baisakh–Ashad). Fiscal-year code: `formatNepaliFiscalYearCode` (`:529`). Server-side the same rule is stored in `bs_day_records.quarter`/`bs_months.quarter`, never recomputed. |
-| Range filter | `usePeriodRangeFilter` + `PeriodRangeField` (`client/src/components/common/PeriodRangeField.tsx`): 12 files reference it — nine register screens call it directly and every `AccountingRegisterShell` finance register inherits it through `useAccountingScope`. It edits **AD strings** only. `AccountingRegisterShell` exposes applied `fromDate`/`asOfDate` (`:36-40`) and `rangeQuery: {branchId, from, to}`. |
+| Range filter | `usePeriodRangeFilter` + `PeriodRangeField` (`client/src/components/common/PeriodRangeField.tsx`): after the §8 rollout no register screen calls it directly — the register screens read `useRegisterPeriodFilter` (which wraps it), and every `AccountingRegisterShell` finance register still inherits it through `useAccountingScope`. It edits **AD strings** only. `AccountingRegisterShell` exposes applied `fromDate`/`asOfDate` (`:36-40`) and `rangeQuery: {branchId, from, to}`. |
 | Display mode | `user_preferences.dateMode` ∈ `BS | AD` (`settings.repo.ts:60`), mirrored in `SessionContext.dateMode` for `formatDualDate` labels. Per user, not per company. |
 | Company settings | `app_settings` key/value, 2 whitelisted keys, SUPER_ADMIN (`settings.repo.ts:45-48`); `company_profile` single row with identity, currency and `default_tax_rate` (`schema.sql:1541`, upsert `admin.repo.ts:146`/`:204`, boot seed `dbBoot.ts:373`, mapping `columnMappings.ts:513`). **No time-zone or calendar keys anywhere.** |
 | Time | `BUSINESS_TIME_ZONE = 'Asia/Kathmandu'` hard-coded (`shared/businessDate.ts:18`); `businessDateAD`/`businessTimeHHMM` format through it. Client "today" is `localTodayAD()` (`client/src/utils/localDate.ts`), the browser clock. |
@@ -566,6 +566,20 @@ read AS OF the window's last day. The register reads `GET /api/warranties/regist
 the counts; the older `/api/warranties/vendor|seller` list paths stay as they were and read today.
 The CSV export carries a `Window` column and reads the same window in full. Correcting dates still
 goes through the audited supersede flow.
+
+The consumables issue register shipped on 2026-12-15 on the same rule: the window selects the
+`CONSUMABLE_ISSUE` operations whose date falls inside it (branch match on `branch_id` or
+`destination_warehouse_id`), while the Logged / Reversed status pill and the KPI counts (total,
+logged, reversed) are read AS OF the window's last day. `stock_operations` has no `reversed_at`
+column, so a `CANCELLED` operation whose `updated_at` (in the Kathmandu date) is after the window
+end reads `LOGGED` there; the cancel path stamps `updated_at`. The register reads
+`GET /api/consumables/register`, which resolves the window through
+`resolveStatementWindow(..., 'TRIAL_BALANCE')` before any SQL and returns the cursor page with the
+window payload, counts and `totalItems`; the older `/api/stock-operations` list path stays as it
+was and reads today. The panel has no days-remaining column; the CSV carries a `Window` column and
+reads the same window in full (`all=1`). No register screen calls `usePeriodRangeFilter` directly
+any more; only `AccountingRegisterShell` (through which the finance registers inherit it) and the
+shared `useRegisterPeriodFilter` hook remain.
 
 The stock movement ledger shipped on 2026-12-14 with one extra rule this section settles for every
 running-balance surface: an OPENING balance is a server figure over the whole window, never a

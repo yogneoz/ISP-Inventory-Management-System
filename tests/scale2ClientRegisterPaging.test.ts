@@ -490,8 +490,19 @@ test('every converted register uses the shared cursor pager and a cursor footer'
       // The numbered view is a separate hook over the cursor walk, so the
       // append-only registers never carry page bookkeeping.
       assert.match(source, /useKeysetPageView\(/, `${screen} must use the numbered view`);
-      // One shared sum for "of N", never a local reduce that can drift.
-      assert.match(source, /sumStatusCounts\(/, `${screen} must use the shared count sum`);
+      if (screen.endsWith('ConsumablesRegisterPanel.tsx')) {
+        // §8: the window endpoint returns the filtered total itself, so the
+        // register reads it straight from the page's `meta` (no local sum at all).
+        assert.match(
+          source,
+          /consumablePager\.meta\?\.totalItems/,
+          `${screen} reads its filtered total from the window read's meta`
+        );
+        assert.doesNotMatch(source, /sumStatusCounts\(/, `${screen} no longer sums status counts locally`);
+      } else {
+        // One shared sum for "of N", never a local reduce that can drift.
+        assert.match(source, /sumStatusCounts\(/, `${screen} must use the shared count sum`);
+      }
       assert.doesNotMatch(source, /Object\.values\([^)]*statusCounts/, `${screen} must not sum counts inline`);
       // The "of N" figure must be the filtered total of the current query, not
       // a total carried in component state across filter changes.
@@ -546,7 +557,7 @@ test('every converted register uses the shared cursor pager and a cursor footer'
     assert.match(source, /cursor/, `${screen} must send an opaque cursor`);
     assert.match(
       source,
-      /limit:\s*\d+|getFixedAssetCursorPage|getShipmentCursorPage|fetchWarrantyRegister/,
+      /limit:\s*\d+|getFixedAssetCursorPage|getShipmentCursorPage|fetchWarrantyRegister|fetchConsumablesRegister/,
       `${screen} must send a bounded limit`
     );
     if (!screen.endsWith('AuditTrailReports.tsx')) {
@@ -614,7 +625,7 @@ test('every converted register uses the shared cursor pager and a cursor footer'
   // screen ships a partial report as if it were the whole filtered set.
   const exportingRegisters: Array<{ file: string; fullRead: RegExp }> = [
     { file: 'client/src/features/inventory/SerialLogRegister.tsx', fullRead: /all: true/ },
-    { file: 'client/src/features/inventory/stockops/ConsumablesRegisterPanel.tsx', fullRead: /all: true/ },
+    { file: 'client/src/features/inventory/stockops/ConsumablesRegisterPanel.tsx', fullRead: /fetchConsumablesRegisterExport\(/ },
     { file: 'client/src/features/finance/FixedAssetRegister.tsx', fullRead: /getFixedAssetExport/ },
     { file: 'client/src/features/finance/DepreciationRegister.tsx', fullRead: /getFixedAssetExport/ },
   ];
