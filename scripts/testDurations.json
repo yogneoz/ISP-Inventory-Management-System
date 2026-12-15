@@ -386,8 +386,16 @@
       "durationMs": 727
     },
     {
+      "file": "tests/consumablesExport.test.ts",
+      "durationMs": 220
+    },
+    {
       "file": "tests/consumablesRegisterPeriodSeed.test.ts",
       "durationMs": 35631
+    },
+    {
+      "file": "tests/consumablesWindow.api.test.ts",
+      "durationMs": 17800
     },
     {
       "file": "tests/controlAgreement.test.ts",

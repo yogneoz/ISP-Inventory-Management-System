@@ -6,6 +6,7 @@
  */
 import type { Express } from 'express';
 import { get_stock, patch_Id, patch_reorderLevel, post_bulkReorderLevels, post_reconcileAudit, post_assets, patch_status, get_stockOperations, post_stockOperations, post_reverse, post_reverseConsumable, post_reversePullout, post_reverseStockOut, post_receive, get_customerDevicesPage, get_customerDevicesOverview, post_customerDevices, patch_status2, get_lookup, get_exchangeLookup, post_exchangeRefusal, post_dual, post_exchange, get_serialLog, get_serialLogRegister } from '../controllers/inventory.controller';
+import { get_consumablesRegister } from '../controllers/consumablesRegister.controller';
 import {
   get_assetCustody,
   get_serialCustody,
@@ -99,6 +100,11 @@ app.post('/api/fixed-assets/:id/transfer', requirePermission('assets-manage'), a
 app.post('/api/fixed-assets/:id/void', requirePermission('fin-depreciation-post'), async (req, res, next) => { voidFixedAsset(req as any, res as any).catch(next); });
 
 app.get('/api/stock-operations', async (req, res, next) => { get_stockOperations(req as any, res as any).catch(next); });
+
+// The consumables issue register: one resolved period window owns the rows,
+// the status pills, the KPI counts and the CSV walk; a periodless request is
+// the coded 400 EMPTY_WINDOW (docs/dual-date-reporting-plan.md §8).
+app.get('/api/consumables/register', async (req, res, next) => { get_consumablesRegister(req as any, res as any).catch(next); });
 
 app.post('/api/stock-operations', requireStockOperationPermission, async (req, res, next) => { post_stockOperations(req as any, res as any).catch(next); });
 

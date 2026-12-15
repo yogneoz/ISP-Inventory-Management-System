@@ -283,6 +283,87 @@ export async function getStockOperations(params?: {
   return fetchJson(`/api/stock-operations${query}`);
 }
 
+/**
+ * The consumables register's query: `/api/consumables/register` (one resolved
+ * window). `bsMonth` / `bsQuarter` / `bsFiscalYear` travel as the canonical
+ * selector; a typed range travels as `from` / `to`.
+ */
+export interface ConsumablesRegisterWindowQuery {
+  branchId?: string;
+  query?: string;
+  status?: string;
+  calendar?: 'BS' | 'AD';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface ConsumablesRegisterCounts {
+  total: number;
+  logged: number;
+  reversed: number;
+}
+
+export interface ConsumablesRegisterWindowPage {
+  items: StockOperation[];
+  data: StockOperation[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  totalItems?: number;
+  counts?: ConsumablesRegisterCounts;
+  window?: ReportingWindowPayload;
+}
+
+function consumablesWindowParams(params: ConsumablesRegisterWindowQuery): URLSearchParams {
+  const search = new URLSearchParams(
+    buildReportingQuery({
+      branchId: params.branchId && params.branchId !== 'ALL' ? params.branchId : undefined,
+      calendar: params.calendar,
+      bsMonth: params.bsMonth,
+      bsQuarter: params.bsQuarter,
+      bsFiscalYear: params.bsFiscalYear,
+      from: params.from,
+      to: params.to,
+    })
+  );
+  if (params.query) search.append('query', params.query);
+  if (params.status && params.status !== 'ALL') search.append('status', params.status);
+  return search;
+}
+
+/**
+ * One signed cursor page of the consumables issue register over ONE resolved
+ * window. A periodless request is refused by the server with the coded 400
+ * `EMPTY_WINDOW`; `window` names the days the page, its counts and its export
+ * all read (docs/dual-date-reporting-plan.md §8).
+ */
+export async function fetchConsumablesRegister(
+  params: ConsumablesRegisterWindowQuery = {},
+  cursor: string | null,
+  limit: number
+): Promise<ConsumablesRegisterWindowPage> {
+  const search = consumablesWindowParams(params);
+  search.append('limit', String(limit));
+  if (cursor) search.append('cursor', cursor);
+  return fetchJson<ConsumablesRegisterWindowPage>(`/api/consumables/register?${search.toString()}`);
+}
+
+/** The `?all=1` CSV walk: every issue dated in the SAME window. */
+export async function fetchConsumablesRegisterExport(
+  params: ConsumablesRegisterWindowQuery = {}
+): Promise<{
+  data: StockOperation[];
+  totalItems?: number;
+  counts?: ConsumablesRegisterCounts;
+  window?: ReportingWindowPayload;
+}> {
+  const search = consumablesWindowParams(params);
+  search.append('all', '1');
+  return fetchJson(`/api/consumables/register?${search.toString()}`);
+}
+
 export async function createStockOperation(op: Partial<StockOperation>): Promise<StockOperation> {
   return fetchJson('/api/stock-operations', {
     method: 'POST',

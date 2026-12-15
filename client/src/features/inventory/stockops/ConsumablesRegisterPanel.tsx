@@ -8,12 +8,14 @@ import { KeysetPagerFooter } from '../../../components/common/KeysetPagerFooter'
 import { useKeysetPager } from '../../../hooks/useKeysetPager';
 import { useKeysetPageView } from '../../../hooks/useKeysetPageView';
 import { DateField } from '../../../components/DateField';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../../components/common/PeriodRangeField';
-import { useFiscalYearScope } from '../../../hooks/useFiscalYearScope';
+import { PeriodRangeField } from '../../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../../utils/periodSelection';
+import { buildConsumablesExportRows, consumablesExportColumns } from '../../../utils/consumablesExport';
 import { FilterCard } from '../../../components/common/FilterCard';
 import { RegisterLoadError } from '../../../components/common/RegisterLoadError';
 import { formatNPR } from '../../../utils/nprFormat';
-import { sumStatusCounts } from '../../../utils/statusCounts';
 import { exportToCSV } from '../../../utils/exportUtils';
 import { isOperationAllowed } from '../../../utils/permissions';
 import { api } from '../../../services/api';
@@ -51,48 +53,24 @@ export const ConsumablesRegisterPanel: React.FC = () => {
     setConsumableRegisterBranch(next);
   }, [selectedBranchId]);
   const [consumableRegisterStatus, setConsumableRegisterStatus] = useState('ALL');
-  // One issue-date field: the register reads the applied range only, so a date
-  // edit changes nothing until Query applies it.
-  //
-  // The range opens on the header fiscal year's window rather than on nothing.
-  // The server refuses a large-table read that carries neither a branch nor a
-  // bounded range (SCOPE_REQUIRED), and an "All Branches" header names no
-  // branch -- so an empty initial range made this register's first load a 400
-  // and the screen an error card. Seeding the year is what makes the first
-  // request servable; switching the header year moves the window, the same way
-  // the other registers follow it.
-  const fiscalYear = useFiscalYearScope();
-  const issueRange = usePeriodRangeFilter({
-    from: fiscalYear.defaultFrom,
-    to: fiscalYear.defaultTo,
-  });
-  const { applyNow: applyIssueRange } = issueRange;
-  // The header resolves its year a render or two after this tab mounts: the
-  // id arrives before the fiscal-year list does, so the panel can see a
-  // chosen year whose window is still empty. Follow the WINDOW, not the id --
-  // adopt the first real one, and move with it when the header year changes,
-  // as long as the operator has not typed a range of their own.
-  const seededIssueWindow = useRef({ from: fiscalYear.defaultFrom, to: fiscalYear.defaultTo });
-  useEffect(() => {
-    const next = { from: fiscalYear.defaultFrom, to: fiscalYear.defaultTo };
-    const last = seededIssueWindow.current;
-    if (next.from === last.from && next.to === last.to) return;
-    const untouched =
-      (issueRange.from === '' && issueRange.to === '') ||
-      (issueRange.from === last.from && issueRange.to === last.to);
-    seededIssueWindow.current = next;
-    if (!next.from || !next.to || !untouched) return;
-    applyIssueRange(next);
-  }, [fiscalYear.defaultFrom, fiscalYear.defaultTo, issueRange.from, issueRange.to, applyIssueRange]);
-  const consumableRegisterDateFrom = issueRange.from;
-  const consumableRegisterDateTo = issueRange.to;
-  // No request until the APPLIED range is bounded: half a window is not a
-  // scope, and the server refuses that read (SCOPE_REQUIRED). The applied
-  // range -- not the header window -- is what the fetch sends, so gating on it
-  // closes the commit where the header window has just resolved but the seeded
-  // range has not landed in state yet. The register shows its loading count for
-  // the few frames this takes instead of an error card.
-  const issueScopeReady = Boolean(consumableRegisterDateFrom && consumableRegisterDateTo);
+  // The ONE window this register reads. The header bar owns the fiscal year,
+  // which opens the register; `BsPeriodPicker` beside the range replaces that
+  // window with one canonical BS month, quarter or fiscal year, and a typed
+  // range clears the preset. The server resolves it through the shared rule
+  // before its SQL runs, so the rows, the status pills, the KPI counts and the
+  // CSV walk cannot read different days (docs/dual-date-reporting-plan.md §8).
+  const period = useRegisterPeriodFilter();
+  const windowParams = useMemo(
+    () =>
+      period.selection
+        ? periodSelectionParams(period.selection)
+        : { from: period.from || undefined, to: period.to || undefined },
+    [period.selection, period.from, period.to]
+  );
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
+  const consumableRegisterDateFrom = period.from;
+  const consumableRegisterDateTo = period.to;
+  const [retryKey, setRetryKey] = useState(0);
   const [consumableRegisterExpandedId, setConsumableRegisterExpandedId] = useState<string | null>(null);
 
   // Reverse a logged consumable issue (guarded by 'consumable-issue-reverse').
@@ -168,40 +146,47 @@ export const ConsumablesRegisterPanel: React.FC = () => {
     [filterConsumableRegisterOps, consumableOperations]
   );
 
-  // Cursor-paged read: each Load more advances the signed nextCursor, so a
-  // concurrently logged issue cannot shift the rows already on screen.
+  // Cursor-paged read over the ONE resolved window: each Load more advances the
+  // signed nextCursor, so a concurrently logged issue cannot shift the rows
+  // already on screen. The page's aggregates travel as `meta`, which the pager
+  // clears whenever the query changes.
   const fetchConsumablePage = useCallback(async (cursor: string | null) => {
-    const envelope = await api.getStockOperations({
-      type: 'CONSUMABLE_ISSUE',
-      branchId: consumableRegisterBranch !== 'ALL' ? consumableRegisterBranch : undefined,
-      status: consumableRegisterStatus,
-      query: consumableRegisterQuery.trim() || undefined,
-      dateFromAD: consumableRegisterDateFrom || undefined,
-      dateToAD: consumableRegisterDateTo || undefined,
+    const page = await api.fetchConsumablesRegister(
+      {
+        ...windowParams,
+        branchId: consumableRegisterBranch,
+        status: consumableRegisterStatus !== 'ALL' ? consumableRegisterStatus : undefined,
+        query: consumableRegisterQuery.trim() || undefined,
+      },
       cursor,
-      limit: 20,
-    }) as { data?: StockOperation[]; items?: StockOperation[]; nextCursor?: string | null; hasMore?: boolean; statusCounts?: Record<string, number> };
+      20
+    );
     return {
-      items: envelope.items || envelope.data || [],
-      nextCursor: envelope.nextCursor ?? null,
-      hasMore: Boolean(envelope.hasMore),
-      meta: { statusCounts: envelope.statusCounts || {} },
+      items: page.items || page.data || [],
+      nextCursor: page.nextCursor ?? null,
+      hasMore: Boolean(page.hasMore),
+      meta: {
+        totalItems: Number(page.totalItems) || 0,
+        counts: page.counts || { total: 0, logged: 0, reversed: 0 },
+        windowLabel: String(page.window?.label || ''),
+      },
     };
-  }, [consumableRegisterBranch, consumableRegisterStatus, consumableRegisterQuery, consumableRegisterDateFrom, consumableRegisterDateTo]);
+  }, [consumableRegisterBranch, consumableRegisterStatus, consumableRegisterQuery, windowParams]);
 
-  // Typeahead preview: one bounded read of the register's own filters, so an
+  // Typeahead preview: one bounded read of the register's own window, so an
   // issue can be found as the operator types without re-walking the pages.
   const fetchConsumablePreview = useCallback(async (query: string) => {
-    const envelope = (await api.getStockOperations({
-      type: 'CONSUMABLE_ISSUE',
-      branchId: consumableRegisterBranch !== 'ALL' ? consumableRegisterBranch : undefined,
-      status: consumableRegisterStatus,
-      query,
-      dateFromAD: consumableRegisterDateFrom || undefined,
-      dateToAD: consumableRegisterDateTo || undefined,
-      limit: 5,
-    })) as { data?: StockOperation[]; items?: StockOperation[] };
-    return (envelope.items ?? envelope.data ?? []).map((op) => ({
+    const page = await api.fetchConsumablesRegister(
+      {
+        ...windowParams,
+        branchId: consumableRegisterBranch,
+        status: consumableRegisterStatus !== 'ALL' ? consumableRegisterStatus : undefined,
+        query,
+      },
+      null,
+      5
+    );
+    return (page.items ?? page.data ?? []).map((op) => ({
       id: op.id,
       label: op.referenceNumber,
       detail: [op.technicianName, op.workOrderRef, op.productName, op.branchName || op.branchId]
@@ -209,26 +194,38 @@ export const ConsumablesRegisterPanel: React.FC = () => {
         .join(' · '),
       meta: op.dateAD,
     }));
-  }, [consumableRegisterBranch, consumableRegisterStatus, consumableRegisterDateFrom, consumableRegisterDateTo]);
+  }, [consumableRegisterBranch, consumableRegisterStatus, windowParams]);
 
-  const consumablePager = useKeysetPager({
+  const consumablePager = useKeysetPager<
+    StockOperation,
+    {
+      totalItems?: number;
+      counts?: { total: number; logged: number; reversed: number };
+      windowLabel?: string;
+    }
+  >({
     fetchPage: fetchConsumablePage,
-    enabled: issueScopeReady,
+    // Nothing is read until the register has a window: wait for the header
+    // year, and never send the periodless request the server refuses (400).
+    enabled: !period.scopePending && hasPeriod,
     resetKey: [
       consumableRegisterBranch,
       consumableRegisterStatus,
       consumableRegisterQuery,
-      consumableRegisterDateFrom,
-      consumableRegisterDateTo,
+      period.selection ? JSON.stringify(period.selection) : '',
+      period.from,
+      period.to,
+      retryKey,
     ].join('\u0000'),
     // An SSE tick is the same query: it must not drop the reader to page 1.
     refreshKey: sseRefreshKey ?? 0,
   });
-  // The record chip is the filtered total of the CURRENT query: the per-status
-  // counts the server computed with the same filter fragment as this page. They
-  // ride on the pager's `meta`, which is cleared the moment the filter changes,
-  // so a previous filter's total can never stand in for this one.
-  const consumableRegisterTotal = sumStatusCounts(consumablePager.meta?.statusCounts);
+  // The record chip and the KPI counts belong to the CURRENT query, from the
+  // page's `meta` (cleared when the filter changes) — never a previous query's.
+  const consumableRegisterTotal = consumablePager.meta?.totalItems || 0;
+  const consumableRegisterCounts = consumablePager.meta?.counts || { total: 0, logged: 0, reversed: 0 };
+  // The days the server resolved for the page on screen (and its counts).
+  const consumableRegisterWindowLabel = consumablePager.meta?.windowLabel || '';
   // Numbered view over the cursor walk (the SerialLogRegister pattern): the
   // table renders one cursor page, and pages already fetched stay numbered so
   // going back costs no request. Forward is one cursor page at a time.
@@ -251,11 +248,24 @@ export const ConsumablesRegisterPanel: React.FC = () => {
     <>
       {activeTab === 'CONSUMABLES_REGISTER' && (
         <div className="rounded-2xl border p-4 shadow-sm bg-white border-slate-200 text-slate-900 dark:bg-[#0f1218] dark:border-slate-800 dark:text-white">
-          {/* Slim count chip instead of a serif banner header (the tab bar already
-              names this register). */}
-          <div className="flex items-center justify-end pb-2 mb-3 border-b border-slate-200 dark:border-slate-800">
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
-              {consumableRegisterLoading ? '…' : consumableRegisterCount} Record(s)
+          {/* The window bar names the days the server resolved before its SQL
+              ran and what they mean for the rows and their status; the chips
+              are the KPI counts read as of that window's last day. */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-3 border-b border-slate-200 dark:border-slate-800">
+            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+              {consumableRegisterLoading ? 'Reading the window…' : `Window: ${consumableRegisterWindowLabel || 'not resolved'}`}
+              {' — rows are the consumable issues dated inside it; the status is read as of its last day.'}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                {consumableRegisterCounts.logged} Logged
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                {consumableRegisterCounts.reversed} Reversed
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+                {consumableRegisterLoading ? '…' : consumableRegisterCount} Record(s)
+              </span>
             </span>
           </div>
 
@@ -269,7 +279,7 @@ export const ConsumablesRegisterPanel: React.FC = () => {
               fetchPreview={fetchConsumablePreview}
               hasActiveFilters={
                 Boolean(consumableRegisterQuery) || consumableRegisterBranch !== (selectedBranchId || 'ALL') || consumableRegisterStatus !== 'ALL' ||
-                Boolean(consumableRegisterDateFrom) || Boolean(consumableRegisterDateTo)
+                !period.isDefault
               }
               onClearAll={() => {
                 setConsumableRegisterQuery('');
@@ -278,10 +288,7 @@ export const ConsumablesRegisterPanel: React.FC = () => {
                 // Clearing the filters must not clear the period: an unbounded
                 // read is a 400 (SCOPE_REQUIRED) under an ALL-branch header, so
                 // this returns to the header year's window.
-                applyIssueRange({
-                  from: seededIssueWindow.current.from,
-                  to: seededIssueWindow.current.to,
-                });
+                period.clearToFiscalYear();
               }}
               filterChildren={
                 <>
@@ -310,22 +317,37 @@ export const ConsumablesRegisterPanel: React.FC = () => {
                       <option value="CANCELLED">Reversed</option>
                     </select>
                   </div>
-                  <div className="min-w-fit">
-                    <PeriodRangeField
-                      mode={dateMode}
-                      label="Issue date"
-                      startAriaLabel="Issue date from"
-                      endAriaLabel="Issue date to"
-                      requireEnd={false}
-                      from={issueRange.draft.from}
-                      to={issueRange.draft.to}
-                      onChange={(next) => {
-                        issueRange.setFrom(next.from);
-                        issueRange.setTo(next.to);
-                      }}
-                      onApply={issueRange.apply}
-                      pending={issueRange.pending}
-                    />
+                  <div
+                    role="group"
+                    aria-label="Issue date range"
+                    className="flex items-end gap-2"
+                  >
+                    <div className="min-w-fit">
+                      <PeriodRangeField
+                        mode={dateMode}
+                        label="Issue date"
+                        startAriaLabel="Issue date from"
+                        endAriaLabel="Issue date to"
+                        requireEnd={false}
+                        from={period.draft.from}
+                        to={period.draft.to}
+                        onChange={(next) => {
+                          period.setFrom(next.from);
+                          period.setTo(next.to);
+                        }}
+                        onApply={period.applyPeriod}
+                        pending={period.pending}
+                      />
+                    </div>
+                    <div className="min-w-fit">
+                      <BsPeriodPicker
+                        enabled={period.dualDateEnabled}
+                        months={period.bsMonths}
+                        fiscalYear={period.bsFiscalYear}
+                        selection={period.pickerSelection}
+                        onSelect={period.selectBsPeriod}
+                      />
+                    </div>
                   </div>
                 </>
               }
@@ -345,17 +367,16 @@ export const ConsumablesRegisterPanel: React.FC = () => {
                       return;
                     }
                     let exportOps: StockOperation[];
+                    let exportWindow = consumableRegisterWindowLabel;
                     try {
-                      const envelope = await api.getStockOperations({
-                        type: 'CONSUMABLE_ISSUE',
-                        branchId: consumableRegisterBranch !== 'ALL' ? consumableRegisterBranch : undefined,
+                      const envelope = await api.fetchConsumablesRegisterExport({
+                        ...windowParams,
+                        branchId: consumableRegisterBranch,
                         status: consumableRegisterStatus,
                         query: (searchDraftRef.current ?? consumableRegisterQuery).trim() || undefined,
-                        dateFromAD: consumableRegisterDateFrom || undefined,
-                        dateToAD: consumableRegisterDateTo || undefined,
-                        all: true,
-                      }) as { data: StockOperation[] };
+                      });
                       exportOps = envelope.data || [];
+                      exportWindow = String(envelope.window?.label || exportWindow || '');
                     } catch (err: any) {
                       // Abort instead of silently exporting the visible page
                       // as if it were the whole filtered set.
@@ -364,30 +385,8 @@ export const ConsumablesRegisterPanel: React.FC = () => {
                     }
                     exportToCSV(
                   'Consumables_Issue_Register',
-                  exportOps.map((op) => ({
-                    referenceNumber: op.referenceNumber,
-                    dateAD: op.dateAD,
-                    dateBS: op.dateBS,
-                    branchId: op.branchId,
-                    technician: op.technicianName || '',
-                    workOrder: op.workOrderRef || '',
-                    itemCount: (op.items || []).length,
-                    totalValue: op.totalValue,
-                    status: op.status || 'LOGGED',
-                    reason: op.reason,
-                  })),
-                  [
-                    { key: 'referenceNumber', label: 'Reference #' },
-                    { key: 'dateAD', label: 'Date (AD)' },
-                    { key: 'dateBS', label: 'Date (BS)' },
-                    { key: 'branchId', label: 'Branch' },
-                    { key: 'technician', label: 'Field Technician' },
-                    { key: 'workOrder', label: 'Work Order' },
-                    { key: 'itemCount', label: 'Line Items' },
-                    { key: 'totalValue', label: 'Total Value (NPR)' },
-                    { key: 'status', label: 'Status' },
-                    { key: 'reason', label: 'Remarks / Reason' },
-                  ]
+                  buildConsumablesExportRows(exportOps, exportWindow),
+                  consumablesExportColumns()
                   );
                   }}
                 className={`h-8 px-3 rounded-xl border text-xs font-bold bg-white border-slate-300 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 flex items-center gap-1.5 ${consumableRegisterError ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
