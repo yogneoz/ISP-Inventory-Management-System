@@ -14,6 +14,7 @@ import { useRegisterPeriodFilter } from '../../../hooks/useRegisterPeriodFilter'
 import { periodSelectionParams } from '../../../utils/periodSelection';
 import { buildConsumablesExportRows, consumablesExportColumns } from '../../../utils/consumablesExport';
 import { FilterCard } from '../../../components/common/FilterCard';
+import { filterControlClass, filterLabelClass } from '../../../components/common/styleConstants';
 import { RegisterLoadError } from '../../../components/common/RegisterLoadError';
 import { formatNPR } from '../../../utils/nprFormat';
 import { exportToCSV } from '../../../utils/exportUtils';
@@ -247,31 +248,29 @@ export const ConsumablesRegisterPanel: React.FC = () => {
   return (
     <>
       {activeTab === 'CONSUMABLES_REGISTER' && (
-        <div className="rounded-2xl border p-4 shadow-sm bg-white border-slate-200 text-slate-900 dark:bg-[#0f1218] dark:border-slate-800 dark:text-white">
-          {/* The window bar names the days the server resolved before its SQL
-              ran and what they mean for the rows and their status; the chips
-              are the KPI counts read as of that window's last day. */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-3 border-b border-slate-200 dark:border-slate-800">
-            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-              {consumableRegisterLoading ? 'Reading the window…' : `Window: ${consumableRegisterWindowLabel || 'not resolved'}`}
-              {' — rows are the consumable issues dated inside it; the status is read as of its last day.'}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                {consumableRegisterCounts.logged} Logged
+        <>
+          {/* One band: the shared filter card carries the filters, the as-of
+              window line (footnote) and the KPI chips (summary). */}
+          <FilterCard
+            footnote={
+              <span>
+                {consumableRegisterLoading ? 'Reading the window…' : `Window: ${consumableRegisterWindowLabel || 'not resolved'}`}
+                {' — rows are the consumable issues dated inside it; the status is read as of its last day.'}
               </span>
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                {consumableRegisterCounts.reversed} Reversed
-              </span>
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
-                {consumableRegisterLoading ? '…' : consumableRegisterCount} Record(s)
-              </span>
-            </span>
-          </div>
-
-          {/* Toolbar: shared inline FilterCard (search + branch/status/dates) */}
-          <div className="mb-2">
-            <FilterCard
+            }
+            summary={
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  {consumableRegisterCounts.logged} Logged
+                </span>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                  {consumableRegisterCounts.reversed} Reversed
+                </span>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+                  {consumableRegisterLoading ? '…' : consumableRegisterCount} Record(s)
+                </span>
+              </div>
+            }
               searchPlaceholder="Search reference, technician, work order, product, POP location or customer..."
               searchValue={consumableRegisterQuery}
               onSearchApply={setConsumableRegisterQuery}
@@ -292,12 +291,12 @@ export const ConsumablesRegisterPanel: React.FC = () => {
               }}
               filterChildren={
                 <>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Branch</label>
+                  <div className="w-40">
+                    <label className={filterLabelClass}>Branch</label>
                     <select
                       value={consumableRegisterBranch}
                       onChange={(e) => setConsumableRegisterBranch(e.target.value)}
-                      className={`h-8 w-44 rounded-xl border px-3 text-xs font-semibold bg-white border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-white cursor-pointer`}
+                      className={`${filterControlClass} cursor-pointer`}
                     >
                       <option value="ALL">All Branches</option>
                       {branches.map((b) => (
@@ -305,12 +304,12 @@ export const ConsumablesRegisterPanel: React.FC = () => {
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Status</label>
+                  <div className="w-32">
+                    <label className={filterLabelClass}>Status</label>
                     <select
                       value={consumableRegisterStatus}
                       onChange={(e) => setConsumableRegisterStatus(e.target.value)}
-                      className={`h-8 w-36 rounded-xl border px-3 text-xs font-semibold bg-white border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-white cursor-pointer`}
+                      className={`${filterControlClass} cursor-pointer`}
                     >
                       <option value="ALL">All Statuses</option>
                       <option value="LOGGED">Logged</option>
@@ -389,14 +388,13 @@ export const ConsumablesRegisterPanel: React.FC = () => {
                   consumablesExportColumns()
                   );
                   }}
-                className={`h-8 px-3 rounded-xl border text-xs font-bold bg-white border-slate-300 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 flex items-center gap-1.5 ${consumableRegisterError ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
+                className={`h-8 px-2.5 rounded-lg border text-xs font-bold bg-white border-slate-300 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 flex items-center gap-1.5 ${consumableRegisterError ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
               >
                 <Download className="h-4 w-4" />
                 <span>Export CSV</span>
               </button>
               }
             />
-          </div>
 
           {consumableRegisterError && (
             <div className="mb-3">
@@ -554,7 +552,7 @@ export const ConsumablesRegisterPanel: React.FC = () => {
             loading={consumablePager.loadingMore}
             scopeError={consumablePager.scopeError ? consumablePager.error : ''}
           />
-        </div>
+        </>
       )}
     </>
   );

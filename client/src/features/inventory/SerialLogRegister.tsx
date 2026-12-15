@@ -543,28 +543,28 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
         }
       />
 
-      {/* Status counts — one inline bar instead of a nine-card band. */}
-      <KpiStrip
-        items={([
-          { key: 'IN_STOCK', label: 'In Stock', tone: 'emerald' },
-          { key: 'IN_TRANSIT', label: 'In Transit', tone: 'sky' },
-          { key: 'IN_CUSTODY', label: 'With Technician', tone: 'teal' },
-          { key: 'CUSTOMER_ASSIGNED', label: 'Customer', tone: 'violet' },
-          { key: 'POP_LOCATION_ASSIGNED', label: 'POP Location', tone: 'indigo' },
-          { key: 'DAMAGED', label: 'Damaged', tone: 'rose' },
-          { key: 'RETURNED', label: 'Returned', tone: 'amber' },
-          { key: 'SOLD', label: 'Sold', tone: 'slate' },
-          { key: 'RETURNED_TO_VENDOR', label: 'To Vendor', tone: 'slate' },
-          { key: 'CONSUMED', label: 'Consumed', tone: 'amber' },
-        ] as const).map((stat) => ({
-          label: stat.label,
-          value: statusCounts[stat.key] || 0,
-          tone: KPI_TONE_TEXT[stat.tone],
-        }))}
-      />
-
       {/* Search & Filter Card — shared inline card */}
       <FilterCard
+        summary={
+    <KpiStrip
+            items={([
+              { key: 'IN_STOCK', label: 'In Stock', tone: 'emerald' },
+              { key: 'IN_TRANSIT', label: 'In Transit', tone: 'sky' },
+              { key: 'IN_CUSTODY', label: 'With Technician', tone: 'teal' },
+              { key: 'CUSTOMER_ASSIGNED', label: 'Customer', tone: 'violet' },
+              { key: 'POP_LOCATION_ASSIGNED', label: 'POP Location', tone: 'indigo' },
+              { key: 'DAMAGED', label: 'Damaged', tone: 'rose' },
+              { key: 'RETURNED', label: 'Returned', tone: 'amber' },
+              { key: 'SOLD', label: 'Sold', tone: 'slate' },
+              { key: 'RETURNED_TO_VENDOR', label: 'To Vendor', tone: 'slate' },
+              { key: 'CONSUMED', label: 'Consumed', tone: 'amber' },
+            ] as const).map((stat) => ({
+              label: stat.label,
+              value: statusCounts[stat.key] || 0,
+              tone: KPI_TONE_TEXT[stat.tone],
+            }))}
+          />
+        }
         searchPlaceholder="Search serial, PON, MAC, product, customer, branch..."
         searchValue={appliedSearch}
         onSearchApply={setAppliedSearch}
@@ -586,7 +586,7 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
               <select
                 value={filterBranch}
                 onChange={(e) => setFilterBranch(e.target.value)}
-                className="h-8 w-44 px-3 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer"
+                className="h-8 w-40 px-3 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer"
               >
                 <option value="ALL">All Branches</option>
                 {branches.map((branch) => (
@@ -601,7 +601,7 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
-                className="h-8 w-40 px-3 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer"
+                className="h-8 w-36 px-3 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer"
               >
                 <option value="ALL">All Status</option>
                 {ALL_STATUSES.map((s) => (

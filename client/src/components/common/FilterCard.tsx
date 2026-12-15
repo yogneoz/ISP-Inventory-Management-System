@@ -260,7 +260,7 @@ export function FilterCard({
     <div
       className={`rounded-lg border shadow-xs p-2 bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800 ${className}`}
     >
-      <div className="flex flex-wrap items-end gap-1.5">
+      <div className="flex flex-wrap items-end gap-2">
         {hasSearch && (
           <>
             {/* Compact search box — does not stretch to page width, and carries
@@ -405,14 +405,14 @@ export function FilterCard({
           how the read is going. One line, so no second card is needed above
           the data. */}
       {footnote && (
-        <div className="mt-1.5 flex min-h-[1.25rem] items-center text-[11px] leading-4 text-slate-500 dark:text-slate-400">
+        <div className="mt-2 flex min-h-[1.25rem] items-center text-[11px] leading-4 text-slate-500 dark:text-slate-400">
           {footnote}
         </div>
       )}
 
       {/* Figures the register wants beside its filters, on the same card. */}
       {summary && (
-        <div className="mt-1.5 border-t border-slate-200 pt-1.5 dark:border-slate-800">{summary}</div>
+        <div className="mt-2 border-t border-slate-200 pt-2 dark:border-slate-800">{summary}</div>
       )}
     </div>
   );

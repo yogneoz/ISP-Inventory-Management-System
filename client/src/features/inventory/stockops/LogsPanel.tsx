@@ -1,6 +1,8 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useStockOperationsCtx } from './StockOperationsContext';
 import { KeysetLoadMore } from '../../../components/common/KeysetLoadMore';
+import { FilterCard } from '../../../components/common/FilterCard';
+import { filterControlClass, filterLabelClass } from '../../../components/common/styleConstants';
 import { useKeysetPager } from '../../../hooks/useKeysetPager';
 import { formatNPR } from '../../../utils/nprFormat';
 import { isOperationAllowed } from '../../../utils/permissions';
@@ -17,8 +19,12 @@ import { stockOperationScope } from './stockOperationScope';
 export const LogsPanel: React.FC = () => {
   const { activeTab, allCombinedOps, branchFilter, currentUser, filteredOperations, onRefreshData, promptDialog, showToast, sseRefreshKey } = useStockOperationsCtx();
 
+  const [logsQuery, setLogsQuery] = useState('');
+  const [logsType, setLogsType] = useState('ALL');
   const fetchLogsPage = useCallback(async (cursor: string | null) => {
     const envelope = await api.getStockOperations({
+      type: logsType === 'ALL' ? undefined : logsType,
+      query: logsQuery.trim() || undefined,
       ...stockOperationScope(branchFilter),
       cursor,
       limit: 25,
@@ -28,20 +34,29 @@ export const LogsPanel: React.FC = () => {
       nextCursor: envelope.nextCursor ?? null,
       hasMore: Boolean(envelope.hasMore),
     };
-  }, [branchFilter]);
+  }, [branchFilter, logsQuery, logsType]);
 
   const logsPager = useKeysetPager({
     fetchPage: fetchLogsPage,
-    resetKey: [branchFilter, activeTab].join('\u0000'),
+    resetKey: [branchFilter, logsQuery, logsType, activeTab].join('\u0000'),
     // An SSE tick is the same query: it must not drop the reader to page 1.
     refreshKey: sseRefreshKey ?? 0,
     enabled: activeTab === 'LOGS',
   });
+  const logsQueryText = logsQuery.trim().toLowerCase();
   const syntheticLogs = useMemo(
-    () => allCombinedOps.filter((op) =>
-      op.id.startsWith('syn-') && (branchFilter === 'ALL' || op.branchId === branchFilter)
-    ),
-    [allCombinedOps, branchFilter]
+    () => allCombinedOps.filter((op) => {
+      if (!op.id.startsWith('syn-')) return false;
+      if (branchFilter !== 'ALL' && op.branchId !== branchFilter) return false;
+      if (logsType !== 'ALL' && op.type !== logsType) return false;
+      if (!logsQueryText) return true;
+      return [op.referenceNumber, op.type, op.branchId, op.productName, op.reason, op.inspectorName]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(logsQueryText);
+    }),
+    [allCombinedOps, branchFilter, logsType, logsQueryText]
   );
   const logRows = logsPager.error && !logsPager.scopeError
     ? filteredOperations
@@ -82,10 +97,41 @@ export const LogsPanel: React.FC = () => {
   return (
     <>
       {activeTab === 'LOGS' && (
-        <div className={`p-4 rounded-2xl border bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
-          <h3 className={`font-bold text-sm mb-3 text-slate-900 dark:text-white`}>
-            Audit Log of All Stock Operations ({logRows.length} loaded)
-          </h3>
+        <div className="space-y-3">
+          <FilterCard
+            searchPlaceholder="Search reference, type, branch, product or inspector..."
+            searchValue={logsQuery}
+            onSearchApply={setLogsQuery}
+            hasActiveFilters={Boolean(logsQuery) || logsType !== 'ALL'}
+            onClearAll={() => {
+              setLogsQuery('');
+              setLogsType('ALL');
+            }}
+            filterChildren={
+              <div className="w-44">
+                <label className={filterLabelClass} htmlFor="logs-op-type">Operation type</label>
+                <select
+                  id="logs-op-type"
+                  aria-label="Stock operation type"
+                  value={logsType}
+                  onChange={(e) => setLogsType(e.target.value)}
+                  className={`${filterControlClass} cursor-pointer`}
+                >
+                  <option value="ALL">All Types</option>
+                  <option value="PULLOUT">Pullout</option>
+                  <option value="DAMAGE">Damage</option>
+                  <option value="DISPOSAL">Disposal</option>
+                  <option value="CONSUMABLE_ISSUE">Consumable issue</option>
+                  <option value="STOCK_OUT">Stock out</option>
+                  <option value="MANUAL_ADJUSTMENT">Manual adjustment</option>
+                </select>
+              </div>
+            }
+          />
+          <div className={`p-4 rounded-2xl border bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
+            <h3 className={`font-bold text-sm mb-3 text-slate-900 dark:text-white`}>
+              Audit Log of All Stock Operations ({logRows.length} loaded)
+            </h3>
           <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className={`font-bold text-[10px] tracking-wider border-b bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-900/80 dark:text-slate-400 dark:border-slate-800`}>
@@ -135,6 +181,7 @@ export const LogsPanel: React.FC = () => {
             onLoadMore={logsPager.loadMore}
             scopeError={logsPager.scopeError ? logsPager.error : ''}
           />
+          </div>
         </div>
       )}
     </>

@@ -407,41 +407,41 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
           )
         }
       />
-      {/* Movement figures — one inline bar instead of a five-card band. */}
-      <KpiStrip
-        items={[
-          { label: 'Opening Value', value: formatNPR(totalOpeningVal ?? 0), hint: `${totalOpeningQty} Units` },
-          {
-            label: 'Inbound Received',
-            value: `+${formatNPR(totalReceivedVal ?? 0)}`,
-            hint: `+${totalReceivedQty} Units`,
-            tone: 'text-emerald-500 dark:text-emerald-400',
-          },
-          {
-            label: 'Outbound Delivered',
-            value: `-${formatNPR(totalDeliveredVal ?? 0)}`,
-            hint: `-${totalDeliveredQty} Units`,
-            tone: 'text-sky-500 dark:text-sky-400',
-          },
-          {
-            label: 'Damaged Loss',
-            value: `-${formatNPR(totalDamagedVal ?? 0)}`,
-            hint: `-${totalDamagedQty} Units`,
-            tone: 'text-rose-500 dark:text-rose-400',
-          },
-          {
-            label: 'Closing Value',
-            value: formatNPR(totalClosingVal ?? 0),
-            hint: `${totalClosingQty} Units`,
-            tone: 'text-indigo-500 dark:text-indigo-400',
-          },
-        ]}
-      />
-
       {/* Date Filter & Control Bar — shared FilterCard for consistency with
           every other register screen. Presets + subview switcher ride in the
           right-hand slot. */}
       <FilterCard
+        summary={
+    <KpiStrip
+            items={[
+              { label: 'Opening Value', value: formatNPR(totalOpeningVal ?? 0), hint: `${totalOpeningQty} Units` },
+              {
+                label: 'Inbound Received',
+                value: `+${formatNPR(totalReceivedVal ?? 0)}`,
+                hint: `+${totalReceivedQty} Units`,
+                tone: 'text-emerald-500 dark:text-emerald-400',
+              },
+              {
+                label: 'Outbound Delivered',
+                value: `-${formatNPR(totalDeliveredVal ?? 0)}`,
+                hint: `-${totalDeliveredQty} Units`,
+                tone: 'text-sky-500 dark:text-sky-400',
+              },
+              {
+                label: 'Damaged Loss',
+                value: `-${formatNPR(totalDamagedVal ?? 0)}`,
+                hint: `-${totalDamagedQty} Units`,
+                tone: 'text-rose-500 dark:text-rose-400',
+              },
+              {
+                label: 'Closing Value',
+                value: formatNPR(totalClosingVal ?? 0),
+                hint: `${totalClosingQty} Units`,
+                tone: 'text-indigo-500 dark:text-indigo-400',
+              },
+            ]}
+          />
+        }
         searchPlaceholder="Search by Product Name, SKU or Barcode..."
         searchValue={searchQuery}
         onSearchApply={setSearchQuery}
@@ -544,37 +544,27 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
             </div>
           </>
         }
-      />
-
-      {(logsLoading || logsError || logsCapped) && (
-        <div
-          className={`rounded-xl border px-3 py-2 text-[11px] ${
-            logsError
-              ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-300'
-              : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-300'
-          }`}
-          role="status"
-        >
-          {logsError ? (
+        footnote={
+          logsError ? (
             <span className="flex flex-wrap items-center gap-2">
               <span>{logsError}</span>
               <button
                 type="button"
                 onClick={() => setLogsRetryKey((v) => v + 1)}
-                className="rounded-lg border border-rose-300 px-2 py-0.5 font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-950/40 cursor-pointer"
+                className="font-bold text-rose-700 hover:underline dark:text-rose-300 cursor-pointer"
               >
                 Retry
               </button>
             </span>
           ) : logsLoading ? (
             <span>Loading the movement window…</span>
-          ) : (
+          ) : logsCapped ? (
             <span>
               Showing the first page of this window ({windowRowTotal} movement(s) in it). Narrow the range to see fewer rows.
             </span>
-          )}
-        </div>
-      )}
+          ) : undefined
+        }
+      />
 
       {/* VIEW 1: Summary Matrix Table - Maximize height */}
       {viewTab === 'SUMMARY_MATRIX' && (

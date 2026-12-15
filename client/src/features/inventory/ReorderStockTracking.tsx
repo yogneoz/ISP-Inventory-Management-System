@@ -23,6 +23,7 @@ import {
 import { useClientPagination, TablePagination } from '../../components/common/TablePagination';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
+import { filterControlClass, filterLabelClass } from '../../components/common/styleConstants';
 import { useDialog } from '../../components/common/DialogProvider';
 import { indexStockByProductBranch, stockRowAt } from '../../utils/stockIndex';
 import { useBootstrapData } from '../../contexts/AppProviders';
@@ -349,35 +350,35 @@ export const ReorderStockTracking: React.FC<ReorderStockTrackingProps> = ({
         }
       />
 
-      {/* Reorder figures — one inline bar instead of a three-card band. */}
-      <KpiStrip
-        items={[
-          {
-            label: 'Low Stock Branch Items',
-            value: `${lowStockSKUCount} SKUs Below Min`,
-            hint: 'At or below branch specific threshold',
-            icon: <AlertTriangle className="h-3.5 w-3.5" />,
-            tone: 'text-rose-500 dark:text-rose-400',
-          },
-          {
-            label: 'Total Required Stock (Deficit)',
-            value: `${Math.round(grandTotalDeficitUnits ?? 0).toLocaleString('en-IN')} Units`,
-            hint: 'Calculated against branch minimum levels',
-            icon: <ShoppingCart className="h-3.5 w-3.5" />,
-            tone: 'text-indigo-500 dark:text-indigo-400',
-          },
-          {
-            label: 'Est. Reorder Budget',
-            value: formatNPR(grandTotalReorderCost ?? 0),
-            hint: 'Procurement cost to achieve min levels',
-            icon: <RefreshCw className="h-3.5 w-3.5" />,
-            tone: 'text-amber-500 dark:text-amber-400',
-          },
-        ]}
-      />
-
       {/* Filter and Search controls — shared FilterCard for register consistency. */}
       <FilterCard
+        summary={
+    <KpiStrip
+            items={[
+              {
+                label: 'Low Stock Branch Items',
+                value: `${lowStockSKUCount} SKUs Below Min`,
+                hint: 'At or below branch specific threshold',
+                icon: <AlertTriangle className="h-3.5 w-3.5" />,
+                tone: 'text-rose-500 dark:text-rose-400',
+              },
+              {
+                label: 'Total Required Stock (Deficit)',
+                value: `${Math.round(grandTotalDeficitUnits ?? 0).toLocaleString('en-IN')} Units`,
+                hint: 'Calculated against branch minimum levels',
+                icon: <ShoppingCart className="h-3.5 w-3.5" />,
+                tone: 'text-indigo-500 dark:text-indigo-400',
+              },
+              {
+                label: 'Est. Reorder Budget',
+                value: formatNPR(grandTotalReorderCost ?? 0),
+                hint: 'Procurement cost to achieve min levels',
+                icon: <RefreshCw className="h-3.5 w-3.5" />,
+                tone: 'text-amber-500 dark:text-amber-400',
+              },
+            ]}
+          />
+        }
         searchPlaceholder="Search SKU, Product Name, Category..."
         searchValue={localSearch}
         onSearchApply={setLocalSearch}
@@ -388,26 +389,32 @@ export const ReorderStockTracking: React.FC<ReorderStockTrackingProps> = ({
           setFilterCategory('ALL');
           setShowOnlyReorder(false);
         }}
-        rightChildren={
+        filterChildren={
           <>
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              className="h-8 rounded-xl border px-3 text-xs font-medium cursor-pointer bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200"
-            >
-              <option value="ALL">All Categories</option>
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => setShowOnlyReorder(!showOnlyReorder)}
-              className={`inline-flex h-8 items-center px-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${showOnlyReorder ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-100 border-slate-200 text-slate-600 hover:text-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:text-white'}`}
-            >
-              {showOnlyReorder ? 'Reorder Alerts Only' : 'Show All Items'}
-            </button>
+            <div className="w-40">
+              <label className={filterLabelClass}>Category</label>
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+                className={`${filterControlClass} cursor-pointer`}
+              >
+                <option value="ALL">All Categories</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="inline-flex h-8 items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showOnlyReorder}
+                onChange={(e) => setShowOnlyReorder(e.target.checked)}
+                className="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+              />
+              <span>Reorder alerts only</span>
+            </label>
           </>
         }
       />

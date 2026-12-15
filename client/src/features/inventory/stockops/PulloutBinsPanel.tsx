@@ -1,6 +1,7 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useStockOperationsCtx } from './StockOperationsContext';
 import { KeysetPagerFooter } from '../../../components/common/KeysetPagerFooter';
+import { FilterCard } from '../../../components/common/FilterCard';
 import { useKeysetPager } from '../../../hooks/useKeysetPager';
 import { useKeysetPageView } from '../../../hooks/useKeysetPageView';
 import { formatNPR } from '../../../utils/nprFormat';
@@ -23,10 +24,12 @@ export const PulloutBinsPanel: React.FC = () => {
   const { activeTab, branchFilter, confirmDialog, currentUser, onReceiveOperation, onRefreshData, promptDialog, pulloutOperations, showToast, sseRefreshKey } =
     useStockOperationsCtx();
 
+  const [pulloutQuery, setPulloutQuery] = useState('');
   const fetchPulloutPage = useCallback(async (cursor: string | null) => {
     const envelope = await api.getStockOperations({
       type: 'PULLOUT',
       ...stockOperationScope(branchFilter),
+      query: pulloutQuery.trim() || undefined,
       cursor,
       limit: 20,
     }) as {
@@ -44,11 +47,11 @@ export const PulloutBinsPanel: React.FC = () => {
       // moment the query changes.
       meta: { statusCounts: envelope.statusCounts || {} },
     };
-  }, [branchFilter]);
+  }, [branchFilter, pulloutQuery]);
 
   const pulloutPager = useKeysetPager({
     fetchPage: fetchPulloutPage,
-    resetKey: [branchFilter, activeTab].join('\u0000'),
+    resetKey: [branchFilter, pulloutQuery, activeTab].join('\u0000'),
     // An SSE tick is the same query: it must not drop the reader to page 1.
     refreshKey: sseRefreshKey ?? 0,
     enabled: activeTab === 'PULLOUT_BINS',
@@ -101,15 +104,26 @@ export const PulloutBinsPanel: React.FC = () => {
     <>
       {activeTab === 'PULLOUT_BINS' && (
         <div className="space-y-3">
+          <FilterCard
+            searchPlaceholder="Search reference, reason or product..."
+            searchValue={pulloutQuery}
+            onSearchApply={setPulloutQuery}
+            hasActiveFilters={Boolean(pulloutQuery)}
+            onClearAll={() => setPulloutQuery('')}
+            footnote={
+              <span>
+                {pulloutPager.loading
+                  ? 'Loading dispatches…'
+                  : `Showing ${pulloutRows.length} loaded dispatches${pulloutTotal ? ` of ${pulloutTotal}` : ''}.`}
+              </span>
+            }
+          />
           <div className={`p-4 rounded-2xl border bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
             <div className="flex items-center justify-between mb-3">
               <h3 className={`font-bold text-sm flex items-center gap-2 text-slate-900 dark:text-white`}>
                 <Truck className={`h-4 w-4 text-indigo-500 dark:text-indigo-400`} />
                 <span>Overstock & Damaged Stock Warehouse Pullout Dispatches</span>
               </h3>
-              <span className="text-xs text-slate-400 font-mono">
-                Showing {pulloutRows.length} loaded dispatches
-              </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
