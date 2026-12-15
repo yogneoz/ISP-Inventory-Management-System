@@ -1273,6 +1273,79 @@ export async function getDamagedStockRegister(
   return fetchJson<DamagedStockRegisterPayload>(`/api/damaged-stock/register${queryString}`);
 }
 
+/** One product/branch pair of the stock audit matrix, read over the window. */
+export interface StockAuditRegisterRow {
+  productId: string;
+  branchId: string;
+  /** Book quantity at the window end (stock on hand minus later movements). */
+  bookQty: number;
+  /** Physical count from the latest audit INSIDE the window, else the book. */
+  countedQty: number;
+  /** countedQty - bookQty. */
+  varianceQty: number;
+  /** True when an audit submission inside the window named this pair. */
+  audited: boolean;
+  /** Audit submissions inside the window for this row's branch. */
+  requestCount: number;
+  /** Day of the branch's latest audit inside the window, or null. */
+  lastRequestedAtAd: string | null;
+}
+
+/** One audit submission filed inside the resolved window. */
+export interface StockAuditWindowAudit {
+  id: string;
+  requestNumber: string;
+  branchId: string | null;
+  branchName: string | null;
+  status: string;
+  auditRefNumber: string | null;
+  discrepancyCount: number;
+  requestedAtAd: string;
+}
+
+export interface StockAuditRegisterQuery {
+  branchId?: string;
+  from?: string;
+  to?: string;
+  calendar?: 'BS' | 'AD';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+}
+
+export interface StockAuditRegisterPayload {
+  rows?: StockAuditRegisterRow[];
+  audits?: StockAuditWindowAudit[];
+  capped?: boolean;
+  /** The window the server resolved before it ran its SQL. */
+  window?: ReportingWindowPayload;
+}
+
+/**
+ * The physical stock audit matrix's own period read:
+ * `/api/stock-audit/register`.
+ *
+ * Book quantities are computed in SQL for the window END (stock on hand minus
+ * every later movement), and the counted quantities come from the audit
+ * submissions whose request date falls INSIDE the window. A periodless request
+ * is the coded 400 `EMPTY_WINDOW`.
+ */
+export async function getStockAuditRegister(
+  params: StockAuditRegisterQuery = {}
+): Promise<StockAuditRegisterPayload> {
+  const search = new URLSearchParams(buildReportingQuery({
+    branchId: params.branchId && params.branchId !== 'ALL' ? params.branchId : undefined,
+    calendar: params.calendar,
+    bsMonth: params.bsMonth,
+    bsQuarter: params.bsQuarter,
+    bsFiscalYear: params.bsFiscalYear,
+    from: params.from,
+    to: params.to,
+  }));
+  const queryString = search.toString() ? `?${search.toString()}` : '';
+  return fetchJson<StockAuditRegisterPayload>(`/api/stock-audit/register${queryString}`);
+}
+
 /** One recorded price change, newest first. */
 export interface ProductPriceHistoryEntry {
   id: string;

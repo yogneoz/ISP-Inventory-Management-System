@@ -9,6 +9,7 @@ import { get_status, get_auditTrail, get_transactionLogs, get_approvalRequests, 
 import { get_stockMovementRegister } from '../controllers/stockMovementRegister.controller';
 import { get_stockValuationRegister } from '../controllers/stockValuationRegister.controller';
 import { get_damagedStockRegister } from '../controllers/damagedStockRegister.controller';
+import { get_stockAuditRegister } from '../controllers/stockAuditRegister.controller';
 import { get_globalSearch } from '../controllers/globalSearch.controller';
 import { requirePermission, requireRole } from '../app';
 import { ensurePostgresConnection, pgPool, realPoolInstance, setIsPgConnected } from '../app';
@@ -38,6 +39,10 @@ app.get('/api/stock-valuation/register', async (req, res, next) => { get_stockVa
 // The damaged-stock matrix's period read: one resolved window before any SQL,
 // and a coded 400 when the request names no period.
 app.get('/api/damaged-stock/register', async (req, res, next) => { get_damagedStockRegister(req as any, res as any).catch(next); });
+
+// The physical stock audit matrix's period read: one resolved window before
+// any SQL, and a coded 400 when the request names no period.
+app.get('/api/stock-audit/register', async (req, res, next) => { get_stockAuditRegister(req as any, res as any).catch(next); });
 
 app.get('/api/approval-requests', async (req, res, next) => { get_approvalRequests(req as any, res as any).catch(next); });
 

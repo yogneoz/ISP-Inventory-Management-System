@@ -1586,6 +1586,10 @@
       "durationMs": 1172
     },
     {
+      "file": "tests/stockAuditWindow.api.test.ts",
+      "durationMs": 5900
+    },
+    {
       "file": "tests/stockValuationWindow.api.test.ts",
       "durationMs": 9000
     },

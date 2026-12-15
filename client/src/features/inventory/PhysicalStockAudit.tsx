@@ -29,7 +29,14 @@ import {
 import { KpiStrip, KPI_TONE_TEXT } from '../../components/common/KpiStrip';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { DateField } from '../../components/DateField';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../components/common/PeriodRangeField';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
+import { useActivationKey } from '../../components/common/KeepMounted';
+import { linkButton } from '../../components/common/styleConstants';
+import { api } from '../../services/api';
+import type { StockAuditRegisterRow, StockAuditWindowAudit } from '../../services/api/inventory';
 import { FilterCard } from '../../components/common/FilterCard';
 import { TablePagination } from '../../components/common/TablePagination';
 import { ModalPanel } from '../../components/common/ModalPanel';
@@ -166,21 +173,62 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  // Audit-submission date range (canonical AD values; DateField converts BS
-  // picks). Narrows pending/approved audit submissions in the consolidated
-  // matrix by requestedAtAD / processedAtAD; an empty bound is open-ended.
-  // One audit-date field: the matrix narrows to the applied range only, so a
-  // date edit changes nothing until Query applies it.
-  const auditRange = usePeriodRangeFilter({ from: '', to: '' });
-  const auditDateFromAD = auditRange.from;
-  const auditDateToAD = auditRange.to;
-  const auditDateInRange = (ad?: string) => {
-    const day = String(ad || '').split('T')[0];
-    if (!day) return false;
-    if (auditDateFromAD && day < auditDateFromAD) return false;
-    if (auditDateToAD && day > auditDateToAD) return false;
-    return true;
-  };
+  // The consolidated matrix is a PERIOD report: the window comes from the
+  // server (`GET /api/stock-audit/register`), which reads each pair's book
+  // quantity as of the window end and the counted quantity from the latest
+  // audit submission inside the window (docs/dual-date-reporting-plan.md §8).
+  // The header fiscal year opens the register; BsPeriodPicker replaces it with
+  // one canonical BS month/quarter/year; a typed range clears the preset.
+  const period = useRegisterPeriodFilter();
+  const windowParams = period.selection
+    ? periodSelectionParams(period.selection)
+    : { from: period.from || undefined, to: period.to || undefined };
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
+  const selectionKey = period.selection ? JSON.stringify(period.selection) : '';
+
+  const [auditRegisterRows, setAuditRegisterRows] = useState<StockAuditRegisterRow[]>([]);
+  const [auditRegisterAudits, setAuditRegisterAudits] = useState<StockAuditWindowAudit[]>([]);
+  const [auditWindowLabel, setAuditWindowLabel] = useState('');
+  const [auditRegisterCapped, setAuditRegisterCapped] = useState(false);
+  const [auditRegisterLoading, setAuditRegisterLoading] = useState(false);
+  const [auditRegisterError, setAuditRegisterError] = useState('');
+  const [auditRetryKey, setAuditRetryKey] = useState(0);
+  const activationKey = useActivationKey('physical-stock-audit');
+
+  // Nothing is read until both window bounds exist.
+  useEffect(() => {
+    if (period.scopePending || !hasPeriod) {
+      setAuditRegisterRows([]);
+      setAuditRegisterAudits([]);
+      setAuditRegisterLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setAuditRegisterLoading(true);
+    setAuditRegisterError('');
+    api.getStockAuditRegister({ ...windowParams })
+      .then((payload) => {
+        if (cancelled) return;
+        setAuditRegisterRows(Array.isArray(payload?.rows) ? payload.rows : []);
+        setAuditRegisterAudits(Array.isArray(payload?.audits) ? payload.audits : []);
+        setAuditWindowLabel(String((payload?.window as any)?.label || ''));
+        setAuditRegisterCapped(Boolean(payload?.capped));
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setAuditRegisterRows([]);
+        setAuditRegisterAudits([]);
+        setAuditRegisterCapped(false);
+        setAuditRegisterError(err?.message || 'The stock audit register could not be read.');
+      })
+      .finally(() => {
+        if (!cancelled) setAuditRegisterLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // The activation key re-runs the read when the tab is re-activated.
+  }, [period.from, period.to, selectionKey, period.scopePending, hasPeriod, auditRetryKey, activationKey]);
   const [filterVariance, setFilterVariance] = useState<
     'ALL' | 'DISCREPANCY' | 'MATCHED' | 'SHORTAGE' | 'EXCESS' | 'UNCOUNTED'
   >('ALL');
@@ -233,12 +281,20 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
     );
   }, [approvalRequests]);
 
-  // Pending audit submissions whose request date falls inside the report
-  // date range (when one is set).
+  // Pending audit submissions whose request day falls inside the resolved
+  // window. The bounds are the server-resolved window, not a separate filter.
   const dateFilteredPendingAuditRequests = useMemo(() => {
-    if (!auditDateFromAD && !auditDateToAD) return allPendingAuditRequests;
-    return allPendingAuditRequests.filter((r) => auditDateInRange(r.requestedAtAD));
-  }, [allPendingAuditRequests, auditDateFromAD, auditDateToAD]);
+    const from = period.from || '';
+    const to = period.to || '';
+    if (!from && !to) return allPendingAuditRequests;
+    return allPendingAuditRequests.filter((r) => {
+      const day = String(r.requestedAtAD || '').split('T')[0];
+      if (!day) return false;
+      if (from && day < from) return false;
+      if (to && day > to) return false;
+      return true;
+    });
+  }, [allPendingAuditRequests, period.from, period.to]);
 
   // Branch visibility in Consolidated Matrix & Approver View: Branch user type specific
   const visibleBranches = useMemo(() => {
@@ -824,18 +880,32 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
     [auditRows]
   );
 
+  const auditRegisterByPair = useMemo(() => {
+    const map = new Map<string, StockAuditRegisterRow>();
+    auditRegisterRows.forEach((row) => map.set(`${row.productId}|${row.branchId}`, row));
+    return map;
+  }, [auditRegisterRows]);
+
   const consolidatedMatrix = useMemo(() => {
     return products.map((prod) => {
       let companyTotalBookQty = 0;
       let companyTotalCountedQty = 0;
       let companyTotalVarianceQty = 0;
 
+      const liveRow = auditByProduct.get(prod.id);
+      const liveCount = liveRow && typeof liveRow.countedQty === 'number' ? liveRow.countedQty : null;
+
       const branchBreakdowns = visibleBranches.map((b) => {
-        const bBookQty = stockOnHandAt(stockIndex, prod.id, b.id);
-        const localCount = auditByProduct.get(prod.id)?.countedQty;
-        const bCountedQty = b.id === activeBranchId
-          ? (typeof localCount === 'number' ? localCount : bBookQty)
-          : bBookQty;
+        const serverRow = auditRegisterByPair.get(`${prod.id}|${b.id}`);
+        const bBookQty = Number(serverRow?.bookQty || 0);
+        // A count the operator has typed in THIS session on the branch being
+        // counted wins for that row; every other figure — and every untouched
+        // row — is the server's window read.
+        const sessionEdited =
+          b.id === activeBranchId &&
+          liveCount !== null &&
+          touchedAuditProductsRef.current.has(prod.id);
+        const bCountedQty = sessionEdited ? (liveCount as number) : Number(serverRow?.countedQty ?? bBookQty);
         const bVariance = bCountedQty - bBookQty;
 
         companyTotalBookQty += bBookQty;
@@ -850,6 +920,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
           countedQty: bCountedQty,
           variance: bVariance,
           varianceVal: bVariance * (prod.costPrice || 0),
+          audited: Boolean(serverRow?.audited),
         };
       });
 
@@ -870,7 +941,16 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
         totalVarianceVal,
       };
     });
-  }, [products, visibleBranches, stockIndex, activeBranchId, auditByProduct]);
+  }, [products, visibleBranches, activeBranchId, auditByProduct, auditRegisterByPair]);
+
+  const filteredConsolidatedMatrix = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return consolidatedMatrix.filter((row) => {
+      const matchSearch = !q || row.productName.toLowerCase().includes(q) || row.sku.toLowerCase().includes(q);
+      const matchCat = selectedCategory === 'ALL' || row.category === selectedCategory;
+      return matchSearch && matchCat;
+    });
+  }, [consolidatedMatrix, searchQuery, selectedCategory]);
 
   const consolidatedSummary = useMemo(() => {
     let totalBook = 0;
@@ -937,6 +1017,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
       { key: 'companyTotalCountedQty', label: 'Company Total Count' },
       { key: 'companyTotalVarianceQty', label: 'Net Variance Qty' },
       { key: 'totalVarianceVal', label: 'Net Variance Value (NPR)' },
+      { key: 'window', label: 'Window', formatter: () => auditWindowLabel },
     ];
 
     exportToCSV({
@@ -944,7 +1025,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
       reportTitle: `Consolidated Multi-Branch Stock Audit & Discrepancy Matrix (#${auditRefNumber})`,
       branchName: 'All Branches (Consolidated Matrix)',
       generatedBy: currentUser?.name ? `${currentUser.name} (${currentUser.role})` : currentUser?.email || auditorName,
-      data: consolidatedMatrix,
+      data: filteredConsolidatedMatrix,
       columns,
     });
   };
@@ -1845,12 +1926,12 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
             searchValue={searchQuery}
             onSearchApply={setSearchQuery}
             hasActiveFilters={
-              Boolean(searchQuery) || selectedCategory !== 'ALL' || Boolean(auditDateFromAD) || Boolean(auditDateToAD)
+              Boolean(searchQuery) || selectedCategory !== 'ALL' || !period.isDefault
             }
             onClearAll={() => {
               setSearchQuery('');
               setSelectedCategory('ALL');
-              auditRange.reset();
+              period.clearToFiscalYear();
             }}
             filterChildren={
               <>
@@ -1868,20 +1949,29 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
                   </select>
                 </div>
                 <div className="min-w-fit">
+                  <BsPeriodPicker
+                    enabled={period.dualDateEnabled}
+                    months={period.bsMonths}
+                    fiscalYear={period.bsFiscalYear}
+                    selection={period.pickerSelection}
+                    onSelect={period.selectBsPeriod}
+                  />
+                </div>
+                <div className="min-w-fit">
                   <PeriodRangeField
                     mode={dateMode}
-                    label="Audit submitted"
-                    startAriaLabel="Audit submitted from"
-                    endAriaLabel="Audit submitted to"
+                    label="Audit window"
+                    startAriaLabel="Audit window from"
+                    endAriaLabel="Audit window to"
                     requireEnd={false}
-                    from={auditRange.draft.from}
-                    to={auditRange.draft.to}
+                    from={period.draft.from}
+                    to={period.draft.to}
                     onChange={(next) => {
-                      auditRange.setFrom(next.from);
-                      auditRange.setTo(next.to);
+                      period.setFrom(next.from);
+                      period.setTo(next.to);
                     }}
-                    onApply={auditRange.apply}
-                    pending={auditRange.pending}
+                    onApply={period.apply}
+                    pending={period.pending}
                   />
                 </div>
               </>
@@ -1889,7 +1979,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
             rightChildren={
               <button
                 type="button"
-                onClick={handleExportBranchCSV}
+                onClick={handleExportConsolidatedCSV}
                 className={`flex h-8 items-center gap-1.5 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer border-slate-300 hover:bg-slate-200 text-slate-700 dark:border-slate-700 dark:hover:bg-slate-800 dark:text-slate-300`}
               >
                 <FileSpreadsheet className="h-4 w-4 text-emerald-500" />
@@ -1897,6 +1987,31 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
               </button>
             }
           />
+
+          {(auditWindowLabel || auditRegisterLoading || auditRegisterError || auditRegisterCapped) && (
+            <div className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${auditRegisterError
+              ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30'
+              : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'}`}>
+              {auditRegisterError ? (
+                <span>
+                  {auditRegisterError}{' '}
+                  <button
+                    onClick={() => setAuditRetryKey((key) => key + 1)}
+                    className={`${linkButton} font-bold hover:underline cursor-pointer`}
+                  >
+                    Retry
+                  </button>
+                </span>
+              ) : (
+                <span>
+                  {auditRegisterLoading
+                    ? 'Reading the window…'
+                    : `Window: ${auditWindowLabel || 'not resolved'} — ${auditRegisterAudits.length} audit submission(s) inside`}
+                  {auditRegisterCapped ? ' — capped at the largest matrix the server returns in one read.' : ''}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Consolidated Matrix Table */}
           <div className={`rounded-3xl border overflow-hidden bg-white border-slate-200 shadow-sm dark:bg-slate-900/60 dark:border-slate-800`}>
@@ -1937,13 +2052,7 @@ export const PhysicalStockAudit: React.FC<PhysicalStockAuditProps> = ({
                   </tr>
                 </thead>
                 <tbody className={`divide-y font-mono divide-slate-200 dark:divide-slate-700`}>
-                  {consolidatedMatrix
-                    .filter((row) => {
-                      const q = searchQuery.toLowerCase().trim();
-                      const matchSearch = !q || row.productName.toLowerCase().includes(q) || row.sku.toLowerCase().includes(q);
-                      const matchCat = selectedCategory === 'ALL' || row.category === selectedCategory;
-                      return matchSearch && matchCat;
-                    })
+                  {filteredConsolidatedMatrix
                     .map((row) => (
                       <tr key={row.productId} className={`group transition-colors hover:bg-slate-100/60 dark:hover:bg-slate-800/40`}>
                         <td className={`p-2.5 font-sans sticky left-0 z-10 border-r bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-700 transition-colors group-hover:bg-slate-100/60 dark:group-hover:bg-slate-800/40`}>
