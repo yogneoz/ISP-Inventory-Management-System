@@ -546,7 +546,7 @@ test('every converted register uses the shared cursor pager and a cursor footer'
     assert.match(source, /cursor/, `${screen} must send an opaque cursor`);
     assert.match(
       source,
-      /limit:\s*\d+|getFixedAssetCursorPage|getShipmentCursorPage|fetchWarrantyCursorPage/,
+      /limit:\s*\d+|getFixedAssetCursorPage|getShipmentCursorPage|fetchWarrantyRegister/,
       `${screen} must send a bounded limit`
     );
     if (!screen.endsWith('AuditTrailReports.tsx')) {

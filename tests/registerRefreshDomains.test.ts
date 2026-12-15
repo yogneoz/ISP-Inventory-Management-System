@@ -570,6 +570,26 @@ describe('Paged-tab audit guard — no self-fetching data loads', () => {
     );
   });
 
+  test('WarrantyRegister reads one resolved window and keeps the correction flow', () => {
+    const source = readFeatureSource('inventory/warranty/WarrantyRegister.tsx');
+    // §8: the coverage register is a server read over one resolved window.
+    assert.deepEqual(serverCallsIn(source).sort(), [
+      'fetchWarrantyRegister',
+      'fetchWarrantyRegisterExport',
+    ]);
+    assert.match(source, /useRegisterPeriodFilter\(\)/, 'the register must open on the shared register window');
+    assert.match(source, /<BsPeriodPicker/, 'the register must offer the BS month/quarter presets');
+    assert.doesNotMatch(
+      source,
+      /usePeriodRangeFilter/,
+      'the old open-ended start range must not come back'
+    );
+    // Nothing is read until the header year has resolved a window.
+    assert.match(source, /enabled: view === 'COVERAGE' && !period\.scopePending && hasPeriod/);
+    // The correction still goes through the audited PATCH through the modal.
+    assert.match(readFeatureSource('inventory/warranty/WarrantyEditModal.tsx'), /api\.updateWarrantyCoverage\b/);
+  });
+
   test('PhysicalStockAudit reads one resolved window and keeps its write flows', () => {
     const source = readFeatureSource('inventory/PhysicalStockAudit.tsx');
     // §8: the consolidated matrix is a server read over one resolved window.
@@ -848,7 +868,13 @@ describe('Wired self-fetching registers — pinned api surface + refresh wiring'
     // WTY-6: the two warranty registers share one paged body and both re-read
     // when the device/asset counter bumps (a capture can add or retire a row).
     const warrantyRegister = readFeatureSource('inventory/warranty/WarrantyRegister.tsx');
-    assert.match(warrantyRegister, /api\.fetchWarrantyCursorPage\b/);
+    assert.match(warrantyRegister, /api\.fetchWarrantyRegister\b/);
+    assert.match(warrantyRegister, /api\.fetchWarrantyRegisterExport\b/);
+    assert.doesNotMatch(
+      warrantyRegister,
+      /api\.fetchWarrantyCursorPage\b/,
+      'the register reads its own resolved-window path, not the periodless list'
+    );
     assert.match(warrantyRegister, /refreshKey,\s+retryKey,/);
     assertNoRawFetch(warrantyRegister, 'WarrantyRegister.tsx');
 
@@ -1566,7 +1592,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     'inventory/SellerWarrantyRegister.tsx': [],
     'inventory/warranty/WarrantyEditModal.tsx': ['updateWarrantyCoverage'],
-    'inventory/warranty/WarrantyRegister.tsx': ['fetchSellerWarranties', 'fetchVendorWarranties', 'fetchWarrantyCursorPage'],
+    'inventory/warranty/WarrantyRegister.tsx': ['fetchWarrantyRegister', 'fetchWarrantyRegisterExport'],
     'procurement/ReceiveInboundWarehouse.tsx': [],
     'procurement/SuppliersManagement.tsx': [
       'getBillTerms',

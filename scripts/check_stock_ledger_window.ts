@@ -58,6 +58,8 @@ const DAMAGED_ROUTE = '/inventory/stock/damaged';
 const DAMAGED_PATH = '/api/damaged-stock/register';
 const AUDIT_ROUTE = '/inventory/stock/audits';
 const AUDIT_PATH = '/api/stock-audit/register';
+const WARRANTY_ROUTE = '/warranties/supplier';
+const WARRANTY_PATH = '/api/warranties/register';
 const DOWNLOAD_TIMEOUT_MS = 60000;
 
 const check = new BrowserCheck({
@@ -119,6 +121,40 @@ const AUDIT_TABLE_SOURCE = `(() => {
     Array.from(tr.children).map((td) => (td.textContent || '').trim())
   );
   return { headerCells, bodyRows };
+})()`;
+
+/**
+ * The suppliers warranty register's coverage table. Scoped by the one column
+ * this table and no other screen in this run prints.
+ */
+const WARRANTY_TABLE_SOURCE = `(() => {
+  const table = Array.from(document.querySelectorAll('table')).find((candidate) =>
+    Array.from(candidate.querySelectorAll('thead th')).some((th) => (th.textContent || '').trim() === 'Product & Category')
+  );
+  if (!table) return null;
+  const headerCells = Array.from(table.querySelectorAll('thead th')).map((th) => (th.textContent || '').trim());
+  const bodyRows = Array.from(table.querySelectorAll('tbody tr')).map((tr) =>
+    Array.from(tr.children).map((td) => (td.textContent || '').trim())
+  );
+  return { headerCells, bodyRows };
+})()`;
+
+/** The four warranty KPI cards, read by their own label. */
+const WARRANTY_KPI_SOURCE = `(() => {
+  const readCard = (prefix) => {
+    const card = Array.from(document.querySelectorAll('div.rounded-2xl')).find((el) => {
+      const first = el.children && el.children[0];
+      return first && (first.textContent || '').trim().startsWith(prefix);
+    });
+    if (!card) return '';
+    return (card.children[1] ? card.children[1].textContent || '' : '').trim();
+  };
+  return {
+    total: readCard('Covered units'),
+    valid: readCard('Valid'),
+    expiring: readCard('Expiring'),
+    expired: readCard('Expired'),
+  };
 })()`;
 
 const TABLE_SOURCE = `(() => {
@@ -371,12 +407,14 @@ async function main(): Promise<void> {
   const valuationRequests: string[] = [];
   const damagedRequests: string[] = [];
   const auditRequests: string[] = [];
+  const warrantyRequests: string[] = [];
   client.on('Network.requestWillBeSent', (params: any) => {
     const url = String(params?.request?.url || '');
     if (url.includes(REGISTER_PATH)) cohort.requests.push(url);
     if (url.includes(VALUATION_PATH)) valuationRequests.push(url);
     if (url.includes(DAMAGED_PATH)) damagedRequests.push(url);
     if (url.includes(AUDIT_PATH)) auditRequests.push(url);
+    if (url.includes(WARRANTY_PATH)) warrantyRequests.push(url);
   });
 
   const downloadRoot = check.tempDir('stock-ledger-downloads-');
@@ -806,6 +844,119 @@ async function main(): Promise<void> {
       `CSV ${auditCsvRows.length} row(s) name the same window, ${auditsInWindow} submission(s) inside`
   );
 
+  // 9. The suppliers warranty register, converted the same way, reads one
+  // window: the coverages whose warranty STARTED inside it, with the state read
+  // as of its last day. The CSV walks the same window.
+  await client.send('Page.navigate', { url: `${baseUrl}${WARRANTY_ROUTE}` });
+  await check.waitForEvaluation('document.readyState === "complete"', 30000, `${WARRANTY_ROUTE} to load`);
+  const warrantyDeadline = Date.now() + 45000;
+  while (Date.now() < warrantyDeadline && warrantyRequests.length === 0) await sleep(250);
+  if (warrantyRequests.length === 0) throw new Error('the warranty register made no register read');
+  const warrantyWindow = requestedWindow(warrantyRequests[0]);
+  const warrantyFirstUrl = new URL(warrantyRequests[0], 'http://placeholder');
+  if (warrantyFirstUrl.searchParams.get('coverageType') !== 'VENDOR') {
+    throw new Error(
+      `the suppliers warranty register asked for coverageType=${warrantyFirstUrl.searchParams.get('coverageType') || '(none)'}`
+    );
+  }
+  await check.waitForEvaluation(
+    `(() => { const t = ${WARRANTY_TABLE_SOURCE}; return !!t && t.bodyRows.some((row) => row.length === t.headerCells.length); })()`,
+    45000,
+    'the warranty register to list its window rows'
+  );
+  const warrantyTable = await check.evaluate(WARRANTY_TABLE_SOURCE);
+  const warrantyHeader: string[] = warrantyTable.headerCells;
+  const warrantyRows: string[][] = (warrantyTable.bodyRows as string[][]).filter(
+    (row) => row.length === warrantyHeader.length
+  );
+  if (warrantyRows.length === 0) throw new Error('the warranty register listed no coverage row');
+  const wSerial = columnIndex(warrantyHeader, 'Serial / Tag');
+  const pageSerials = new Set(warrantyRows.map((row) => String(row[wSerial] || '').trim()));
+
+  // The window bar must print the window the server resolved and say what the
+  // window means for the rows and their state.
+  const warrantyBarLine = String(await check.evaluate(`(() => {
+    const line = String(document.body.innerText || '').split(String.fromCharCode(10))
+      .find((row) => row.includes('warranty started inside it'));
+    return line ? line.trim() : '';
+  })()`));
+  if (!warrantyBarLine) throw new Error('the warranty register printed no resolved window');
+  if (!warrantyBarLine.includes('as of its last day')) {
+    throw new Error(`the warranty window bar does not say the state is read as of the window end: ${warrantyBarLine}`);
+  }
+  if (!warrantyBarLine.includes('Window:')) throw new Error(`the warranty window bar prints no label: ${warrantyBarLine}`);
+  const warrantyWindowLabel = warrantyBarLine
+    .slice(warrantyBarLine.indexOf('Window:') + 'Window:'.length)
+    .split(' \u2014 ')[0]
+    .trim();
+  if (!warrantyWindowLabel.includes(warrantyWindow.from) || !warrantyWindowLabel.includes(warrantyWindow.to)) {
+    throw new Error(
+      `the warranty register prints "${warrantyWindowLabel}", its request asked for ${warrantyWindow.from}..${warrantyWindow.to}`
+    );
+  }
+
+  const warrantyKpi = await check.evaluate(WARRANTY_KPI_SOURCE);
+  const kpiTotal = qty(warrantyKpi.total);
+  const kpiValid = qty(warrantyKpi.valid);
+  const kpiExpiring = qty(warrantyKpi.expiring);
+  const kpiExpired = qty(warrantyKpi.expired);
+  if (kpiValid + kpiExpiring + kpiExpired !== kpiTotal) {
+    throw new Error(
+      `the warranty KPI cards do not add up: ${kpiValid} valid + ${kpiExpiring} expiring + ${kpiExpired} expired != ${kpiTotal}`
+    );
+  }
+
+  // The export is the whole filtered population for the same window, with the
+  // window named on every row and the state read as of its last day.
+  const warrantyDir = path.join(downloadRoot, 'warranty');
+  fs.mkdirSync(warrantyDir, { recursive: true });
+  await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: warrantyDir, eventsEnabled: true });
+  const warrantyFile = await clickAndReadCsv('Export CSV', warrantyDir, DOWNLOAD_TIMEOUT_MS);
+  const warrantyCsv = parseCsv(warrantyFile.text);
+  const warrantyCsvHeader = warrantyCsv.find((row) => row[0] === 'Product');
+  if (!warrantyCsvHeader) throw new Error('the warranty export has no "Product" header row');
+  const csvWarrantyWindow = columnIndex(warrantyCsvHeader, 'Window');
+  const csvWarrantyState = columnIndex(warrantyCsvHeader, 'Warranty State');
+  const csvWarrantySerial = columnIndex(warrantyCsvHeader, 'Serial / Tag');
+  const warrantyCsvRows = warrantyCsv
+    .slice(warrantyCsv.indexOf(warrantyCsvHeader) + 1)
+    .filter((row) => row[0] && row[0] !== 'TOTAL_SUMMARY');
+  if (warrantyCsvRows.length < warrantyRows.length) {
+    throw new Error(`the warranty export holds ${warrantyCsvRows.length} row(s), the table shows ${warrantyRows.length}`);
+  }
+  const csvSerials = new Set(warrantyCsvRows.map((row) => String(row[csvWarrantySerial] || '').trim()));
+  for (const serial of pageSerials) {
+    if (!csvSerials.has(serial)) throw new Error(`the warranty table shows serial "${serial}" that the export does not hold`);
+  }
+  let csvValid = 0;
+  let csvExpiring = 0;
+  let csvExpired = 0;
+  for (const row of warrantyCsvRows) {
+    if (String(row[csvWarrantyWindow] || '').trim() !== warrantyWindowLabel) {
+      throw new Error(
+        `the warranty export names window "${row[csvWarrantyWindow]}", the page "${warrantyWindowLabel}"`
+      );
+    }
+    const state = String(row[csvWarrantyState] || '').trim();
+    if (state === 'Valid') csvValid += 1;
+    else if (state.startsWith('Expiring soon')) csvExpiring += 1;
+    else if (state === 'Expired') csvExpired += 1;
+    else throw new Error(`the warranty export prints state "${state}"`);
+  }
+  if (csvValid !== kpiValid || csvExpiring !== kpiExpiring || csvExpired !== kpiExpired) {
+    throw new Error(
+      `the warranty export counts ${csvValid} valid / ${csvExpiring} expiring / ${csvExpired} expired, ` +
+        `the page prints ${kpiValid} / ${kpiExpiring} / ${kpiExpired}`
+    );
+  }
+  if (warrantyCsvRows.length !== kpiTotal) {
+    throw new Error(`the warranty export holds ${warrantyCsvRows.length} row(s), the page counts ${kpiTotal}`);
+  }
+  check.log(
+    `✔ warranty register ${warrantyRows.length} row(s) on page, ${warrantyCsvRows.length} in CSV for ${warrantyWindow.from}..${warrantyWindow.to}; ` +
+      `${csvValid} valid / ${csvExpiring} expiring / ${csvExpired} expired as of the window end`
+  );
+
   check.log(`\n✔ Stock movement ledger window OK — one resolved window drives the table, the totals and both CSVs.`);
   check.log(`  ${describeLaunchOutcome(check.browserLaunchAttempts)} (limit ${BROWSER_LAUNCH_ATTEMPTS}).`);
   check.appendStepSummary([
@@ -818,6 +969,7 @@ async function main(): Promise<void> {
     `- valuation ${valuationRows.length} row(s) balance for ${valuationWindow.from}..${valuationWindow.to}`,
     `- damaged matrix ${damagedRows.length} row(s) for ${damagedWindow.from}..${damagedWindow.to}; CSV ${damagedCsvRows.length} row(s), ${csvDamagedUnits} damaged unit(s)`,
     `- audit matrix ${auditRows.length} row(s), book ${tableBook}, net variance ${tableVariance} for ${auditWindow.from}..${auditWindow.to}; CSV ${auditCsvRows.length} row(s), ${auditsInWindow} submission(s) inside`,
+    `- warranty register ${warrantyRows.length} row(s) on page, CSV ${warrantyCsvRows.length} row(s) for ${warrantyWindow.from}..${warrantyWindow.to}, ${csvValid} valid / ${csvExpiring} expiring / ${csvExpired} expired`,
   ]);
 }
 

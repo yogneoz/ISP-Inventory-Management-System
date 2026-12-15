@@ -21,24 +21,39 @@ export interface WarrantyQueryOptions {
   category?: unknown;
   startFrom?: unknown;
   startTo?: unknown;
+  /**
+   * The day the state expressions compare against (`YYYY-MM-DD`). Absent means
+   * today, the live register's rule; the period register passes the window's
+   * last day, so a past window reports the state AT its end.
+   */
+  asOf?: unknown;
 }
 
 /** The SQL twin of `warrantyStateFor`; filtering and rendering use one rule. */
-export const WARRANTY_STATE_SQL = {
-  VALID: 'w.end_date_ad > CURRENT_DATE + 30',
-  EXPIRING_SOON: 'w.end_date_ad >= CURRENT_DATE AND w.end_date_ad <= CURRENT_DATE + 30',
-  EXPIRED: 'w.end_date_ad < CURRENT_DATE',
-  /** Not a date state: a retired row (returned unit, correction, reversal). */
-  RETURNED: 'w.is_current = FALSE',
-} as const;
+function warrantyStateSqlFor(ref: string): Record<WarrantyStatus, string> {
+  return {
+    VALID: `w.end_date_ad > ${ref} + 30`,
+    EXPIRING_SOON: `w.end_date_ad >= ${ref} AND w.end_date_ad <= ${ref} + 30`,
+    EXPIRED: `w.end_date_ad < ${ref}`,
+    /** Not a date state: a retired row (returned unit, correction, reversal). */
+    RETURNED: 'w.is_current = FALSE',
+  };
+}
 
-export const WARRANTY_STATE_CASE_SQL = `CASE
+function warrantyStateCaseSqlFor(ref: string): string {
+  return `CASE
   WHEN w.is_current = FALSE THEN 'RETURNED'
-  WHEN w.end_date_ad < CURRENT_DATE THEN 'EXPIRED'
-  WHEN w.end_date_ad <= CURRENT_DATE + 30 THEN 'EXPIRING_SOON'
+  WHEN w.end_date_ad < ${ref} THEN 'EXPIRED'
+  WHEN w.end_date_ad <= ${ref} + 30 THEN 'EXPIRING_SOON'
   ELSE 'VALID' END`;
+}
 
-export const WARRANTY_SELECT_COLUMNS = `w.id,
+export const WARRANTY_STATE_SQL = warrantyStateSqlFor('CURRENT_DATE');
+
+export const WARRANTY_STATE_CASE_SQL = warrantyStateCaseSqlFor('CURRENT_DATE');
+
+function warrantySelectColumnsFor(ref: string): string {
+  return `w.id,
   w.coverage_type AS "coverageType",
   w.item_category AS "itemCategory",
   w.product_id AS "productId",
@@ -61,8 +76,23 @@ export const WARRANTY_SELECT_COLUMNS = `w.id,
   w.created_at AS "createdAt",
   w.retired_ref AS "retiredRef",
   w.is_demo AS "isDemo",
-  ${WARRANTY_STATE_CASE_SQL} AS "warrantyState",
-  (w.end_date_ad - CURRENT_DATE)::int AS "daysRemaining"`;
+  ${warrantyStateCaseSqlFor(ref)} AS "warrantyState",
+  (w.end_date_ad - ${ref})::int AS "daysRemaining"`;
+}
+
+export const WARRANTY_SELECT_COLUMNS = warrantySelectColumnsFor('CURRENT_DATE');
+
+/**
+ * The as-of day the state expressions compare against. Without `asOf` it is
+ * today (CURRENT_DATE); the register's window passes the window's last day as
+ * a bound parameter, so list, counts and export share one day.
+ */
+function warrantyAsOfExpr(opts: WarrantyQueryOptions, params: unknown[]): string {
+  const asOf = dateBound(opts.asOf);
+  if (!asOf) return 'CURRENT_DATE';
+  params.push(asOf);
+  return `$${params.length}::date`;
+}
 
 export const WARRANTY_RECORD_COLUMNS = `id,
   coverage_type AS "coverageType",
@@ -186,9 +216,16 @@ export function buildWarrantyKeysetQuery(
   limit: number
 ): { sql: string; params: unknown[] } {
   const { whereSql, params } = buildWarrantyWhere(opts);
+  const asOf = warrantyAsOfExpr(opts, params);
+  const stateSql = warrantyStateSqlFor(asOf);
   const status = normalizeStatus(opts.status);
-  const statusClause = status ? ` AND ${WARRANTY_STATE_SQL[status]}` : '';
-  let sql = `SELECT ${WARRANTY_SELECT_COLUMNS}
+  const statusClause = status ? ` AND ${stateSql[status]}` : '';
+  // `cursorCreatedAt` ships the timestamp as text with its full microsecond
+  // part: pg hands created_at to JS as a Date (milliseconds only), and a
+  // truncated cursor would skip rows written inside the same millisecond as
+  // the last row of the page.
+  let sql = `SELECT ${warrantySelectColumnsFor(asOf)},
+      to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorCreatedAt"
     FROM warranty_coverages w
     LEFT JOIN branches b ON b.id = w.branch_id${whereSql}${statusClause}`;
   if (cursor) {
@@ -209,10 +246,12 @@ export function buildWarrantyKeysetQuery(
  */
 export function buildWarrantyExportQuery(opts: WarrantyQueryOptions): { sql: string; params: unknown[] } {
   const { whereSql, params } = buildWarrantyWhere(opts);
+  const asOf = warrantyAsOfExpr(opts, params);
+  const stateSql = warrantyStateSqlFor(asOf);
   const status = normalizeStatus(opts.status);
-  const statusClause = status ? ` AND ${WARRANTY_STATE_SQL[status]}` : '';
+  const statusClause = status ? ` AND ${stateSql[status]}` : '';
   return {
-    sql: `SELECT ${WARRANTY_SELECT_COLUMNS}
+    sql: `SELECT ${warrantySelectColumnsFor(asOf)}
       FROM warranty_coverages w
       LEFT JOIN branches b ON b.id = w.branch_id${whereSql}${statusClause}
       ORDER BY w.end_date_ad ASC, w.id ASC`,
@@ -224,7 +263,12 @@ export function buildWarrantyExportQuery(opts: WarrantyQueryOptions): { sql: str
 export function buildWarrantyCountQuery(opts: WarrantyQueryOptions): { sql: string; params: unknown[] } {
   const { whereSql, params } = buildWarrantyWhere(opts);
   const status = normalizeStatus(opts.status);
-  const statusClause = status ? ` AND ${WARRANTY_STATE_SQL[status]}` : '';
+  // The count reads no state column, so it takes the as-of bound only when a
+  // date-state filter needs it (RETURNED reads `is_current`; an unused bound
+  // would fail the bind count).
+  const asOf = status && status !== 'RETURNED' ? warrantyAsOfExpr(opts, params) : 'CURRENT_DATE';
+  const stateSql = warrantyStateSqlFor(asOf);
+  const statusClause = status ? ` AND ${stateSql[status]}` : '';
   return {
     sql: `SELECT COUNT(*)::int AS count
       FROM warranty_coverages w
@@ -236,14 +280,16 @@ export function buildWarrantyCountQuery(opts: WarrantyQueryOptions): { sql: stri
 /** KPI counts for the whole filtered population, ignoring the status filter. */
 export function buildWarrantySummaryQuery(opts: WarrantyQueryOptions): { sql: string; params: unknown[] } {
   const { whereSql, params } = buildWarrantyWhere(opts);
+  const asOf = warrantyAsOfExpr(opts, params);
+  const stateSql = warrantyStateSqlFor(asOf);
   return {
     // The three date states are about active coverage. A retired row shown
     // under the Returned filter belongs to `total` only, never "valid".
     sql: `SELECT
         COUNT(*)::int AS total,
-        COUNT(*) FILTER (WHERE w.is_current = TRUE AND ${WARRANTY_STATE_SQL.VALID})::int AS valid,
-        COUNT(*) FILTER (WHERE w.is_current = TRUE AND ${WARRANTY_STATE_SQL.EXPIRING_SOON})::int AS expiring,
-        COUNT(*) FILTER (WHERE w.is_current = TRUE AND ${WARRANTY_STATE_SQL.EXPIRED})::int AS expired
+        COUNT(*) FILTER (WHERE w.is_current = TRUE AND ${stateSql.VALID})::int AS valid,
+        COUNT(*) FILTER (WHERE w.is_current = TRUE AND ${stateSql.EXPIRING_SOON})::int AS expiring,
+        COUNT(*) FILTER (WHERE w.is_current = TRUE AND ${stateSql.EXPIRED})::int AS expired
       FROM warranty_coverages w
       LEFT JOIN branches b ON b.id = w.branch_id${whereSql}`,
     params,

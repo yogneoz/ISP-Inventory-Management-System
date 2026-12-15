@@ -5,6 +5,7 @@
  */
 import type { Express } from 'express';
 import { get_warrantySeller, get_warrantyVendor, patch_warrantyCoverage } from '../controllers/warranty.controller';
+import { get_warrantyRegister } from '../controllers/warrantyRegister.controller';
 import {
   get_warrantyRecovery,
   get_warrantyClaim,
@@ -23,6 +24,13 @@ export function registerWarrantyRoutes(app: Express) {
 
   app.get('/api/warranties/seller', requirePermission('warranty-view'), async (req, res, next) => {
     get_warrantySeller(req as any, res as any).catch(next);
+  });
+
+  // The period register: one resolved window owns the rows, the state counts
+  // and the export; a periodless request is the coded 400 EMPTY_WINDOW
+  // (docs/dual-date-reporting-plan.md §8).
+  app.get('/api/warranties/register', requirePermission('warranty-view'), async (req, res, next) => {
+    get_warrantyRegister(req as any, res as any).catch(next);
   });
 
   app.patch('/api/warranties/:id', requirePermission('warranty-edit'), async (req, res, next) => {

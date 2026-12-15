@@ -30,6 +30,8 @@ export interface WarrantyExportRow {
   daysRemaining: string;
   retired: string;
   notes: string;
+  /** The resolved window the export read; every row of one file names it. */
+  window: string;
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -94,7 +96,8 @@ function bsOrBlank(adDate: string | null | undefined): string {
  */
 export function buildWarrantyExportRows(
   rows: WarrantyCoverageRow[],
-  isVendor: boolean
+  isVendor: boolean,
+  windowLabel = ''
 ): WarrantyExportRow[] {
   return (rows || []).map((row) => {
     const returned = row.warrantyState === 'RETURNED';
@@ -116,6 +119,7 @@ export function buildWarrantyExportRows(
       daysRemaining: returned || !Number.isFinite(days) ? '' : String(days),
       retired: warrantyRetiredLabel(row),
       notes: row.notes || '',
+      window: windowLabel,
     };
   });
 }
@@ -142,5 +146,6 @@ export function warrantyExportColumns(isVendor: boolean): CSVColumn<WarrantyExpo
     { key: 'daysRemaining', label: 'Days Remaining' },
     { key: 'retired', label: 'Returned / Retired' },
     { key: 'notes', label: 'Notes' },
+    { key: 'window', label: 'Window' },
   ];
 }

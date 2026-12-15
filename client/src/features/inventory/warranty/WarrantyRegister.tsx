@@ -34,7 +34,10 @@ import { FilterCard } from '../../../components/common/FilterCard';
 import { LoadStateNotice } from '../../../components/common/LoadStateNotice';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { DateField } from '../../../components/DateField';
-import { PeriodRangeField, usePeriodRangeFilter } from '../../../components/common/PeriodRangeField';
+import { PeriodRangeField } from '../../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../../utils/periodSelection';
 import { WarrantyEditModal } from './WarrantyEditModal';
 import { WarrantyClaimsPanel } from '../../../components/inventory/warranty/WarrantyClaimsPanel';
 import { WarrantyRecoveryPanel } from '../../../components/inventory/warranty/WarrantyRecoveryPanel';
@@ -115,11 +118,17 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
   const searchDraftRef = useRef<string | null>(null);
   const [status, setStatus] = useState('ALL');
   const [category, setCategory] = useState('ALL');
-  // One warranty-start field: the list reads the applied range only, so a date
-  // edit changes nothing until Query applies it.
-  const startRange = usePeriodRangeFilter({ from: '', to: '' });
-  const startFrom = startRange.from;
-  const startTo = startRange.to;
+  // The ONE window this register reads. The header bar owns the fiscal year,
+  // which opens the register; `BsPeriodPicker` beside the range replaces that
+  // window with one canonical BS month, quarter or fiscal year, and a typed
+  // range clears the preset. The server resolves it through the shared rule
+  // before its SQL runs, so the rows, the KPI counts and the CSV walk cannot
+  // read different days (docs/dual-date-reporting-plan.md §8).
+  const period = useRegisterPeriodFilter();
+  const windowParams = period.selection
+    ? periodSelectionParams(period.selection)
+    : { from: period.from || undefined, to: period.to || undefined };
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
 
 
   const [retryKey, setRetryKey] = useState(0);
@@ -145,19 +154,18 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
 
   const pager = useKeysetPager<
     WarrantyCoverageRow,
-    { totalItems?: number; counts?: typeof EMPTY_COUNTS }
+    { totalItems?: number; counts?: typeof EMPTY_COUNTS; windowLabel?: string }
   >({
     // The page's aggregates travel as `meta`, which the pager clears whenever
     // the query changes.
     fetchPage: (cursor) =>
-      api.fetchWarrantyCursorPage(
+      api.fetchWarrantyRegister(
         {
+          ...windowParams,
           branchId: selectedBranchId,
           query: searchQuery || undefined,
           status: status !== 'ALL' ? status : undefined,
           category: category !== 'ALL' ? category : undefined,
-          startFrom: startFrom || undefined,
-          startTo: startTo || undefined,
         },
         cursor,
         15,
@@ -166,7 +174,11 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
         items: page.items,
         nextCursor: page.nextCursor,
         hasMore: page.hasMore,
-        meta: { totalItems: Number(page.totalItems) || 0, counts: page.counts || EMPTY_COUNTS },
+        meta: {
+          totalItems: Number(page.totalItems) || 0,
+          counts: page.counts || EMPTY_COUNTS,
+          windowLabel: String(page.window?.label || ''),
+        },
       })),
     resetKey: [
       coverageType,
@@ -174,25 +186,25 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
       searchQuery,
       status,
       category,
-      startFrom,
-      startTo,
+      period.selection ? JSON.stringify(period.selection) : '',
+      period.from,
+      period.to,
       refreshKey,
       retryKey,
     ].join('|'),
-    enabled: view === 'COVERAGE',
+    // Nothing is read until the register has a window: wait for the header
+    // year, and never send the periodless request the server refuses (400).
+    enabled: view === 'COVERAGE' && !period.scopePending && hasPeriod,
   });
   // Coverage totals and counts for the CURRENT query, from the page's `meta`
   // (cleared when the filter changes) — never a previous filter's figures.
   const totalItems = pager.meta?.totalItems || 0;
   const counts = pager.meta?.counts || EMPTY_COUNTS;
+  // The days the server resolved for the page on screen (and its counts).
+  const windowLabel = pager.meta?.windowLabel || '';
   const { rows, loading, error: loadError, scopeError, loadingMore, hasMore, loadMore } = pager;
 
-  const filtersActive =
-    Boolean(searchQuery) ||
-    status !== 'ALL' ||
-    category !== 'ALL' ||
-    Boolean(startFrom) ||
-    Boolean(startTo);
+  const filtersActive = Boolean(searchQuery) || status !== 'ALL' || category !== 'ALL';
 
   const appliedFilters = [
     `Search: ${searchQuery || 'none'}`,
@@ -200,7 +212,7 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
     `${isVendor ? 'Category' : 'Type'}: ${
       categoryOptions.find((option) => option.value === category)?.label || category
     }`,
-    `Start: ${startFrom || 'any'}${startTo ? ` → ${startTo}` : ''}`,
+    `Window: ${windowLabel || 'not resolved'}`,
   ].join(' · ');
 
   const retry = () => setRetryKey((key) => key + 1);
@@ -217,21 +229,18 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
     }
     setExporting(true);
     try {
-      const fetchAll = isVendor ? api.fetchVendorWarranties : api.fetchSellerWarranties;
-      const envelope = await fetchAll(
+      const envelope = await api.fetchWarrantyRegisterExport(
         {
+          ...windowParams,
           branchId: selectedBranchId,
           query: (searchDraftRef.current ?? searchQuery) || undefined,
           status: status !== 'ALL' ? status : undefined,
           category: category !== 'ALL' ? category : undefined,
-          startFrom: startFrom || undefined,
-          startTo: startTo || undefined,
-          all: true,
         },
-        1,
-        15
+        isVendor ? 'VENDOR' : 'SELLER'
       );
       const exportRows = Array.isArray(envelope?.data) ? envelope.data : [];
+      const exportWindow = String(envelope?.window?.label || windowLabel || '');
       exportToCSV({
         filename: isVendor ? 'Suppliers_Warranty_Register' : 'Sellers_Warranty_Register',
         reportTitle: isVendor ? 'Suppliers Warranty Register' : 'Sellers Warranty Register',
@@ -242,7 +251,7 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
         generatedBy: currentUser?.name
           ? `${currentUser.name} (${currentUser.role})`
           : currentUser?.email || 'System User',
-        data: buildWarrantyExportRows(exportRows, isVendor),
+        data: buildWarrantyExportRows(exportRows, isVendor, exportWindow),
         columns: warrantyExportColumns(isVendor),
       });
     } catch (err: any) {
@@ -376,7 +385,6 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
           setSearchQuery('');
           setStatus('ALL');
           setCategory('ALL');
-          startRange.reset();
         }}
         filterChildren={
           <>
@@ -429,14 +437,23 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
                   startAriaLabel="Warranty start from"
                   endAriaLabel="Warranty start to"
                   requireEnd={false}
-                  from={startRange.draft.from}
-                  to={startRange.draft.to}
+                  from={period.draft.from}
+                  to={period.draft.to}
                   onChange={(next) => {
-                    startRange.setFrom(next.from);
-                    startRange.setTo(next.to);
+                    period.setFrom(next.from);
+                    period.setTo(next.to);
                   }}
-                  onApply={startRange.apply}
-                  pending={startRange.pending}
+                  onApply={period.applyPeriod}
+                  pending={period.pending}
+                />
+              </div>
+              <div className="min-w-fit">
+                <BsPeriodPicker
+                  enabled={period.dualDateEnabled}
+                  months={period.bsMonths}
+                  fiscalYear={period.bsFiscalYear}
+                  selection={period.pickerSelection}
+                  onSelect={period.selectBsPeriod}
                 />
               </div>
             </div>
@@ -462,6 +479,30 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
           </>
         }
       />
+
+      {(windowLabel || loading || loadError) && (
+        <div className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${loadError
+          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30'
+          : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'}`}>
+          {loadError ? (
+            <span>
+              {loadError}{' '}
+              <button
+                type="button"
+                onClick={retry}
+                className="font-bold hover:underline cursor-pointer"
+              >
+                Retry
+              </button>
+            </span>
+          ) : (
+            <span>
+              {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
+              {' — rows are the coverages whose warranty started inside it; the state is read as of its last day.'}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="rounded-2xl border shadow-xs overflow-hidden bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-800">
         <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">

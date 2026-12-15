@@ -1718,6 +1718,10 @@
       "durationMs": 3060
     },
     {
+      "file": "tests/warrantyWindow.api.test.ts",
+      "durationMs": 17800
+    },
+    {
       "file": "tests/warrantyExport.test.ts",
       "durationMs": 331
     },

@@ -28,6 +28,8 @@ import { mountTree, inAct } from './harness/mount';
 import { SupplierWarrantyRegister } from '../client/src/features/inventory/SupplierWarrantyRegister';
 import { SellerWarrantyRegister } from '../client/src/features/inventory/SellerWarrantyRegister';
 import { api } from '../client/src/services/api';
+import { ScopeProvider, useScope } from '../client/src/contexts/ScopeContext';
+import { BootstrapDataProvider } from '../client/src/contexts/AppProviders';
 import type { WarrantyCoveragePage, WarrantyCoverageRow } from '../client/src/types';
 
 const ROOT = path.resolve('.');
@@ -147,6 +149,40 @@ function cursorPage(
   return { ...pageOf(data, over), nextCursor: hasMore ? 'cursor-2' : null, hasMore };
 }
 
+const FY = {
+  id: 'fy-w6',
+  code: '2082/83',
+  startDateAD: '2026-07-17',
+  endDateAD: '2027-07-16',
+  startDateBS: '2083-04-01',
+  endDateBS: '2084-03-31',
+  isActive: true,
+} as any;
+
+/** Plays the root's bootstrap hand-over so the register resolves its window. */
+const ScopeSeed: React.FC = () => {
+  const scope = useScope();
+  React.useEffect(() => {
+    scope.setFiscalYears([FY]);
+    scope.setSelectedFiscalYearId(FY.id);
+    scope.setScopeLoaded(true);
+  }, []);
+  return null;
+};
+
+/** The register reads the shared period hook, which needs the app providers. */
+const withinScope = (node: React.ReactElement) =>
+  createElement(
+    ScopeProvider,
+    null,
+    createElement(ScopeSeed),
+    createElement(
+      BootstrapDataProvider as any,
+      { initial: { companyProfile: null, products: [], branches: [], suppliers: [], stock: [], purchaseOrders: [] } },
+      node
+    ) as any
+  ) as any;
+
 const settle = async () => {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -177,9 +213,8 @@ function button(container: HTMLElement, label: RegExp): HTMLButtonElement | unde
 
 describe('warranty registers', () => {
   const real = {
-    vendor: api.fetchVendorWarranties,
-    seller: api.fetchSellerWarranties,
-    cursor: api.fetchWarrantyCursorPage,
+    register: api.fetchWarrantyRegister,
+    registerExport: api.fetchWarrantyRegisterExport,
     update: api.updateWarrantyCoverage,
   };
   let vendorCalls: any[] = [];
@@ -190,15 +225,7 @@ describe('warranty registers', () => {
     vendorCalls = [];
     sellerCalls = [];
     updates = [];
-    api.fetchVendorWarranties = (async (params: any, page: number, pageSize: number) => {
-      vendorCalls.push({ params, page, pageSize });
-      return pageOf(rows);
-    }) as any;
-    api.fetchSellerWarranties = (async (params: any, page: number, pageSize: number) => {
-      sellerCalls.push({ params, page, pageSize });
-      return pageOf(sellerRows);
-    }) as any;
-    api.fetchWarrantyCursorPage = (async (
+    api.fetchWarrantyRegister = (async (
       params: any,
       cursor: string | null,
       limit: number,
@@ -206,7 +233,16 @@ describe('warranty registers', () => {
     ) => {
       const calls = coverageType === 'VENDOR' ? vendorCalls : sellerCalls;
       calls.push({ params, cursor, limit });
-      return cursorPage(coverageType === 'VENDOR' ? rows : sellerRows);
+      return cursorPage(coverageType === 'VENDOR' ? rows : sellerRows, {
+        window: { label: 'BS Shrawan 2083 (2026-07-17..2026-08-16)' },
+      } as any);
+    }) as any;
+    api.fetchWarrantyRegisterExport = (async (params: any, coverageType: 'VENDOR' | 'SELLER') => {
+      const calls = coverageType === 'VENDOR' ? vendorCalls : sellerCalls;
+      calls.push({ params, exportAll: true });
+      return pageOf(coverageType === 'VENDOR' ? rows : sellerRows, {
+        window: { label: 'BS Shrawan 2083 (2026-07-17..2026-08-16)' },
+      } as any);
     }) as any;
     api.updateWarrantyCoverage = (async (id: string, input: any) => {
       updates.push({ id, input });
@@ -215,20 +251,21 @@ describe('warranty registers', () => {
   });
 
   afterEach(() => {
-    api.fetchVendorWarranties = real.vendor;
-    api.fetchSellerWarranties = real.seller;
-    api.fetchWarrantyCursorPage = real.cursor;
+    api.fetchWarrantyRegister = real.register;
+    api.fetchWarrantyRegisterExport = real.registerExport;
     api.updateWarrantyCoverage = real.update;
   });
 
   const mountVendor = async (currentUser: any = inventoryManager, refreshKey = 0) => {
     const tree = mountTree(
-      createElement(SupplierWarrantyRegister, {
-        selectedBranchId: 'br-a',
-        dateMode: 'AD',
-        currentUser,
-        refreshKey,
-      } as any)
+      withinScope(
+        createElement(SupplierWarrantyRegister, {
+          selectedBranchId: 'br-a',
+          dateMode: 'AD',
+          currentUser,
+          refreshKey,
+        } as any)
+      )
     );
     await settle();
     return tree;
@@ -236,12 +273,14 @@ describe('warranty registers', () => {
 
   const mountSeller = async (currentUser: any = inventoryManager) => {
     const tree = mountTree(
-      createElement(SellerWarrantyRegister, {
-        selectedBranchId: 'br-a',
-        dateMode: 'AD',
-        currentUser,
-        refreshKey: 0,
-      } as any)
+      withinScope(
+        createElement(SellerWarrantyRegister, {
+          selectedBranchId: 'br-a',
+          dateMode: 'AD',
+          currentUser,
+          refreshKey: 0,
+        } as any)
+      )
     );
     await settle();
     return tree;
@@ -268,17 +307,22 @@ describe('warranty registers', () => {
       assert.equal(vendorCalls.length, 1, 'one server read on mount');
       assert.equal(vendorCalls[0].params.status, undefined, 'ALL must not send a status filter');
       assert.equal(vendorCalls[0].params.branchId, 'br-a', 'the header branch must scope the read');
+      // The window bar names the days the server resolved before its SQL ran.
+      assert.equal(vendorCalls[0].params.from, '2026-07-17', 'the header fiscal year opens the register');
+      assert.ok(vendorCalls[0].params.to, 'the window carries its closing bound');
+      assert.match(text, /Window: BS Shrawan 2083 \(2026-07-17\.\.2026-08-16\)/);
     } finally {
       tree.unmount();
     }
   });
 
   test('the KPIs describe the whole filtered population, not the page on screen', async () => {
-    api.fetchWarrantyCursorPage = (async () =>
+    api.fetchWarrantyRegister = (async () =>
       cursorPage(rows.slice(0, 1), {
         totalItems: 7,
         counts: { total: 7, valid: 4, expiring: 2, expired: 1 },
-      })) as any;
+        window: { label: 'BS Shrawan 2083 (2026-07-17..2026-08-16)' },
+      } as any)) as any;
     const tree = await mountVendor();
     try {
       const text = tree.container.textContent || '';
@@ -292,7 +336,7 @@ describe('warranty registers', () => {
   });
 
   test('search, status, type, date range and paging all round-trip to the server', async () => {
-    api.fetchWarrantyCursorPage = (async (
+    api.fetchWarrantyRegister = (async (
       params: any,
       cursor: string | null,
       limit: number,
@@ -340,7 +384,10 @@ describe('warranty registers', () => {
       assert.equal(last.params.query, 'Ram');
       assert.equal(last.params.status, 'EXPIRED');
       assert.equal(last.params.category, 'SOLD_PRODUCT');
-      assert.equal(last.params.startFrom, '2026-01-01');
+      // The typed range becomes the window: BS presets are dropped, the days travel as from/to.
+      assert.equal(last.params.from, '2026-01-01');
+      assert.equal(last.params.bsMonth, undefined);
+      assert.ok(last.params.to, 'the applied window keeps its closing bound');
       assert.equal(last.params.branchId, 'br-a');
 
       const next = button(tree.container, /Load more/);
@@ -358,7 +405,7 @@ describe('warranty registers', () => {
   });
 
   test('empty states differ and both name the applied filters', async () => {
-    api.fetchWarrantyCursorPage = (async () => cursorPage([], { totalItems: 0 })) as any;
+    api.fetchWarrantyRegister = (async () => cursorPage([], { totalItems: 0 })) as any;
     const emptyTree = await mountVendor();
     try {
       const text = emptyTree.container.textContent || '';
@@ -503,5 +550,7 @@ describe('retired warranty directory', () => {
     assert.match(client, /\/api\/warranties\/seller/);
     assert.match(client, /method: 'PATCH'/);
     assert.match(read('client/src/services/api/index.ts'), /fetchVendorWarranties: warranty\.fetchVendorWarranties/);
+    assert.match(client, /\/api\/warranties\/register/);
+    assert.match(read('client/src/services/api/index.ts'), /fetchWarrantyRegister: warranty\.fetchWarrantyRegister/);
   });
 });
