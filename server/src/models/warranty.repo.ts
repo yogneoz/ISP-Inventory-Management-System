@@ -220,18 +220,19 @@ export function buildWarrantyKeysetQuery(
   const stateSql = warrantyStateSqlFor(asOf);
   const status = normalizeStatus(opts.status);
   const statusClause = status ? ` AND ${stateSql[status]}` : '';
-  let sql = `SELECT ${warrantySelectColumnsFor(asOf)}
+  // `cursorCreatedAt` ships the timestamp as text with its full microsecond
+  // part: pg hands created_at to JS as a Date (milliseconds only), and a
+  // truncated cursor would skip rows written inside the same millisecond as
+  // the last row of the page.
+  let sql = `SELECT ${warrantySelectColumnsFor(asOf)},
+      to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorCreatedAt"
     FROM warranty_coverages w
     LEFT JOIN branches b ON b.id = w.branch_id${whereSql}${statusClause}`;
-  // The cursor carries the timestamp as text at millisecond precision (pg
-  // hands it to JS as a Date), so the key itself is millisecond-aligned: a
-  // plain created_at compare would skip rows written inside the same
-  // millisecond as the last row of the page.
   if (cursor) {
     params.push(cursor[0], cursor[1]);
-    sql += ` AND (date_trunc('milliseconds', w.created_at), w.id) < ($${params.length - 1}::timestamptz, $${params.length})`;
+    sql += ` AND (w.created_at, w.id) < ($${params.length - 1}::timestamptz, $${params.length})`;
   }
-  sql += ` ORDER BY date_trunc('milliseconds', w.created_at) DESC, w.id DESC LIMIT ${limit + 1}`;
+  sql += ` ORDER BY w.created_at DESC, w.id DESC LIMIT ${limit + 1}`;
   return { sql, params };
 }
 

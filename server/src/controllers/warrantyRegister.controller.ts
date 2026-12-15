@@ -184,7 +184,7 @@ export async function get_warrantyRegister(req: any, res: Response): Promise<any
   const last = items[items.length - 1];
   const nextCursor =
     hasMore && last
-      ? encodeKeysetCursor('warranty_coverages', [cursorTimestamp(last.createdAt), String(last.id)])
+      ? encodeKeysetCursor('warranty_coverages', [cursorTimestamp(last.cursorCreatedAt ?? last.createdAt), String(last.id)])
       : null;
   return res.json(
     keysetEnvelope(items, nextCursor, hasMore, {
