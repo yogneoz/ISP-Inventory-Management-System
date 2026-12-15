@@ -570,6 +570,24 @@ describe('Paged-tab audit guard — no self-fetching data loads', () => {
     );
   });
 
+  test('PhysicalStockAudit reads one resolved window and keeps its write flows', () => {
+    const source = readFeatureSource('inventory/PhysicalStockAudit.tsx');
+    // §8: the consolidated matrix is a server read over one resolved window.
+    // The audit submissions are a workflow on the bootstrap list, so the only
+    // server call is the window read.
+    assert.deepEqual(serverCallsIn(source), ['getStockAuditRegister']);
+    assert.match(source, /useRegisterPeriodFilter\(\)/, 'the matrix must open on the shared register window');
+    assert.match(source, /<BsPeriodPicker/, 'the matrix must offer the BS month/quarter presets');
+    assert.doesNotMatch(
+      source,
+      /usePeriodRangeFilter/,
+      'the old client-side audit-submitted range must not come back'
+    );
+    // The operator's own unsubmitted counts still override only the rows they
+    // typed this session; every other figure is the server window read.
+    assert.match(source, /touchedAuditProductsRef\.current\.has\(prod\.id\)/);
+  });
+
   test('contrast: the self-fetch pattern this guard rejects, correctly wired in the StockOperations register panel', () => {
     // A paged tab that self-fetches MUST be wired to an
     // SSE register key — that wiring is the decision this
@@ -1508,7 +1526,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // category/unit against the master tables before writing, so a typo is a
     // row error instead of a new phantom category or a hard-coded unit.
     'inventory/ImportStock.tsx': ['getCategories', 'getUoms'],
-    'inventory/PhysicalStockAudit.tsx': [],
+    'inventory/PhysicalStockAudit.tsx': ['getStockAuditRegister'],
     'inventory/ProductManagement.tsx': [
       'getCategories',
       'getProductGroups',
@@ -1697,6 +1715,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'finance/VendorOpeningBalances.tsx',
     'inventory/CategoryManagement.tsx',
     'inventory/ProductGroupManagement.tsx',
+    'inventory/PhysicalStockAudit.tsx',
     'inventory/ProductManagement.tsx',
     'inventory/UomManagement.tsx',
     'settings/LocationsManagement.tsx',
@@ -1880,6 +1899,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'finance/VendorOpeningBalances.tsx': 'vendor-opening-balances',
     'inventory/CategoryManagement.tsx': 'category-management',
     'inventory/ProductGroupManagement.tsx': 'product-group-management',
+    'inventory/PhysicalStockAudit.tsx': 'physical-stock-audit',
     'inventory/ProductManagement.tsx': ['all-stock', 'product-master'],
     'inventory/UomManagement.tsx': 'uom-management',
     'settings/LocationsManagement.tsx': 'locations',

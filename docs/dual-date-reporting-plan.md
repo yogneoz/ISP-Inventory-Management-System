@@ -545,6 +545,18 @@ quantities are AS OF the window end (the authoritative stock minus every later m
 units identified and disposed are the window's own `damage_records`. The adjust, dispose and
 reverse actions still write against TODAY's stock row, never the window figure.
 
+The physical stock audit matrix shipped on 2026-12-15 on the same rule, for the
+CONSOLIDATED_MATRIX tab of `PhysicalStockAudit`: the book quantity is the stock ON HAND at the
+window end (`inventory_stock` minus the later movements), the counted quantity is the latest
+PENDING or APPROVED `STOCK_AUDIT_RECONCILIATION` submission whose `requested_at_ad` falls inside
+the window (per product and branch, from `approval_requests.audit_data->'varianceItems'`), and
+the variance is counted minus book; a REJECTED or CANCELLED submission never moves the count. A
+pair is listed when it holds stock at the window end or an in-window audit named it, and the
+window bar prints how many audit submissions fall inside. The count, submit, approve and reject
+actions still write against TODAY's records, and only the rows the operator typed this session
+override the server's window figure. The matrix CSV carries the window label and the same filter
+as the table.
+
 The stock movement ledger shipped on 2026-12-14 with one extra rule this section settles for every
 running-balance surface: an OPENING balance is a server figure over the whole window, never a
 reconstruction from the rows the client happens to hold. It is the authoritative on-hand quantity

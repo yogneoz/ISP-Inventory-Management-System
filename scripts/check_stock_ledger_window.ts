@@ -56,6 +56,8 @@ const VALUATION_ROUTE = '/inventory/stock/valuation';
 const VALUATION_PATH = '/api/stock-valuation/register';
 const DAMAGED_ROUTE = '/inventory/stock/damaged';
 const DAMAGED_PATH = '/api/damaged-stock/register';
+const AUDIT_ROUTE = '/inventory/stock/audits';
+const AUDIT_PATH = '/api/stock-audit/register';
 const DOWNLOAD_TIMEOUT_MS = 60000;
 
 const check = new BrowserCheck({
@@ -94,6 +96,22 @@ const VALUATION_TABLE_SOURCE = `(() => {
 const DAMAGED_TABLE_SOURCE = `(() => {
   const table = Array.from(document.querySelectorAll('table')).find((candidate) =>
     Array.from(candidate.querySelectorAll('thead th')).some((th) => (th.textContent || '').trim() === 'Total Damaged')
+  );
+  if (!table) return null;
+  const headerCells = Array.from(table.querySelectorAll('thead th')).map((th) => (th.textContent || '').trim());
+  const bodyRows = Array.from(table.querySelectorAll('tbody tr')).map((tr) =>
+    Array.from(tr.children).map((td) => (td.textContent || '').trim())
+  );
+  return { headerCells, bodyRows };
+})()`;
+
+/**
+ * The consolidated audit matrix. Other tabs stay mounted, so the reader is
+ * scoped by the column only this table prints.
+ */
+const AUDIT_TABLE_SOURCE = `(() => {
+  const table = Array.from(document.querySelectorAll('table')).find((candidate) =>
+    Array.from(candidate.querySelectorAll('thead th')).some((th) => (th.textContent || '').trim() === 'Co. Total Book')
   );
   if (!table) return null;
   const headerCells = Array.from(table.querySelectorAll('thead th')).map((th) => (th.textContent || '').trim());
@@ -352,11 +370,13 @@ async function main(): Promise<void> {
   const cohort: Cohort = { requests: [] };
   const valuationRequests: string[] = [];
   const damagedRequests: string[] = [];
+  const auditRequests: string[] = [];
   client.on('Network.requestWillBeSent', (params: any) => {
     const url = String(params?.request?.url || '');
     if (url.includes(REGISTER_PATH)) cohort.requests.push(url);
     if (url.includes(VALUATION_PATH)) valuationRequests.push(url);
     if (url.includes(DAMAGED_PATH)) damagedRequests.push(url);
+    if (url.includes(AUDIT_PATH)) auditRequests.push(url);
   });
 
   const downloadRoot = check.tempDir('stock-ledger-downloads-');
@@ -696,6 +716,96 @@ async function main(): Promise<void> {
       `CSV ${damagedCsvRows.length} row(s), ${csvDamagedUnits} damaged on hand, ${identifiedUnits} identified / ${disposedUnits} disposed inside it`
   );
 
+  // 8. The physical stock audit matrix, converted the same way, reports the window it names.
+  await client.send('Page.navigate', { url: `${baseUrl}${AUDIT_ROUTE}` });
+  await check.waitForEvaluation('document.readyState === "complete"', 30000, `${AUDIT_ROUTE} to load`);
+  const auditDeadline = Date.now() + 45000;
+  while (Date.now() < auditDeadline && auditRequests.length === 0) await sleep(250);
+  if (auditRequests.length === 0) throw new Error('the stock audit matrix made no register read');
+  const auditWindow = requestedWindow(auditRequests[0]);
+  // The screen opens on the floor-count tab; the matrix is the second tab.
+  const auditTabClick = await check.evaluate(clickButtonSource('Multi-Branch Audit Matrix'));
+  if (auditTabClick !== 'clicked') throw new Error(`could not open the multi-branch audit matrix (${auditTabClick})`);
+  await check.waitForEvaluation(
+    `(() => { const t = ${AUDIT_TABLE_SOURCE}; return !!t && t.bodyRows.some((row) => row.length === t.headerCells.length); })()`,
+    45000,
+    'the audit matrix to list its window rows'
+  );
+  const auditTable = await check.evaluate(AUDIT_TABLE_SOURCE);
+  const auditHeader: string[] = auditTable.headerCells;
+  const auditRows: string[][] = (auditTable.bodyRows as string[][]).filter(
+    (row) => row.length === auditHeader.length
+  );
+  if (auditRows.length === 0) throw new Error('the audit matrix listed no product row');
+  const aBook = columnIndex(auditHeader, 'Co. Total Book');
+  const aCounted = columnIndex(auditHeader, 'Co. Total Counted');
+  const aVariance = columnIndex(auditHeader, 'Net Variance');
+
+  // The bar must print the window the server resolved for the page's request,
+  // and the number of audit submissions the window holds.
+  const auditBarLine = String(await check.evaluate(`(() => {
+    const line = String(document.body.innerText || '').split(String.fromCharCode(10))
+      .find((row) => row.includes('audit submission(s) inside'));
+    return line ? line.trim() : '';
+  })()`));
+  if (!auditBarLine) throw new Error('the audit matrix printed no resolved window');
+  const auditWindowLabel = auditBarLine.slice(auditBarLine.indexOf('Window:') + 'Window:'.length).split(' \u2014 ')[0].trim();
+  if (!auditWindowLabel.includes(auditWindow.from) || !auditWindowLabel.includes(auditWindow.to)) {
+    throw new Error(`the audit matrix prints "${auditWindowLabel}", its request asked for ${auditWindow.from}..${auditWindow.to}`);
+  }
+  const auditCountMatch = /(\d+) audit submission/.exec(auditBarLine);
+  const auditsInWindow = auditCountMatch ? Number(auditCountMatch[1]) : -1;
+  if (auditsInWindow !== 1) {
+    throw new Error(`the audit matrix reports ${auditsInWindow} audit submission(s) inside ${auditWindow.from}..${auditWindow.to} — the demo book holds 1`);
+  }
+
+  // The window arithmetic: variance is counted minus book on every row.
+  let tableBook = 0;
+  let tableVariance = 0;
+  for (const row of auditRows) {
+    const book = qty(row[aBook]);
+    const counted = qty(row[aCounted]);
+    const variance = qty(row[aVariance]);
+    if (counted - book !== variance) {
+      throw new Error(`audit row "${row[0]}" does not balance: ${counted} - ${book} != ${variance}`);
+    }
+    tableBook += book;
+    tableVariance += variance;
+  }
+
+  // The matrix export is the same window and the same figures as the table.
+  const auditDir = path.join(downloadRoot, 'audit');
+  fs.mkdirSync(auditDir, { recursive: true });
+  await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: auditDir, eventsEnabled: true });
+  const auditFile = await clickAndReadCsv('Export Full Company Matrix CSV', auditDir, DOWNLOAD_TIMEOUT_MS);
+  const auditCsv = parseCsv(auditFile.text);
+  const auditCsvHeader = auditCsv.find((row) => row[0] === 'SKU');
+  if (!auditCsvHeader) throw new Error('the audit export has no "SKU" header row');
+  const csvBook = columnIndex(auditCsvHeader, 'Company Total Book');
+  const csvVariance = columnIndex(auditCsvHeader, 'Net Variance Qty');
+  const csvAuditWindow = columnIndex(auditCsvHeader, 'Window');
+  const auditCsvRows = auditCsv.slice(auditCsv.indexOf(auditCsvHeader) + 1).filter((row) => row[0] && row[0] !== 'TOTAL_SUMMARY');
+  if (auditCsvRows.length !== auditRows.length) {
+    throw new Error(`the audit export holds ${auditCsvRows.length} row(s), the table shows ${auditRows.length}`);
+  }
+  for (const row of auditCsvRows) {
+    if (String(row[csvAuditWindow] || '').trim() !== auditWindowLabel) {
+      throw new Error(`the audit export names window "${row[csvAuditWindow]}", the page "${auditWindowLabel}"`);
+    }
+  }
+  const csvBookTotal = auditCsvRows.reduce((sum, row) => sum + qty(row[csvBook]), 0);
+  const csvVarianceTotal = auditCsvRows.reduce((sum, row) => sum + qty(row[csvVariance]), 0);
+  if (csvBookTotal !== tableBook) {
+    throw new Error(`the audit export books ${csvBookTotal} unit(s), the table ${tableBook}`);
+  }
+  if (csvVarianceTotal !== tableVariance) {
+    throw new Error(`the audit export nets ${csvVarianceTotal} variance unit(s), the table ${tableVariance}`);
+  }
+  check.log(
+    `✔ audit matrix ${auditRows.length} row(s), book ${tableBook}, net variance ${tableVariance} for ${auditWindow.from}..${auditWindow.to}; ` +
+      `CSV ${auditCsvRows.length} row(s) name the same window, ${auditsInWindow} submission(s) inside`
+  );
+
   check.log(`\n✔ Stock movement ledger window OK — one resolved window drives the table, the totals and both CSVs.`);
   check.log(`  ${describeLaunchOutcome(check.browserLaunchAttempts)} (limit ${BROWSER_LAUNCH_ATTEMPTS}).`);
   check.appendStepSummary([
@@ -707,6 +817,7 @@ async function main(): Promise<void> {
     `- detail CSV ${detailData.length} movement(s); month preset ${monthWindow.from}..${monthWindow.to} with ${monthData.length}`,
     `- valuation ${valuationRows.length} row(s) balance for ${valuationWindow.from}..${valuationWindow.to}`,
     `- damaged matrix ${damagedRows.length} row(s) for ${damagedWindow.from}..${damagedWindow.to}; CSV ${damagedCsvRows.length} row(s), ${csvDamagedUnits} damaged unit(s)`,
+    `- audit matrix ${auditRows.length} row(s), book ${tableBook}, net variance ${tableVariance} for ${auditWindow.from}..${auditWindow.to}; CSV ${auditCsvRows.length} row(s), ${auditsInWindow} submission(s) inside`,
   ]);
 }
 
