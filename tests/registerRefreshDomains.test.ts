@@ -1512,7 +1512,8 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'inventory/ProductGroupManagement.tsx': ['createProductGroup', 'deleteProductGroup', 'getProductGroups', 'updateProductGroup'],
     'inventory/ProductSearchBar.tsx': [],
     'inventory/ReorderStockTracking.tsx': [],
-    'inventory/StockValuation.tsx': [],
+    // Reads its own resolved window: quantities, not the bootstrap stock array.
+    'inventory/StockValuation.tsx': ['getStockValuationRegister'],
     'inventory/SupplierWarrantyRegister.tsx': [],
     'sales/FieldWorkOrders.tsx': [
       'assignFieldWorkOrder',

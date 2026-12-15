@@ -1159,6 +1159,59 @@ export async function getStockMovementRegister(
   return fetchJson<StockMovementRegisterPage>(`/api/stock-movements/register${queryString}`);
 }
 
+/** One product/branch pair, valued over the resolved window. */
+export interface StockValuationRow {
+  productId: string;
+  branchId: string;
+  openingQty: number;
+  receivedQty: number;
+  deliveredQty: number;
+  damagedQty: number;
+  closingQty: number;
+  closingDamagedQty: number;
+}
+
+export interface StockValuationRegisterQuery {
+  branchId?: string;
+  from?: string;
+  to?: string;
+  calendar?: 'BS' | 'AD';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+}
+
+export interface StockValuationRegisterPayload {
+  rows?: StockValuationRow[];
+  capped?: boolean;
+  /** The window the server resolved before it ran its SQL. */
+  window?: ReportingWindowPayload;
+}
+
+/**
+ * The stock valuation's own period read: `/api/stock-valuation/register`.
+ *
+ * Opening and closing quantities are computed in SQL from the authoritative
+ * stock baseline, so the window owns the figures instead of a client-side
+ * "latest movement day" filter. A periodless request is the coded 400
+ * `EMPTY_WINDOW`.
+ */
+export async function getStockValuationRegister(
+  params: StockValuationRegisterQuery = {}
+): Promise<StockValuationRegisterPayload> {
+  const search = new URLSearchParams(buildReportingQuery({
+    branchId: params.branchId && params.branchId !== 'ALL' ? params.branchId : undefined,
+    calendar: params.calendar,
+    bsMonth: params.bsMonth,
+    bsQuarter: params.bsQuarter,
+    bsFiscalYear: params.bsFiscalYear,
+    from: params.from,
+    to: params.to,
+  }));
+  const queryString = search.toString() ? `?${search.toString()}` : '';
+  return fetchJson<StockValuationRegisterPayload>(`/api/stock-valuation/register${queryString}`);
+}
+
 /** One recorded price change, newest first. */
 export interface ProductPriceHistoryEntry {
   id: string;

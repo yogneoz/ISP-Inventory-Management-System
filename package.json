@@ -61,6 +61,7 @@
     "ci:local": "node scripts/ci_local.mjs",
     "check:boot-timing": "node scripts/check_boot_timing.mjs",
     "check:ird-registers": "tsx scripts/check_ird_register_exports.ts",
+    "check:stock-ledger-browser": "tsx scripts/check_stock_ledger_window.ts",
     "check:redis": "node scripts/check_redis.mjs",
     "audit:bs-dates": "tsx scripts/audit_bs_calendar_dates.ts",
     "verify:fresh-install": "node scripts/verify_fresh_install.mjs",
