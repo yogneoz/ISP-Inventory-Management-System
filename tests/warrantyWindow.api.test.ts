@@ -151,6 +151,13 @@ describe('warranty register window (real HTTP + throwaway PostgreSQL)', { skip: 
     });
     // The seller side: same start, other coverage type.
     await coverage({ id: 'wr-s1', serial: 'WR-SN-10', start: ANCHOR, end: '2027-08-10', branch: BR_A, type: 'SELLER' });
+    // Every vendor fixture shares ONE created_at with a sub-millisecond part,
+    // so the cursor walk pages through a tie the millisecond text cursor cannot
+    // separate on its own: a plain created_at compare would drop rows between
+    // the pages (the lost-row failure seen on a fast CI runner).
+    await db.query(
+      `UPDATE warranty_coverages SET created_at = '2026-08-01T00:00:00.123456Z' WHERE id LIKE 'wr-v%'`
+    );
   }
 
   before(async () => {
