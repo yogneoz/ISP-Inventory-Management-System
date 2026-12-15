@@ -414,6 +414,18 @@
       "durationMs": 38384
     },
     {
+      "file": "tests/crossModuleFinanceDualDate.guard.test.ts",
+      "durationMs": 10
+    },
+    {
+      "file": "tests/crossModuleHrDualDate.api.test.ts",
+      "durationMs": 33127
+    },
+    {
+      "file": "tests/crossModuleHrDualDate.guard.test.ts",
+      "durationMs": 4
+    },
+    {
       "file": "tests/custodyAssetChain.api.test.ts",
       "durationMs": 39960
     },
@@ -1578,6 +1590,10 @@
       "durationMs": 33937
     },
     {
+      "file": "tests/stockAuditWindow.api.test.ts",
+      "durationMs": 5900
+    },
+    {
       "file": "tests/stockIndex.test.ts",
       "durationMs": 222
     },
@@ -1592,10 +1608,6 @@
     {
       "file": "tests/stockOperationPartitions.test.ts",
       "durationMs": 1172
-    },
-    {
-      "file": "tests/stockAuditWindow.api.test.ts",
-      "durationMs": 5900
     },
     {
       "file": "tests/stockValuationWindow.api.test.ts",
@@ -1726,10 +1738,6 @@
       "durationMs": 3060
     },
     {
-      "file": "tests/warrantyWindow.api.test.ts",
-      "durationMs": 17800
-    },
-    {
       "file": "tests/warrantyExport.test.ts",
       "durationMs": 331
     },
@@ -1744,6 +1752,10 @@
     {
       "file": "tests/warrantyTerm.test.ts",
       "durationMs": 326
+    },
+    {
+      "file": "tests/warrantyWindow.api.test.ts",
+      "durationMs": 17800
     },
     {
       "file": "tests/workplaceDispatchEvidence.api.test.ts",

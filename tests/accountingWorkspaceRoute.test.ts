@@ -3577,7 +3577,7 @@ test('branch utilisation cards show each branch and tie back to the variance tot
     assert.equal(utilisationRequest.fiscalYearId, 'fy-smoke');
     assert.equal(utilisationRequest.branchId, 'ALL');
     assert.equal(utilisationRequest.from, '2026-07-17');
-    assert.equal(utilisationRequest.to, '2027-07-16');
+    assert.equal(utilisationRequest.to, localTodayAD());
 
     assert.ok(
       tree.container.querySelector('article[aria-label="Branch utilisation WH001"]'),

@@ -611,9 +611,9 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
 
     const afterLog = await get(`/api/hr/branch-transfers?branchId=${TR_BRANCH}`);
     assert.equal(afterLog.status, 200, JSON.stringify(afterLog.json));
-    assert.equal(afterLog.json.length, 2, JSON.stringify(afterLog.json));
+    assert.equal(afterLog.json.rows.length, 2, JSON.stringify(afterLog.json));
     assert.deepEqual(
-      afterLog.json.map((row: any) => [row.fromBranchId, row.toBranchId]),
+      afterLog.json.rows.map((row: any) => [row.fromBranchId, row.toBranchId]),
       [
         [TR_BRANCH, BR],
         [BR, TR_BRANCH],

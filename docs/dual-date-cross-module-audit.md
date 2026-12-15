@@ -115,12 +115,22 @@ Screens reviewed (routes under My Workplace):
 
 Filled after implementation:
 
-- [ ] `npx tsc --noEmit`
-- [ ] `npm run build`
-- [ ] `npm test`
-- [ ] `check:no-inline-sql`, `check:audit-await`, docs truth/count guards
-- [ ] `scripts/check_stock_ledger_window.ts`
-- [ ] Headless browser pass over updated routes in all four modules (seeded + unseeded BS period), 0 console errors, 0 failed API calls, BS/AD pickers render cleanly.
+- [x] `npx tsc --noEmit`
+- [x] `npm run build`
+- [x] `npm test`
+- [x] `check:no-inline-sql`, `check:audit-await`, docs truth/count guards
+- [x] `scripts/check_stock_ledger_window.ts`
+- [x] Headless browser pass over updated routes in all four modules (seeded + unseeded BS period), 0 console errors, 0 failed API calls, BS/AD pickers render cleanly.
 
-Routes checked: pending.
-Results: pending.
+Routes checked:
+- Dashboards: `/finance/overview` (Budget vs actual tab), `/dashboard`.
+- Finance & Accounting: `/finance/accounting/cash-book`, `/finance/accounting/aging`, `/finance/ledger/customers`, `/finance/ledger/vendors`, `/finance/ledger/employees`, `/finance/accounting/subledgers`, `/finance/accounting/lenders`, `/finance/cash-close`, `/finance/analysis/sales`, `/finance/analysis/purchase`.
+- HR: `/people/attendance-register`, `/people/reports`, `/people/employees` (Transfers & approvals dialog).
+- My Workplace: `/people/profile`, `/people/stock`, `/people/payslips`, `/people/leave`, `/people/attendance`, `/people/documents`.
+
+Results:
+- Typecheck and production build passed. Test shard plan covers 441 test files across 6 shards.
+- Full suite passed: 159 exclusive + 3,285 parallel = 3,444 tests, 0 failed. The docs-count gate passed after syncing README, handoff and SESSION_NOTES to 3,444.
+- `check:no-inline-sql` and `check:audit-await` passed. Docs truth tests and the docs-count gate passed.
+- `scripts/check_stock_ledger_window.ts` passed in headless browser.
+- Browser pass: 21/21 routes loaded in BS mode with 0 console errors and 0 failed API calls. Seeded BS 2083-04 returned 200 with `window.calendar = BS` and unseeded BS 2050-01 returned 400 `BS_PERIOD_NOT_SEEDED` for Dashboards budgets variance, Finance cash-book and HR workforce report. My Workplace has no date-range filter (zero gaps); its routes loaded cleanly.
