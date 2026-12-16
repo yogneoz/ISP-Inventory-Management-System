@@ -72,12 +72,16 @@ FROM hr_leave_balances b
 JOIN employees e ON e.id = b.employee_id AND e.is_active = TRUE
 JOIN hr_leave_types t ON t.id = b.leave_type_id
 LEFT JOIN LATERAL (
-  SELECT SUM(r.days_count) AS used_days
+  SELECT SUM(
+    GREATEST(0, LEAST(r.end_date_ad, make_date(b.balance_year, 12, 31))
+      - GREATEST(r.start_date_ad, make_date(b.balance_year, 1, 1)) + 1)
+  ) AS used_days
   FROM hr_leave_requests r
   WHERE r.employee_id = b.employee_id
     AND r.leave_type_id = b.leave_type_id
     AND r.status = 'APPROVED'
-    AND EXTRACT(YEAR FROM r.start_date_ad)::int = b.balance_year
+    AND r.start_date_ad <= make_date(b.balance_year, 12, 31)
+    AND r.end_date_ad >= make_date(b.balance_year, 1, 1)
 ) u ON TRUE
 WHERE b.balance_year = EXTRACT(YEAR FROM CURRENT_DATE)::int
   -- Scope by the employee's current branch, not a possibly stale balance

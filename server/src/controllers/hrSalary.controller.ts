@@ -320,7 +320,9 @@ function defaultComponents(body: any): ComponentDraft[] {
       kind: 'EARNING',
       amount: hra,
       taxable: true,
-      ssfApplicable: true,
+      // SSF applies to BASIC by default; the allowance is taxable but not the
+      // contribution base unless the caller asks for it explicitly.
+      ssfApplicable: false,
       sortOrder: 20,
     },
   ];

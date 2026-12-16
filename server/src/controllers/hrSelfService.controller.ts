@@ -24,6 +24,7 @@ import {
   userPermissionSetGrants,
 } from '../app';
 import { effectivePermission } from '../services/permissionOverrides.service';
+import { withTransaction } from '../db/transactions';
 import { buildPayrollOutput } from '../services/payrollOutput.service';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
@@ -390,55 +391,73 @@ export async function put_hrSelfServiceProfile(req: any, res: Response): Promise
     );
   }
 
-  const personalContact = editableText(body.personalContact, 30, 'Personal contact', PHONE_PATTERN);
-  const personalEmail = editableText(body.personalEmail, 150, 'Personal e-mail', EMAIL_PATTERN);
-  const address = editableText(body.address, 500, 'Address');
-  const emergencyContactPerson = editableText(
-    body.emergencyContactPerson,
-    150,
-    'Emergency contact person'
-  );
-  const emergencyContactNumber = editableText(
-    body.emergencyContactNumber,
-    30,
-    'Emergency contact number',
-    PHONE_PATTERN
-  );
+  // A partial save updates only the fields it names. An omitted field keeps the
+  // stored value; an explicit null or blank field clears it.
+  const has = (field: string) => Object.prototype.hasOwnProperty.call(body, field);
+  const personalContact = has('personalContact')
+    ? editableText(body.personalContact, 30, 'Personal contact', PHONE_PATTERN)
+    : employee.personalContact;
+  const personalEmail = has('personalEmail')
+    ? editableText(body.personalEmail, 150, 'Personal e-mail', EMAIL_PATTERN)
+    : employee.personalEmail;
+  const address = has('address') ? editableText(body.address, 500, 'Address') : employee.address;
+  const emergencyContactPerson = has('emergencyContactPerson')
+    ? editableText(body.emergencyContactPerson, 150, 'Emergency contact person')
+    : employee.emergencyContactPerson;
+  const emergencyContactNumber = has('emergencyContactNumber')
+    ? editableText(
+        body.emergencyContactNumber,
+        30,
+        'Emergency contact number',
+        PHONE_PATTERN
+      )
+    : employee.emergencyContactNumber;
 
-  let profilePhoto: string | null = null;
-  if (body.profilePhoto !== null && body.profilePhoto !== undefined) {
-    if (typeof body.profilePhoto !== 'string' || !PHOTO_DATA_URL.test(body.profilePhoto)) {
-      throw new ApiError(400, 'The profile photo must be a JPEG, PNG or WebP data URL.');
+  let profilePhoto: string | null = employee.profilePhoto;
+  let photoChanged = false;
+  if (has('profilePhoto')) {
+    if (body.profilePhoto === null || body.profilePhoto === undefined) {
+      profilePhoto = null;
+      photoChanged = true;
+    } else {
+      if (typeof body.profilePhoto !== 'string' || !PHOTO_DATA_URL.test(body.profilePhoto)) {
+        throw new ApiError(400, 'The profile photo must be a JPEG, PNG or WebP data URL.');
+      }
+      const base64 = body.profilePhoto.slice(body.profilePhoto.indexOf(',') + 1);
+      const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+      const bytes = Math.floor((base64.length * 3) / 4) - padding;
+      if (bytes > HR_SELF_PHOTO_MAX_BYTES) {
+        throw new ApiError(413, 'The profile photo is larger than 150 KB after resizing.');
+      }
+      profilePhoto = body.profilePhoto;
+      photoChanged = true;
     }
-    const base64 = body.profilePhoto.slice(body.profilePhoto.indexOf(',') + 1);
-    const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
-    const bytes = Math.floor((base64.length * 3) / 4) - padding;
-    if (bytes > HR_SELF_PHOTO_MAX_BYTES) {
-      throw new ApiError(413, 'The profile photo is larger than 150 KB after resizing.');
-    }
-    profilePhoto = body.profilePhoto;
   }
 
-  await pgPool.query(HR_SELF_PROFILE_UPDATE_SQL, [
-    employee.id,
-    personalContact,
-    personalEmail,
-    address,
-    emergencyContactPerson,
-    emergencyContactNumber,
-    profilePhoto,
-    user.id,
-  ]);
+  const refreshed = await withTransaction(async (client) => {
+    await client.query(HR_SELF_PROFILE_UPDATE_SQL, [
+      employee.id,
+      personalContact,
+      personalEmail,
+      address,
+      emergencyContactPerson,
+      emergencyContactNumber,
+      profilePhoto,
+      user.id,
+    ]);
 
-  await logAuditEvent(
-    req,
-    'UPDATE_SELF_SERVICE_PROFILE',
-    'AUTH',
-    `Updated own self-service contact details${profilePhoto ? ' and profile photo' : ''}`,
-    String(employee.branchId)
-  );
+    await logAuditEvent(
+      req,
+      'UPDATE_SELF_SERVICE_PROFILE',
+      'AUTH',
+      `Updated own self-service contact details${photoChanged && profilePhoto ? ' and profile photo' : ''}`,
+      String(employee.branchId),
+      client
+    );
 
-  const refreshed = (await pgPool.query(HR_SELF_PROFILE_SQL, [user.id])).rows[0];
+    return (await client.query(HR_SELF_PROFILE_SQL, [user.id])).rows[0];
+  });
+
   res.setHeader('Cache-Control', 'private, no-store');
   return res.json(refreshed);
 }

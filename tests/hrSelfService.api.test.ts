@@ -551,4 +551,36 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
     assert.equal(row.module, 'AUTH');
     assert.equal(row.branch_id, BRANCH);
   });
+
+  test('a partial save keeps every omitted field and an omitted photo', async () => {
+    const photo = `data:image/png;base64,${Buffer.from('partial-save-photo').toString('base64')}`;
+    const full = await request(
+      'PUT',
+      '/api/hr/self-service/profile',
+      {
+        personalContact: '9812345678',
+        personalEmail: 'partial@example.com',
+        address: 'Lalitpur, Nepal',
+        emergencyContactPerson: 'Partial Contact',
+        emergencyContactNumber: '9800000009',
+        profilePhoto: photo,
+      },
+      userAToken
+    );
+    assert.equal(full.status, 200, JSON.stringify(full.json));
+
+    const partial = await request(
+      'PUT',
+      '/api/hr/self-service/profile',
+      { personalContact: '9899999999' },
+      userAToken
+    );
+    assert.equal(partial.status, 200, JSON.stringify(partial.json));
+    assert.equal(partial.json.personalContact, '9899999999');
+    assert.equal(partial.json.personalEmail, 'partial@example.com');
+    assert.equal(partial.json.address, 'Lalitpur, Nepal');
+    assert.equal(partial.json.emergencyContactPerson, 'Partial Contact');
+    assert.equal(partial.json.emergencyContactNumber, '9800000009');
+    assert.equal(partial.json.profilePhoto, photo, 'an omitted photo must not be cleared');
+  });
 });

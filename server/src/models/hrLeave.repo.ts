@@ -44,12 +44,16 @@ JOIN employees e ON e.id = b.employee_id
 JOIN branches br ON br.id = b.branch_id
 JOIN hr_leave_types t ON t.id = b.leave_type_id
 LEFT JOIN LATERAL (
-  SELECT SUM(r.days_count) AS used_days
+  SELECT SUM(
+    GREATEST(0, LEAST(r.end_date_ad, make_date(b.balance_year, 12, 31))
+      - GREATEST(r.start_date_ad, make_date(b.balance_year, 1, 1)) + 1)
+  ) AS used_days
   FROM hr_leave_requests r
   WHERE r.employee_id = b.employee_id
     AND r.leave_type_id = b.leave_type_id
     AND r.status = 'APPROVED'
-    AND EXTRACT(YEAR FROM r.start_date_ad)::int = b.balance_year
+    AND r.start_date_ad <= make_date(b.balance_year, 12, 31)
+    AND r.end_date_ad >= make_date(b.balance_year, 1, 1)
 ) u ON TRUE`;
 
 export const HR_LEAVE_BALANCE_LIST_SQL = `SELECT ${HR_LEAVE_BALANCE_COLUMNS}
@@ -93,12 +97,16 @@ RETURNING id`;
 
 /** Approved days already spent in a year, used for the approval check. */
 export const HR_LEAVE_BALANCE_USED_SQL = `SELECT
-  COALESCE(SUM(days_count), 0)::numeric AS "usedDays"
+  COALESCE(SUM(
+    GREATEST(0, LEAST(end_date_ad, make_date($3::int, 12, 31))
+      - GREATEST(start_date_ad, make_date($3::int, 1, 1)) + 1)
+  ), 0)::numeric AS "usedDays"
 FROM hr_leave_requests
 WHERE employee_id = $1
   AND leave_type_id = $2
   AND status = 'APPROVED'
-  AND EXTRACT(YEAR FROM start_date_ad)::int = $3`;
+  AND start_date_ad <= make_date($3::int, 12, 31)
+  AND end_date_ad >= make_date($3::int, 1, 1)`;
 
 export const HR_LEAVE_REQUEST_COLUMNS = `r.id,
   r.request_no AS "requestNo",

@@ -635,6 +635,15 @@ describe('HR lifecycle API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => 
     assert.equal(completed.status, 200, JSON.stringify(completed.json));
     assert.equal(completed.json.status, 'COMPLETED');
 
+    const closedEmployee = (
+      await pool!.query(
+        'SELECT is_active, separation_date_ad::text AS separation_date FROM employees WHERE id = $1',
+        [employeeA2.id]
+      )
+    ).rows[0];
+    assert.equal(closedEmployee.is_active, false, 'offboarding completion closes employment');
+    assert.equal(closedEmployee.separation_date, '2026-11-15', 'the separation date is recorded');
+
     const detail = (
       await request('GET', `/api/hr/lifecycle-checklists/${offboardingId}`, managerAToken)
     ).json;

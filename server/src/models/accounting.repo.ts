@@ -74,7 +74,8 @@ export type PostingRole =
   | 'EMPLOYEE_ADVANCE'
   | 'EMPLOYEE_LOAN'
   | 'LOAN_PAYABLE'
-  | 'SALES_RETURNS';
+  | 'SALES_RETURNS'
+  | 'PAYROLL_DEDUCTION_PAYABLE';
 
 export type AccountKind = 'CASH' | 'BANK' | 'WALLET' | 'OTHER';
 
@@ -137,6 +138,7 @@ export const POSTING_ROLES: readonly PostingRole[] = [
   'EMPLOYEE_LOAN',
   'LOAN_PAYABLE',
   'SALES_RETURNS',
+  'PAYROLL_DEDUCTION_PAYABLE',
 ];
 
 /**
@@ -182,6 +184,7 @@ export const NORMAL_BALANCE_BY_POSTING_ROLE: Readonly<Record<PostingRole, Normal
   EMPLOYEE_ADVANCE: 'D',
   EMPLOYEE_LOAN: 'D',
   LOAN_PAYABLE: 'C',
+  PAYROLL_DEDUCTION_PAYABLE: 'C',
 };
 
 /** The side a brand-new account of this type starts on. */

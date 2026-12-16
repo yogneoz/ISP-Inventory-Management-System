@@ -107,6 +107,21 @@ export const HR_LIFECYCLE_UPDATE_SQL = `UPDATE hr_lifecycle_checklists SET
 WHERE id = $1 AND status <> 'COMPLETED'
 RETURNING id`;
 
+/** Offboarding completion closes the employment relationship in the same transaction. */
+export const HR_LIFECYCLE_EMPLOYEE_CLOSE_SQL = `UPDATE employees SET
+  is_active = FALSE,
+  separation_date_ad = COALESCE(separation_date_ad, $2::date),
+  updated_by = $3,
+  updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING id,
+  employee_code AS "employeeCode",
+  name,
+  branch_id AS "branchId",
+  user_id AS "userId",
+  is_active AS "isActive",
+  separation_date_ad::text AS "separationDateAD"`;
+
 export const HR_LIFECYCLE_COMPLETE_SQL = `UPDATE hr_lifecycle_checklists SET
   status = 'COMPLETED',
   completed_by = $2,

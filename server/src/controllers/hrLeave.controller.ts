@@ -418,14 +418,17 @@ export async function post_hrLeaveRequest(req: any, res: Response): Promise<any>
   const leaveTypeId = text(req.body?.leaveTypeId, 50);
   if (!leaveTypeId) throw new ApiError(400, 'A leave type is required.');
   const leaveType = await loadLeaveType(leaveTypeId);
+  if (!employee.isActive) {
+    throw new ApiError(409, 'Inactive employees cannot file leave requests.');
+  }
+  if (!leaveType.isActive) {
+    throw new ApiError(400, 'The selected leave type is inactive.');
+  }
 
   const startDateAD = parseDate(req.body?.startDateAD, 'Start date');
   const endDateAD = parseDate(req.body?.endDateAD, 'End date');
   if (endDateAD < startDateAD) {
     throw new ApiError(400, 'End date must not be before the start date.');
-  }
-  if (startDateAD.slice(0, 4) !== endDateAD.slice(0, 4)) {
-    throw new ApiError(400, 'A leave request must stay within one calendar year.');
   }
   const daysCount = inclusiveDays(startDateAD, endDateAD);
   if (daysCount > MAX_REQUEST_DAYS) {
@@ -524,35 +527,44 @@ async function decideLeaveRequest(
       );
     }
     if (decision.status === 'APPROVED') {
-      const year = Number(String(locked.startDateAD).slice(0, 4));
-      const balance = (
-        await client.query(HR_LEAVE_BALANCE_BY_KEY_LOCK_SQL, [
-          locked.employeeId,
-          locked.leaveTypeId,
-          year,
-        ])
-      ).rows[0];
-      if (!balance) {
-        throw new ApiError(
-          409,
-          `No ${year} leave balance is configured for this employee and leave type.`
-        );
-      }
-      const used = (
-        await client.query(HR_LEAVE_BALANCE_USED_SQL, [
-          locked.employeeId,
-          locked.leaveTypeId,
-          year,
-        ])
-      ).rows[0];
-      const remaining =
-        Number(balance.entitlementDays) + Number(balance.adjustmentDays) - Number(used.usedDays);
-      const requested = Number(locked.daysCount);
-      if (remaining < requested) {
-        throw new ApiError(
-          409,
-          `Insufficient leave balance: ${remaining} day(s) remaining, ${requested} requested.`
-        );
+      const startAD = String(locked.startDateAD);
+      const endAD = String(locked.endDateAD);
+      const firstYear = Number(startAD.slice(0, 4));
+      const lastYear = Number(endAD.slice(0, 4));
+      for (let year = firstYear; year <= lastYear; year += 1) {
+        const yearStart = `${year}-01-01`;
+        const yearEnd = `${year}-12-31`;
+        const clippedStart = startAD > yearStart ? startAD : yearStart;
+        const clippedEnd = endAD < yearEnd ? endAD : yearEnd;
+        const requested = inclusiveDays(clippedStart, clippedEnd);
+        const balance = (
+          await client.query(HR_LEAVE_BALANCE_BY_KEY_LOCK_SQL, [
+            locked.employeeId,
+            locked.leaveTypeId,
+            year,
+          ])
+        ).rows[0];
+        if (!balance) {
+          throw new ApiError(
+            409,
+            `No ${year} leave balance is configured for this employee and leave type.`
+          );
+        }
+        const used = (
+          await client.query(HR_LEAVE_BALANCE_USED_SQL, [
+            locked.employeeId,
+            locked.leaveTypeId,
+            year,
+          ])
+        ).rows[0];
+        const remaining =
+          Number(balance.entitlementDays) + Number(balance.adjustmentDays) - Number(used.usedDays);
+        if (remaining < requested) {
+          throw new ApiError(
+            409,
+            `Insufficient leave balance for ${year}: ${remaining} day(s) remaining, ${requested} requested.`
+          );
+        }
       }
     }
     const updated = (

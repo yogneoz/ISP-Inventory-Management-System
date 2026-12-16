@@ -38,7 +38,9 @@ const BRANCH = 'roster-test-branch';
 const OTHER_BRANCH = 'roster-test-branch-2';
 const EMP = 'roster-test-emp';
 const EMP_OTHER = 'roster-test-emp-2';
+const EMP_LONG = 'roster-test-emp-long-identifier-0001';
 const SHIFT = 'roster-test-shift';
+const SHIFT_LONG = 'roster-test-shift-long-identifier';
 
 const ADMIN = {
   id: 'roster-test-admin',
@@ -76,7 +78,7 @@ describe('shift roster API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => 
   async function cleanup() {
     await pool!.query("DELETE FROM employee_shift_roster WHERE employee_id LIKE 'roster-test-emp%'");
     await pool!.query("DELETE FROM employees WHERE id LIKE 'roster-test-emp%'");
-    await pool!.query("DELETE FROM hr_shifts WHERE id = $1", [SHIFT]);
+    await pool!.query("DELETE FROM hr_shifts WHERE id LIKE 'roster-test-shift%'");
     await pool!.query("DELETE FROM audit_logs WHERE branch_id LIKE 'roster-test-branch%'");
     await pool!.query("DELETE FROM branches WHERE id LIKE 'roster-test-branch%'");
   }
@@ -98,8 +100,14 @@ describe('shift roster API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => 
     );
     await pool!.query(
       `INSERT INTO hr_shifts (id, code, name, start_time, end_time)
-       VALUES ($1, 'RST-DAY', 'Roster Day', '09:00', '18:00')`,
-      [SHIFT]
+       VALUES ($1, 'RST-DAY', 'Roster Day', '09:00', '18:00'),
+              ($2, 'RST-LONG', 'Roster Long Shift', '10:00', '19:00')`,
+      [SHIFT, SHIFT_LONG]
+    );
+    await pool!.query(
+      `INSERT INTO employees (id, employee_code, name, branch_id, department)
+       VALUES ($1, 'RST-LONG-001', 'Roster Long Employee', $2, 'Field')`,
+      [EMP_LONG, BRANCH]
     );
 
     setPermissionMatrix(JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS_MATRIX)));
@@ -169,6 +177,41 @@ describe('shift roster API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => 
       shiftDateAD: new Date().toISOString().slice(0, 10),
     });
     assert.equal(refused.status, 403, JSON.stringify(refused.json));
+  });
+
+  test('long employee/shift ids keep distinct seats on different dates', async () => {
+    const day1 = '2026-08-03';
+    const day2 = '2026-08-04';
+    const first = await request('POST', '/api/hr/shift-roster', {
+      branchId: BRANCH,
+      employeeId: EMP_LONG,
+      shiftId: SHIFT_LONG,
+      shiftDateAD: day1,
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.json));
+    const second = await request('POST', '/api/hr/shift-roster', {
+      branchId: BRANCH,
+      employeeId: EMP_LONG,
+      shiftId: SHIFT_LONG,
+      shiftDateAD: day2,
+    });
+    assert.equal(second.status, 201, JSON.stringify(second.json));
+    assert.notEqual(second.json.id, first.json.id, 'the date must not be truncated out of the id');
+    assert.equal(second.json.shiftDateAD, day2);
+
+    const listed = await request('GET', `/api/hr/shift-roster?branchId=${BRANCH}&from=${day1}&to=${day2}`);
+    assert.equal(listed.status, 200, JSON.stringify(listed.json));
+    assert.equal(listed.json.roster.length, 2);
+  });
+
+  test('a company-wide account must name an existing branch', async () => {
+    const refused = await request('POST', '/api/hr/shift-roster', {
+      branchId: 'roster-test-missing-branch',
+      employeeId: EMP,
+      shiftId: SHIFT,
+      shiftDateAD: new Date().toISOString().slice(0, 10),
+    });
+    assert.equal(refused.status, 400, JSON.stringify(refused.json));
   });
 
   test('a bad date or a missing shift is refused before any write', async () => {

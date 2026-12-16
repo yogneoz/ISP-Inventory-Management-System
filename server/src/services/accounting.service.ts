@@ -100,11 +100,12 @@ const STATEMENT_GROUPS_BY_TYPE: Record<AccountType, readonly StatementGroup[]> =
 /**
  * The most lines one journal may carry.
  *
- * Payroll is the widest document: one salary-cost line plus up to six credits
- * per employee (TDS, employee SSF, employer SSF, advance, loan, net), and a run
- * is capped at `PAYROLL_EMPLOYEES_PER_RUN_MAX` (190) employees. That is
- * 1 + 6×190 = 1141, so the cap must stay above it: employer SSF is a posted
- * line now, and the previous 1000 would have refused a full run's journal.
+ * Payroll is the widest document: one salary-cost line plus up to seven credits
+ * per employee (TDS, employee SSF, employer SSF, advance, loan, fixed deduction,
+ * net), and a run is capped at `PAYROLL_EMPLOYEES_PER_RUN_MAX` (190) employees.
+ * That is 1 + 7×190 = 1331, so the cap must stay above it: employer SSF and
+ * fixed deductions are posted lines now, and the previous 1000 would have
+ * refused a full run's journal.
  */
 export const MAX_JOURNAL_LINES = 1500;
 

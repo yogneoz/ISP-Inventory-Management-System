@@ -9,6 +9,7 @@ import type { Response } from 'express';
 import { getPgConnected, pgPool } from '../app';
 import { ApiError } from '../errors/ApiError';
 import { getUserFromReq } from '../middleware/auth';
+import { withTransaction } from '../db/transactions';
 import { logAuditEvent } from '../services/audit.service';
 import { isUniqueViolation } from '../services/accounting.service';
 import {
@@ -186,22 +187,27 @@ export async function post_hrOrgMaster(req: any, res: Response): Promise<any> {
   const id = `hr-org-${crypto.randomUUID()}`;
 
   try {
-    const saved = (
-      await pgPool.query(HR_ORG_MASTER_INSERT_SQL, [
-        id,
-        kind,
-        name,
-        code,
-        isActive,
-        actorOf(req),
-      ])
-    ).rows[0];
-    await logAuditEvent(
-      req,
-      'CREATE_HR_ORG_MASTER',
-      'ACCOUNTING',
-      `Created HR ${kind.toLowerCase()} ${saved.code || saved.name}`
-    );
+    const saved = await withTransaction(async (client) => {
+      const row = (
+        await client.query(HR_ORG_MASTER_INSERT_SQL, [
+          id,
+          kind,
+          name,
+          code,
+          isActive,
+          actorOf(req),
+        ])
+      ).rows[0];
+      await logAuditEvent(
+        req,
+        'CREATE_HR_ORG_MASTER',
+        'ACCOUNTING',
+        `Created HR ${kind.toLowerCase()} ${row.code || row.name}`,
+        undefined,
+        client
+      );
+      return row;
+    });
     return res.status(201).json(saved);
   } catch (err) {
     if (isUniqueViolation(err)) throw uniqueConflict();
@@ -215,115 +221,120 @@ export async function patch_hrOrgMaster(req: any, res: Response): Promise<any> {
   const id = text(req.params?.id, 50);
   if (!id) throw new ApiError(400, 'An organisation-master id is required.');
 
-  const existing = (await pgPool.query(HR_ORG_MASTER_BY_ID_SQL, [id])).rows[0];
-  if (!existing) throw new ApiError(404, 'Organisation entry not found.');
-  if (req.body?.kind !== undefined && parseKind(req.body.kind) !== existing.kind) {
-    throw new ApiError(400, 'The organisation kind cannot be changed.');
-  }
-
-  const name = req.body?.name === undefined ? existing.name : parseName(req.body.name);
-  const code = parseCode(req.body?.code, existing.code);
-  const isActive =
-    typeof req.body?.isActive === 'boolean' ? req.body.isActive : Boolean(existing.isActive);
-
   try {
-    const saved = (
-      await pgPool.query(HR_ORG_MASTER_UPDATE_SQL, [
-        id,
-        name,
-        code,
-        isActive,
-        actorOf(req),
-      ])
-    ).rows[0];
-    // Grade, reporting line and branch scope live on the designation profile.
-    // They are written in the same request as the catalogue row so one save
-    // cannot leave a role with a code but no place on the chart.
-    const roleKeys = ['grade', 'reportsToId', 'reportsToLabel', 'dottedLineTo', 'branchScope'];
-    const wantsRoleUpdate =
-      existing.kind === 'DESIGNATION' && roleKeys.some((key) => req.body?.[key] !== undefined);
-    if (existing.kind !== 'DESIGNATION' && roleKeys.some((key) => req.body?.[key] !== undefined)) {
-      throw new ApiError(400, 'Grade, reporting line and branch scope apply to designations only.');
-    }
-
-    let profile: any = null;
-    if (wantsRoleUpdate) {
-      const current = (
-        await pgPool.query(HR_DESIGNATION_PROFILE_BY_MASTER_SQL, [id])
-      ).rows[0];
-
-      let grade: string | null = current?.grade ?? null;
-      if (req.body?.grade !== undefined) {
-        const raw = text(req.body.grade, 5).toUpperCase();
-        if (!raw) {
-          grade = null;
-        } else {
-          const known = (await pgPool.query(HR_SALARY_GRADE_BY_CODE_SQL, [raw])).rows[0];
-          if (!known) throw new ApiError(400, `Grade ${raw} is not in the grading matrix.`);
-          grade = known.grade;
-        }
+    const saved = await withTransaction(async (client) => {
+      const existing = (await client.query(HR_ORG_MASTER_BY_ID_SQL, [id])).rows[0];
+      if (!existing) throw new ApiError(404, 'Organisation entry not found.');
+      if (req.body?.kind !== undefined && parseKind(req.body.kind) !== existing.kind) {
+        throw new ApiError(400, 'The organisation kind cannot be changed.');
       }
 
-      let reportsToId: string | null = current?.reportsToId ?? null;
-      if (req.body?.reportsToId !== undefined) {
-        const raw = text(req.body.reportsToId, 50);
-        if (!raw) {
-          reportsToId = null;
-        } else {
-          if (raw === id) throw new ApiError(400, 'A designation cannot report to itself.');
-          const target = text(raw, 50);
-          const targetRow = (await pgPool.query(HR_ORG_MASTER_BY_ID_SQL, [target])).rows[0];
-          if (!targetRow || targetRow.kind !== 'DESIGNATION' || !targetRow.isActive) {
-            throw new ApiError(400, 'The reporting line must point at an active designation.');
-          }
-          // Walk the target's chain to refuse a cycle (A -> B -> A would drop
-          // both posts off the chart).
-          let cursor: string | null = target;
-          for (let depth = 0; cursor && depth < 60; depth += 1) {
-            if (cursor === id) throw new ApiError(400, 'That reporting line would create a loop.');
-            const parentRow: any = (
-              await pgPool.query(HR_DESIGNATION_PROFILE_BY_MASTER_SQL, [cursor])
-            ).rows[0];
-            cursor = parentRow?.reportsToId ?? null;
-          }
-          reportsToId = target;
-        }
-      }
+      const name = req.body?.name === undefined ? existing.name : parseName(req.body.name);
+      const code = parseCode(req.body?.code, existing.code);
+      const isActive =
+        typeof req.body?.isActive === 'boolean' ? req.body.isActive : Boolean(existing.isActive);
 
-      const reportsToLabel =
-        req.body?.reportsToLabel === undefined
-          ? current?.reportsToLabel ?? null
-          : text(req.body.reportsToLabel, 120) || null;
-      const dottedLineTo =
-        req.body?.dottedLineTo === undefined
-          ? current?.dottedLineTo ?? null
-          : text(req.body.dottedLineTo, 120) || null;
-      const branchScope =
-        req.body?.branchScope === undefined
-          ? current?.branchScope ?? null
-          : text(req.body.branchScope, 80) || null;
-
-      profile = (
-        await pgPool.query(HR_DESIGNATION_PROFILE_UPSERT_SQL, [
+      const row = (
+        await client.query(HR_ORG_MASTER_UPDATE_SQL, [
           id,
-          grade,
-          reportsToId,
-          reportsToLabel,
-          dottedLineTo,
-          branchScope,
+          name,
+          code,
+          isActive,
+          actorOf(req),
         ])
       ).rows[0];
-    }
+      // Grade, reporting line and branch scope live on the designation profile.
+      // They are written in the same request and transaction as the catalogue
+      // row so one save cannot leave a role with no place on the chart.
+      const roleKeys = ['grade', 'reportsToId', 'reportsToLabel', 'dottedLineTo', 'branchScope'];
+      const wantsRoleUpdate =
+        existing.kind === 'DESIGNATION' && roleKeys.some((key) => req.body?.[key] !== undefined);
+      if (existing.kind !== 'DESIGNATION' && roleKeys.some((key) => req.body?.[key] !== undefined)) {
+        throw new ApiError(400, 'Grade, reporting line and branch scope apply to designations only.');
+      }
 
-    await logAuditEvent(
-      req,
-      'UPDATE_HR_ORG_MASTER',
-      'ACCOUNTING',
-      wantsRoleUpdate
-        ? `Updated HR designation ${saved.code || saved.name}: grade ${profile?.grade || 'none'}, reports to ${profile?.reportsToId || profile?.reportsToLabel || 'none'}, scope ${profile?.branchScope || 'none'}`
-        : `Updated HR ${saved.kind.toLowerCase()} ${saved.code || saved.name} (${saved.isActive ? 'active' : 'inactive'})`
-    );
-    return res.json(profile ? { ...saved, profile } : saved);
+      let profile: any = null;
+      if (wantsRoleUpdate) {
+        const current = (
+          await client.query(HR_DESIGNATION_PROFILE_BY_MASTER_SQL, [id])
+        ).rows[0];
+
+        let grade: string | null = current?.grade ?? null;
+        if (req.body?.grade !== undefined) {
+          const raw = text(req.body.grade, 5).toUpperCase();
+          if (!raw) {
+            grade = null;
+          } else {
+            const known = (await client.query(HR_SALARY_GRADE_BY_CODE_SQL, [raw])).rows[0];
+            if (!known) throw new ApiError(400, `Grade ${raw} is not in the grading matrix.`);
+            grade = known.grade;
+          }
+        }
+
+        let reportsToId: string | null = current?.reportsToId ?? null;
+        if (req.body?.reportsToId !== undefined) {
+          const raw = text(req.body.reportsToId, 50);
+          if (!raw) {
+            reportsToId = null;
+          } else {
+            if (raw === id) throw new ApiError(400, 'A designation cannot report to itself.');
+            const target = text(raw, 50);
+            const targetRow = (await client.query(HR_ORG_MASTER_BY_ID_SQL, [target])).rows[0];
+            if (!targetRow || targetRow.kind !== 'DESIGNATION' || !targetRow.isActive) {
+              throw new ApiError(400, 'The reporting line must point at an active designation.');
+            }
+            // Walk the target's chain to refuse a cycle (A -> B -> A would drop
+            // both posts off the chart).
+            let cursor: string | null = target;
+            for (let depth = 0; cursor && depth < 60; depth += 1) {
+              if (cursor === id) throw new ApiError(400, 'That reporting line would create a loop.');
+              const parentRow: any = (
+                await client.query(HR_DESIGNATION_PROFILE_BY_MASTER_SQL, [cursor])
+              ).rows[0];
+              cursor = parentRow?.reportsToId ?? null;
+            }
+            reportsToId = target;
+          }
+        }
+
+        const reportsToLabel =
+          req.body?.reportsToLabel === undefined
+            ? current?.reportsToLabel ?? null
+            : text(req.body.reportsToLabel, 120) || null;
+        const dottedLineTo =
+          req.body?.dottedLineTo === undefined
+            ? current?.dottedLineTo ?? null
+            : text(req.body.dottedLineTo, 120) || null;
+        const branchScope =
+          req.body?.branchScope === undefined
+            ? current?.branchScope ?? null
+            : text(req.body.branchScope, 80) || null;
+
+        profile = (
+          await client.query(HR_DESIGNATION_PROFILE_UPSERT_SQL, [
+            id,
+            grade,
+            reportsToId,
+            reportsToLabel,
+            dottedLineTo,
+            branchScope,
+          ])
+        ).rows[0];
+      }
+
+      await logAuditEvent(
+        req,
+        'UPDATE_HR_ORG_MASTER',
+        'ACCOUNTING',
+        wantsRoleUpdate
+          ? `Updated HR designation ${row.code || row.name}: grade ${profile?.grade || 'none'}, reports to ${profile?.reportsToId || profile?.reportsToLabel || 'none'}, scope ${profile?.branchScope || 'none'}`
+          : `Updated HR ${row.kind.toLowerCase()} ${row.code || row.name} (${row.isActive ? 'active' : 'inactive'})`,
+        undefined,
+        client
+      );
+      return profile ? { ...row, profile } : row;
+    });
+    return res.json(saved);
   } catch (err) {
     if (isUniqueViolation(err)) throw uniqueConflict();
     throw err;

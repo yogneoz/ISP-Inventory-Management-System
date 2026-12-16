@@ -346,8 +346,11 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
     let index = 0;
     for (const [id, requestNo, employeeId, branchId, leaveTypeId, days, status, yearOffset] of REQUESTS) {
       const year = balanceYear + yearOffset;
-      const start = `${year}-03-${String(10 + index).padStart(2, '0')}`;
-      const end = `${year}-03-${String(10 + index).padStart(2, '0')}`;
+      const startDate = new Date(Date.UTC(year, 2, 10 + index));
+      const endDate = new Date(startDate);
+      endDate.setUTCDate(endDate.getUTCDate() + Number(days) - 1);
+      const start = startDate.toISOString().slice(0, 10);
+      const end = endDate.toISOString().slice(0, 10);
       await pool!.query(
         `INSERT INTO hr_leave_requests (
            id, request_no, employee_id, branch_id, leave_type_id,

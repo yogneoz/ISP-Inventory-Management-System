@@ -502,7 +502,7 @@ async function createEmployeeLogin(
  * status, so every token dies with it), reactivation restores it. A deliberate
  * lock or suspension stays: the SQL only moves active → inactive and back.
  */
-async function syncEmployeeLoginStatus(
+export async function syncEmployeeLoginStatus(
   client: any,
   req: any,
   employee: any,
@@ -1813,6 +1813,7 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
         ssfTotal: draft.totals.ssf,
         advanceTotal: draft.totals.advance,
         loanTotal: draft.totals.loan,
+        otherDeductionTotal: draft.totals.otherDeduction,
         incentiveTotal: draft.totals.incentive,
         arrearsTotal: draft.totals.arrears,
         netTotal: draft.totals.net,
@@ -1849,6 +1850,7 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           employerSsfPercent: line.employerSsfPercent,
           advance: line.advance,
           loan: line.loan,
+          otherDeduction: line.otherDeduction,
           net: line.net,
         })
       );

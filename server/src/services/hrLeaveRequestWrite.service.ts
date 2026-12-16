@@ -119,15 +119,20 @@ export async function createLeaveRequestFor(
   const leaveTypeId = text(body?.leaveTypeId, 50);
   if (!leaveTypeId) throw new ApiError(400, 'A leave type is required.');
   const leaveType = await loadLeaveType(leaveTypeId);
+  if (!employee.isActive) {
+    throw new ApiError(409, 'Inactive employees cannot file leave requests.');
+  }
+  if (!leaveType.isActive) {
+    throw new ApiError(400, 'The selected leave type is inactive.');
+  }
 
   // Self-service accepts the app's startDate/endDate aliases; the register has
   // always used the AD-suffixed names. One accepted spelling each, not both.
   const startAD = parseDate(body?.startDateAD ?? body?.startDate, 'Start date');
   const endAD = parseDate(body?.endDateAD ?? body?.endDate, 'End date');
   if (endAD < startAD) throw new ApiError(400, 'End date must not be before the start date.');
-  if (startAD.slice(0, 4) !== endAD.slice(0, 4)) {
-    throw new ApiError(400, 'A leave request must stay within one calendar year.');
-  }
+  // A request may cross a calendar year. Balance usage and approval checks clip
+  // the days to each year, so the request spends each year's own entitlement.
   const daysCount = inclusiveDays(startAD, endAD);
   if (daysCount > MAX_REQUEST_DAYS) {
     throw new ApiError(400, `A leave request may cover at most ${MAX_REQUEST_DAYS} days.`);

@@ -34,6 +34,10 @@ export interface StatutoryCalculationInput {
    */
   oneOffEarnings?: number;
   basicAmount: number;
+  /** The earnings base the SSF shares apply to; defaults to basicAmount. */
+  ssfBase?: number;
+  /** The part of monthlyGross that is not taxable; defaults to 0. */
+  nonTaxableEarnings?: number;
   ssfEligible: boolean;
   employeeSsfPercent: number;
   employerSsfPercent: number;
@@ -156,6 +160,7 @@ export function annualisedTds(input: AnnualisedTdsInput): AnnualisedTdsResult {
 export function calculateStatutory(input: StatutoryCalculationInput): StatutoryCalculation {
   const monthlyGross = round2(Number(input.monthlyGross) || 0);
   const basicAmount = round2(Number(input.basicAmount) || 0);
+  const ssfBase = round2(Number(input.ssfBase ?? basicAmount) || 0);
   const ssfEligible = Boolean(input.ssfEligible);
   const employeeSsfPercent = Number(input.employeeSsfPercent) || 0;
   const employerSsfPercent = Number(input.employerSsfPercent) || 0;
@@ -165,17 +170,26 @@ export function calculateStatutory(input: StatutoryCalculationInput): StatutoryC
     Math.max(0, round2(Number(input.oneOffEarnings) || 0))
   );
   const recurringGross = round2(Math.max(0, monthlyGross - oneOffEarnings));
+  // Non-taxable earnings are excluded from TDS but still paid. They belong to
+  // the recurring salary, not the one-off incentive/arrears.
+  const nonTaxableEarnings = Math.min(
+    monthlyGross,
+    Math.max(0, round2(Number(input.nonTaxableEarnings) || 0))
+  );
+  const nonTaxableRecurring = Math.min(recurringGross, nonTaxableEarnings);
 
   const employeeSsf = ssfEligible
-    ? round2((basicAmount * employeeSsfPercent) / 100)
+    ? round2((ssfBase * employeeSsfPercent) / 100)
     : 0;
   const employerSsf = ssfEligible
-    ? round2((basicAmount * employerSsfPercent) / 100)
+    ? round2((ssfBase * employerSsfPercent) / 100)
     : 0;
 
   // Employee SSF is withheld every month, so it reduces the recurring base.
-  const monthlyTaxableRecurring = round2(Math.max(0, recurringGross - employeeSsf));
-  const taxableGross = round2(Math.max(0, monthlyGross - employeeSsf));
+  const monthlyTaxableRecurring = round2(
+    Math.max(0, recurringGross - nonTaxableRecurring - employeeSsf)
+  );
+  const taxableGross = round2(Math.max(0, monthlyGross - nonTaxableEarnings - employeeSsf));
   // SSF already includes salary tax for contributors, so there is no separate
   // TDS to withhold from an SSF-eligible employee. Non-SSF employees keep the
   // annualised progressive calculation.

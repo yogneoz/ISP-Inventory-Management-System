@@ -762,7 +762,8 @@ export const NFRS_CHART_ACCOUNTS: readonly NfrsChartAccount[] = [
     name: 'Provident Fund (EPF) & Citizen Investment Trust (CIT) Payable',
     groupCode: '5000',
     statutoryReference: 'Nepal NAS 19 / Labor Act 2074',
-    note: 'Retirement contributions withheld for EPF/CIT, remitted monthly.',
+    note: 'Retirement contributions withheld for EPF/CIT, remitted monthly (PAYROLL_DEDUCTION_PAYABLE role).',
+    postingRole: 'PAYROLL_DEDUCTION_PAYABLE',
   },
   {
     code: '5270',

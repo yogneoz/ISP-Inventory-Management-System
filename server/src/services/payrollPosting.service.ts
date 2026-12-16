@@ -38,6 +38,7 @@ type PayrollAccountRole = Extract<
   | 'SSF_PAYABLE'
   | 'EMPLOYEE_ADVANCE'
   | 'EMPLOYEE_LOAN'
+  | 'PAYROLL_DEDUCTION_PAYABLE'
   | 'CASH'
   | 'BANK'
 >;
@@ -57,6 +58,7 @@ export interface PayrollPostingLine {
   employerSsf?: number | string;
   advance: number | string;
   loan: number | string;
+  otherDeduction?: number | string;
   net: number | string;
   /** ACC-5 employee default, branch default, or explicit line override. */
   costCenterId?: string | null;
@@ -162,6 +164,7 @@ export async function postPayrollRunJournal(
     'SSF_PAYABLE',
     'EMPLOYEE_ADVANCE',
     'EMPLOYEE_LOAN',
+    'PAYROLL_DEDUCTION_PAYABLE',
   ]);
   const salaryExpense = needAccount(accounts, 'SALARY_EXPENSE', 'payroll runs');
   const salaryPayable = needAccount(accounts, 'SALARY_PAYABLE', 'payroll runs');
@@ -180,14 +183,17 @@ export async function postPayrollRunJournal(
     const employerSsf = money(line.employerSsf);
     const advance = money(line.advance);
     const loan = money(line.loan);
+    const otherDeduction = money(line.otherDeduction);
     const net = money(line.net);
     if (gross <= 0) continue;
     // Net is the employee's side of the equation; employer SSF is additional
     // company cost, so it is deliberately NOT part of this identity.
-    if (Math.abs(roundMoney(gross - tds - ssf - advance - loan - net)) >= 0.005) {
+    if (
+      Math.abs(roundMoney(gross - tds - ssf - advance - loan - otherDeduction - net)) >= 0.005
+    ) {
       throw new ApiError(
         400,
-        `Payroll line for ${line.employeeCode} does not add up: net must equal gross less TDS, SSF, advances and loans.`
+        `Payroll line for ${line.employeeCode} does not add up: net must equal gross less TDS, SSF, advances, loans and fixed deductions.`
       );
     }
 
@@ -209,6 +215,7 @@ export async function postPayrollRunJournal(
       [employerSsf, 'SSF_PAYABLE', 'employer SSF contribution', true],
       [advance, 'EMPLOYEE_ADVANCE', 'advance recovered', false],
       [loan, 'EMPLOYEE_LOAN', 'loan recovered', false],
+      [otherDeduction, 'PAYROLL_DEDUCTION_PAYABLE', 'salary deduction withheld', true],
       [net, 'SALARY_PAYABLE', 'net salary payable', true],
     ] as const) {
       if (amount <= 0) continue;

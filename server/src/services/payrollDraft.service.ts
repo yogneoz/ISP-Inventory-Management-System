@@ -48,6 +48,11 @@ export interface PayrollDraftComponent {
   componentName?: string;
   kind: string;
   amount: number | string;
+  isTaxable?: boolean;
+  isSsfApplicable?: boolean;
+  /** Accepted aliases for callers that pass the write shape. */
+  taxable?: boolean;
+  ssfApplicable?: boolean;
 }
 
 export interface PayrollDraftStructure {
@@ -90,6 +95,8 @@ export interface PayrollDraftLine {
   employerSsfPercent: number;
   advance: number;
   loan: number;
+  /** Fixed DEDUCTION components from the structure, withheld from net pay. */
+  otherDeduction: number;
   net: number;
 }
 
@@ -99,6 +106,7 @@ export interface PayrollDraftTotals {
   ssf: number;
   advance: number;
   loan: number;
+  otherDeduction: number;
   incentive: number;
   arrears: number;
   net: number;
@@ -146,9 +154,19 @@ export function buildPayrollDraft(input: {
   const daysInMonth = daysInPeriod(input.periodKey);
   const lines: PayrollDraftLine[] = input.inputs.map((employee) => {
     const structure = input.structures.get(employee.employeeId)!;
-    const earnings = structure.components
-      .filter((component) => component.kind === 'EARNING')
-      .reduce((sum, component) => round2(sum + Number(component.amount || 0)), 0);
+    const flag = (component: PayrollDraftComponent, key: 'taxable' | 'ssfApplicable'): boolean => {
+      if (key === 'taxable') {
+        return component.isTaxable ?? component.taxable ?? true;
+      }
+      return component.isSsfApplicable ?? component.ssfApplicable ?? false;
+    };
+    const earningComponents = structure.components.filter(
+      (component) => component.kind === 'EARNING'
+    );
+    const earnings = earningComponents.reduce(
+      (sum, component) => round2(sum + Number(component.amount || 0)),
+      0
+    );
     if (earnings <= 0) {
       throw new ApiError(
         422,
@@ -166,6 +184,17 @@ export function buildPayrollDraft(input: {
         `Salary structure for ${employee.employeeCode} has no BASIC component.`
       );
     }
+    const taxableEarnings = earningComponents
+      .filter((component) => flag(component, 'taxable'))
+      .reduce((sum, component) => round2(sum + Number(component.amount || 0)), 0);
+    const ssfApplicableEarnings = earningComponents
+      .filter((component) => flag(component, 'ssfApplicable'))
+      .reduce((sum, component) => round2(sum + Number(component.amount || 0)), 0);
+    const otherDeduction = round2(
+      structure.components
+        .filter((component) => component.kind === 'DEDUCTION')
+        .reduce((sum, component) => sum + Number(component.amount || 0), 0)
+    );
 
     const lopDays = Math.min(
       daysInMonth,
@@ -181,6 +210,12 @@ export function buildPayrollDraft(input: {
     const loan = Math.max(0, round2(Number(employee.loanAmount) || 0));
     const gross = round2(reducedGross + overtimeAmount + incentive + arrears);
     const proratedBasic = round2((basicAmount * reducedGross) / earnings);
+    const nonTaxableReduced =
+      earnings > 0
+        ? round2(((earnings - taxableEarnings) * reducedGross) / earnings)
+        : 0;
+    const ssfBase =
+      earnings > 0 ? round2((ssfApplicableEarnings * reducedGross) / earnings) : 0;
     const statutory = calculateStatutory({
       monthlyGross: gross,
       // Incentives and arrears are one-off period earnings: they belong in the
@@ -188,16 +223,20 @@ export function buildPayrollDraft(input: {
       // recurring salary and taxes these at the marginal annual rate.
       oneOffEarnings: round2(incentive + arrears),
       basicAmount: proratedBasic,
+      ssfBase,
+      nonTaxableEarnings: nonTaxableReduced,
       ssfEligible: Boolean(structure.ssfEligible),
       employeeSsfPercent: Number(input.config.employeeSsfPercent),
       employerSsfPercent: Number(input.config.employerSsfPercent),
       slabs: input.config.slabs,
     });
-    const net = round2(gross - statutory.employeeSsf - statutory.monthlyTds - advance - loan);
+    const net = round2(
+      gross - statutory.employeeSsf - statutory.monthlyTds - advance - loan - otherDeduction
+    );
     if (net < 0) {
       throw new ApiError(
         422,
-        `Deductions exceed gross pay for ${employee.employeeCode}. Check the salary structure, SSF eligibility and recovery inputs.`
+        `Deductions exceed gross pay for ${employee.employeeCode}. Check the salary structure, SSF eligibility, fixed deductions and recovery inputs.`
       );
     }
 
@@ -228,6 +267,7 @@ export function buildPayrollDraft(input: {
       employerSsfPercent: Number(input.config.employerSsfPercent),
       advance,
       loan,
+      otherDeduction,
       net,
     };
   });
@@ -239,6 +279,7 @@ export function buildPayrollDraft(input: {
       ssf: round2(sum.ssf + line.ssf),
       advance: round2(sum.advance + line.advance),
       loan: round2(sum.loan + line.loan),
+      otherDeduction: round2(sum.otherDeduction + line.otherDeduction),
       incentive: round2(sum.incentive + line.incentive),
       arrears: round2(sum.arrears + line.arrears),
       net: round2(sum.net + line.net),
@@ -249,6 +290,7 @@ export function buildPayrollDraft(input: {
       ssf: 0,
       advance: 0,
       loan: 0,
+      otherDeduction: 0,
       incentive: 0,
       arrears: 0,
       net: 0,

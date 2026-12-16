@@ -49,6 +49,7 @@ export interface PayrollPayslip {
   employerSsf: number;
   advance: number;
   loan: number;
+  otherDeduction: number;
   totalDeductions: number;
   employerCost: number;
   net: number;
@@ -73,6 +74,7 @@ export interface PayrollRegisterRow {
   employerSsf: number;
   advance: number;
   loan: number;
+  otherDeduction: number;
   totalDeductions: number;
   net: number;
 }
@@ -91,6 +93,7 @@ export interface PayrollOutputTotals {
   employerSsf: number;
   advance: number;
   loan: number;
+  otherDeduction: number;
   deductions: number;
   employerCost: number;
   net: number;
@@ -127,12 +130,14 @@ export interface PayrollReconciliation {
   runGross: number;
   runTds: number;
   runSsf: number;
+  runOtherDeduction: number;
   runIncentive: number;
   runArrears: number;
   runNet: number;
   registerGross: number;
   registerTds: number;
   registerSsf: number;
+  registerOtherDeduction: number;
   registerIncentive: number;
   registerArrears: number;
   registerNet: number;
@@ -182,6 +187,7 @@ function payslipFor(
   const employerSsf = amount(line.employerSsf);
   const advance = amount(line.advance);
   const loan = amount(line.loan);
+  const otherDeduction = amount(line.otherDeduction);
   const net = amount(line.net);
   return {
     employeeId: String(line.employeeId),
@@ -215,7 +221,8 @@ function payslipFor(
     employerSsf,
     advance,
     loan,
-    totalDeductions: roundMoney(tds + ssf + advance + loan),
+    otherDeduction,
+    totalDeductions: roundMoney(tds + ssf + advance + loan + otherDeduction),
     employerCost: roundMoney(gross + employerSsf),
     net,
   };
@@ -246,6 +253,7 @@ export function buildPayrollOutput(
       employerSsf: roundMoney(sum.employerSsf + payslip.employerSsf),
       advance: roundMoney(sum.advance + payslip.advance),
       loan: roundMoney(sum.loan + payslip.loan),
+      otherDeduction: roundMoney(sum.otherDeduction + payslip.otherDeduction),
       deductions: roundMoney(sum.deductions + payslip.totalDeductions),
       employerCost: roundMoney(sum.employerCost + payslip.employerCost),
       net: roundMoney(sum.net + payslip.net),
@@ -264,6 +272,7 @@ export function buildPayrollOutput(
       employerSsf: 0,
       advance: 0,
       loan: 0,
+      otherDeduction: 0,
       deductions: 0,
       employerCost: 0,
       net: 0,
@@ -290,6 +299,7 @@ export function buildPayrollOutput(
       employerSsf: payslip.employerSsf,
       advance: payslip.advance,
       loan: payslip.loan,
+      otherDeduction: payslip.otherDeduction,
       totalDeductions: payslip.totalDeductions,
       net: payslip.net,
     })),
@@ -359,6 +369,7 @@ export function buildPayrollReconciliation(
   const runSsf = amount(run.ssfTotal);
   const runAdvance = amount(run.advanceTotal);
   const runLoan = amount(run.loanTotal);
+  const runOtherDeduction = amount(run.otherDeductionTotal);
   const runIncentive = amount(run.incentiveTotal);
   const runArrears = amount(run.arrearsTotal);
   const runNet = amount(run.netTotal);
@@ -368,6 +379,7 @@ export function buildPayrollReconciliation(
     output.totals.ssf === runSsf &&
     output.totals.advance === runAdvance &&
     output.totals.loan === runLoan &&
+    output.totals.otherDeduction === runOtherDeduction &&
     output.totals.incentive === runIncentive &&
     output.totals.arrears === runArrears &&
     output.totals.net === runNet;
@@ -390,12 +402,14 @@ export function buildPayrollReconciliation(
     runGross,
     runTds,
     runSsf,
+    runOtherDeduction,
     runIncentive,
     runArrears,
     runNet,
     registerGross: output.totals.gross,
     registerTds: output.totals.tds,
     registerSsf: output.totals.ssf,
+    registerOtherDeduction: output.totals.otherDeduction,
     registerIncentive: output.totals.incentive,
     registerArrears: output.totals.arrears,
     registerNet: output.totals.net,

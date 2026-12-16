@@ -35,6 +35,7 @@ import {
   HR_IMPORT_WORK_STATIONS_SQL,
   type ImportLookupRow,
 } from '../models/hrEmployeeImport.repo';
+import { syncEmployeeLoginStatus } from './payroll.controller';
 
 const IMPORT_MAX_ROWS = 1000;
 const IMPORT_MAX_CSV_CHARS = 512 * 1024;
@@ -492,7 +493,8 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
             })
           );
         } else if (record.existingId) {
-          await client.query(EMPLOYEE_UPDATE_SQL, [
+          const existingRow = existingByCode.get(record.employeeCode);
+          const updatedRows = await client.query(EMPLOYEE_UPDATE_SQL, [
             record.existingId,
             record.name,
             record.department,
@@ -520,6 +522,15 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
             false,
             null,
           ]);
+          const updated = updatedRows.rows[0];
+          if (updated) {
+            await syncEmployeeLoginStatus(
+              client,
+              req,
+              updated,
+              Boolean(existingRow?.isActive ?? updated.isActive)
+            );
+          }
         }
       }
       await logAuditEvent(

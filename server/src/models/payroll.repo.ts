@@ -531,6 +531,7 @@ export const PAYROLL_RUN_COLUMNS = `id,
   ssf_total::numeric AS "ssfTotal",
   advance_total::numeric AS "advanceTotal",
   loan_total::numeric AS "loanTotal",
+  other_deduction_total::numeric AS "otherDeductionTotal",
   incentive_total::numeric AS "incentiveTotal",
   arrears_total::numeric AS "arrearsTotal",
   net_total::numeric AS "netTotal",
@@ -571,6 +572,7 @@ export const PAYROLL_LINE_COLUMNS = `id,
   employer_ssf_amount::numeric AS "employerSsf",
   advance_deduction::numeric AS "advance",
   loan_deduction::numeric AS "loan",
+  other_deduction::numeric AS "otherDeduction",
   net_amount::numeric AS "net"`;
 
 /** Output-only line projection; bank details stay out of generic run payloads. */
@@ -789,9 +791,9 @@ export const PAYROLL_RUN_INSERT_SQL = `INSERT INTO payroll_runs (
 export const PAYROLL_RUN_DRAFT_INSERT_SQL = `INSERT INTO payroll_runs (
   id, run_no, branch_id, period_key, run_date_ad, run_date_bs, gross_total, tds_total,
   ssf_total, advance_total, loan_total, incentive_total, arrears_total, net_total,
-  status, prepared_by, prepared_at, statutory_config_id, is_demo
+  status, prepared_by, prepared_at, statutory_config_id, is_demo, other_deduction_total
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-  'DRAFT', $15, CURRENT_TIMESTAMP, $16, FALSE)`;
+  'DRAFT', $15, CURRENT_TIMESTAMP, $16, FALSE, $17)`;
 
 export interface PayrollDraftInsertInput {
   id: string;
@@ -805,6 +807,7 @@ export interface PayrollDraftInsertInput {
   ssfTotal: number;
   advanceTotal: number;
   loanTotal: number;
+  otherDeductionTotal?: number;
   incentiveTotal: number;
   arrearsTotal: number;
   netTotal: number;
@@ -830,6 +833,7 @@ export function payrollDraftInsertParams(input: PayrollDraftInsertInput): unknow
     input.netTotal,
     input.preparedBy,
     input.statutoryConfigId,
+    input.otherDeductionTotal ?? 0,
   ];
 }
 
@@ -873,9 +877,9 @@ export const PAYROLL_LINE_INSERT_SQL = `INSERT INTO payroll_run_lines (
   overtime_amount, incentive_amount, arrears_amount, gross_amount, tds_amount,
   ssf_amount, employer_ssf_amount, advance_deduction, loan_deduction, net_amount,
   employee_ssf_percent, employer_ssf_percent,
-  bank_name, bank_account
+  bank_name, bank_account, other_deduction
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-  $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+  $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 RETURNING ${PAYROLL_LINE_COLUMNS}`;
 
 export interface PayrollLineInsertInput {
@@ -903,6 +907,7 @@ export interface PayrollLineInsertInput {
   employerSsfPercent?: number | null;
   advance: number;
   loan: number;
+  otherDeduction?: number;
   net: number;
   bankName?: string | null;
   bankAccount?: string | null;
@@ -936,6 +941,7 @@ export function payrollLineInsertParams(input: PayrollLineInsertInput): unknown[
     input.employerSsfPercent ?? null,
     input.bankName ?? null,
     input.bankAccount ?? null,
+    input.otherDeduction ?? 0,
   ];
 }
 

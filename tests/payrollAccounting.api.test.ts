@@ -1455,6 +1455,43 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(reimported.json.skipped, 4, JSON.stringify(reimported.json.rows));
     assert.equal(await jobCount('employees', 'branch_id = $1', [BR]), afterCommit);
 
+    // The import follows the employee's active flag into the linked login:
+    // an Inactive row suspends the account, Active restores it.
+    const linked = (
+      await pool!.query(
+        `SELECT e.user_id, u.status
+           FROM employees e JOIN users u ON u.id = e.user_id
+          WHERE e.employee_code = 'PAYT-004' AND e.branch_id = $1`,
+        [BR]
+      )
+    ).rows[0];
+    assert.ok(linked?.user_id, 'the fixture employee must have a linked login');
+    const statusCsv = (status: string) =>
+      ['HRMS ID,Full Name,Branch,Employment Status', `PAYT-004,Pay Test Four,PAY Test Branch,${status}`].join(
+        '\n'
+      );
+    const suspended = await post('/api/hr/employees/import', {
+      mode: 'COMMIT',
+      csv: statusCsv('Inactive'),
+    });
+    assert.equal(suspended.status, 200, JSON.stringify(suspended.json));
+    assert.equal(suspended.json.updated, 1, JSON.stringify(suspended.json));
+    assert.equal(
+      (await pool!.query('SELECT status FROM users WHERE id = $1', [linked.user_id])).rows[0].status,
+      'inactive',
+      'importing an inactive employee suspends the linked login'
+    );
+    const restored = await post('/api/hr/employees/import', {
+      mode: 'COMMIT',
+      csv: statusCsv('Active'),
+    });
+    assert.equal(restored.status, 200, JSON.stringify(restored.json));
+    assert.equal(
+      (await pool!.query('SELECT status FROM users WHERE id = $1', [linked.user_id])).rows[0].status,
+      'active',
+      'reactivating through import restores the login'
+    );
+
     // View-only HR cannot preview or commit.
     const officerToken = issueAuthToken({
       ...ADMIN,
@@ -2024,7 +2061,6 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
 
     for (const [label, body] of [
       ['reversed range', { employeeId: emp1.id, leaveTypeId: leaveType.json.id, startDateAD: '2026-10-10', endDateAD: '2026-10-09' }],
-      ['cross-year range', { employeeId: emp1.id, leaveTypeId: leaveType.json.id, startDateAD: '2026-12-30', endDateAD: '2027-01-02' }],
       ['unknown leave type', { employeeId: emp1.id, leaveTypeId: 'no-such-type', startDateAD: '2026-11-01', endDateAD: '2026-11-02' }],
       ['missing employee', { leaveTypeId: leaveType.json.id, startDateAD: '2026-11-01', endDateAD: '2026-11-02' }],
       ['bad date', { employeeId: emp1.id, leaveTypeId: leaveType.json.id, startDateAD: '2026-02-30', endDateAD: '2026-03-01' }],
@@ -2311,6 +2347,34 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(Number(afterLegacy[0].remainingDays), 11);
 
     assert.equal((await post('/api/hr/leave-requests', { employeeId: 'missing-employee', leaveTypeId: leaveType.json.id, startDateAD: '2026-12-01', endDateAD: '2026-12-01' })).status, 404);
+
+    // 10. A request may cross the calendar year; each year spends its own
+    //     balance (2026 gets two days, 2027 gets two days).
+    const balance2027 = await post('/api/hr/leave-balances', {
+      employeeId: emp1.id,
+      leaveTypeId: leaveType.json.id,
+      balanceYear: 2027,
+      entitlementDays: 5,
+    });
+    assert.equal(balance2027.status, 201, JSON.stringify(balance2027.json));
+    const crossYear = await post('/api/hr/leave-requests', {
+      employeeId: emp1.id,
+      leaveTypeId: leaveType.json.id,
+      startDateAD: '2026-12-30',
+      endDateAD: '2027-01-02',
+    });
+    assert.equal(crossYear.status, 201, JSON.stringify(crossYear.json));
+    assert.equal(Number(crossYear.json.daysCount), 4);
+    const crossApproved = await post(`/api/hr/leave-requests/${crossYear.json.id}/approve`, {});
+    assert.equal(crossApproved.status, 200, JSON.stringify(crossApproved.json));
+    const balances2026 = await get(
+      `/api/hr/leave-balances?branchId=${BR}&employeeId=${emp1.id}&leaveTypeId=${leaveType.json.id}&year=2026`
+    );
+    assert.equal(Number(balances2026.json[0].usedDays), 3, '2 legacy days + 2 cross-year days in 2026');
+    const balances2027 = await get(
+      `/api/hr/leave-balances?branchId=${BR}&employeeId=${emp1.id}&leaveTypeId=${leaveType.json.id}&year=2027`
+    );
+    assert.equal(Number(balances2027.json[0].usedDays), 2, 'the 2027 half spends the 2027 balance');
   });
 
   test('payroll inputs: payable, LOP and OT derive from attendance and approved leave', async () => {
@@ -2434,9 +2498,9 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(Number(row.attendanceLeaveDays), 1);
     assert.equal(Number(row.holidayDays), 1);
     assert.equal(Number(row.weekendDays), 1);
-    assert.equal(Number(row.paidLeaveDays), 5, 'approved paid leave, clipped and not double-counted');
+    assert.equal(Number(row.paidLeaveDays), 4, 'approved paid leave on working days only, clipped and not double-counted');
     assert.equal(Number(row.unpaidLeaveDays), 2);
-    assert.equal(Number(row.payableDays), 11.5);
+    assert.equal(Number(row.payableDays), 10.5);
     assert.equal(Number(row.lopDays), 3.5);
     assert.equal(Number(row.overtimeHours), 4.5);
 

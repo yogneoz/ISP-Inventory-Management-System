@@ -141,6 +141,7 @@ export const HR_SELF_PAYSLIPS_SQL = `SELECT
   l.employer_ssf_amount::numeric AS "employerSsf",
   l.advance_deduction::numeric AS "advance",
   l.loan_deduction::numeric AS "loan",
+  l.other_deduction::numeric AS "otherDeduction",
   l.net_amount::numeric AS "net",
   r.run_no AS "runNo",
   r.branch_id AS "runBranchId",
@@ -185,12 +186,16 @@ FROM employees e
 JOIN hr_leave_balances b ON b.employee_id = e.id
 JOIN hr_leave_types t ON t.id = b.leave_type_id
 LEFT JOIN LATERAL (
-  SELECT SUM(r.days_count) AS used_days
+  SELECT SUM(
+    GREATEST(0, LEAST(r.end_date_ad, make_date(b.balance_year, 12, 31))
+      - GREATEST(r.start_date_ad, make_date(b.balance_year, 1, 1)) + 1)
+  ) AS used_days
   FROM hr_leave_requests r
   WHERE r.employee_id = b.employee_id
     AND r.leave_type_id = b.leave_type_id
     AND r.status = 'APPROVED'
-    AND EXTRACT(YEAR FROM r.start_date_ad)::int = b.balance_year
+    AND r.start_date_ad <= make_date(b.balance_year, 12, 31)
+    AND r.end_date_ad >= make_date(b.balance_year, 1, 1)
 ) u ON TRUE
 WHERE e.user_id = $1
 ORDER BY b.balance_year DESC, t.name ASC, b.id ASC`;

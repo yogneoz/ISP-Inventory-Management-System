@@ -1957,7 +1957,7 @@ CREATE TABLE IF NOT EXISTS gl_accounts (
         'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
         'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
         'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
-        'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS'
+        'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'PAYROLL_DEDUCTION_PAYABLE'
     )),
     -- The account's own permanent balance side: D (debit-normal) or C
     -- (credit-normal). The posting engine turns an `increase` leg into a debit
@@ -2007,7 +2007,7 @@ ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (pos
     'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
     'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
     'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
-    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE'
+    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE', 'PAYROLL_DEDUCTION_PAYABLE'
 ));
 
 -- Existing installs need the permanent balance side. It is added nullable so
@@ -4010,6 +4010,7 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
     ssf_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     advance_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     loan_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    other_deduction_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     incentive_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     arrears_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     net_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
@@ -4077,14 +4078,16 @@ CREATE TABLE IF NOT EXISTS payroll_run_lines (
     employer_ssf_percent NUMERIC(5, 2),
     advance_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0,
     loan_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    other_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0,
     net_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT payroll_run_lines_amounts_non_negative CHECK (
         gross_amount >= 0 AND tds_amount >= 0 AND ssf_amount >= 0 AND
-        advance_deduction >= 0 AND loan_deduction >= 0 AND net_amount >= 0
+        advance_deduction >= 0 AND loan_deduction >= 0 AND other_deduction >= 0 AND net_amount >= 0
     ),
     CONSTRAINT payroll_run_lines_net_check CHECK (
-        net_amount = gross_amount - tds_amount - ssf_amount - advance_deduction - loan_deduction
+        net_amount = gross_amount - tds_amount - ssf_amount - advance_deduction
+          - loan_deduction - other_deduction
     ),
     UNIQUE (employee_id, period_key)
 );
@@ -4106,6 +4109,8 @@ ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employer_ssf_amount NUMER
 -- for them, while a new run keeps the rates it was prepared at.
 ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employee_ssf_percent NUMERIC(5, 2);
 ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employer_ssf_percent NUMERIC(5, 2);
+ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS other_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS other_deduction_total NUMERIC(14, 2) NOT NULL DEFAULT 0;
 
 -- Bank details are part of the run-line snapshot, not a live employee read:
 -- changing an employee's bank account after preparation must not change a
@@ -7402,7 +7407,7 @@ ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (pos
     'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
     'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
     'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
-    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE'
+    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE', 'PAYROLL_DEDUCTION_PAYABLE'
 ));
 CREATE INDEX IF NOT EXISTS idx_sales_invoices_tsc
   ON sales_invoices (invoice_date_ad) WHERE tsc_amount > 0;

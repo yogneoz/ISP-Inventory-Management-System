@@ -615,6 +615,9 @@ export async function post_hrAttendance(req: any, res: Response): Promise<any> {
   if (!employeeId) throw new ApiError(400, 'An employee is required.');
   const employee = await loadEmployee(employeeId);
   assertWriteBranch(req, String(employee.branchId));
+  if (!employee.isActive) {
+    throw new ApiError(409, 'Inactive employees cannot have new attendance records.');
+  }
 
   const attendanceDateAD = parseDate(req.body?.attendanceDateAD, 'Attendance date');
   const status = parseStatus(req.body?.status);

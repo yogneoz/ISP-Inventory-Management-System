@@ -35,6 +35,7 @@ import {
 import { isAccountingDate, isUniqueViolation } from '../services/accounting.service';
 import { collectCpeFixedAsset } from '../services/cpeAssetLifecycle.service';
 import { resolveBsDateForLedger } from '../utils/bsDate';
+import { USER_SUSPEND_SQL } from '../models/auth.repo';
 import {
   HR_LIFECYCLE_ACCOUNT_LOCK_SQL,
   HR_LIFECYCLE_ACCOUNT_STATUS_SQL,
@@ -45,6 +46,7 @@ import {
   HR_LIFECYCLE_BY_ID_SQL,
   HR_LIFECYCLE_CATEGORIES,
   HR_LIFECYCLE_COMPLETE_SQL,
+  HR_LIFECYCLE_EMPLOYEE_CLOSE_SQL,
   HR_LIFECYCLE_EMPLOYEE_SQL,
   HR_LIFECYCLE_INSERT_SQL,
   HR_LIFECYCLE_ISSUE_ASSET_SQL,
@@ -546,6 +548,7 @@ export async function post_hrLifecycleComplete(req: any, res: Response): Promise
   requireManage(req);
   const id = text(req.params?.id, 60);
   if (!id) throw new ApiError(400, 'A checklist id is required.');
+  let suspendedAccountId: string | null = null;
 
   const saved = await withTransaction(async (client) => {
     const header = (await client.query(HR_LIFECYCLE_LOCK_SQL, [id])).rows[0];
@@ -606,16 +609,39 @@ export async function post_hrLifecycleComplete(req: any, res: Response): Promise
     if (updated.rowCount === 0) {
       throw new ApiError(409, 'This checklist is no longer open for completion.');
     }
+    if (header.checklistType === 'OFFBOARDING') {
+      const employee = (
+        await client.query(HR_LIFECYCLE_EMPLOYEE_CLOSE_SQL, [
+          header.employeeId,
+          header.effectiveDateAD,
+          actorOf(req),
+        ])
+      ).rows[0];
+      if (employee?.userId) {
+        const suspended = (await client.query(USER_SUSPEND_SQL, [employee.userId])).rows[0];
+        if (suspended) suspendedAccountId = String(employee.userId);
+      }
+    }
     await logAuditEvent(
       req,
       'COMPLETE_HR_LIFECYCLE_CHECKLIST',
       'ACCOUNTING',
-      `Completed ${header.checklistType.toLowerCase()} checklist ${header.checklistNo}`,
+      header.checklistType === 'OFFBOARDING'
+        ? `Completed offboarding checklist ${header.checklistNo}; employee marked inactive with separation date ${header.effectiveDateAD}`
+        : `Completed ${header.checklistType.toLowerCase()} checklist ${header.checklistNo}`,
       String(header.branchId),
       client
     );
     return (await client.query(HR_LIFECYCLE_BY_ID_SQL, [id])).rows[0];
   });
+  if (suspendedAccountId) {
+    const changed = users.map((user: any) =>
+      String(user.id) === suspendedAccountId ? { ...user, status: 'inactive' } : user
+    );
+    setUsers(changed);
+    const updated = changed.find((user: any) => String(user.id) === suspendedAccountId);
+    if (updated) await rememberSessionVersion(updated);
+  }
   return res.json(saved);
 }
 
