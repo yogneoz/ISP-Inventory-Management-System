@@ -39,7 +39,7 @@ export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUse
   const canManage = isOperationAllowed('gl-subledger-manage', currentUser?.role);
   const period = useRegisterPeriodFilter();
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [data, setData] = useState<LenderTdsWorklistData | null>(null);
   const [loading, setLoading] = useState(true);

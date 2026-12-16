@@ -135,7 +135,6 @@ import { bsDateOrThrow } from '../utils/bsDate';
 import { issueNextDocNumber } from '../utils/docNumber';
 import { roundMoney } from '../utils/money';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
   resolveStatementWindow,
   statementWindowJson,
@@ -1196,7 +1195,7 @@ export async function get_employeeLedger(req: any, res: Response): Promise<any> 
   if (!assertInScope(scope, branchId, res)) return;
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId, empty: false }
   );

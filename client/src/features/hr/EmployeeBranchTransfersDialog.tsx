@@ -57,7 +57,7 @@ export const EmployeeBranchTransfersDialog: React.FC<EmployeeBranchTransfersDial
   const [branchId, setBranchId] = useState(initialBranchId || 'ALL');
   const period = useRegisterPeriodFilter();
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [responseWindowLabel, setResponseWindowLabel] = useState('');
   const [rows, setRows] = useState<HrEmployeeBranchTransferLogRow[]>([]);
@@ -72,8 +72,8 @@ export const EmployeeBranchTransfersDialog: React.FC<EmployeeBranchTransfersDial
         branchId,
         ...periodParams,
       });
-      setRows(Array.isArray(transfers) ? transfers : transfers.rows || []);
-      setResponseWindowLabel(transfers?.window?.label || '');
+      setRows(transfers.rows || []);
+      setResponseWindowLabel(transfers.window?.label || '');
       setError('');
     } catch (err: any) {
       setError(err?.message || 'The branch transfer history could not be read.');

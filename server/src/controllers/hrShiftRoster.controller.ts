@@ -15,7 +15,6 @@ import { logAuditEvent } from '../services/audit.service';
 import { resolveBsDateForLedgerSync } from '../utils/bsDate';
 import { businessDateAD } from '../../../shared/businessDate';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
   statementWindowJson,
 } from '../services/accountingStatements.service';
@@ -62,7 +61,7 @@ export async function get_hrShiftRoster(req: any, res: Response): Promise<any> {
   const branchId = branchForWrite(req);
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId, empty: false }
   );

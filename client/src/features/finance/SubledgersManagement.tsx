@@ -58,8 +58,6 @@ interface SubledgersManagementProps {
   /** Header calendar for the book-ledger From/To filter; reads stay in AD. */
   dateMode: 'BS' | 'AD';
   /** Bounded default window for the book ledger read. */
-  fiscalYearStartAD?: string;
-  fiscalYearEndAD?: string;
 }
 
 interface SubledgerForm {
@@ -106,8 +104,6 @@ const rowAction =
 export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
   currentUser,
   dateMode,
-  fiscalYearStartAD = '',
-  fiscalYearEndAD = '',
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
@@ -141,7 +137,7 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
   const [ledgerBook, setLedgerBook] = useState<AccountingSubledger | null>(null);
   const period = useRegisterPeriodFilter();
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [ledgerRefreshKey, setLedgerRefreshKey] = useState(0);
   // Collapse state is deliberately independent of the loaded rows: Refresh
@@ -387,8 +383,6 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
   }, [ledgerEntries]);
 
   const openLedger = (book: AccountingSubledger) => {
-    void fiscalYearStartAD;
-    void fiscalYearEndAD;
     setLedgerBook(book);
     setLedgerRefreshKey((key) => key + 1);
   };

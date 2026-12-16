@@ -300,7 +300,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
   const from = period.from;
   const to = period.to;
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const windowLabel =
     periodSelectionWindow(period.pickerSelection, period.bsMonths)?.label || '';

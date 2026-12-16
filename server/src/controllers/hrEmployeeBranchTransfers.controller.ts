@@ -14,7 +14,6 @@ import { ApiError } from '../errors/ApiError';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
   statementWindowJson,
 } from '../services/accountingStatements.service';
@@ -90,7 +89,7 @@ export async function get_hrEmployeeBranchTransfers(req: any, res: Response): Pr
 
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId: filters.branchId, empty: false }
   );

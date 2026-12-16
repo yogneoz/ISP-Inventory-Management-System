@@ -16,7 +16,6 @@ import { resolveBranchScope } from './accounting.controller';
 import { logAuditEvent } from '../services/audit.service';
 import { postJournalLegs, type JournalLeg } from '../services/accounting.service';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
   statementWindowJson,
 } from '../services/accountingStatements.service';
@@ -1817,7 +1816,7 @@ export async function get_lenderTdsWorklist(req: any, res: Response): Promise<an
   const branchId = scope.branchId || null;
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId, empty: false }
   );
@@ -1938,7 +1937,7 @@ export async function get_lenderStatement(req: any, res: Response): Promise<any>
   if (!lender) throw new ApiError(404, 'Lender not found.');
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId, empty: false }
   );

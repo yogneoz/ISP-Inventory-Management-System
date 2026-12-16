@@ -248,7 +248,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
   const [detailError, setDetailError] = useState('');
   const period = useRegisterPeriodFilter();
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [accounts, setAccounts] = useState<AccountingAccount[]>([]);
   const [loanStatusFilter, setLoanStatusFilter] = useState<'ALL' | LoanStatus>('ALL');

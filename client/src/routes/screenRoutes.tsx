@@ -1169,8 +1169,6 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
         <SubledgersManagement
           currentUser={currentUser}
           dateMode={dateMode}
-          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
-          fiscalYearEndAD={selectedFiscalYear?.endDateAD}
         />
     )),
     screenRoute('lenders', (
@@ -1281,7 +1279,6 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     screenRoute('employee-ledger', (
         <EmployeeLedger
           dateMode={dateMode}
-          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
           focusRequest={ledgerPartyFocus?.tab === 'employee-ledger' ? ledgerPartyFocus : null}
         />
     )),

@@ -23,9 +23,8 @@ import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
 import { isAccountingDate, isUniqueViolation } from '../services/accounting.service';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
-  statementWindowJson,
+  setReportingWindowHeader,
 } from '../services/accountingStatements.service';
 import { resolveBsDateForLedger } from '../utils/bsDate';
 import { parseCsv } from '../services/csvImport';
@@ -479,7 +478,7 @@ export async function get_hrHolidays(req: any, res: Response): Promise<any> {
   if (scope.empty) return res.json([]);
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId: scope.branchId, empty: scope.empty }
   );
@@ -494,7 +493,7 @@ export async function get_hrHolidays(req: any, res: Response): Promise<any> {
       to,
     ])
   ).rows;
-  if (period) res.setHeader('X-Reporting-Window', encodeURIComponent(JSON.stringify(statementWindowJson(period))));
+  if (period) setReportingWindowHeader(res, period);
   return res.json(rows);
 }
 
@@ -585,7 +584,7 @@ export async function get_hrAttendance(req: any, res: Response): Promise<any> {
   if (scope.empty) return res.json([]);
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId: scope.branchId, empty: scope.empty }
   );
@@ -605,7 +604,7 @@ export async function get_hrAttendance(req: any, res: Response): Promise<any> {
       status,
     ])
   ).rows;
-  if (period) res.setHeader('X-Reporting-Window', encodeURIComponent(JSON.stringify(statementWindowJson(period))));
+  if (period) setReportingWindowHeader(res, period);
   return res.json(rows.map(attendanceResponse));
 }
 

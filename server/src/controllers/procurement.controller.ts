@@ -18,7 +18,6 @@ import { decodeKeysetCursor, encodeKeysetCursor, cursorTimestamp, keysetEnvelope
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import { ApiError } from '../errors/ApiError';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
   statementWindowJson,
 } from '../services/accountingStatements.service';
@@ -1733,7 +1732,7 @@ export async function get_ledger(req: any, res: Response): Promise<any> {
 
     const period = await resolveOptionalStatementWindow(
       pgPool,
-      normalizeStatementQuery(req.query),
+      req.query,
       'TRIAL_BALANCE',
       { branchId: (branchId as string | undefined) ?? null, empty: false }
     );

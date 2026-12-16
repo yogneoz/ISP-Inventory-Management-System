@@ -609,6 +609,14 @@ export function statementWindowJson(window: StatementWindow): ReportingWindowPay
   return reportingWindowPayload(window.periodWindow);
 }
 
+/** Set the URI-encoded reporting-window header on a legacy array response. */
+export function setReportingWindowHeader(
+  res: { setHeader: (name: string, value: string) => void },
+  window: StatementWindow
+): void {
+  res.setHeader('X-Reporting-Window', encodeURIComponent(JSON.stringify(statementWindowJson(window))));
+}
+
 /**
  * Resolve the date window and branch for one statement request. The caller has
  * already resolved branch scope from the session; this only translates query

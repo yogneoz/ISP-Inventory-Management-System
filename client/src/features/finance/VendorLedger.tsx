@@ -52,7 +52,7 @@ export const VendorLedger: React.FC<VendorLedgerProps> = ({
   const period = useRegisterPeriodFilter();
   const filters: LedgerFilters = { fromAd: period.from, toAd: period.to, branchId };
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

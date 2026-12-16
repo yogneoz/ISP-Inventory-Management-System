@@ -35,7 +35,7 @@ import { isAccountingDate } from '../services/accounting.service';
 import {
   normalizeStatementQuery,
   resolveStatementWindow,
-  statementWindowJson,
+  setReportingWindowHeader,
 } from '../services/accountingStatements.service';
 import { HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL } from '../models/hrAttendance.repo';
 import {
@@ -206,8 +206,8 @@ export async function get_hrPayrollInputs(req: any, res: Response): Promise<any>
   if (!bsSelected) {
     // The AD form keeps requiring both ends; the shared resolver then validates
     // ordering and supplies the window metadata.
-    parseDate(req.query?.from, 'from');
-    parseDate(req.query?.to, 'to');
+    parseDate(normalizedPeriod.from, 'from');
+    parseDate(normalizedPeriod.to, 'to');
   }
   const period = await resolveStatementWindow(pgPool, normalizedPeriod, 'TRIAL_BALANCE', {
     branchId: scope.branchId,
@@ -236,7 +236,7 @@ export async function get_hrPayrollInputs(req: any, res: Response): Promise<any>
       adjustmentPeriodKey,
     ])
   ).rows;
-  res.setHeader('X-Reporting-Window', encodeURIComponent(JSON.stringify(statementWindowJson(period))));
+  setReportingWindowHeader(res, period);
   return res.json(rows.map(inputResponse));
 }
 

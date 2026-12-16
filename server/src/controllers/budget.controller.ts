@@ -34,11 +34,15 @@ import {
   saveBudgetAllocation,
 } from '../services/budgetAllocation.service';
 import { resolveBranchScope } from './accounting.controller';
-import { resolveStatementWindow } from '../services/accountingStatements.service';
+import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
 import {
   resolveReportingWindow,
   reportingWindowPayload,
-  type ReportingWindow,
+  type ReportingWindowPayload,
 } from '../../../shared/bsReporting';
 
 function actorOf(req: any): string | null {
@@ -50,39 +54,29 @@ function queryText(req: any, field: string): string {
   return typeof req.query?.[field] === 'string' ? req.query[field].trim() : '';
 }
 
-const BUDGET_PERIOD_FIELDS = [
-  'from',
-  'to',
-  'asOf',
-  'calendar',
-  'bsMonth',
-  'bsQuarter',
-  'bsFiscalYear',
-];
-
 /** Resolve an explicit budget period (AD range, as-of or BS preset) before SQL. */
 async function resolveBudgetPeriod(
   req: any
-): Promise<{ from: string; to: string; window: ReportingWindow } | null> {
-  if (!BUDGET_PERIOD_FIELDS.some((field) => queryText(req, field) !== '')) return null;
-  const resolved = await resolveStatementWindow(
+): Promise<{ from: string; to: string; window: ReportingWindowPayload } | null> {
+  const period = await resolveOptionalStatementWindow(
     pgPool,
-    req.query || {},
+    normalizeStatementQuery(req.query),
     'TRIAL_BALANCE',
     { branchId: null, empty: false }
   );
-  if (!resolved.from) throw new ApiError(400, 'A budget period needs a start date.');
-  return { from: resolved.from, to: resolved.to, window: resolved.periodWindow };
+  if (!period) return null;
+  if (!period.from) throw new ApiError(400, 'A budget period needs a start date.');
+  return { from: period.from, to: period.to, window: statementWindowJson(period) };
 }
 
 function withBudgetWindow<T extends { from: string; to: string }>(
   payload: T,
-  period: { window: ReportingWindow } | null
+  period: { window: ReportingWindowPayload } | null
 ) {
   const window = period
     ? period.window
-    : resolveReportingWindow({ from: payload.from, to: payload.to }, []);
-  return { ...payload, window: reportingWindowPayload(window) };
+    : reportingWindowPayload(resolveReportingWindow({ from: payload.from, to: payload.to }, []));
+  return { ...payload, window };
 }
 
 /** GET /api/accounting/budgets — one branch's budget plus editor pick lists. */

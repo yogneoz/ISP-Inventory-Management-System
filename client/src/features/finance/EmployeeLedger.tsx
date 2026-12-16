@@ -43,7 +43,6 @@ import { useBootstrapData } from '../../contexts/AppProviders';
 interface EmployeeLedgerProps {
   dateMode: 'BS' | 'AD';
   /** Current fiscal-year start; the first load defaults From to this date. */
-  fiscalYearStartAD?: string;
   /** An HR directory row can open this report with one employee selected. */
   focusRequest?: { partyId: string; partyLabel?: string; token: number } | null;
 }
@@ -111,17 +110,15 @@ const EXPORT_COLUMNS: CSVColumn<ExportRow>[] = [
 
 export const EmployeeLedger: React.FC<EmployeeLedgerProps> = ({
   dateMode,
-  fiscalYearStartAD,
   focusRequest,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [selectedEmployeeLabel, setSelectedEmployeeLabel] = useState('');
-  void fiscalYearStartAD;
   const period = useRegisterPeriodFilter();
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [ledger, setLedger] = useState<EmployeeLedgerResponse | null>(null);
   const [loading, setLoading] = useState(false);

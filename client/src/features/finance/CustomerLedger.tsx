@@ -70,7 +70,7 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
   const [branchId, setBranchId] = useState('ALL');
   const filters: LedgerFilters = { fromAd: period.from, toAd: period.to, branchId };
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [receiveSubmitting, setReceiveSubmitting] = useState(false);

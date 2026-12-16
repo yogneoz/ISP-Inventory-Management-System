@@ -81,7 +81,6 @@ import { intFromEnv } from '../utils/envGuard';
 import { firstLineQuantityRefusal } from '../utils/lineQuantity';
 import { ApiError } from '../errors/ApiError';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
   statementWindowJson,
 } from '../services/accountingStatements.service';
@@ -1354,10 +1353,9 @@ export async function get_customerLedger(req: any, res: Response): Promise<any> 
       return res.status(503).json({ message: 'The customer statement requires the accounting database.' });
     }
 
-    const periodQuery = normalizeStatementQuery(req.query);
     const period = await resolveOptionalStatementWindow(
       pgPool,
-      periodQuery,
+      req.query,
       'TRIAL_BALANCE',
       { branchId: (branchId as string | undefined) ?? null, empty: false }
     );

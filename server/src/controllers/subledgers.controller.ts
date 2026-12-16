@@ -27,7 +27,6 @@ import { logAuditEvent } from '../services/audit.service';
 import { ensureDefaultChart, ensureDefaultSubledgers } from '../services/accountingSeed.service';
 import { resolveBranchScope } from './accounting.controller';
 import {
-  normalizeStatementQuery,
   resolveOptionalStatementWindow,
   statementWindowJson,
 } from '../services/accountingStatements.service';
@@ -475,7 +474,7 @@ export async function get_subledgerEntries(req: any, res: Response): Promise<any
   const branchId = scope.branchId || null;
   const period = await resolveOptionalStatementWindow(
     pgPool,
-    normalizeStatementQuery(req.query),
+    req.query,
     'TRIAL_BALANCE',
     { branchId, empty: false }
   );

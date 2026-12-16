@@ -429,7 +429,7 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
   const activationKey = useActivationKey('hr-reports');
   const period = useRegisterPeriodFilter();
   const periodParams = periodSelectionParams(
-    period.selection ?? { kind: 'AD', from: period.from, to: period.to }
+    period.pickerSelection
   );
   const [report, setReport] = useState<HrWorkforceReport | null>(null);
   const [payroll, setPayroll] = useState<HrPayrollReport | null>(null);
