@@ -73,10 +73,9 @@
  * production bundle ships no HMR client — and every other page exception stays
  * fatal (see scripts/browserPageErrors.mjs).
  *
- * The server needs PostgreSQL and the demo account seeded by `npm run setup:pg`
- * (superadmin@example.com / Demo@123 by default). Override the account with
- * BOOT_TRACE_EMAIL / BOOT_TRACE_PASSWORD, the browser binary with
- * BOOT_TRACE_BROWSER, and the splash budget with BOOT_TRACE_BUDGET_MS.
+ * The server needs PostgreSQL and a seeded login account. Set
+ * BOOT_TRACE_EMAIL / BOOT_TRACE_PASSWORD to that account; the browser binary
+ * with BOOT_TRACE_BROWSER, and the splash budget with BOOT_TRACE_BUDGET_MS.
  *
  * No browser-automation dependency is installed: the script speaks the
  * Chrome DevTools Protocol over Node's built-in WebSocket. That keeps the
@@ -107,8 +106,12 @@ const hasFlag = (name) => args.includes(name);
 
 const BASE_URL_ARG = argValue('--base-url');
 const BUDGET_MS = Number(argValue('--budget-ms') || process.env.BOOT_TRACE_BUDGET_MS || DEFAULT_BUDGET_MS);
-const EMAIL = process.env.BOOT_TRACE_EMAIL || 'superadmin@example.com';
-const PASSWORD = process.env.BOOT_TRACE_PASSWORD || 'Demo@123';
+const EMAIL = process.env.BOOT_TRACE_EMAIL || '';
+const PASSWORD = process.env.BOOT_TRACE_PASSWORD || '';
+if (!EMAIL || !PASSWORD) {
+  console.error('Set BOOT_TRACE_EMAIL and BOOT_TRACE_PASSWORD to a seeded login account.');
+  process.exit(1);
+}
 const ACTIVE_TAB = 'create-sale';
 const EXPECTED_SCREEN = 'Create Sales Invoice';
 
