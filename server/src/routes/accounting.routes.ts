@@ -8,6 +8,7 @@ import { requirePermission, requirePermissionAny } from '../middleware';
 import {
   delete_account,
   delete_accountGroup,
+  delete_journal,
   get_accountGroups,
   get_accounts,
   get_aging,
@@ -535,6 +536,9 @@ export function registerAccountingRoutes(app: Express) {
   });
   app.post('/api/accounting/journals/:id/reverse', requirePermission('gl-reverse'), async (req, res, next) => {
     post_reverseJournal(req as any, res as any).catch(next);
+  });
+  app.delete('/api/accounting/journals/:id', requirePermission('gl-delete'), async (req, res, next) => {
+    delete_journal(req as any, res as any).catch(next);
   });
   app.get('/api/accounting/reconciliations', requirePermission('gl-view'), async (req, res, next) => {
     get_reconciliation(req as any, res as any).catch(next);

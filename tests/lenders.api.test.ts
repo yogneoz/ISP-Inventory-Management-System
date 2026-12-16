@@ -1184,6 +1184,59 @@ describe('lender master, loan register and statement API (real HTTP + PostgreSQL
     assert.equal(worklist.json.totals.count, 1);
     assert.equal(worklist.json.totals.interest, 30);
 
+    await pool!.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+    const month = await pool!.query(
+      `SELECT bs_year, bs_month, ad_date::text AS "adStart", ad_end_date::text AS "adEnd"
+         FROM bs_months
+        WHERE ad_date <= '2026-08-20'::date AND ad_end_date >= '2026-08-20'::date
+        ORDER BY ad_date
+        LIMIT 1`
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the repayment date');
+    const label = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+
+    const worklistBs = await get(
+      `/api/accounting/lenders/tds-worklist?calendar=BS&bsMonth=${label}`,
+      tokens.super
+    );
+    const worklistAd = await get(
+      `/api/accounting/lenders/tds-worklist?from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`,
+      tokens.super
+    );
+    assert.equal(worklistBs.status, 200, JSON.stringify(worklistBs.json));
+    assert.equal(worklistAd.status, 200, JSON.stringify(worklistAd.json));
+    const { window: worklistBsWindow, ...worklistBsFigures } = worklistBs.json;
+    const { window: worklistAdWindow, ...worklistAdFigures } = worklistAd.json;
+    assert.deepEqual(worklistBsFigures, worklistAdFigures, 'a BS month must read the same TDS worklist as its AD twin');
+    assert.equal(worklistBsWindow.calendar, 'BS');
+    assert.equal(worklistAdWindow.calendar, 'AD');
+    assert.equal(worklistBsWindow.fromAd, month.rows[0].adStart);
+    assert.equal(worklistBsWindow.toAd, month.rows[0].adEnd);
+    assert.equal(worklistBsWindow.bsMonth, Number(month.rows[0].bs_month));
+    assert.equal(worklistBs.json.entries.length, 1);
+
+    const worklistExact = await get(
+      '/api/accounting/lenders/tds-worklist?from=2026-08-20&to=2026-08-20',
+      tokens.super
+    );
+    assert.equal(worklistExact.status, 200, JSON.stringify(worklistExact.json));
+    assert.equal(worklistExact.json.entries.length, 1);
+    const worklistBefore = await get(
+      '/api/accounting/lenders/tds-worklist?from=2026-08-01&to=2026-08-19',
+      tokens.super
+    );
+    assert.equal(worklistBefore.status, 200, JSON.stringify(worklistBefore.json));
+    assert.equal(worklistBefore.json.entries.length, 0);
+
+    const worklistUnseeded = await get(
+      '/api/accounting/lenders/tds-worklist?calendar=BS&bsMonth=2050-01',
+      tokens.super
+    );
+    assert.equal(worklistUnseeded.status, 400, JSON.stringify(worklistUnseeded.json));
+    assert.equal(worklistUnseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
+
     const noReference = await patch(
       `/api/accounting/lenders/tds-worklist/${legacyTxnId}`,
       tokens.super,
@@ -1239,6 +1292,50 @@ describe('lender master, loan register and statement API (real HTTP + PostgreSQL
     assert.match(register.json.tdsEntries[0].exemptionReference, /Institution licence 44/);
     assert.equal(register.json.tdsTotals.exemptInterest, 30);
     assert.equal(register.json.tdsTotals.reconciled, true);
+
+    const statementBs = await get(
+      `/api/accounting/lenders/${legacyLenderId}/statement?calendar=BS&bsMonth=${label}`,
+      tokens.super
+    );
+    const statementAd = await get(
+      `/api/accounting/lenders/${legacyLenderId}/statement?from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`,
+      tokens.super
+    );
+    assert.equal(statementBs.status, 200, JSON.stringify(statementBs.json));
+    assert.equal(statementAd.status, 200, JSON.stringify(statementAd.json));
+    const { window: statementBsWindow, ...statementBsFigures } = statementBs.json;
+    const { window: statementAdWindow, ...statementAdFigures } = statementAd.json;
+    assert.deepEqual(
+      statementBsFigures,
+      statementAdFigures,
+      'a BS month must read the same lender statement as its AD twin'
+    );
+    assert.equal(statementBsWindow.calendar, 'BS');
+    assert.equal(statementAdWindow.calendar, 'AD');
+    assert.equal(statementBsWindow.fromAd, month.rows[0].adStart);
+    assert.equal(statementBsWindow.toAd, month.rows[0].adEnd);
+    assert.equal(statementBsWindow.bsMonth, Number(month.rows[0].bs_month));
+    assert.equal(statementBs.json.tdsEntries.length, 1);
+
+    const statementExact = await get(
+      `/api/accounting/lenders/${legacyLenderId}/statement?from=2026-08-20&to=2026-08-20`,
+      tokens.super
+    );
+    assert.equal(statementExact.status, 200, JSON.stringify(statementExact.json));
+    assert.equal(statementExact.json.tdsEntries.length, 1);
+    const statementBefore = await get(
+      `/api/accounting/lenders/${legacyLenderId}/statement?from=2026-08-01&to=2026-08-19`,
+      tokens.super
+    );
+    assert.equal(statementBefore.status, 200, JSON.stringify(statementBefore.json));
+    assert.equal(statementBefore.json.tdsEntries.length, 0);
+
+    const statementUnseeded = await get(
+      `/api/accounting/lenders/${legacyLenderId}/statement?calendar=BS&bsMonth=2050-01`,
+      tokens.super
+    );
+    assert.equal(statementUnseeded.status, 400, JSON.stringify(statementUnseeded.json));
+    assert.equal(statementUnseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
 
     const audit = await pool!.query(
       `SELECT action FROM audit_logs

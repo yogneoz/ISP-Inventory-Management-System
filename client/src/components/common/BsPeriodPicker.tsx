@@ -26,11 +26,9 @@
 import React, { useId } from 'react';
 import type { BsMonthRow } from '../../../../shared/bsReporting';
 import { bsPeriodOptions, type PeriodSelection } from '../../utils/periodSelection';
+import { filterControlClass, filterLabelClass } from './styleConstants';
 
-const LABEL_CLASS =
-  'block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400';
-const SELECT_CLASS =
-  'mt-1 h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white';
+const SELECT_CLASS = `${filterControlClass} cursor-pointer`;
 
 export interface BsPeriodPickerProps {
   /** False for an international tenant: the presets do not render at all. */
@@ -69,9 +67,9 @@ export const BsPeriodPicker: React.FC<BsPeriodPickerProps> = ({
   };
 
   return (
-    <div className="flex flex-wrap items-end gap-2" role="group" aria-label="Nepali period presets">
-      <div className="w-36 shrink-0">
-        <label className={LABEL_CLASS} htmlFor={monthId}>
+    <div className="flex items-end gap-2" role="group" aria-label="Nepali period presets">
+      <div className="w-32 shrink-0">
+        <label className={filterLabelClass} htmlFor={monthId}>
           BS month
         </label>
         <select
@@ -94,8 +92,8 @@ export const BsPeriodPicker: React.FC<BsPeriodPickerProps> = ({
         </select>
       </div>
 
-      <div className="w-52 shrink-0">
-        <label className={LABEL_CLASS} htmlFor={quarterId}>
+      <div className="w-44 shrink-0">
+        <label className={filterLabelClass} htmlFor={quarterId}>
           BS quarter
         </label>
         <select

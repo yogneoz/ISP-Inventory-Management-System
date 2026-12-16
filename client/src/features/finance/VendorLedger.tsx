@@ -23,6 +23,8 @@ import { api } from '../../services/api';
 import { createLatestOnly } from '../../utils/latestOnly';
 import { ArrowDownRight, ArrowUpRight, BookOpen, Building, SlidersHorizontal, Undo2, Wallet } from 'lucide-react';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 
 interface VendorLedgerProps {
   dateMode: 'BS' | 'AD';
@@ -46,7 +48,12 @@ export const VendorLedger: React.FC<VendorLedgerProps> = ({
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, suppliers } = useBootstrapData();
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
-  const [filters, setFilters] = useState<LedgerFilters>({ fromAd: '', toAd: '', branchId: 'ALL' });
+  const [branchId, setBranchId] = useState('ALL');
+  const period = useRegisterPeriodFilter();
+  const filters: LedgerFilters = { fromAd: period.from, toAd: period.to, branchId };
+  const periodParams = periodSelectionParams(
+    period.pickerSelection
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [ledgerData, setLedgerData] = useState<SubLedgerData | null>(null);
@@ -62,9 +69,8 @@ export const VendorLedger: React.FC<VendorLedgerProps> = ({
     setError('');
     try {
       const data = await api.getVendorLedger(selectedSupplierId, {
-        fromAd: filters.fromAd || undefined,
-        toAd: filters.toAd || undefined,
-        branchId: filters.branchId === 'ALL' ? undefined : filters.branchId,
+        ...periodParams,
+        branchId: branchId === 'ALL' ? undefined : branchId,
       });
       if (!fetchSeq.isCurrent(ticket)) return;
       setLedgerData({
@@ -75,6 +81,7 @@ export const VendorLedger: React.FC<VendorLedgerProps> = ({
         closingBalance: data.closingBalance,
         ledger: data.ledger,
         tieOut: data.tieOut,
+        windowLabel: data.window?.label,
       });
     } catch (err: any) {
       if (!fetchSeq.isCurrent(ticket)) return;
@@ -101,7 +108,16 @@ export const VendorLedger: React.FC<VendorLedgerProps> = ({
     // fetchLedger() is a no-op while no supplier is selected.
     fetchLedger();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSupplierId, activationKey, sseRefreshKey, isVisible]);
+  }, [
+    selectedSupplierId,
+    activationKey,
+    sseRefreshKey,
+    isVisible,
+    period.from,
+    period.to,
+    period.selection,
+    branchId,
+  ]);
 
   return (
     <LedgerView
@@ -113,8 +129,17 @@ export const VendorLedger: React.FC<VendorLedgerProps> = ({
       onSelectParty={setSelectedSupplierId}
       branches={branches}
       filters={filters}
-      onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-      onLoad={fetchLedger}
+      period={period}
+      onFilterChange={(patch) => {
+        if (patch.branchId !== undefined) setBranchId(patch.branchId);
+      }}
+      onLoad={() => {
+        if (period.pending) {
+          period.applyPeriod();
+          return;
+        }
+        void fetchLedger();
+      }}
       loading={loading}
       error={error}
       data={ledgerData}

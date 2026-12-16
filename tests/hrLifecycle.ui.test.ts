@@ -170,6 +170,12 @@ test('lifecycle is route, nav, path, permission and preload wired', () => {
   assert.match(screen, /getHrLifecycleChecklists/);
   assert.match(screen, /completeHrLifecycleChecklistItem/);
   assert.match(screen, /addHrLifecycleChecklistItem/);
+  assert.ok(
+    screen.includes(
+      'No login is linked. Create it from the employee record. This checklist only activates or deactivates a linked login.'
+    ),
+    'the no-account message must point to the employee record'
+  );
   assert.match(screen, /isOperationAllowed\('hr-employee-view'/);
 
   const app = readScreenRoutes();

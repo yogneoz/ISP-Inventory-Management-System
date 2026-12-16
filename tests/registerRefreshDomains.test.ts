@@ -1174,6 +1174,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // (sales/procurement/stock/assets all bump it; a manual accounting event
     // falls back to the full refresh that bumps every counter).
     'finance/DayBookRegister.tsx': [
+      'deleteAccountingJournal',
       'getAccountingJournals',
       'reverseAccountingJournal',
     ],
@@ -1481,7 +1482,6 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // login, active) through the same employee update endpoint.
     'hr/EmployeeProfileDialog.tsx': [
       'HR_BLOOD_GROUPS',
-      'HR_LOGIN_ROLES',
       'HR_PROFILE_MAX_ROWS',
       'createEmployee',
       'createHrOrgMaster',

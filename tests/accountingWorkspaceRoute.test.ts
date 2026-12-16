@@ -2594,6 +2594,85 @@ test('day book opens on the header fiscal year and reads a BS preset as its wind
   }
 });
 
+test('day book Delete button appears with gl-delete and stays hidden without it', async () => {
+  const row = {
+    id: 'j-delete-1',
+    journalNo: 'JV-DEL-0001',
+    journalDateAD: '2026-07-20',
+    journalDateBS: '2083-04-04',
+    branchId: 'WH001',
+    branchName: 'Warehouse',
+    sourceType: 'MANUAL',
+    voucherType: 'MANUAL',
+    memo: 'Delete permission check',
+    status: 'POSTED',
+    totalDebit: 1250,
+    totalCredit: 1250,
+  };
+
+  async function mountDayBook(operations: string[]) {
+    const restored = mountWorkspace(accountant, 'day-book');
+    const restoreApi = installApiStubs(
+      accountingStubs({
+        getBootstrapState: async () => bootstrapWithTab('day-book'),
+        getMyPermissions: async () => ({ role: 'ACCOUNTANT', operations, version: 1 }),
+        getBsMonths: async () => ({ months: DAY_BOOK_MONTHS }),
+        getAccountingJournals: async () => ({
+          data: [row],
+          page: 1,
+          pageSize: 25,
+          totalItems: 1,
+          nextCursor: null,
+          hasMore: false,
+        }),
+      })
+    );
+    resetBsMonthDimensionCache();
+    const tree = mountAppRouteTree();
+    return {
+      tree,
+      cleanup() {
+        tree.unmount();
+        restoreApi();
+        restored.restoreEventSource();
+      },
+    };
+  }
+
+  const deleteButtons = (container: HTMLElement) =>
+    [...container.querySelectorAll('button')].filter(
+      (button) => (button.textContent || '').trim() === 'Delete'
+    );
+
+  const without = await mountDayBook(['gl-view']);
+  try {
+    assert.ok(
+      await settleUntil(() => text(without.tree.container).includes('JV-DEL-0001')),
+      'the day book rows must render'
+    );
+    assert.equal(deleteButtons(without.tree.container).length, 0, 'no Delete button without gl-delete');
+  } finally {
+    without.cleanup();
+  }
+
+  const withGrant = await mountDayBook(['gl-view', 'gl-delete']);
+  try {
+    assert.ok(
+      await settleUntil(() => text(withGrant.tree.container).includes('JV-DEL-0001')),
+      'the day book rows must render after the grant'
+    );
+    const buttons = deleteButtons(withGrant.tree.container);
+    assert.equal(buttons.length, 1, 'the granted user sees exactly one Delete button per row');
+    assert.match(
+      buttons[0].getAttribute('title') || '',
+      /Delete Posted Accounting Journals/,
+      'the button names the renamed permission'
+    );
+  } finally {
+    withGrant.cleanup();
+  }
+});
+
 test('chart and defaults register renders accounts, defaults and reconciliation', async () => {
   const restored = mountWorkspace(accountant, 'accounting-chart');
   const restoreApi = installApiStubs(
@@ -3577,7 +3656,7 @@ test('branch utilisation cards show each branch and tie back to the variance tot
     assert.equal(utilisationRequest.fiscalYearId, 'fy-smoke');
     assert.equal(utilisationRequest.branchId, 'ALL');
     assert.equal(utilisationRequest.from, '2026-07-17');
-    assert.equal(utilisationRequest.to, '2027-07-16');
+    assert.equal(utilisationRequest.to, localTodayAD());
 
     assert.ok(
       tree.container.querySelector('article[aria-label="Branch utilisation WH001"]'),

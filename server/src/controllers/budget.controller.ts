@@ -34,6 +34,16 @@ import {
   saveBudgetAllocation,
 } from '../services/budgetAllocation.service';
 import { resolveBranchScope } from './accounting.controller';
+import {
+  normalizeStatementQuery,
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
+import {
+  resolveReportingWindow,
+  reportingWindowPayload,
+  type ReportingWindowPayload,
+} from '../../../shared/bsReporting';
 
 function actorOf(req: any): string | null {
   const user = getUserFromReq(req);
@@ -42,6 +52,31 @@ function actorOf(req: any): string | null {
 
 function queryText(req: any, field: string): string {
   return typeof req.query?.[field] === 'string' ? req.query[field].trim() : '';
+}
+
+/** Resolve an explicit budget period (AD range, as-of or BS preset) before SQL. */
+async function resolveBudgetPeriod(
+  req: any
+): Promise<{ from: string; to: string; window: ReportingWindowPayload } | null> {
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    normalizeStatementQuery(req.query),
+    'TRIAL_BALANCE',
+    { branchId: null, empty: false }
+  );
+  if (!period) return null;
+  if (!period.from) throw new ApiError(400, 'A budget period needs a start date.');
+  return { from: period.from, to: period.to, window: statementWindowJson(period) };
+}
+
+function withBudgetWindow<T extends { from: string; to: string }>(
+  payload: T,
+  period: { window: ReportingWindowPayload } | null
+) {
+  const window = period
+    ? period.window
+    : reportingWindowPayload(resolveReportingWindow({ from: payload.from, to: payload.to }, []));
+  return { ...payload, window };
 }
 
 /** GET /api/accounting/budgets — one branch's budget plus editor pick lists. */
@@ -326,14 +361,15 @@ export async function get_budgetVarianceAlerts(req: any, res: Response): Promise
     throw new ApiError(403, 'No branch is assigned to this account.');
   }
 
+  const period = await resolveBudgetPeriod(req);
   const alerts = await buildBudgetOverspendAlerts(pgPool, {
     fiscalYearId: queryText(req, 'fiscalYearId'),
     branchId: scope.branchId ?? null,
-    from: queryText(req, 'from'),
-    to: queryText(req, 'to'),
+    from: period?.from ?? queryText(req, 'from'),
+    to: period?.to ?? queryText(req, 'to'),
     limit: req.query?.limit,
   });
-  return res.json(alerts);
+  return res.json(withBudgetWindow(alerts, period));
 }
 
 /** GET /api/accounting/budgets/variance/utilisation — cards by branch. */
@@ -345,13 +381,14 @@ export async function get_budgetVarianceUtilisation(req: any, res: Response): Pr
     throw new ApiError(403, 'No branch is assigned to this account.');
   }
 
+  const period = await resolveBudgetPeriod(req);
   const utilisation = await buildBudgetBranchUtilisation(pgPool, {
     fiscalYearId: queryText(req, 'fiscalYearId'),
     branchId: scope.branchId ?? null,
-    from: queryText(req, 'from'),
-    to: queryText(req, 'to'),
+    from: period?.from ?? queryText(req, 'from'),
+    to: period?.to ?? queryText(req, 'to'),
   });
-  return res.json(utilisation);
+  return res.json(withBudgetWindow(utilisation, period));
 }
 
 /** GET /api/accounting/budgets/variance/lines — POSTED lines behind one row. */
@@ -363,15 +400,16 @@ export async function get_budgetVarianceLines(req: any, res: Response): Promise<
     throw new ApiError(403, 'No branch is assigned to this account.');
   }
 
+  const period = await resolveBudgetPeriod(req);
   const lines = await buildBudgetVarianceLines(pgPool, {
     fiscalYearId: queryText(req, 'fiscalYearId'),
     branchId: scope.branchId ?? null,
     accountId: queryText(req, 'accountId'),
-    from: queryText(req, 'from'),
-    to: queryText(req, 'to'),
+    from: period?.from ?? queryText(req, 'from'),
+    to: period?.to ?? queryText(req, 'to'),
     limit: req.query?.limit,
   });
-  return res.json(lines);
+  return res.json(withBudgetWindow(lines, period));
 }
 
 /** GET /api/accounting/budgets/allocation — branch OPEX allocation profile. */
@@ -402,13 +440,14 @@ export async function get_budgetDepartmentVariance(req: any, res: Response): Pro
     throw new ApiError(400, 'Choose a branch to view department utilisation.');
   }
 
+  const period = await resolveBudgetPeriod(req);
   const departments = await buildBudgetDepartmentVariance(pgPool, {
     fiscalYearId: queryText(req, 'fiscalYearId'),
     branchId: scope.branchId,
-    from: queryText(req, 'from'),
-    to: queryText(req, 'to'),
+    from: period?.from ?? queryText(req, 'from'),
+    to: period?.to ?? queryText(req, 'to'),
   });
-  return res.json(departments);
+  return res.json(withBudgetWindow(departments, period));
 }
 
 /** PUT /api/accounting/budgets/allocation — replace one branch's OPEX split. */
@@ -463,11 +502,12 @@ export async function get_budgetVariance(req: any, res: Response): Promise<any> 
     throw new ApiError(403, 'No branch is assigned to this account.');
   }
 
+  const period = await resolveBudgetPeriod(req);
   const variance = await buildBudgetVariance(pgPool, {
     fiscalYearId: queryText(req, 'fiscalYearId'),
     branchId: scope.branchId ?? null,
-    from: queryText(req, 'from'),
-    to: queryText(req, 'to'),
+    from: period?.from ?? queryText(req, 'from'),
+    to: period?.to ?? queryText(req, 'to'),
   });
-  return res.json(variance);
+  return res.json(withBudgetWindow(variance, period));
 }

@@ -93,7 +93,7 @@ import {
   HR_BRANCH_TRANSFER_PENDING_FOR_EMPLOYEE_SQL,
 } from '../models/hrEmployeeBranchTransfers.repo';
 import { USER_INSERT_TEMP_PASSWORD_SQL } from '../models/admin.repo';
-import { USER_RESTORE_SQL, USER_SET_ROLE_SQL, USER_SUSPEND_SQL } from '../models/auth.repo';
+import { USER_RESTORE_SQL, USER_SUSPEND_SQL } from '../models/auth.repo';
 import {
   HR_PAYROLL_ADJUSTMENTS_BY_BRANCH_PERIOD_SQL,
   HR_PAYROLL_INPUT_LIST_SQL,
@@ -134,7 +134,11 @@ import {
 import { bsDateOrThrow } from '../utils/bsDate';
 import { issueNextDocNumber } from '../utils/docNumber';
 import { roundMoney } from '../utils/money';
-import { resolveStatementWindow } from '../services/accountingStatements.service';
+import {
+  resolveOptionalStatementWindow,
+  resolveStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
 import { reportingWindowPayload } from '../../../shared/bsReporting';
 
 export interface PayrollScope {
@@ -422,24 +426,6 @@ async function assertEmployeeUserLinkable(
 }
 
 /**
- * Roles an employee's login may hold. Administrator roles are absent on
- * purpose: the employee form can hand out operational access, never an
- * administrator's, and the server enforces the same list.
- */
-const EMPLOYEE_LOGIN_ROLES = new Set([
-  'HR_SELF_SERVICE',
-  'HR_MANAGER',
-  'HR_OFFICER',
-  'BRANCH_MANAGER',
-  'INVENTORY_MANAGER',
-  'ACCOUNTANT',
-  'PROCUREMENT_OFFICER',
-  'FIELD_TECHNICIAN',
-  'FRONT_DESK',
-  'AUDITOR',
-]);
-
-/**
  * Today's AD date in Nepal, compared lexically with the stored YYYY-MM-DD
  * values. A separation date only closes employment once it has arrived: a
  * future contract end is not a separation yet.
@@ -448,8 +434,8 @@ function todayAd(): string {
   return businessDateAD();
 }
 
-/** Only these roles may hand out a role other than HR Self Service. */
-const ADMINISTRATOR_ROLES = new Set(['SUPER_ADMIN', 'HEAD_OFFICE_ADMIN']);
+/** Every login created from an employee record starts on HR Self Service. */
+const STAFF_LOGIN_ROLE = 'HR_SELF_SERVICE';
 
 interface EmployeeLoginHandoff {
   email: string;
@@ -467,8 +453,7 @@ interface EmployeeLoginHandoff {
 async function createEmployeeLogin(
   client: any,
   req: any,
-  target: { id: string; name: string; branchId: string; internalEmail?: string | null; personalEmail?: string | null },
-  role: string
+  target: { id: string; name: string; branchId: string; internalEmail?: string | null; personalEmail?: string | null }
 ): Promise<EmployeeLoginHandoff> {
   const existing = (await client.query(EMPLOYEE_BY_ID_SQL, [target.id])).rows[0];
   if (existing?.userId) {
@@ -483,15 +468,6 @@ async function createEmployeeLogin(
   if (!email) {
     throw new ApiError(400, 'Add an internal or personal e-mail before creating a login.');
   }
-  if (!EMPLOYEE_LOGIN_ROLES.has(role)) {
-    throw new ApiError(400, 'Choose a valid role for the new login.');
-  }
-  if (!ADMINISTRATOR_ROLES.has(String(req.user?.role || '')) && role !== 'HR_SELF_SERVICE') {
-    throw new ApiError(
-      403,
-      'Only a Super Admin or Sub Super Admin can assign that role. An HR Manager may assign HR Self Service only.'
-    );
-  }
   const temporaryPassword = crypto.randomBytes(12).toString('base64url').slice(0, 14);
   const userId = `usr-${crypto.randomUUID()}`;
   try {
@@ -500,7 +476,7 @@ async function createEmployeeLogin(
       email,
       hashPassword(temporaryPassword),
       target.name,
-      role,
+      STAFF_LOGIN_ROLE,
       target.branchId,
       [target.branchId],
     ]);
@@ -513,11 +489,11 @@ async function createEmployeeLogin(
     req,
     'CREATE_USER',
     'AUTH',
-    `Created login ${email} (${role}, one-time password) for employee ${existing?.employeeCode || target.id}`,
+    `Created login ${email} (${STAFF_LOGIN_ROLE}, one-time password) for employee ${existing?.employeeCode || target.id}`,
     target.branchId,
     client
   );
-  return { email, role, temporaryPassword };
+  return { email, role: STAFF_LOGIN_ROLE, temporaryPassword };
 }
 
 /**
@@ -629,6 +605,12 @@ export async function get_employee(req: any, res: Response): Promise<any> {
 /** POST /api/employees */
 export async function post_employee(req: any, res: Response): Promise<any> {
   requireDb();
+  if (
+    Object.prototype.hasOwnProperty.call(req.body || {}, 'loginRole') &&
+    req.body.loginRole !== 'HR_SELF_SERVICE'
+  ) {
+    throw new ApiError(400, 'A staff login always starts with HR Self Service. Change the role through User Access & Role Administration.');
+  }
   const scope = resolveScope(req, res);
   if (!scope) return;
   if (scope.empty) throw new ApiError(403, 'This account is not assigned to any branch.');
@@ -714,12 +696,7 @@ export async function post_employee(req: any, res: Response): Promise<any> {
       client
     );
     if (req.body?.createLogin === true) {
-      employeeLogin = await createEmployeeLogin(
-        client,
-        req,
-        created,
-        String(req.body?.loginRole || 'FRONT_DESK')
-      );
+      employeeLogin = await createEmployeeLogin(client, req, created);
     }
     return created;
   }).catch((err) => {
@@ -736,6 +713,12 @@ const EMPLOYEE_PHOTO_DATA_URL = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+
 /** PATCH /api/employees/:id */
 export async function patch_employee(req: any, res: Response): Promise<any> {
   requireDb();
+  if (
+    Object.prototype.hasOwnProperty.call(req.body || {}, 'loginRole') &&
+    req.body.loginRole !== 'HR_SELF_SERVICE'
+  ) {
+    throw new ApiError(400, 'A staff login role is changed in User Access & Role Administration, not on the employee record.');
+  }
   const scope = resolveScope(req, res);
   if (!scope) return;
   const id = text(req.params?.id, 50);
@@ -887,57 +870,12 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
       client
     );
     await syncEmployeeLoginStatus(client, req, updated, existing.isActive);
-    // The login role is editable from the employee record, between non-admin
-    // roles only. A Super Admin or Sub Super Admin account is never demoted
-    // from here: the statement below refuses those targets outright.
-    const requestedLoginRole = optionalText(req.body?.loginRole, 40);
-    const currentLogin = updated.userId
-      ? (await client.query(HR_USER_BY_ID_SQL, [updated.userId])).rows[0]
-      : null;
-    if (
-      requestedLoginRole &&
-      updated.userId &&
-      currentLogin &&
-      currentLogin.role !== requestedLoginRole
-    ) {
-      if (!EMPLOYEE_LOGIN_ROLES.has(requestedLoginRole)) {
-        throw new ApiError(400, 'Choose a valid role for the login.');
-      }
-      if (
-        !ADMINISTRATOR_ROLES.has(String(req.user?.role || '')) &&
-        requestedLoginRole !== 'HR_SELF_SERVICE'
-      ) {
-        throw new ApiError(
-          403,
-          'Only a Super Admin or Sub Super Admin can assign that role. An HR Manager may assign HR Self Service only.'
-        );
-      }
-      const changed = (
-        await client.query(USER_SET_ROLE_SQL, [updated.userId, requestedLoginRole])
-      ).rows[0];
-      if (!changed) {
-        throw new ApiError(
-          403,
-          'An administrator login cannot be changed from the employee record.'
-        );
-      }
-      await logAuditEvent(
-        req,
-        'UPDATE_USER',
-        'AUTH',
-        `Changed the login role of ${updated.employeeCode} ${updated.name} to ${requestedLoginRole}`,
-        String(updated.branchId),
-        client
-      );
-    }
     const login =
       req.body?.createLogin === true
-        ? await createEmployeeLogin(
-            client,
-            req,
-            { ...updated, internalEmail: updated.internalEmail ?? req.body?.internalEmail },
-            String(req.body?.loginRole || 'FRONT_DESK')
-          )
+        ? await createEmployeeLogin(client, req, {
+            ...updated,
+            internalEmail: updated.internalEmail ?? req.body?.internalEmail,
+          })
         : null;
     return { row: updated, login };
   });
@@ -1189,9 +1127,15 @@ export async function get_employeeLedger(req: any, res: Response): Promise<any> 
   const rawBranch = text(req.query?.branchId, 50);
   const branchId = rawBranch && rawBranch !== 'ALL' ? rawBranch : String(employee.branchId);
   if (!assertInScope(scope, branchId, res)) return;
-  const from = optionalDate(req.query?.from, 'from');
-  const to = optionalDate(req.query?.to, 'to');
-  if (from && to && from > to) throw new ApiError(400, 'from must not be after to.');
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    req.query,
+    'TRIAL_BALANCE',
+    { branchId, empty: false }
+  );
+  const from = period?.from ?? ((typeof req.query?.from === 'string' ? req.query.from.trim() : '') || null);
+  const to = period?.to ?? ((typeof req.query?.to === 'string' ? req.query.to.trim() : '') || null);
+  if (!period && from && to && from > to) throw new ApiError(400, 'from must not be after to.');
 
   const [entries, accountRows, unlinkedRows] = await Promise.all([
     pgPool.query(EMPLOYEE_LEDGER_ENTRIES_SQL, [id, branchId, from, to]),
@@ -1231,6 +1175,7 @@ export async function get_employeeLedger(req: any, res: Response): Promise<any> 
     branchId,
     from,
     to,
+    ...(period ? { window: statementWindowJson(period) } : {}),
     currency: 'NPR',
     accounts,
     entries: lines,

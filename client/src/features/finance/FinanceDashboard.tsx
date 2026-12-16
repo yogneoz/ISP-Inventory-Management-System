@@ -1711,8 +1711,9 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
           <BudgetVariancePanel
             fiscalYearId={currentFy.id}
             fiscalYearCode={currentFy.code}
-            from={currentFy.startDateAD}
-            to={currentFy.endDateAD}
+            from={scope.fromDate || currentFy.startDateAD}
+            to={scope.asOfDate}
+            periodQuery={scope.rangeQuery}
             branchId={scope.branchId}
             canManage={isOperationAllowed('gl-chart-manage', currentUser?.role)}
             reloadToken={reloadKey + refreshToken}

@@ -39,6 +39,7 @@ import type {
 } from '../../services/api/analysis';
 import { useBootstrapData } from '../../contexts/AppProviders';
 import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import type { NavTab } from '../../components/layout/Sidebar';
 import { exportToCSV } from '../../utils/exportUtils';
 
@@ -469,26 +470,19 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
 
         {compare && (
           <div className="print:hidden flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
-            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Compare from
-              <input
-                type="date"
-                aria-label="Comparison from date"
-                value={compareDraftFrom}
-                onChange={(event) => setCompareDraftFrom(event.target.value)}
-                className="mt-1 block h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
-              />
-            </label>
-            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Compare to
-              <input
-                type="date"
-                aria-label="Comparison to date"
-                value={compareDraftTo}
-                onChange={(event) => setCompareDraftTo(event.target.value)}
-                className="mt-1 block h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
-              />
-            </label>
+            <PeriodRangeField
+              from={compareDraftFrom}
+              to={compareDraftTo}
+              onChange={(range) => {
+                setCompareDraftFrom(range.from);
+                setCompareDraftTo(range.to);
+              }}
+              label="Comparison period"
+              startAriaLabel="Comparison from date"
+              endAriaLabel="Comparison to date"
+              requireEnd={false}
+              mode={dateMode}
+            />
             <button
               type="button"
               onClick={applyComparisonDates}

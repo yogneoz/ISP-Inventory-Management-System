@@ -820,9 +820,20 @@ export default function App() {
   // fiscal year or branch the user has already switched away from) can never
   // overwrite the data of the freshly selected view.
   const refreshSequenceRef = useRef(0);
+  // Coalesce identical in-flight refreshes: signing in (or switching profile)
+  // calls refreshAllData while the identity effect also runs, and both asked
+  // the server for the same branch/FY payload at once.
+  const refreshInFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  // Set when a first bootstrap adopts the default fiscal year; the scope
+  // effect must not fetch the same view again for that adopted id.
+  const skipBootstrappedFyRef = useRef<string | null>(null);
   const refreshAllData = async () => {
     const requestBranchId = selectedBranchId;
     const requestFiscalYearId = selectedFiscalYearId;
+    const refreshKey = `${requestBranchId}|${requestFiscalYearId}`;
+    const inFlight = refreshInFlightRef.current;
+    if (inFlight && inFlight.key === refreshKey) return inFlight.promise;
+    const run = (async () => {
     const requestSeq = ++refreshSequenceRef.current;
     // A full refresh must also cover the self-fetching paged
     // registers (Serial Log, Purchase Orders, Purchase Invoices,
@@ -860,16 +871,26 @@ export default function App() {
         applyBootstrapData(data, { dataVersion: data.dataVersion });
         // The refusal is cleared only by a payload that actually arrived.
         setBootstrapBlocked(null);
-        // The three ledgers trimmed from the payload load in parallel with
-        // the sellable-serials fetch below — see hydrateDeferredSlices.
-        hydrateDeferredSlices(requestBranchId, requestFiscalYearId || undefined);
         if (data.dataVersion) serverDataVersionRef.current = data.dataVersion;
-        if (!requestFiscalYearId && data.fiscalYears?.length) {
-          const defaultFy = resolveDefaultFiscalYear(data.fiscalYears);
-          if (defaultFy) setSelectedFiscalYearId(defaultFy.id);
+        const defaultFy =
+          !requestFiscalYearId && data.fiscalYears?.length
+            ? resolveDefaultFiscalYear(data.fiscalYears)
+            : null;
+        // The deferred slices load in parallel with the sellable-serials fetch
+        // below — see hydrateDeferredSlices. Scope them to the fiscal year this
+        // payload actually describes, including the default year adopted next,
+        // so one login does not read the same view twice.
+        hydrateDeferredSlices(requestBranchId, requestFiscalYearId || defaultFy?.id || undefined);
+        if (defaultFy) {
+          skipBootstrappedFyRef.current = defaultFy.id;
+          setSelectedFiscalYearId(defaultFy.id);
         }
         // Scope the cache snapshot to the exact user + branch + FY view so a
-        // switch of any of those never leaks another view's data.
+        // switch of any of those never leaks another view's data. Key it by the
+        // FY the request was made for, not the default year this payload
+        // adopted: a reload starts with no FY selected and looks the cache up
+        // under that same key, so keying by defaultFy.id would miss on warm
+        // reload and flash the shell spinner.
         cacheScopeRef.current = {
           userId: currentUser?.id || rootUser?.id,
           branchId: requestBranchId,
@@ -936,6 +957,13 @@ export default function App() {
       }
     } finally {
       if (requestSeq === refreshSequenceRef.current) setLoading(false);
+    }
+    })();
+    refreshInFlightRef.current = { key: refreshKey, promise: run };
+    try {
+      await run;
+    } finally {
+      if (refreshInFlightRef.current?.promise === run) refreshInFlightRef.current = null;
     }
   };
 
@@ -1016,6 +1044,10 @@ export default function App() {
     // which changes selectedBranchId and re-runs this one. Asking first only
     // earns the 403 the repair avoids — a branch account starts on 'ALL'.
     if (resolveBranchSelection(currentUser, branches, selectedBranchId) !== selectedBranchId) return;
+    if (selectedFiscalYearId && skipBootstrappedFyRef.current === selectedFiscalYearId) {
+      skipBootstrappedFyRef.current = null;
+      return;
+    }
     refreshAllData();
   }, [currentUser, selectedBranchId, selectedFiscalYearId]);
 
@@ -1138,6 +1170,7 @@ export default function App() {
     setAuthToken(null);
     setUserContext(null);
     applyEffectivePermissions(null);
+    refreshInFlightRef.current = null;
     clearUserSession();
     clearRecentBootstrapCache();
     // Branch stock rows are cached per branch, not per user: the next sign-in

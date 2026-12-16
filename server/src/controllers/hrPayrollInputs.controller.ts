@@ -32,6 +32,11 @@ import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
 import { isAccountingDate } from '../services/accounting.service';
+import {
+  normalizeStatementQuery,
+  resolveStatementWindow,
+  setReportingWindowHeader,
+} from '../services/accountingStatements.service';
 import { HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL } from '../models/hrAttendance.repo';
 import {
   HR_PAYROLL_ADJUSTMENT_UPSERT_SQL,
@@ -191,8 +196,25 @@ export async function get_hrPayrollInputs(req: any, res: Response): Promise<any>
   const scope = readScope(req);
   if (scope.empty) return res.json([]);
 
-  const from = parseDate(req.query?.from, 'from');
-  const to = parseDate(req.query?.to, 'to');
+  const normalizedPeriod = normalizeStatementQuery(req.query);
+  const bsSelected = Boolean(
+    normalizedPeriod.calendar ||
+      normalizedPeriod.bsMonth ||
+      normalizedPeriod.bsQuarter ||
+      normalizedPeriod.bsFiscalYear
+  );
+  if (!bsSelected) {
+    // The AD form keeps requiring both ends; the shared resolver then validates
+    // ordering and supplies the window metadata.
+    parseDate(normalizedPeriod.from, 'from');
+    parseDate(normalizedPeriod.to, 'to');
+  }
+  const period = await resolveStatementWindow(pgPool, normalizedPeriod, 'TRIAL_BALANCE', {
+    branchId: scope.branchId,
+    empty: scope.empty,
+  });
+  const from = String(period.from);
+  const to = period.to;
   if (from > to) throw new ApiError(400, 'from must not be after to.');
   if (inclusiveDays(from, to) > MAX_PERIOD_DAYS) {
     throw new ApiError(400, `A payroll period may cover at most ${MAX_PERIOD_DAYS} days.`);
@@ -214,6 +236,7 @@ export async function get_hrPayrollInputs(req: any, res: Response): Promise<any>
       adjustmentPeriodKey,
     ])
   ).rows;
+  setReportingWindowHeader(res, period);
   return res.json(rows.map(inputResponse));
 }
 

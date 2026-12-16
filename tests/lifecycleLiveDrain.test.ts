@@ -29,9 +29,9 @@
  * Isolation: the boot runs against a throwaway database this test creates and
  * drops (`inventory_drain_test`), never the application database — the rule the
  * CI service-container comment states for the whole suite. The app's own boot
- * then applies schema.sql and seeds that throwaway, which doubles as the proof
- * that the child really did boot against it: an app database would leave the
- * throwaway without a `users` table at all.
+ * then applies schema.sql to that throwaway, which doubles as the proof that
+ * the child really did boot against it: an app database would leave the
+ * throwaway without a `users` table at all. A fresh boot seeds no demo users.
  *
  * Skip rules, deliberately asymmetric:
  *   - Windows: skipped, because the OS cannot deliver the signal (see above).
@@ -56,7 +56,6 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { createRequire } from 'node:module';
 import http from 'node:http';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -110,14 +109,6 @@ function unmetPrecondition(what: string, detail: string): never {
       'PostgreSQL service container, DATABASE_URL, and CREATEDB for the service user.'
   );
 }
-
-const tsxCli = (() => {
-  try {
-    return createRequire(import.meta.url).resolve('tsx/cli');
-  } catch {
-    return path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-  }
-})();
 
 /** Parse a PostgreSQL URL and swap in another database name. */
 function withDbName(baseUrl: string, dbName: string): string {
@@ -203,7 +194,11 @@ function lifecycleRedisUrl(): string {
 
 function bootEntry(drainUrl: string, port: number): BootedChild {
   const url = new URL(drainUrl);
-  const child = spawn(process.execPath, [tsxCli, path.join('server', 'index.ts')], {
+  // Run the real entry directly under the installed tsx loader instead of the
+  // tsx CLI wrapper. `child.kill('SIGTERM')` then reaches the process that owns
+  // the lifecycle handler; a wrapper process under load could exit first and
+  // take the child down without running the drain.
+  const child = spawn(process.execPath, ['--import', 'tsx', path.join('server', 'index.ts')], {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -262,8 +257,13 @@ async function waitForOutput(booted: BootedChild, pattern: RegExp, label: string
     if (booted.hasExited()) break;
     await delay(20);
   }
+  let exitDetail = '';
+  if (booted.hasExited()) {
+    const exit = await booted.exited;
+    exitDetail = ` — the server exited (code ${exit.code}, signal ${exit.signal})`;
+  }
   throw new Error(
-    `timed out waiting for ${label} (${pattern})${booted.hasExited() ? ' — the server exited' : ''}\n` +
+    `timed out waiting for ${label} (${pattern})${exitDetail}\n` +
       booted.output().slice(-4_000)
   );
 }
@@ -519,18 +519,18 @@ describe('live drain on the real server entry', () => {
       const pool = new pg.Pool({ connectionString: drainUrl, max: 2, connectionTimeoutMillis: 5_000 });
       dbPool = pool;
 
-      // Isolation proof: the child's own boot created and seeded the schema in
-      // THIS database. Had it booted against the application database (a
-      // precedence trap db.ts invites — DATABASE_URL and the discrete
-      // POSTGRES_* options are both passed), this query would hit a missing
-      // table or an unseeded one instead.
+      // Isolation proof: the child's own boot created the schema in THIS
+      // database. Had it booted against the application database (a precedence
+      // trap db.ts invites — DATABASE_URL and the discrete POSTGRES_* options
+      // are both passed), this query would hit a missing table instead. The
+      // fresh boot must also leave no demo user rows behind.
       const assertedDb = await pool.query('SELECT current_database() AS db');
       assert.equal(assertedDb.rows[0].db, TEST_DB, 'this test must assert against its own throwaway');
-      const seeded = await pool.query('SELECT count(*)::int AS users FROM users');
-      assert.ok(
-        seeded.rows[0].users > 0,
-        'the boot must have applied schema.sql and seeded the throwaway database — an empty (or ' +
-          'schemeless) throwaway means the child booted against some other database'
+      const freshUsers = await pool.query('SELECT count(*)::int AS users FROM users');
+      assert.equal(
+        freshUsers.rows[0].users,
+        0,
+        'a fresh boot must apply schema.sql and create no demo user rows'
       );
 
       // Credentials are provisioned here rather than assumed: CI's databases are

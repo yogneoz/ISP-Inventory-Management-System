@@ -8,6 +8,10 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams, periodSelectionWindow } from '../../utils/periodSelection';
+import { localTodayAD } from '../../utils/localDate';
 import {
   Calculator,
   CalendarCheck,
@@ -181,8 +185,7 @@ const LEAVE_STATUS_CLASS: Record<HrLeaveRequestStatus, string> = {
 const LEAVE_ACTION_CLASS =
   'cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800';
 
-const today = () => new Date().toISOString().slice(0, 10);
-const monthStart = () => `${today().slice(0, 7)}-01`;
+const today = () => localTodayAD();
 const codeFromName = (name: string) =>
   name
     .trim()
@@ -293,8 +296,14 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
     isOperationAllowed('gl-payroll-manage', currentUser?.role);
 
   const [activeTab, setActiveTab] = useState<Tab>('ATTENDANCE');
-  const [from, setFrom] = useState(monthStart());
-  const [to, setTo] = useState(today());
+  const period = useRegisterPeriodFilter();
+  const from = period.from;
+  const to = period.to;
+  const periodParams = periodSelectionParams(
+    period.pickerSelection
+  );
+  const windowLabel =
+    periodSelectionWindow(period.pickerSelection, period.bsMonths)?.label || '';
   const [statusFilter, setStatusFilter] = useState<HrAttendanceStatus | ''>('');
   const [attendance, setAttendance] = useState<HrAttendanceRecord[]>([]);
   const [shifts, setShifts] = useState<HrShiftRecord[]>([]);
@@ -349,18 +358,16 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
       ] = await Promise.all([
         api.getHrAttendance({
           branchId: branchScope,
-          from,
-          to,
+          ...periodParams,
           status: statusFilter || undefined,
         }),
         api.getHrShifts(),
         api.getHrLeaveTypes(),
-        api.getHrHolidays({ branchId: branchScope, from, to }),
+        api.getHrHolidays({ branchId: branchScope, ...periodParams }),
         api.getEmployees({ branchId: branchScope, activeOnly: true, limit: 1000 }),
         api.getHrLeaveRequests({
           branchId: branchScope,
-          from,
-          to,
+          ...periodParams,
           status: leaveStatusFilter || undefined,
         }),
         api.getHrLeaveBalances({
@@ -368,7 +375,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
           year: /^\d{4}$/.test(balanceYear) ? Number(balanceYear) : undefined,
         }),
         from && to
-          ? api.getHrPayrollInputs({ branchId: branchScope, from, to })
+          ? api.getHrPayrollInputs({ branchId: branchScope, ...periodParams })
           : Promise.resolve([] as HrPayrollInputRecord[]),
       ]);
       setAttendance(Array.isArray(attendanceRows) ? attendanceRows : []);
@@ -391,7 +398,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
     void load();
     // Refetch after a tab re-activation as well as on first mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activationKey, canView, from, to, statusFilter, leaveStatusFilter, balanceYear, branchScope]);
+  }, [activationKey, canView, from, to, period.selection, statusFilter, leaveStatusFilter, balanceYear, branchScope]);
 
   const activeShifts = useMemo(() => shifts.filter((shift) => shift.isActive), [shifts]);
   const activeLeaveTypes = useMemo(
@@ -848,18 +855,40 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         {activeTab !== 'BALANCES' && (
           <>
             <PeriodRangeField
-              from={from}
-              to={to}
+              from={period.draft.from}
+              to={period.draft.to}
               onChange={(range) => {
-                setFrom(range.from);
-                setTo(range.to);
+                period.setFrom(range.from);
+                period.setTo(range.to);
               }}
-              label="Period (AD)"
+              label="Period"
               startAriaLabel="Attendance range from"
               endAriaLabel="Attendance range to"
               requireEnd={false}
+              pending={period.pending}
               mode={dateMode}
             />
+            <BsPeriodPicker
+              enabled={period.dualDateEnabled}
+              months={period.bsMonths}
+              fiscalYear={period.bsFiscalYear}
+              selection={period.pickerSelection}
+              onSelect={period.selectBsPeriod}
+            />
+            {period.pending && (
+              <button
+                type="button"
+                onClick={period.applyPeriod}
+                className="h-8 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:opacity-80 dark:bg-white dark:text-slate-900"
+              >
+                Apply
+              </button>
+            )}
+            {windowLabel && (
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                {windowLabel}
+              </span>
+            )}
           </>
         )}
         {activeTab === 'LEAVE_REQUESTS' && (

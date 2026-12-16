@@ -24,6 +24,8 @@ import React from 'react';
 import { Search, Download, RefreshCw, Wallet, Loader2 } from 'lucide-react';
 import { FilterCard } from './FilterCard';
 import { PeriodRangeField } from './PeriodRangeField';
+import { BsPeriodPicker } from './BsPeriodPicker';
+import type { RegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { StatCardTone } from './StatCard';
 import { StatementLoadingPlaceholder } from './StatementLoadingPlaceholder';
 import { KpiStrip, KPI_TONE_TEXT } from './KpiStrip';
@@ -58,6 +60,7 @@ export interface SubLedgerData {
   closingBalance: number;
   ledger: SubLedgerLine[];
   /** Account-level proof that the party subledger equals the AR/AP control. */
+  windowLabel?: string;
   tieOut?: {
     partyBalance: number;
     controlBalance: number;
@@ -120,6 +123,8 @@ export interface LedgerViewProps {
   onSelectParty: (partyId: string) => void;
   branches: Branch[];
   filters: LedgerFilters;
+  /** Shared period controller: BS presets, header-year default and draft range. */
+  period?: RegisterPeriodFilter;
   onFilterChange: (patch: Partial<LedgerFilters>) => void;
   /** Runs the screen's own fetch with the screen's current filters. */
   onLoad: () => void;
@@ -231,6 +236,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   onSelectParty,
   branches,
   filters,
+  period,
   onFilterChange,
   onLoad,
   headerActions,
@@ -371,15 +377,32 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               )}
             </div>
             <PeriodRangeField
-              from={filters.fromAd}
-              to={filters.toAd}
-              onChange={(range) => onFilterChange({ fromAd: range.from, toAd: range.to })}
+              from={period ? period.draft.from : filters.fromAd}
+              to={period ? period.draft.to : filters.toAd}
+              onChange={(range) => {
+                if (period) {
+                  period.setFrom(range.from);
+                  period.setTo(range.to);
+                } else {
+                  onFilterChange({ fromAd: range.from, toAd: range.to });
+                }
+              }}
               label="Period"
               startAriaLabel="Ledger from"
               endAriaLabel="Ledger to"
               requireEnd={false}
+              pending={period?.pending}
               mode={dateMode}
             />
+            {period && (
+              <BsPeriodPicker
+                enabled={period.dualDateEnabled}
+                months={period.bsMonths}
+                fiscalYear={period.bsFiscalYear}
+                selection={period.pickerSelection}
+                onSelect={period.selectBsPeriod}
+              />
+            )}
             <div className="w-full sm:w-48">
               <label htmlFor="ledger-branch-filter" className={filterLabelClass}>Branch</label>
               <select
@@ -460,6 +483,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 )}
                 <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
                   {data.ledger.length} entries
+                  {data.windowLabel ? ` · ${data.windowLabel}` : ''}
                 </span>
               </div>
             </div>

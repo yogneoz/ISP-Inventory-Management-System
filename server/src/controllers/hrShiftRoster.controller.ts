@@ -15,6 +15,10 @@ import { logAuditEvent } from '../services/audit.service';
 import { resolveBsDateForLedgerSync } from '../utils/bsDate';
 import { businessDateAD } from '../../../shared/businessDate';
 import {
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
+import {
   HR_SHIFT_ROSTER_DELETE_SQL,
   HR_SHIFT_ROSTER_EMPLOYEE_SQL,
   HR_SHIFT_ROSTER_LIST_SQL,
@@ -55,12 +59,24 @@ function branchForWrite(req: any): string {
 /** GET /api/hr/shift-roster?from=&to=&branchId= */
 export async function get_hrShiftRoster(req: any, res: Response): Promise<any> {
   const branchId = branchForWrite(req);
-  const from = isoDateOrNull(req.query?.from) || businessDateAD();
-  const to = isoDateOrNull(req.query?.to) || addDays(from, 6);
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    req.query,
+    'TRIAL_BALANCE',
+    { branchId, empty: false }
+  );
+  const from = period ? String(period.from) : isoDateOrNull(req.query?.from) || businessDateAD();
+  const to = period ? period.to : isoDateOrNull(req.query?.to) || addDays(from, 6);
   if (to < from) throw new ApiError(400, '`to` must not be before `from`.');
   const rows = (await pgPool.query(HR_SHIFT_ROSTER_LIST_SQL, [branchId, from, to])).rows;
   res.setHeader('Cache-Control', 'private, no-store');
-  return res.json({ branchId, from, to, roster: rows });
+  return res.json({
+    branchId,
+    from,
+    to,
+    roster: rows,
+    ...(period ? { window: statementWindowJson(period) } : {}),
+  });
 }
 
 /** POST /api/hr/shift-roster — one seat (employee + date + shift), idempotent. */

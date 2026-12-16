@@ -59,8 +59,10 @@ import {
 import { isAccountingDate, type AccountingClient } from './accounting.service';
 import {
   hasBsPeriodSelector,
+  reportingWindowPayload,
   resolveReportingWindow,
   type ReportingWindow,
+  type ReportingWindowPayload,
 } from '../../../shared/bsReporting';
 import { parseRequestedWindow, resolveRequestWindow } from './bsReporting.service';
 
@@ -535,6 +537,84 @@ function requireDate(value: unknown, field: string): string {
     throw new ApiError(400, `${field} must be a real date in YYYY-MM-DD form.`);
   }
   return raw;
+}
+
+/** The period query keys the shared reporting resolver understands. */
+const STATEMENT_PERIOD_KEYS = [
+  'from',
+  'to',
+  'asOf',
+  'calendar',
+  'bsMonth',
+  'bsQuarter',
+  'bsFiscalYear',
+];
+
+/**
+ * Normalise legacy period query aliases (`fromAd`/`toAd`, `dateFrom`/`dateTo`)
+ * onto the shared `from`/`to` keys without overwriting an explicit canonical
+ * value. The original keys stay so existing readers keep working.
+ */
+export function normalizeStatementQuery(
+  query: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(query || {}) };
+  const alias = (target: string, ...sources: string[]) => {
+    const current = typeof out[target] === 'string' ? String(out[target]).trim() : out[target];
+    if (current !== undefined && current !== null && current !== '') return;
+    for (const source of sources) {
+      const value = out[source];
+      const text = typeof value === 'string' ? value.trim() : value;
+      if (text !== undefined && text !== null && text !== '') {
+        out[target] = text;
+        return;
+      }
+    }
+  };
+  alias('from', 'fromAd', 'dateFrom', 'dateFromAD');
+  alias('to', 'toAd', 'dateTo', 'dateToAD');
+  return out;
+}
+
+/** True when the request names any period, AD or BS, canonical or legacy. */
+export function hasStatementPeriodQuery(
+  query: Record<string, unknown> | null | undefined
+): boolean {
+  const q = query || {};
+  return STATEMENT_PERIOD_KEYS.some((key) => {
+    const value = q[key];
+    return typeof value === 'string' ? value.trim() !== '' : value !== undefined && value !== null;
+  });
+}
+
+/**
+ * Resolve an optional statement window. Endpoints that keep an unbounded
+ * no-period legacy read call this: with no period fields it returns null,
+ * and with any period (including a BS selector) it runs the shared resolver
+ * before the caller's SQL.
+ */
+export async function resolveOptionalStatementWindow(
+  client: AccountingClient,
+  query: Record<string, unknown> | null | undefined,
+  mode: StatementMode,
+  scope: StatementScope
+): Promise<StatementWindow | null> {
+  const normalized = normalizeStatementQuery(query);
+  if (!hasStatementPeriodQuery(normalized)) return null;
+  return resolveStatementWindow(client, normalized, mode, scope);
+}
+
+/** Serialise a resolved statement window for a JSON response. */
+export function statementWindowJson(window: StatementWindow): ReportingWindowPayload {
+  return reportingWindowPayload(window.periodWindow);
+}
+
+/** Set the URI-encoded reporting-window header on a legacy array response. */
+export function setReportingWindowHeader(
+  res: { setHeader: (name: string, value: string) => void },
+  window: StatementWindow
+): void {
+  res.setHeader('X-Reporting-Window', encodeURIComponent(JSON.stringify(statementWindowJson(window))));
 }
 
 /**

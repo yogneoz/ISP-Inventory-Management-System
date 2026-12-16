@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useStockOperationsCtx } from './StockOperationsContext';
 import {
   StockOperation,
@@ -9,6 +9,8 @@ import { useKeysetPager } from '../../../hooks/useKeysetPager';
 import { useKeysetPageView } from '../../../hooks/useKeysetPageView';
 import { stockOperationScope } from './stockOperationScope';
 import { formatNPR } from '../../../utils/nprFormat';
+import { FilterCard } from '../../../components/common/FilterCard';
+import { filterControlClass, filterLabelClass } from '../../../components/common/styleConstants';
 import { sumStatusCounts } from '../../../utils/statusCounts';
 import {
   AlertTriangle,
@@ -25,6 +27,8 @@ import {
  */
 export const DamageTrackingPanel: React.FC = () => {
   const { activeTab, branchFilter, currentUser, damageOperations, isSuperOrInventory, onReverseOperation, promptDialog, showToast, sseRefreshKey } = useStockOperationsCtx();
+  const [damageSearch, setDamageSearch] = useState('');
+  const [damageType, setDamageType] = useState<'ALL' | 'DAMAGE' | 'DISPOSAL'>('ALL');
 
   // 2b. Reverse a recorded damage entry (Safe-guarded; Super Admin / Inventory Manager only).
   const canReverseDamage =
@@ -77,8 +81,9 @@ export const DamageTrackingPanel: React.FC = () => {
   // prefix because they have no stock_operations row to page over.
   const fetchDamagePage = useCallback(async (cursor: string | null) => {
     const envelope = await api.getStockOperations({
-      type: 'DAMAGE,DISPOSAL',
+      type: damageType === 'ALL' ? 'DAMAGE,DISPOSAL' : damageType,
       ...stockOperationScope(branchFilter),
+      query: damageSearch.trim() || undefined,
       cursor,
       limit: 20,
     }) as {
@@ -96,21 +101,30 @@ export const DamageTrackingPanel: React.FC = () => {
       // moment the query changes.
       meta: { statusCounts: envelope.statusCounts || {} },
     };
-  }, [branchFilter]);
+  }, [branchFilter, damageSearch, damageType]);
 
   const damagePager = useKeysetPager({
     fetchPage: fetchDamagePage,
-    resetKey: [branchFilter, activeTab].join('\u0000'),
+    resetKey: [branchFilter, activeTab, damageSearch, damageType].join('\u0000'),
     // An SSE tick is the same query: it must not drop the reader to page 1.
     refreshKey: sseRefreshKey ?? 0,
     enabled: activeTab === 'DAMAGE_TRACKING',
   });
 
+  const damageQuery = damageSearch.trim().toLowerCase();
   const syntheticDamageOps = useMemo(
-    () => damageOperations.filter((op) =>
-      op.id.startsWith('syn-') && (branchFilter === 'ALL' || op.branchId === branchFilter)
-    ),
-    [damageOperations, branchFilter]
+    () => damageOperations.filter((op) => {
+      if (!op.id.startsWith('syn-')) return false;
+      if (branchFilter !== 'ALL' && op.branchId !== branchFilter) return false;
+      if (damageType !== 'ALL' && op.type !== damageType) return false;
+      if (!damageQuery) return true;
+      return [op.referenceNumber, op.productName, op.branchId, op.reason, op.inspectorName, op.type]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(damageQuery);
+    }),
+    [damageOperations, branchFilter, damageType, damageQuery]
   );
   // Numbered view over the cursor walk (the SerialLogRegister pattern): the
   // table renders one cursor page, and pages already fetched stay numbered so
@@ -144,22 +158,46 @@ export const DamageTrackingPanel: React.FC = () => {
             </div>
           )}
 
-          {/* Damage aggregate strip — deliberately NOT StatCards here: the
-              damage log renders below on the same screen, so a full KPI row
-              pushed it below the fold. One slim line in the table toolbar
-              keeps the aggregates visible at zero vertical cost. */}
-          <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 rounded-xl border bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800 text-xs`}>
-            <span className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
-              <AlertTriangle className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
-              {damageRows.length} loaded records
-            </span>
-            <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
-              {damageRows.reduce((sum, op) => sum + Math.abs(op.quantityChanged || 1), 0)} Pcs
-            </span>
-            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-              {formatNPR(damageRows.reduce((sum, op) => sum + (op.totalValue || 0), 0))} Est. Loss
-            </span>
-          </div>
+          <FilterCard
+            searchPlaceholder="Search reference, product, branch, reason or inspector..."
+            searchValue={damageSearch}
+            onSearchApply={setDamageSearch}
+            hasActiveFilters={Boolean(damageSearch) || damageType !== 'ALL'}
+            onClearAll={() => {
+              setDamageSearch('');
+              setDamageType('ALL');
+            }}
+            filterChildren={
+              <div className="w-36">
+                <label className={filterLabelClass} htmlFor="damage-op-type">Op type</label>
+                <select
+                  id="damage-op-type"
+                  aria-label="Damage operation type"
+                  value={damageType}
+                  onChange={(e) => setDamageType(e.target.value as 'ALL' | 'DAMAGE' | 'DISPOSAL')}
+                  className={`${filterControlClass} cursor-pointer`}
+                >
+                  <option value="ALL">All Types</option>
+                  <option value="DAMAGE">Damaged</option>
+                  <option value="DISPOSAL">Disposal</option>
+                </select>
+              </div>
+            }
+            summary={
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                <span className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
+                  <AlertTriangle className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
+                  {damageRows.length} loaded records
+                </span>
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                  {damageRows.reduce((sum, op) => sum + Math.abs(op.quantityChanged || 1), 0)} Pcs
+                </span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {formatNPR(damageRows.reduce((sum, op) => sum + (op.totalValue || 0), 0))} Est. Loss
+                </span>
+              </div>
+            }
+          />
 
           <div className={`p-4 rounded-2xl border bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
             <div className="flex items-center justify-between mb-4">

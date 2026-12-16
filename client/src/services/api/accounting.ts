@@ -1570,12 +1570,19 @@ export async function deleteNarrationTemplate(
 
 export type BudgetAccountType = 'INCOME' | 'EXPENSE';
 
-export interface BudgetQuery {
+export interface BudgetPeriodQuery {
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface BudgetQuery extends BudgetPeriodQuery {
   fiscalYearId: string;
   /** Omit or pass ALL for the company roll-up (variance reads only). */
   branchId?: string;
-  from?: string;
-  to?: string;
 }
 
 export interface BudgetLine {
@@ -1757,6 +1764,7 @@ export interface BudgetVarianceResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   rows: BudgetVarianceRow[];
   totals: {
     budget: number;
@@ -1792,6 +1800,7 @@ export interface BudgetOverspendAlertsResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   alerts: BudgetOverspendAlert[];
   totals: {
     alertCount: number;
@@ -1831,6 +1840,7 @@ export interface BudgetBranchUtilisationResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   branches: BudgetBranchUtilisationRow[];
   totals: BudgetVarianceResponse['totals'];
   tieOut: {
@@ -1875,6 +1885,7 @@ export interface BudgetVarianceLinesResponse {
   branchId: string;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   account: BudgetVarianceRow;
   entries: BudgetVarianceLine[];
   totals: {
@@ -1972,6 +1983,7 @@ export interface BudgetDepartmentResponse {
   status: BudgetAllocationStatus;
   from: string;
   to: string;
+  window?: ReportingWindowPayload;
   departments: BudgetDepartmentRow[];
   groups: Array<{
     accountGroup: string;
@@ -2006,6 +2018,10 @@ export interface BudgetDepartmentResponse {
 function budgetQueryString(query: BudgetQuery): string {
   const params = new URLSearchParams({ fiscalYearId: query.fiscalYearId });
   if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.calendar) params.set('calendar', query.calendar);
+  if (query.bsMonth) params.set('bsMonth', query.bsMonth);
+  if (query.bsQuarter) params.set('bsQuarter', query.bsQuarter);
+  if (query.bsFiscalYear) params.set('bsFiscalYear', query.bsFiscalYear);
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
   return `?${params.toString()}`;
@@ -2094,6 +2110,10 @@ export async function getAccountingBudgetVarianceLines(
     accountId: query.accountId,
   });
   if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.calendar) params.set('calendar', query.calendar);
+  if (query.bsMonth) params.set('bsMonth', query.bsMonth);
+  if (query.bsQuarter) params.set('bsQuarter', query.bsQuarter);
+  if (query.bsFiscalYear) params.set('bsFiscalYear', query.bsFiscalYear);
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
   if (query.limit) params.set('limit', String(query.limit));
@@ -2807,6 +2827,7 @@ export interface AccountingSubledgerLedger {
   };
   from: string | null;
   to: string | null;
+  window?: ReportingWindowPayload;
   branchId: string | null;
   entries: AccountingSubledgerLedgerEntry[];
   parties: AccountingSubledgerPartyBalance[];
@@ -2814,13 +2835,24 @@ export interface AccountingSubledgerLedger {
   unlinkedCount: number;
 }
 
+export interface SubledgerPeriodOptions {
+  from?: string;
+  to?: string;
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+}
+
 export async function getAccountingSubledgerEntries(
   id: string,
-  options: { from?: string; to?: string; branchId?: string; cursor?: string | null; limit?: number } = {}
+  options: SubledgerPeriodOptions & { branchId?: string; cursor?: string | null; limit?: number } = {}
 ): Promise<AccountingSubledgerLedger & { items?: AccountingSubledgerLedgerEntry[]; nextCursor?: string | null; hasMore?: boolean }> {
   const params = new URLSearchParams();
-  if (options.from) params.set('from', options.from);
-  if (options.to) params.set('to', options.to);
+  for (const key of ['from', 'to', 'calendar', 'bsMonth', 'bsQuarter', 'bsFiscalYear'] as const) {
+    const value = options[key];
+    if (value) params.set(key, value);
+  }
   if (options.branchId) params.set('branchId', options.branchId);
   if (options.cursor) params.set('cursor', options.cursor);
   if (options.limit !== undefined) params.set('limit', String(options.limit));
@@ -2900,6 +2932,7 @@ export interface EmployeeLedgerResponse {
   branchId: string;
   from: string | null;
   to: string | null;
+  window?: ReportingWindowPayload;
   currency: string;
   accounts: EmployeeLedgerAccount[];
   entries: EmployeeLedgerEntry[];
@@ -2917,11 +2950,13 @@ export interface EmployeeLedgerResponse {
 /** GET /api/employees/:id/ledger — the posted employee subledger, `gl-view` only. */
 export async function getEmployeeLedger(
   employeeId: string,
-  options: { from?: string; to?: string; branchId?: string } = {}
+  options: SubledgerPeriodOptions & { branchId?: string } = {}
 ): Promise<EmployeeLedgerResponse> {
   const params = new URLSearchParams();
-  if (options.from) params.set('from', options.from);
-  if (options.to) params.set('to', options.to);
+  for (const key of ['from', 'to', 'calendar', 'bsMonth', 'bsQuarter', 'bsFiscalYear'] as const) {
+    const value = options[key];
+    if (value) params.set(key, value);
+  }
   if (options.branchId) params.set('branchId', options.branchId);
   const query = params.toString();
   return fetchJson(
@@ -3109,6 +3144,17 @@ export async function reverseAccountingJournal(
   return fetchJson(`/api/accounting/journals/${encodeURIComponent(id)}/reverse`, {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+/** Permanently delete a posted voucher (requires the `gl-delete` permission). */
+export async function deleteAccountingJournal(
+  id: string,
+  reason: string
+): Promise<{ deleted: boolean; id: string; journalNo: string; archiveId: string }> {
+  return fetchJson(`/api/accounting/journals/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ reason }),
   });
 }
 

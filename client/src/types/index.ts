@@ -64,6 +64,9 @@ export interface User {
   branchId?: string;
   allowedBranchIds?: string[];
   avatarUrl?: string;
+  /** Employee record linked to this login. Missing for a system account. */
+  employeeId?: string | null;
+  employeeCode?: string | null;
   canSwitchUser?: boolean;
   /** Account status. Anything other than 'active' ends the session server-side. */
   status?: string;

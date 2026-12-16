@@ -15,7 +15,7 @@ import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { periodSelectionParams } from '../../utils/periodSelection';
-import { linkButton } from '../../components/common/styleConstants';
+import { filterControlClass, filterLabelClass, linkButton } from '../../components/common/styleConstants';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import {
   AlertTriangle,
@@ -598,8 +598,8 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
 
       {/* Header & Actions — shared PageHeader (single h2 per screen rule) */}
       <PageHeader
-        title="Damaged Stock Matrix & Branch Loss Tracking"
-        description="Consolidated breakdown of damaged stock units, write-off accounting, and physical disposal workflows, as of the resolved period window."
+        title="Damaged Stock Matrix"
+        description="Damaged units, write-off accounting, and physical disposal workflows, as of the resolved period window."
         icon={<AlertTriangle className="h-5 w-5 text-amber-500" />}
         actions={
           <>
@@ -610,7 +610,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
               title="Export the damaged stock matrix for the resolved window"
             >
               <Download className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Export Damage CSV (BS Date)</span>
+              <span>Export CSV</span>
             </button>
 
             <button
@@ -727,9 +727,42 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
         </div>
       )}
 
-      {/* KPI strip — one inline bar like the Organizational Chart, so the
-          figures cost ~34 px instead of a three-card row. */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
+      {/* Filter & Search Card — shared inline card */}
+      <FilterCard
+        searchPlaceholder="Search product name, SKU..."
+        searchValue={localSearch}
+        onSearchApply={setLocalSearch}
+        onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
+        hasActiveFilters={
+          Boolean(localSearch) || filterCategory !== 'ALL' || showZeroDamaged || activeBranchId !== 'ALL' || !period.isDefault
+        }
+        onClearAll={() => {
+          setLocalSearch('');
+          setFilterCategory('ALL');
+          setShowZeroDamaged(false);
+          setActiveBranchId('ALL');
+          period.clearToFiscalYear();
+        }}
+        footnote={
+          error ? (
+            <span>
+              {error}{' '}
+              <button
+                onClick={() => setRetryKey((key) => key + 1)}
+                className={`${linkButton} font-bold hover:underline cursor-pointer`}
+              >
+                Retry
+              </button>
+            </span>
+          ) : (
+            <span>
+              {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
+              {capped ? ' — capped at the largest matrix the server returns in one read.' : ''}
+            </span>
+          )
+        }
+        summary={
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
         {[
           {
             label: 'Total Damaged Units',
@@ -762,32 +795,16 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
             </span>
           );
         })}
-      </div>
-
-      {/* Filter & Search Card — shared inline card */}
-      <FilterCard
-        searchPlaceholder="Search product name, SKU..."
-        searchValue={localSearch}
-        onSearchApply={setLocalSearch}
-        onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
-        hasActiveFilters={
-          Boolean(localSearch) || filterCategory !== 'ALL' || showZeroDamaged || activeBranchId !== 'ALL' || !period.isDefault
+                </div>
         }
-        onClearAll={() => {
-          setLocalSearch('');
-          setFilterCategory('ALL');
-          setShowZeroDamaged(false);
-          setActiveBranchId('ALL');
-          period.clearToFiscalYear();
-        }}
         filterChildren={
           <>
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Category</label>
+            <div className="w-40">
+              <label className={filterLabelClass}>Category</label>
               <select
                 value={filterCategory}
                 onChange={(e) => setFilterCategory(e.target.value)}
-                className={`h-8 w-40 rounded-lg border bg-white px-2.5 text-xs text-slate-700 border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-200 cursor-pointer`}
+                className={`${filterControlClass} cursor-pointer`}
               >
                 <option value="ALL">All Categories ({categories.length})</option>
                 {categories.map((c) => (
@@ -797,12 +814,12 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Branch Location</label>
+            <div className="w-40">
+              <label className={filterLabelClass}>Branch Location</label>
               <select
                 value={activeBranchId}
                 onChange={(e) => setActiveBranchId(e.target.value)}
-                className={`h-8 w-40 rounded-lg border bg-white px-2.5 text-xs text-slate-700 border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-200 cursor-pointer`}
+                className={`${filterControlClass} cursor-pointer`}
               >
                 <option value="ALL">All Branch Locations</option>
                 {branches.map((b) => (
@@ -848,29 +865,6 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
           </>
         }
       />
-
-      {(windowLabel || loading || error || capped) && (
-        <div className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${error
-          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30'
-          : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'}`}>
-          {error ? (
-            <span>
-              {error}{' '}
-              <button
-                onClick={() => setRetryKey((key) => key + 1)}
-                className={`${linkButton} font-bold hover:underline cursor-pointer`}
-              >
-                Retry
-              </button>
-            </span>
-          ) : (
-            <span>
-              {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
-              {capped ? ' — capped at the largest matrix the server returns in one read.' : ''}
-            </span>
-          )}
-        </div>
-      )}
 
       {/* MATRIX TABLE */}
       <div className={`rounded-2xl border shadow-xs overflow-hidden bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>

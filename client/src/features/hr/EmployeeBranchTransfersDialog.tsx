@@ -20,6 +20,9 @@ import {
 } from 'lucide-react';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams, periodSelectionWindow } from '../../utils/periodSelection';
 import { useDialog } from '../../components/common/DialogProvider';
 import { api } from '../../services/api';
 import type { HrEmployeeBranchTransferLogRow } from '../../services/api';
@@ -52,8 +55,11 @@ export const EmployeeBranchTransfersDialog: React.FC<EmployeeBranchTransfersDial
 }) => {
   const { confirm: confirmDialog, prompt: promptDialog } = useDialog();
   const [branchId, setBranchId] = useState(initialBranchId || 'ALL');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const period = useRegisterPeriodFilter();
+  const periodParams = periodSelectionParams(
+    period.pickerSelection
+  );
+  const [responseWindowLabel, setResponseWindowLabel] = useState('');
   const [rows, setRows] = useState<HrEmployeeBranchTransferLogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -64,10 +70,10 @@ export const EmployeeBranchTransfersDialog: React.FC<EmployeeBranchTransfersDial
     try {
       const transfers = await api.getHrBranchTransfers({
         branchId,
-        dateFrom: dateFrom || null,
-        dateTo: dateTo || null,
+        ...periodParams,
       });
-      setRows(Array.isArray(transfers) ? transfers : []);
+      setRows(transfers.rows || []);
+      setResponseWindowLabel(transfers.window?.label || '');
       setError('');
     } catch (err: any) {
       setError(err?.message || 'The branch transfer history could not be read.');
@@ -80,13 +86,17 @@ export const EmployeeBranchTransfersDialog: React.FC<EmployeeBranchTransfersDial
     void load();
     // Filters are server-side: every change is a fresh scoped read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId, dateFrom, dateTo]);
+  }, [branchId, period.from, period.to, period.selection]);
 
-  const hasFilters = branchId !== 'ALL' || Boolean(dateFrom) || Boolean(dateTo);
+  const windowLabel =
+    responseWindowLabel ||
+    periodSelectionWindow(period.pickerSelection, period.bsMonths)?.label ||
+    '';
+  const hasFilters =
+    branchId !== 'ALL' || !period.isDefault || Boolean(period.selection);
   const clearFilters = () => {
     setBranchId('ALL');
-    setDateFrom('');
-    setDateTo('');
+    period.clearToFiscalYear();
   };
 
   const decide = async (
@@ -176,18 +186,40 @@ export const EmployeeBranchTransfersDialog: React.FC<EmployeeBranchTransfersDial
             </select>
           </label>
           <PeriodRangeField
-            from={dateFrom}
-            to={dateTo}
+            from={period.draft.from}
+            to={period.draft.to}
             onChange={(range) => {
-              setDateFrom(range.from);
-              setDateTo(range.to);
+              period.setFrom(range.from);
+              period.setTo(range.to);
             }}
-            label="Transfer date (AD)"
+            label="Period"
             startAriaLabel="Transfer history from"
             endAriaLabel="Transfer history to"
             requireEnd={false}
+            pending={period.pending}
             mode={dateMode}
           />
+          <BsPeriodPicker
+            enabled={period.dualDateEnabled}
+            months={period.bsMonths}
+            fiscalYear={period.bsFiscalYear}
+            selection={period.pickerSelection}
+            onSelect={period.selectBsPeriod}
+          />
+          {period.pending && (
+            <button
+              type="button"
+              onClick={period.applyPeriod}
+              className="flex h-9 items-center rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white hover:opacity-80 dark:bg-white dark:text-slate-900"
+            >
+              Apply
+            </button>
+          )}
+          {windowLabel && (
+            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+              {windowLabel}
+            </span>
+          )}
           {hasFilters ? (
             <button
               type="button"

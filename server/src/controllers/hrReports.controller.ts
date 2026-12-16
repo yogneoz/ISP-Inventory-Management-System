@@ -23,6 +23,12 @@ import { ApiError } from '../errors/ApiError';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import {
+  hasStatementPeriodQuery,
+  normalizeStatementQuery,
+  resolveStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
+import {
   HR_REPORTS_ATTRITION_BY_BRANCH_SQL,
   HR_REPORTS_BALANCE_YEAR_SQL,
   HR_REPORTS_HEADCOUNT_SQL,
@@ -36,7 +42,17 @@ import {
 } from '../models/hrReports.repo';
 import { buildSsfReconciliation } from '../services/ssfReconciliation.service';
 
-const REPORT_FILTERS = new Set(['branchId', 'dateFrom', 'dateTo']);
+const REPORT_FILTERS = new Set([
+  'branchId',
+  'dateFrom',
+  'dateTo',
+  'from',
+  'to',
+  'calendar',
+  'bsMonth',
+  'bsQuarter',
+  'bsFiscalYear',
+]);
 
 function parseIsoDate(value: unknown, label: string): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -69,7 +85,12 @@ function shiftDays(value: string, days: number): string {
  * arrays under Express's parser, so a string type check closes both the
  * `?branchId=A&branchId=B` and `?branchId[]=A` forms.
  */
-function readFilters(req: any): { branchId: string | null; dateFrom: string; dateTo: string } {
+async function readFilters(req: any): Promise<{
+  branchId: string | null;
+  dateFrom: string;
+  dateTo: string;
+  window: ReturnType<typeof statementWindowJson>;
+}> {
   const query = req.query || {};
   for (const key of Object.keys(query)) {
     if (!REPORT_FILTERS.has(key)) {
@@ -88,15 +109,27 @@ function readFilters(req: any): { branchId: string | null; dateFrom: string; dat
     throw new ApiError(403, 'Forbidden: reports do not widen to all branches by name.');
   }
 
-  const today = isoDate(new Date());
-  const dateTo = query.dateTo === undefined ? today : parseIsoDate(query.dateTo, 'dateTo');
-  const dateFrom =
-    query.dateFrom === undefined ? shiftDays(dateTo, -364) : parseIsoDate(query.dateFrom, 'dateFrom');
-  if (dateFrom > dateTo) {
-    throw new ApiError(400, 'dateFrom must be on or before dateTo.');
+  const normalized = normalizeStatementQuery(query);
+  let resolvedQuery: Record<string, unknown>;
+  if (hasStatementPeriodQuery(normalized)) {
+    resolvedQuery = normalized;
+  } else {
+    const today = businessDateAD();
+    resolvedQuery = { from: shiftDays(today, -364), to: today };
   }
+  const period = await resolveStatementWindow(pgPool, resolvedQuery, 'TRIAL_BALANCE', {
+    branchId: rawBranch || null,
+    empty: false,
+  });
+  const dateFrom = period.from || period.to;
+  const dateTo = period.to;
 
-  return { branchId: rawBranch || null, dateFrom, dateTo };
+  return {
+    branchId: rawBranch || null,
+    dateFrom,
+    dateTo,
+    window: statementWindowJson(period),
+  };
 }
 
 interface ReportScope {
@@ -137,7 +170,7 @@ function num(value: unknown): number {
 export async function get_hrWorkforceReport(req: any, res: Response): Promise<any> {
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
 
-  const filters = readFilters(req);
+  const filters = await readFilters(req);
   const scope = readScope(req, filters.branchId);
 
   const [headcountResult, leaveResult, yearResult, attritionResult] = await Promise.all([
@@ -246,7 +279,8 @@ export async function get_hrWorkforceReport(req: any, res: Response): Promise<an
   res.setHeader('Cache-Control', 'private, no-store');
   return res.json({
     period: { fromAD: filters.dateFrom, toAD: filters.dateTo },
-    asOf: isoDate(new Date()),
+    window: filters.window,
+    asOf: businessDateAD(),
     scope: { branchId: scope.branchId },
     headcount: {
       total: headcountTotal,
@@ -312,7 +346,7 @@ function payrollCostRow(row: any) {
 export async function get_hrPayrollReport(req: any, res: Response): Promise<any> {
   if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
 
-  const filters = readFilters(req);
+  const filters = await readFilters(req);
   const scope = readScope(req, filters.branchId);
 
   const [branchResult, periodResult, overtimeResult, statutoryResult, ssfResult, ssfEmployeeResult] =
@@ -487,7 +521,8 @@ export async function get_hrPayrollReport(req: any, res: Response): Promise<any>
   res.setHeader('Cache-Control', 'private, no-store');
   return res.json({
     period: { fromAD: filters.dateFrom, toAD: filters.dateTo },
-    asOf: isoDate(new Date()),
+    window: filters.window,
+    asOf: businessDateAD(),
     scope: { branchId: scope.branchId },
     basis: {
       source: 'payroll_run_lines',

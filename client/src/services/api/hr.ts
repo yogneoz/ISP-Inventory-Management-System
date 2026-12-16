@@ -1,6 +1,35 @@
 import { API_BASE, apiHeaders, fetchJson } from './http';
 import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
 
+/** Canonical dual-date period query accepted by the HR registers. */
+export interface HrPeriodQuery {
+  from?: string;
+  to?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+}
+
+function appendHrPeriodQuery(params: URLSearchParams, options: HrPeriodQuery): void {
+  const bsSelected = Boolean(
+    options.calendar || options.bsMonth || options.bsQuarter || options.bsFiscalYear
+  );
+  if (bsSelected) {
+    if (options.calendar) params.set('calendar', options.calendar);
+    if (options.bsMonth) params.set('bsMonth', options.bsMonth);
+    if (options.bsQuarter) params.set('bsQuarter', options.bsQuarter);
+    if (options.bsFiscalYear) params.set('bsFiscalYear', options.bsFiscalYear);
+    return;
+  }
+  const from = options.from ?? options.dateFrom;
+  const to = options.to ?? options.dateTo;
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+}
+
 /** One employee row from the HR master. Numeric amounts arrive as pg strings. */
 export interface EmployeeRecord {
   id: string;
@@ -84,10 +113,8 @@ export interface EmployeeInput {
   branchId: string;
   userId?: string | null;
   defaultCostCenterId?: string | null;
-  /** Creates a login for this employee in the same save (create or first link). */
+  /** Creates an HR Self Service login for this employee in the same save. */
   createLogin?: boolean;
-  /** Role the new login starts with. Defaults to FRONT_DESK on the server. */
-  loginRole?: string | null;
   department?: string | null;
   designation?: string | null;
   designationCode?: string | null;
@@ -121,23 +148,6 @@ export interface EmployeeLoginHandoff {
   temporaryPassword: string;
 }
 
-/**
- * Roles a login created or edited from the employee record may take. Admin
- * roles are deliberately absent: HR can hand out operational access, never an
- * administrator's, and the server enforces the same list.
- */
-export const HR_LOGIN_ROLES: string[] = [
-  'HR_SELF_SERVICE',
-  'FRONT_DESK',
-  'FIELD_TECHNICIAN',
-  'INVENTORY_MANAGER',
-  'PROCUREMENT_OFFICER',
-  'ACCOUNTANT',
-  'BRANCH_MANAGER',
-  'HR_OFFICER',
-  'HR_MANAGER',
-  'AUDITOR',
-];
 
 export interface EmployeeQuery {
   branchId?: string;
@@ -492,6 +502,7 @@ export interface HrReportLeaveLiability {
 
 export interface HrWorkforceReport {
   period: HrWorkforceReportPeriod;
+  window?: ReportingWindowPayload;
   asOf: string;
   scope: { branchId: string | null };
   headcount: HrReportHeadcount;
@@ -499,9 +510,7 @@ export interface HrWorkforceReport {
   leaveLiability: HrReportLeaveLiability;
 }
 
-export interface HrWorkforceReportQuery {
-  dateFrom?: string;
-  dateTo?: string;
+export interface HrWorkforceReportQuery extends HrPeriodQuery {
   branchId?: string;
 }
 
@@ -656,6 +665,7 @@ export interface HrReportSsfReconciliation {
 
 export interface HrPayrollReport {
   period: HrWorkforceReportPeriod;
+  window?: ReportingWindowPayload;
   asOf: string;
   scope: { branchId: string | null };
   basis: {
@@ -673,9 +683,8 @@ export async function getHrWorkforceReport(
   options: HrWorkforceReportQuery = {}
 ): Promise<HrWorkforceReport> {
   const params = new URLSearchParams();
-  if (options.dateFrom) params.set('dateFrom', options.dateFrom);
-  if (options.dateTo) params.set('dateTo', options.dateTo);
   if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  appendHrPeriodQuery(params, options);
   const query = params.toString();
   return fetchJson(`/api/hr/reports/workforce${query ? `?${query}` : ''}`);
 }
@@ -685,9 +694,8 @@ export async function getHrPayrollReport(
   options: HrWorkforceReportQuery = {}
 ): Promise<HrPayrollReport> {
   const params = new URLSearchParams();
-  if (options.dateFrom) params.set('dateFrom', options.dateFrom);
-  if (options.dateTo) params.set('dateTo', options.dateTo);
   if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  appendHrPeriodQuery(params, options);
   const query = params.toString();
   return fetchJson(`/api/hr/reports/payroll${query ? `?${query}` : ''}`);
 }
@@ -1039,23 +1047,32 @@ export interface HrEmployeeBranchTransferLogRow extends HrEmployeeBranchTransfer
   employeeName: string;
 }
 
-export interface HrEmployeeBranchTransferFilters {
+export interface HrEmployeeBranchTransferFilters extends HrPeriodQuery {
   branchId?: string | null;
-  dateFrom?: string | null;
-  dateTo?: string | null;
+}
+
+export interface HrEmployeeBranchTransferListResponse {
+  rows: HrEmployeeBranchTransferLogRow[];
+  window?: ReportingWindowPayload | null;
 }
 
 export async function getHrBranchTransfers(
   filters: HrEmployeeBranchTransferFilters = {}
-): Promise<HrEmployeeBranchTransferLogRow[]> {
+): Promise<HrEmployeeBranchTransferListResponse> {
   const query = new URLSearchParams();
   if (filters.branchId && filters.branchId !== 'ALL') {
     query.set('branchId', filters.branchId);
   }
-  if (filters.dateFrom) query.set('dateFrom', filters.dateFrom);
-  if (filters.dateTo) query.set('dateTo', filters.dateTo);
+  appendHrPeriodQuery(query, filters);
   const suffix = query.toString();
-  return fetchJson(`/api/hr/branch-transfers${suffix ? `?${suffix}` : ''}`);
+  const response = await fetchJson<
+    HrEmployeeBranchTransferLogRow[] | HrEmployeeBranchTransferListResponse
+  >(`/api/hr/branch-transfers${suffix ? `?${suffix}` : ''}`);
+  if (Array.isArray(response)) return { rows: response, window: null };
+  return {
+    rows: Array.isArray(response?.rows) ? response.rows : [],
+    window: response?.window ?? null,
+  };
 }
 
 export async function getEmployeeProfile(
@@ -1292,10 +1309,8 @@ export interface HrAttendanceInput {
   notes?: string | null;
 }
 
-export interface HrAttendanceQuery {
+export interface HrAttendanceQuery extends HrPeriodQuery {
   branchId?: string;
-  from?: string;
-  to?: string;
   employeeId?: string;
   status?: HrAttendanceStatus;
 }
@@ -1357,12 +1372,11 @@ export async function updateHrLeaveType(
 }
 
 export async function getHrHolidays(
-  options: { branchId?: string; from?: string; to?: string } = {}
+  options: HrPeriodQuery & { branchId?: string } = {}
 ): Promise<HrHolidayRecord[]> {
   const params = new URLSearchParams();
   if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
-  if (options.from) params.set('from', options.from);
-  if (options.to) params.set('to', options.to);
+  appendHrPeriodQuery(params, options);
   const query = params.toString();
   return fetchJson(`/api/hr/holidays${query ? `?${query}` : ''}`);
 }
@@ -1380,8 +1394,7 @@ export async function getHrAttendance(
 ): Promise<HrAttendanceRecord[]> {
   const params = new URLSearchParams();
   if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
-  if (options.from) params.set('from', options.from);
-  if (options.to) params.set('to', options.to);
+  appendHrPeriodQuery(params, options);
   if (options.employeeId) params.set('employeeId', options.employeeId);
   if (options.status) params.set('status', options.status);
   const query = params.toString();
@@ -1480,12 +1493,10 @@ export interface HrLeaveRequestInput {
   reason?: string | null;
 }
 
-export interface HrLeaveRequestQuery {
+export interface HrLeaveRequestQuery extends HrPeriodQuery {
   branchId?: string;
   status?: HrLeaveRequestStatus;
   employeeId?: string;
-  from?: string;
-  to?: string;
 }
 
 export async function getHrLeaveBalances(
@@ -1526,8 +1537,7 @@ export async function getHrLeaveRequests(
   if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
   if (options.status) params.set('status', options.status);
   if (options.employeeId) params.set('employeeId', options.employeeId);
-  if (options.from) params.set('from', options.from);
-  if (options.to) params.set('to', options.to);
+  appendHrPeriodQuery(params, options);
   const query = params.toString();
   return fetchJson(`/api/hr/leave-requests${query ? `?${query}` : ''}`);
 }
@@ -1600,20 +1610,20 @@ export interface HrPayrollInputRecord {
   lopDays: number;
 }
 
-export interface HrPayrollInputQuery {
+export interface HrPayrollInputQuery extends HrPeriodQuery {
   branchId?: string;
-  from: string;
-  to: string;
   employeeId?: string;
 }
 
 export async function getHrPayrollInputs(
   options: HrPayrollInputQuery
 ): Promise<HrPayrollInputRecord[]> {
-  const params = new URLSearchParams({ from: options.from, to: options.to });
+  const params = new URLSearchParams();
   if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  appendHrPeriodQuery(params, options);
   if (options.employeeId) params.set('employeeId', options.employeeId);
-  return fetchJson(`/api/hr/payroll-inputs?${params.toString()}`);
+  const query = params.toString();
+  return fetchJson(`/api/hr/payroll-inputs${query ? `?${query}` : ''}`);
 }
 
 export interface HrPayrollInputSave {

@@ -221,7 +221,7 @@ test('A8: a record create link opens the Users editor and closing it returns to 
 
   try {
     const opened = await settleUntil(() =>
-      (tree.container.textContent || '').includes('Add System User')
+      Boolean(tree.container.querySelector('input[placeholder="e.g., Full Name"]'))
     );
     assert.ok(opened, 'the create record path must open the user editor');
     assert.equal(window.location.pathname, '/settings/users/new', 'the editor must keep its record path');
@@ -236,7 +236,7 @@ test('A8: a record create link opens the Users editor and closing it returns to 
 
     assert.equal(window.location.pathname, '/settings/users', 'closing the editor must return to the register path');
     assert.equal(
-      (tree.container.textContent || '').includes('Add System User'),
+      Boolean(tree.container.querySelector('input[placeholder="e.g., Full Name"]')),
       false,
       'the closed editor must not remain rendered'
     );

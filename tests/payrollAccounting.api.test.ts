@@ -214,6 +214,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     await pool!.query("DELETE FROM hr_leave_types WHERE code LIKE 'PAYT-%'");
     await pool!.query("DELETE FROM hr_org_masters WHERE code LIKE 'PAYT-ORG-%'");
     await pool!.query('DELETE FROM users WHERE id = $1', [LINK_USER_ID]);
+    await pool!.query("DELETE FROM users WHERE email LIKE 'payt-%@example.test'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%pay-test-branch%'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE action = 'IMPORT_EMPLOYEES'");
     await purgeAuditLogs(pool!, 
@@ -535,23 +536,28 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     // The directory log filters on either side of the move and by AD date.
     const log = await get(`/api/hr/branch-transfers?branchId=${TR_BRANCH}`);
     assert.equal(log.status, 200, JSON.stringify(log.json));
-    assert.equal(log.json.length, 1, JSON.stringify(log.json));
-    assert.equal(log.json[0].employeeCode, 'PAYT-002');
-    assert.equal(log.json[0].employeeName, 'Pay Test Two');
-    assert.equal(log.json[0].fromBranchName, 'PAY Test Branch');
-    assert.equal(log.json[0].toBranchName, 'PAY Transfer Branch');
-    assert.equal(log.json[0].reason, 'Coverage at the transfer branch');
-    assert.equal(log.json[0].status, 'APPROVED');
+    assert.equal(log.json.rows.length, 1, JSON.stringify(log.json));
+    assert.equal(log.json.window, null);
+    assert.equal(log.json.rows[0].employeeCode, 'PAYT-002');
+    assert.equal(log.json.rows[0].employeeName, 'Pay Test Two');
+    assert.equal(log.json.rows[0].fromBranchName, 'PAY Test Branch');
+    assert.equal(log.json.rows[0].toBranchName, 'PAY Transfer Branch');
+    assert.equal(log.json.rows[0].reason, 'Coverage at the transfer branch');
+    assert.equal(log.json.rows[0].status, 'APPROVED');
     const insideDates = await get(
       `/api/hr/branch-transfers?dateFrom=2026-09-01&dateTo=2026-09-30`
     );
     assert.equal(insideDates.status, 200, JSON.stringify(insideDates.json));
-    assert.equal(insideDates.json.length, 1, JSON.stringify(insideDates.json));
+    assert.equal(insideDates.json.rows.length, 1, JSON.stringify(insideDates.json));
+    assert.equal(insideDates.json.window.calendar, 'AD');
+    assert.equal(insideDates.json.window.fromAd, '2026-09-01');
+    assert.equal(insideDates.json.window.toAd, '2026-09-30');
     const outsideDates = await get(
       `/api/hr/branch-transfers?dateFrom=2000-01-01&dateTo=2000-01-02`
     );
     assert.equal(outsideDates.status, 200, JSON.stringify(outsideDates.json));
-    assert.deepEqual(outsideDates.json, []);
+    assert.deepEqual(outsideDates.json.rows, []);
+    assert.equal(outsideDates.json.window.fromAd, '2000-01-01');
     assert.equal(
       (await get('/api/hr/branch-transfers?dateFrom=2026-02-30')).status,
       400,
@@ -606,9 +612,9 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
 
     const afterLog = await get(`/api/hr/branch-transfers?branchId=${TR_BRANCH}`);
     assert.equal(afterLog.status, 200, JSON.stringify(afterLog.json));
-    assert.equal(afterLog.json.length, 2, JSON.stringify(afterLog.json));
+    assert.equal(afterLog.json.rows.length, 2, JSON.stringify(afterLog.json));
     assert.deepEqual(
-      afterLog.json.map((row: any) => [row.fromBranchId, row.toBranchId]),
+      afterLog.json.rows.map((row: any) => [row.fromBranchId, row.toBranchId]),
       [
         [TR_BRANCH, BR],
         [BR, TR_BRANCH],
@@ -668,6 +674,14 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
 
     const missing = await patch(`/api/employees/${emp1.id}`, { userId: 'missing-user' });
     assert.equal(missing.status, 400, JSON.stringify(missing.json));
+
+    // A login created from the employee master starts as HR Self Service.
+    const withLogin = await post('/api/employees', {
+      ...employeeBody('PAYT-004', 'Pay Test Four'),
+      createLogin: true,
+    });
+    assert.equal(withLogin.status, 201, JSON.stringify(withLogin.json));
+    assert.equal(withLogin.json.login?.role, 'HR_SELF_SERVICE');
 
     // An HR viewer can read the master but cannot write it without the manage
     // grant, and the legacy payroll grant is not silently implied.
@@ -1236,6 +1250,55 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(after.json.totals.closingBalance, -1350);
     assert.equal(account(after.json.accounts, '5220').presentedOpeningBalance, 500);
     assert.equal(account(after.json.accounts, '5220').presentedClosingBalance, 500);
+
+    await pool!.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+    const month = await pool!.query(
+      `SELECT bs_year, bs_month, ad_date::text AS "adStart", ad_end_date::text AS "adEnd"
+         FROM bs_months
+        WHERE ad_date <= $1::date AND ad_end_date >= $1::date
+        ORDER BY ad_date
+        LIMIT 1`,
+      [RUN_DATE]
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the payroll date');
+    const label = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+
+    const byBs = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&calendar=BS&bsMonth=${label}`
+    );
+    const byAd = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`
+    );
+    assert.equal(byBs.status, 200, JSON.stringify(byBs.json));
+    assert.equal(byAd.status, 200, JSON.stringify(byAd.json));
+    const { window: bsWindow, ...bsFigures } = byBs.json;
+    const { window: adWindow, ...adFigures } = byAd.json;
+    assert.deepEqual(bsFigures, adFigures, 'a BS month must read the same employee ledger as its AD twin');
+    assert.equal(bsWindow.calendar, 'BS');
+    assert.equal(adWindow.calendar, 'AD');
+    assert.equal(bsWindow.fromAd, month.rows[0].adStart);
+    assert.equal(bsWindow.toAd, month.rows[0].adEnd);
+    assert.equal(bsWindow.bsMonth, Number(month.rows[0].bs_month));
+
+    const exactDay = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&from=${RUN_DATE}&to=${RUN_DATE}`
+    );
+    assert.equal(exactDay.status, 200, JSON.stringify(exactDay.json));
+    assert.ok(exactDay.json.entries.length > 0);
+    assert.ok(exactDay.json.entries.every((entry: any) => entry.entryDateAD === RUN_DATE));
+    const beforeDay = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&from=2026-09-01&to=2026-09-29`
+    );
+    assert.equal(beforeDay.status, 200, JSON.stringify(beforeDay.json));
+    assert.equal(beforeDay.json.entries.length, 0);
+
+    const unseeded = await get(
+      `/api/employees/${emp1.id}/ledger?branchId=${BR}&calendar=BS&bsMonth=2050-01`
+    );
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
   });
 
   test('a second payment is refused with no extra journal', async () => {

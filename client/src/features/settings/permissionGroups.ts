@@ -404,6 +404,12 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
         permissions: DEFAULT_PERMISSIONS_MATRIX['gl-reverse'],
       },
       {
+        id: 'gl-delete',
+        operationName: 'Delete Posted Accounting Journals',
+        description: 'Delete a posted journal and its lines and subledger rows after typing a reason; the full row copy is saved in the deletion archive. Off by default; use reversal when the ledger audit trail must stay complete',
+        permissions: DEFAULT_PERMISSIONS_MATRIX['gl-delete'],
+      },
+      {
         id: 'gl-chart-manage',
         operationName: 'Maintain Chart of Accounts & Posting Defaults',
         description: 'Create groups, sub-groups and ledgers, set posting defaults, and repair missing default chart entries',

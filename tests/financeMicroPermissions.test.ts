@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { APP_ROLES, DEFAULT_PERMISSIONS_MATRIX } from '../client/src/utils/permissionMatrixData';
+import { DEFAULT_GROUPS } from '../client/src/features/settings/permissionGroups';
 
 const root = process.cwd();
 const source = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -46,9 +47,74 @@ const SPLIT_AWAY = [
 ] as const;
 
 describe('finance micro permissions', () => {
+  test('deleting posted accounting records is an explicit, off-by-default permission', () => {
+    const row = DEFAULT_PERMISSIONS_MATRIX['gl-delete'];
+    assert.ok(row, 'gl-delete must be in the permission matrix');
+    assert.equal(row.SUPER_ADMIN, true, 'Super Admin holds the delete permission');
+    for (const role of APP_ROLES) {
+      if (role === 'SUPER_ADMIN') continue;
+      assert.equal(row[role], false, `${role} must not delete posted accounting rows by default`);
+    }
+    const routes = source('server/src/routes/accounting.routes.ts');
+    assert.ok(
+      routes.includes("app.delete('/api/accounting/journals/:id', requirePermission('gl-delete')"),
+      'journal delete route must enforce gl-delete'
+    );
+    const schema = source('scripts/schema.sql');
+    assert.match(schema, /inventory\.allow_ledger_delete/, 'append-only trigger accepts the scoped delete flag');
+    assert.match(schema, /CREATE TABLE IF NOT EXISTS accounting_deletion_archives/, 'the deleted voucher archive table exists');
+    const controller = source('server/src/controllers/accounting.controller.ts');
+    assert.match(controller, /LEDGER_DELETE_ON_SQL/);
+    assert.match(controller, /LEDGER_DELETE_OFF_SQL/);
+    assert.match(controller, /reason\.length < 3/, 'a typed reason is required before delete');
+    assert.match(controller, /JOURNAL_DELETE_ARCHIVE_SQL/, 'the full voucher is archived before delete');
+    const groups = source('client/src/features/settings/permissionGroups.ts');
+    assert.match(groups, /id: 'gl-delete'/);
+    assert.match(groups, /operationName: 'Delete Posted Accounting Journals'/);
+    const register = source('client/src/features/finance/DayBookRegister.tsx');
+    assert.match(register, /promptDialog/, 'the Day Book asks for a typed reason');
+    assert.match(register, /deleteAccountingJournal\(journal\.id, trimmed\)/);
+  });
+
+  test('the permission catalogue, matrix and server seed use one operation list', () => {
+    const operations = DEFAULT_GROUPS.flatMap((group) => group.operations);
+    const ids = operations.map((operation) => operation.id);
+    assert.equal(new Set(ids).size, ids.length, 'an operation is listed in two groups');
+    assert.deepEqual(
+      [...ids].sort(),
+      Object.keys(DEFAULT_PERMISSIONS_MATRIX).sort(),
+      'the grouped UI and the default matrix must name the same operations'
+    );
+    for (const operation of operations) {
+      assert.deepEqual(
+        operation.permissions,
+        DEFAULT_PERMISSIONS_MATRIX[operation.id],
+        `${operation.id} permissions must match the matrix`
+      );
+      assert.deepEqual(
+        Object.keys(operation.permissions).sort(),
+        [...APP_ROLES].sort(),
+        `${operation.id} must cover every role`
+      );
+    }
+    // Server boot, fresh seed, permissions API and API-key scopes all import the
+    // one client matrix instead of keeping a second role table in sync by hand.
+    for (const [file, expectedPath] of [
+      ['server/src/boot/dbBoot.ts', '../../../client/src/utils/permissionMatrixData'],
+      ['scripts/seed_fresh_demo.ts', '../client/src/utils/permissionMatrixData'],
+      ['server/src/controllers/permissions.controller.ts', '../../../client/src/utils/permissionMatrixData'],
+      ['server/src/services/permissionOverrides.service.ts', '../../../client/src/utils/permissionMatrixData'],
+    ] as const) {
+      assert.ok(
+        source(file).includes(`from '${expectedPath}'`),
+        `${file} must import the shared permission matrix`
+      );
+    }
+  });
+
   test('the broad gl-manage grant is replaced by dedicated operations', () => {
     assert.equal(DEFAULT_PERMISSIONS_MATRIX['gl-manage'], undefined, 'gl-manage must not survive as a shadow gate');
-    assert.equal(Object.keys(DEFAULT_PERMISSIONS_MATRIX).length, 76, 'operation total');
+    assert.equal(Object.keys(DEFAULT_PERMISSIONS_MATRIX).length, 77, 'operation total');
     // `branch-asset-assign` was screen access for two screens with different
     // natures; it is retired, and neither half may come back as a shadow gate.
     assert.equal(DEFAULT_PERMISSIONS_MATRIX['branch-asset-assign'], undefined, 'retired cell');

@@ -24,7 +24,11 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { useActivationKey } from '../../components/common/KeepMounted';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams, periodSelectionWindow } from '../../utils/periodSelection';
 import { api } from '../../services/api';
 import type {
   HrPayrollReport,
@@ -46,16 +50,9 @@ import { isOperationAllowed } from '../../utils/permissions';
 
 interface HrReportsProps {
   currentUser?: User | null;
+  /** Header calendar for the period controls; the server read resolves AD bounds. */
+  dateMode?: 'BS' | 'AD';
 }
-
-type PeriodPreset = 'LAST_30_DAYS' | 'LAST_90_DAYS' | 'LAST_12_MONTHS' | 'YEAR_TO_DATE';
-
-const PERIOD_OPTIONS: { value: PeriodPreset; label: string }[] = [
-  { value: 'LAST_30_DAYS', label: 'Last 30 days' },
-  { value: 'LAST_90_DAYS', label: 'Last 90 days' },
-  { value: 'LAST_12_MONTHS', label: 'Last 12 months' },
-  { value: 'YEAR_TO_DATE', label: 'Year to date' },
-];
 
 const panel =
   'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/40';
@@ -63,25 +60,6 @@ const errorBox =
   'flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300';
 const labelClass = 'text-[10px] font-semibold uppercase tracking-wide text-slate-400';
 const mutedText = 'text-[10px] text-slate-400';
-
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function todayUTC(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-}
-
-function rangeFor(preset: PeriodPreset): { fromAD: string; toAD: string } {
-  const end = todayUTC();
-  const start = new Date(end);
-  if (preset === 'LAST_30_DAYS') start.setUTCDate(end.getUTCDate() - 29);
-  else if (preset === 'LAST_90_DAYS') start.setUTCDate(end.getUTCDate() - 89);
-  else if (preset === 'LAST_12_MONTHS') start.setUTCDate(end.getUTCDate() - 364);
-  else start.setUTCMonth(0);
-  return { fromAD: isoDate(start), toAD: isoDate(end) };
-}
 
 const formatDays = (value: number | null | undefined): string => {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
@@ -444,13 +422,15 @@ const StatutoryTable: React.FC<{ rows: HrReportStatutoryPeriodRow[] }> = ({ rows
   </div>
 );
 
-export const HrReports: React.FC<HrReportsProps> = ({ currentUser }) => {
+export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'AD' }) => {
   const allowed =
     isOperationAllowed('hr-employee-view', currentUser?.role) ||
     isOperationAllowed('gl-payroll-manage', currentUser?.role);
   const activationKey = useActivationKey('hr-reports');
-  const [preset, setPreset] = useState<PeriodPreset>('LAST_12_MONTHS');
-  const [period, setPeriod] = useState(() => rangeFor('LAST_12_MONTHS'));
+  const period = useRegisterPeriodFilter();
+  const periodParams = periodSelectionParams(
+    period.pickerSelection
+  );
   const [report, setReport] = useState<HrWorkforceReport | null>(null);
   const [payroll, setPayroll] = useState<HrPayrollReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -465,14 +445,8 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser }) => {
     setError('');
     try {
       const [nextReport, nextPayroll] = await Promise.all([
-        api.getHrWorkforceReport({
-          dateFrom: period.fromAD,
-          dateTo: period.toAD,
-        }),
-        api.getHrPayrollReport({
-          dateFrom: period.fromAD,
-          dateTo: period.toAD,
-        }),
+        api.getHrWorkforceReport({ ...periodParams }),
+        api.getHrPayrollReport({ ...periodParams }),
       ]);
       setReport(nextReport);
       setPayroll(nextPayroll);
@@ -483,7 +457,7 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser }) => {
     } finally {
       setLoading(false);
     }
-  }, [allowed, period.fromAD, period.toAD]);
+  }, [allowed, period.from, period.to, period.selection]);
 
   useEffect(() => {
     if (!allowed) return;
@@ -510,7 +484,11 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser }) => {
 
   const periodLabel = report
     ? `${report.period.fromAD} to ${report.period.toAD}`
-    : `${period.fromAD} to ${period.toAD}`;
+    : `${period.from} to ${period.to}`;
+  const windowLabel =
+    report?.window?.label ||
+    periodSelectionWindow(period.pickerSelection, period.bsMonths)?.label ||
+    '';
   const scopeLabel = report?.scope.branchId
     ? `Branch ${report.scope.branchId}`
     : 'All permitted branches';
@@ -523,27 +501,37 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser }) => {
         icon={<FileBarChart className="h-5 w-5 text-emerald-500" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="hr-report-period" className="sr-only">
-              Reporting period
-            </label>
-            <select
-              id="hr-report-period"
-              aria-label="Reporting period"
-              value={preset}
-              onChange={(event) => {
-                const next = event.target.value as PeriodPreset;
-                setPreset(next);
-                setPeriod(rangeFor(next));
+            <PeriodRangeField
+              from={period.draft.from}
+              to={period.draft.to}
+              onChange={(range) => {
+                period.setFrom(range.from);
+                period.setTo(range.to);
               }}
-              disabled={loading}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-            >
-              {PERIOD_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              label="Period"
+              startAriaLabel="HR report from"
+              endAriaLabel="HR report to"
+              requireEnd={false}
+              pending={period.pending}
+              mode={dateMode}
+            />
+            <BsPeriodPicker
+              enabled={period.dualDateEnabled}
+              months={period.bsMonths}
+              fiscalYear={period.bsFiscalYear}
+              selection={period.pickerSelection}
+              onSelect={period.selectBsPeriod}
+            />
+            {period.pending && (
+              <button
+                type="button"
+                onClick={period.applyPeriod}
+                disabled={loading}
+                className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
+              >
+                Apply
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void load()}
@@ -560,6 +548,7 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser }) => {
 
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-[10px] text-slate-400">
         <span>Reporting period: {periodLabel}</span>
+        {windowLabel && <span>Window: {windowLabel}</span>}
         <span>Scope: {scopeLabel}</span>
         <span>Headcount is current as of {report?.asOf || 'the latest read'}.</span>
       </div>

@@ -236,20 +236,20 @@ async function main() {
   // shards needs real per-file numbers first; scripts/testDurationReporter.mjs
   // writes them for exactly this run and nothing else. A normal `npm test` is
   // unchanged.
-  if (process.env.TEST_CONCURRENCY) {
-    // Node runs test files in parallel (availableParallelism - 1 by default). On
-    // this workstation every file shares one PostgreSQL, and the partition DDL a
-    // file takes can exhaust the server's lock table when dozens are in flight
-    // ("out of shared memory ... max_locks_per_transaction"), which aborts
-    // unrelated suites. A measuring run therefore asks for a smaller number;
-    // CI keeps the default because each shard owns its own database.
-    const concurrency = Number(process.env.TEST_CONCURRENCY);
-    if (!Number.isInteger(concurrency) || concurrency < 1) {
-      console.error(`test runner: invalid TEST_CONCURRENCY "${process.env.TEST_CONCURRENCY}"`);
-      process.exit(2);
-    }
-    suiteArgs.push(`--test-concurrency=${concurrency}`);
+  // Node defaults to availableParallelism - 1 (three files on the 4-core dev
+  // workstation). Four is the value scripts/measureTestDurations.mjs already
+  // uses and is safe on the shared test database; keep the cap because dozens
+  // of concurrent partition DDL writers exhaust max_locks_per_transaction.
+  // TEST_CONCURRENCY still overrides it for a smaller or larger run.
+  const requestedConcurrency = process.env.TEST_CONCURRENCY;
+  const concurrency = requestedConcurrency
+    ? Number(requestedConcurrency)
+    : Math.min(4, Math.max(2, os.availableParallelism()));
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    console.error(`test runner: invalid TEST_CONCURRENCY "${requestedConcurrency}"`);
+    process.exit(2);
   }
+  suiteArgs.push(`--test-concurrency=${concurrency}`);
   if (process.env.TEST_DURATIONS_PATH) {
     suiteArgs.push('--test-reporter=spec', '--test-reporter-destination=stdout');
     suiteArgs.push(

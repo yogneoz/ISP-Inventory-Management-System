@@ -795,6 +795,33 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 ) PARTITION BY RANGE (timestamp_ad);
 
 -- ==========================================
+-- 14a. Accounting deletion archive
+-- ==========================================
+-- A permitted gl-delete removes a posted journal and its lines/subledger rows.
+-- This archive keeps the full JSON copy and the typed reason before the delete
+-- runs; the audit row names the archive id. No foreign keys: the archived rows
+-- must outlive the rows they describe.
+CREATE TABLE IF NOT EXISTS accounting_deletion_archives (
+    id VARCHAR(50) NOT NULL PRIMARY KEY,
+    journal_id VARCHAR(50) NOT NULL,
+    journal_no VARCHAR(50) NOT NULL,
+    branch_id VARCHAR(50) NOT NULL,
+    journal_date_ad DATE NOT NULL,
+    journal_date_bs VARCHAR(30) NOT NULL,
+    reason TEXT NOT NULL CHECK (char_length(btrim(reason)) >= 3),
+    deleted_by_email VARCHAR(150) NOT NULL,
+    deleted_by_name VARCHAR(150) NOT NULL,
+    journal_snapshot JSONB NOT NULL,
+    lines_snapshot JSONB NOT NULL,
+    subledger_snapshot JSONB NOT NULL,
+    deleted_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_accounting_deletion_archives_journal
+    ON accounting_deletion_archives(journal_id);
+CREATE INDEX IF NOT EXISTS idx_accounting_deletion_archives_deleted_at
+    ON accounting_deletion_archives(deleted_at DESC);
+
+-- ==========================================
 -- 15. Transaction Logs Table
 -- ==========================================
 CREATE TABLE IF NOT EXISTS transaction_logs (
@@ -5276,14 +5303,17 @@ END $$;
 -- linked reversal journal (gl_journals.reversal_of_id) with its own posting
 -- date; the original row remains visible.
 --
--- The only bypass is the local GUC `inventory.allow_ledger_purge=on`, used by
--- (a) schema maintenance blocks above and (b) the test runner for fixture
--- cleanup. It is deliberately session/transaction-local: application code never
--- sets it, and the production connection path has no default for it.
+-- The bypass is a pair of local GUCs: `inventory.allow_ledger_purge=on` for
+-- schema maintenance and test fixture cleanup, and
+-- `inventory.allow_ledger_delete=on` for an explicit delete granted by the
+-- `gl-delete` permission. Both are session/transaction-local: the production
+-- connection path has no default for either, and only the delete endpoint sets
+-- the delete flag after the route permission has passed.
 CREATE OR REPLACE FUNCTION reject_posted_ledger_mutation()
 RETURNS trigger AS $$
 BEGIN
-  IF current_setting('inventory.allow_ledger_purge', true) = 'on' THEN
+  IF current_setting('inventory.allow_ledger_purge', true) = 'on'
+     OR current_setting('inventory.allow_ledger_delete', true) = 'on' THEN
     IF TG_OP = 'DELETE' THEN
       RETURN OLD;
     END IF;
@@ -5297,7 +5327,7 @@ BEGIN
       TG_TABLE_NAME,
       TG_OP
     ),
-    HINT = 'To remove test fixtures only, connect with options=-c inventory.allow_ledger_purge=on.';
+    HINT = 'Deleting a posted row requires the gl-delete permission. To remove test fixtures only, connect with options=-c inventory.allow_ledger_purge=on.';
 END;
 $$ LANGUAGE plpgsql;
 
@@ -5340,7 +5370,8 @@ END $$;
 CREATE OR REPLACE FUNCTION reject_fiscal_year_balance_mutation()
 RETURNS trigger AS $$
 BEGIN
-  IF current_setting('inventory.allow_ledger_purge', true) = 'on' THEN
+  IF current_setting('inventory.allow_ledger_purge', true) = 'on'
+     OR current_setting('inventory.allow_ledger_delete', true) = 'on' THEN
     IF TG_OP = 'DELETE' THEN
       RETURN OLD;
     END IF;

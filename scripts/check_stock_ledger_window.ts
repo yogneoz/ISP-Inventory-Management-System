@@ -139,21 +139,23 @@ const WARRANTY_TABLE_SOURCE = `(() => {
   return { headerCells, bodyRows };
 })()`;
 
-/** The four warranty KPI cards, read by their own label. */
+/** The warranty KPI strip's figures, read by each item's own label. */
 const WARRANTY_KPI_SOURCE = `(() => {
-  const readCard = (prefix) => {
-    const card = Array.from(document.querySelectorAll('div.rounded-2xl')).find((el) => {
-      const first = el.children && el.children[0];
-      return first && (first.textContent || '').trim().startsWith(prefix);
-    });
-    if (!card) return '';
-    return (card.children[1] ? card.children[1].textContent || '' : '').trim();
+  const items = Array.from(document.querySelectorAll('span.inline-flex.items-center, button.inline-flex.items-center'))
+    .filter((el) => el.querySelector('b.font-mono'));
+  const readItem = (prefix) => {
+    const item = items.find((el) =>
+      Array.from(el.querySelectorAll('span')).some((span) => (span.textContent || '').trim().startsWith(prefix))
+    );
+    if (!item) return '';
+    const value = item.querySelector('b.font-mono');
+    return value ? (value.textContent || '').trim() : '';
   };
   return {
-    total: readCard('Covered units'),
-    valid: readCard('Valid'),
-    expiring: readCard('Expiring'),
-    expired: readCard('Expired'),
+    total: readItem('Covered units') || readItem('Issued units'),
+    valid: readItem('Valid'),
+    expiring: readItem('Expiring'),
+    expired: readItem('Expired'),
   };
 })()`;
 
@@ -707,7 +709,7 @@ async function main(): Promise<void> {
   const damagedDir = path.join(downloadRoot, 'damaged');
   fs.mkdirSync(damagedDir, { recursive: true });
   await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: damagedDir, eventsEnabled: true });
-  const damagedFile = await clickAndReadCsv('Export Damage CSV (BS Date)', damagedDir, DOWNLOAD_TIMEOUT_MS);
+  const damagedFile = await clickAndReadCsv('Export CSV', damagedDir, DOWNLOAD_TIMEOUT_MS);
   const damagedCsv = parseCsv(damagedFile.text);
   const damagedCsvHeader = damagedCsv.find((row) => row[0] === 'SKU Code');
   if (!damagedCsvHeader) throw new Error('the damaged export has no "SKU Code" header row');
@@ -764,6 +766,15 @@ async function main(): Promise<void> {
   // The screen opens on the floor-count tab; the matrix is the second tab.
   const auditTabClick = await check.evaluate(clickButtonSource('Multi-Branch Audit Matrix'));
   if (auditTabClick !== 'clicked') throw new Error(`could not open the multi-branch audit matrix (${auditTabClick})`);
+  // The matrix rows can paint before GET /api/stock-audit/register answers
+  // with the window and its audits. Wait for the resolved window line before
+  // reading the table.
+  await check.waitForEvaluation(
+    `(() => String(document.body.innerText || '').split(String.fromCharCode(10))
+      .some((row) => row.includes('audit submission(s) inside')))()`,
+    45000,
+    'the audit matrix to print its resolved window'
+  );
   await check.waitForEvaluation(
     `(() => { const t = ${AUDIT_TABLE_SOURCE}; return !!t && t.bodyRows.some((row) => row.length === t.headerCells.length); })()`,
     45000,

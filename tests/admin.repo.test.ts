@@ -28,6 +28,8 @@ import {
   branchUpdateParams,
   BRANCH_DELETE_SQL,
   USER_SELECT_SQL,
+  USER_LINKED_EMPLOYEE_SQL,
+  USER_INSERT_TEMP_PASSWORD_SQL,
   USER_UPSERT_SQL,
   userUpsertParams,
   USER_UPDATE_SQL,
@@ -315,7 +317,10 @@ describe('user params', () => {
     assert.ok(!USER_SELECT_SQL.includes('password'));
     // The list joins employees for the avatar, so the ordering is qualified.
     assert.match(USER_SELECT_SQL, /LEFT JOIN employees e ON e\.user_id = u\.id\nORDER BY u\.created_at ASC$/);
-    assert.match(USER_SELECT_SQL, /ORDER BY u\.created_at ASC$/);
+    assert.ok(USER_SELECT_SQL.includes('e.id AS "employeeId"'), 'the register must identify linked staff');
+    assert.ok(USER_SELECT_SQL.includes('e.employee_code AS "employeeCode"'));
+    assert.match(USER_LINKED_EMPLOYEE_SQL, /FROM employees WHERE user_id = \$1/);
+    assert.match(USER_INSERT_TEMP_PASSWORD_SQL, /must_change_password/);
     assert.equal(
       USER_RESET_PASSWORD_SQL,
       'UPDATE users SET password = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING email, name'

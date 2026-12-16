@@ -865,7 +865,7 @@ export const Lifecycle: React.FC<LifecycleProps> = ({
                   </div>
                 ) : (
                   <p className="mt-3 text-[11px] text-slate-400">
-                    No user account is linked to this employee. Account activation/deactivation is not generated.
+                    No login is linked. Create it from the employee record. This checklist only activates or deactivates a linked login.
                   </p>
                 )}
               </section>

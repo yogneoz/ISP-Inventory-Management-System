@@ -6,6 +6,7 @@
  * code belongs in a screen chunk rather than the startup graph.
  */
 import { fetchJson, getActiveBranchId } from './http';
+import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
 
 export type LenderType = 'OWNER' | 'RELATED_PARTY' | 'OTHER';
 export type LoanStatus = 'OPEN' | 'CLOSED' | 'CANCELLED';
@@ -286,6 +287,7 @@ export interface LenderTdsWorklistEntry {
 export interface LenderTdsWorklist {
   from: string | null;
   to: string | null;
+  window?: ReportingWindowPayload;
   branchId: string;
   entries: LenderTdsWorklistEntry[];
   totals: { count: number; principal: number; interest: number; cash: number };
@@ -318,6 +320,7 @@ export interface LenderStatement {
   control: { accountId: string; accountCode: string; accountName: string } | null;
   from: string | null;
   to: string | null;
+  window?: ReportingWindowPayload;
   branchId: string;
   openingBalance: number;
   entries: LenderStatementEntry[];
@@ -480,12 +483,24 @@ export async function updateLoan(id: string, input: Partial<LoanInput>): Promise
   });
 }
 
+export interface LenderPeriodQuery {
+  from?: string;
+  to?: string;
+  calendar?: 'AD' | 'BS';
+  bsMonth?: string;
+  bsQuarter?: string;
+  bsFiscalYear?: string;
+  branchId?: string;
+}
+
 export async function getLenderTdsWorklist(
-  query: { from?: string; to?: string; branchId?: string } = {}
+  query: LenderPeriodQuery = {}
 ): Promise<LenderTdsWorklist> {
   const params = new URLSearchParams();
-  if (query.from) params.set('from', query.from);
-  if (query.to) params.set('to', query.to);
+  for (const key of ['from', 'to', 'calendar', 'bsMonth', 'bsQuarter', 'bsFiscalYear'] as const) {
+    const value = query[key];
+    if (value) params.set(key, value);
+  }
   const branchId = query.branchId && query.branchId !== 'ALL' ? query.branchId : getActiveBranchId();
   if (branchId) params.set('branchId', branchId);
   const suffix = params.toString();
@@ -504,11 +519,13 @@ export async function recordLenderTdsEvidence(
 
 export async function getLenderStatement(
   id: string,
-  query: { from?: string; to?: string; branchId?: string } = {}
+  query: LenderPeriodQuery = {}
 ): Promise<LenderStatement> {
   const params = new URLSearchParams();
-  if (query.from) params.set('from', query.from);
-  if (query.to) params.set('to', query.to);
+  for (const key of ['from', 'to', 'calendar', 'bsMonth', 'bsQuarter', 'bsFiscalYear'] as const) {
+    const value = query[key];
+    if (value) params.set(key, value);
+  }
   const branchId = query.branchId && query.branchId !== 'ALL' ? query.branchId : getActiveBranchId();
   if (branchId) params.set('branchId', branchId);
   const suffix = params.toString();

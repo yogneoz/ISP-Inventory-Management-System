@@ -970,8 +970,9 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
       <UsersManagementLazy
         currentUser={currentUser}
         onCreateUser={async (u) => {
-          await api.createUser(u);
+          const created = await api.createUser(u);
           refreshAllData();
+          return created;
         }}
         onUpdateUser={async (id, u) => {
           await api.updateUser(id, u);
@@ -1169,8 +1170,6 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
         <SubledgersManagement
           currentUser={currentUser}
           dateMode={dateMode}
-          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
-          fiscalYearEndAD={selectedFiscalYear?.endDateAD}
         />
     )),
     screenRoute('lenders', (
@@ -1224,7 +1223,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
         <Payroll currentUser={currentUser} fiscalYears={fiscalYears} />
     )),
     screenRoute('hr-reports', (
-        <HrReports currentUser={currentUser} />
+        <HrReports currentUser={currentUser} dateMode={dateMode} />
     )),
     screenRoute('hr-recruitment', (
         <Recruitment
@@ -1281,7 +1280,6 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     screenRoute('employee-ledger', (
         <EmployeeLedger
           dateMode={dateMode}
-          fiscalYearStartAD={selectedFiscalYear?.startDateAD}
           focusRequest={ledgerPartyFocus?.tab === 'employee-ledger' ? ledgerPartyFocus : null}
         />
     )),

@@ -24,6 +24,7 @@ import type {
   BudgetAllocationGroup,
   BudgetAllocationResponse,
   BudgetDepartmentResponse,
+  BudgetPeriodQuery,
 } from '../../services/api/accounting';
 import { RegisterEmpty } from './AccountingRegisterShell';
 import { formatMoney } from '../../utils/nprFormat';
@@ -33,6 +34,8 @@ export interface BudgetAllocationPanelProps {
   fiscalYearCode: string;
   from: string;
   to: string;
+  /** Canonical applied period: a BS selector or AD bounds, never both. */
+  periodQuery?: BudgetPeriodQuery;
   /** `ALL` is a read-only consolidated view; allocation is edited per branch. */
   branchId: string;
   canManage: boolean;
@@ -90,12 +93,14 @@ export const BudgetAllocationPanel: React.FC<BudgetAllocationPanelProps> = ({
   fiscalYearCode,
   from,
   to,
+  periodQuery,
   branchId,
   canManage,
   locked,
   reloadToken = 0,
 }) => {
   const concrete = branchId !== 'ALL';
+  const periodKey = JSON.stringify(periodQuery || { from, to });
   const [allocation, setAllocation] = useState<BudgetAllocationResponse | null>(null);
   const [departments, setDepartments] = useState<BudgetDepartmentResponse | null>(null);
   const [loading, setLoading] = useState(concrete);
@@ -137,10 +142,9 @@ export const BudgetAllocationPanel: React.FC<BudgetAllocationPanelProps> = ({
     Promise.all([
       api.getAccountingBudgetAllocation({ fiscalYearId, branchId }),
       api.getAccountingBudgetDepartmentVariance({
+        ...(periodQuery ?? { from, to }),
         fiscalYearId,
         branchId,
-        from,
-        to,
       }),
     ])
       .then(([profile, departmentResult]) => {
@@ -170,7 +174,8 @@ export const BudgetAllocationPanel: React.FC<BudgetAllocationPanelProps> = ({
     return () => {
       live = false;
     };
-  }, [concrete, fiscalYearId, branchId, from, to, reloadToken, refresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [concrete, fiscalYearId, branchId, periodKey, reloadToken, refresh]);
 
   const lockedNow = Boolean(allocation?.locked || locked);
   const groups = allocation?.groups || [];
@@ -739,7 +744,8 @@ export const BudgetAllocationPanel: React.FC<BudgetAllocationPanelProps> = ({
                 Department preview
               </h4>
               <p className="mt-0.5 text-[10px] text-slate-400 dark:text-slate-500">
-                Posted expense actuals by cost-centre tag · {departments.from} to {departments.to}
+                Posted expense actuals by cost-centre tag ·{' '}
+                {departments.window?.label || `${departments.from} to ${departments.to}`}
               </p>
             </div>
             <div className="flex flex-col items-end gap-1">

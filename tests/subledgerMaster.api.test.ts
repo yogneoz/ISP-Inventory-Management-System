@@ -473,6 +473,58 @@ describe('subledger master + chart health', () => {
 
     const missing = await call('GET', '/api/accounting/subledgers/gls-missing/entries');
     assert.equal(missing.status, 404);
+
+    await pool!.query('SELECT rebuild_bs_months()');
+    const { invalidateBsMonthDimension } = await import('../server/src/models/bsPeriod.repo');
+    invalidateBsMonthDimension();
+    const month = await pool!.query(
+      `SELECT bs_year, bs_month, ad_date::text AS "adStart", ad_end_date::text AS "adEnd"
+         FROM bs_months
+        WHERE ad_date <= '2026-08-15'::date AND ad_end_date >= '2026-08-15'::date
+        ORDER BY ad_date
+        LIMIT 1`
+    );
+    assert.equal(Number(month.rowCount), 1, 'the seeded calendar must cover the posting date');
+    const label = `${month.rows[0].bs_year}-${String(month.rows[0].bs_month).padStart(2, '0')}`;
+
+    const byBs = await call(
+      'GET',
+      `/api/accounting/subledgers/${book.json.id}/entries?calendar=BS&bsMonth=${label}`
+    );
+    const byAd = await call(
+      'GET',
+      `/api/accounting/subledgers/${book.json.id}/entries?from=${month.rows[0].adStart}&to=${month.rows[0].adEnd}`
+    );
+    assert.equal(byBs.status, 200, JSON.stringify(byBs.json));
+    assert.equal(byAd.status, 200, JSON.stringify(byAd.json));
+    const { window: bsWindow, ...bsFigures } = byBs.json;
+    const { window: adWindow, ...adFigures } = byAd.json;
+    assert.deepEqual(bsFigures, adFigures, 'a BS month must read the same subledger book as its AD twin');
+    assert.equal(bsWindow.calendar, 'BS');
+    assert.equal(adWindow.calendar, 'AD');
+    assert.equal(bsWindow.fromAd, month.rows[0].adStart);
+    assert.equal(bsWindow.toAd, month.rows[0].adEnd);
+    assert.equal(bsWindow.bsMonth, Number(month.rows[0].bs_month));
+
+    const exactDay = await call(
+      'GET',
+      `/api/accounting/subledgers/${book.json.id}/entries?from=2026-08-15&to=2026-08-15`
+    );
+    assert.equal(exactDay.status, 200, JSON.stringify(exactDay.json));
+    assert.equal(exactDay.json.entries.length, 2);
+    const outside = await call(
+      'GET',
+      `/api/accounting/subledgers/${book.json.id}/entries?from=2026-08-01&to=2026-08-14`
+    );
+    assert.equal(outside.status, 200, JSON.stringify(outside.json));
+    assert.equal(outside.json.entries.length, 0);
+
+    const unseeded = await call(
+      'GET',
+      `/api/accounting/subledgers/${book.json.id}/entries?calendar=BS&bsMonth=2050-01`
+    );
+    assert.equal(unseeded.status, 400, JSON.stringify(unseeded.json));
+    assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
   });
 
   test('Salary Payable generates one book per employee and attributes existing rows', { skip: skipNoDb }, async () => {

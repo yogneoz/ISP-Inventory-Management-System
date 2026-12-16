@@ -199,12 +199,19 @@ describe('no-inline-sql guard', () => {
         }
       };
       walk(root);
-      const forbidden = /\b(?:UPDATE|DELETE\s+FROM)\s+(?:gl_journals|gl_journal_lines|gl_subledger_entries)\b/i;
+      const forbidden = /\bUPDATE\s+(?:gl_journals|gl_journal_lines|gl_subledger_entries)\b|\bDELETE\s+FROM\s+(?:gl_journal_lines|gl_subledger_entries)\b/i;
+      const rel = (file: string) => path.relative(process.cwd(), file).split(path.sep).join('/');
       const violations = files.flatMap((file) => {
         const source = fs.readFileSync(file, 'utf8');
-        return forbidden.test(source) ? [path.relative(process.cwd(), file)] : [];
+        return forbidden.test(source) ? [rel(file)] : [];
       });
-      assert.deepEqual(violations, [], 'posted ledgers are append-only; corrections are reversal journals');
+      assert.deepEqual(violations, [], 'posted ledgers are append-only except a permitted journal delete; corrections are reversal journals');
+
+      const journalDeleteSites = files.flatMap((file) => {
+        const source = fs.readFileSync(file, 'utf8');
+        return [...source.matchAll(/\bDELETE\s+FROM\s+gl_journals\b/gi)].map(() => rel(file));
+      });
+      assert.deepEqual(journalDeleteSites, ['server/src/models/accounting.repo.ts'], 'only the gl-delete journal path may DELETE from gl_journals');
     });
 
     test('runAsScript exits 0 for the clean controllers directory', () => {

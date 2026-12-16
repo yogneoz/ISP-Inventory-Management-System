@@ -8,6 +8,7 @@ import type {
   User,
 } from '../../types';
 import { fetchJson, getActiveBranchId } from './http';
+import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
 
 // Branches
 export async function createBranch(branch: Omit<import('../../types').Branch, 'id'>): Promise<import('../../types').Branch> {
@@ -51,8 +52,10 @@ export async function deleteSupplier(id: string): Promise<{ success: boolean }> 
   });
 }
 
-// Users
-export async function createUser(user: Omit<User, 'id'> & { password?: string }): Promise<User> {
+// Users. System accounts only (Super Admin); staff logins come from the employee record.
+export async function createUser(
+  user: Omit<User, 'id'> & { password?: string }
+): Promise<User & { temporaryPassword?: string }> {
   return fetchJson('/api/users', {
     method: 'POST',
     body: JSON.stringify(user),
@@ -285,13 +288,20 @@ export async function reverseInvoicePayments(
 export async function getVendorLedger(
   supplierId: string,
   params?: {
+    from?: string;
+    to?: string;
     fromAd?: string;
     toAd?: string;
+    calendar?: 'AD' | 'BS';
+    bsMonth?: string;
+    bsQuarter?: string;
+    bsFiscalYear?: string;
     fiscalYearId?: string;
     branchId?: string;
   }
 ): Promise<{
   supplier: { id: string; name: string };
+  window?: ReportingWindowPayload;
   openingBalance: number;
   openingSource: string;
   fiscalYearStartAD: string | null;
@@ -323,8 +333,10 @@ export async function getVendorLedger(
   };
 }> {
   const queryParams = new URLSearchParams();
-  if (params?.fromAd) queryParams.set('fromAd', params.fromAd);
-  if (params?.toAd) queryParams.set('toAd', params.toAd);
+  for (const key of ['from', 'to', 'fromAd', 'toAd', 'calendar', 'bsMonth', 'bsQuarter', 'bsFiscalYear'] as const) {
+    const value = params?.[key];
+    if (value) queryParams.set(key, value);
+  }
   if (params?.fiscalYearId) queryParams.set('fiscalYearId', params.fiscalYearId);
   if (params?.branchId) queryParams.set('branchId', params.branchId);
   const qs = queryParams.toString();

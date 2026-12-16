@@ -73,8 +73,18 @@ function load(): void {
     });
 }
 
-/** Drop the cached list and re-read it now (asset mutations / full refresh). */
+/**
+ * Drop the cached list and re-read it now (asset mutations / full refresh).
+ * With no mounted picker (for example at sign-in, before any screen opens),
+ * only clear the cache. An eager fetch there asked the server for a permission
+ * the signed-in role may not have, which surfaced as a 403 load error.
+ */
 export function invalidateAvailableFixedAssets(): void {
+  if (listeners.size === 0) {
+    token += 1;
+    entry = EMPTY;
+    return;
+  }
   load();
 }
 

@@ -2,6 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, UserCheck, Building, Download, Undo2 } from 'lucide-react';
 import { Asset, Branch, LocationRecord, User } from '../../types';
 import { FilterCard } from '../../components/common/FilterCard';
+import { PageHeader } from '../../components/common/PageHeader';
+import { filterControlClass, filterLabelClass } from '../../components/common/styleConstants';
+import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { RegisterLoadError } from '../../components/common/RegisterLoadError';
@@ -11,15 +16,6 @@ import { getAllowedBranches, isOperationAllowed } from '../../utils/permissions'
 import { useDialog } from '../../components/common/DialogProvider';
 import { api } from '../../services/api';
 import { useBootstrapData } from '../../contexts/AppProviders';
-
-/**
- * The register is historical: a deployment made five years ago is still a
- * deployment. The page API refuses an unscoped national read, so an all-branch
- * view bounds the query by the asset's acquisition date — and this is the
- * earliest date a tag number can carry, which keeps every deployment in scope
- * without pretending the register has a fiscal year.
- */
-const EARLIEST_ASSET_ACQUISITION = '2000-01-01';
 
 interface AssetDeploymentsProps {
   /** ASSET-1: rows page through GET /api/fixed-assets/page?assigned=1. */
@@ -54,6 +50,11 @@ export const AssetDeployments: React.FC<AssetDeploymentsProps> = ({
   const [branchFilter, setBranchFilter] = useState('ALL');
   const [locationFilter, setLocationFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'LOCATION' | 'CUSTOMER'>('ALL');
+  // The all-branches read is bounded by the asset's acquisition window, and the
+  // page API caps a consolidated read at 400 days, so the window is the same
+  // shared register window (default: the header fiscal year) every other
+  // register opens on.
+  const period = useRegisterPeriodFilter();
 
   const allowedBranches = useMemo(() => getAllowedBranches(currentUser, branches), [currentUser, branches]);
   // Reversing a deployment is a write (`PATCH /api/assets/:id/status` is gated
@@ -76,14 +77,15 @@ export const AssetDeployments: React.FC<AssetDeploymentsProps> = ({
   // SCOPE_REQUIRED and the board used to render that as "No Asset Deployments
   // Found" over four deployed assets.
   const windowedAllBranches = branchFilter === 'ALL';
+  const hasPeriod = Boolean(period.selection || (period.from && period.to));
   const pageParams = {
     branchId: windowedAllBranches ? undefined : branchFilter,
     query: appliedSearch || undefined,
     assigned: true,
     assignedType: typeFilter === 'ALL' ? undefined : typeFilter,
     assignedLocationId: locationFilter === 'ALL' ? undefined : locationFilter,
-    acquisitionFrom: windowedAllBranches ? EARLIEST_ASSET_ACQUISITION : undefined,
-    acquisitionTo: windowedAllBranches ? new Date().toISOString().slice(0, 10) : undefined,
+    acquisitionFrom: windowedAllBranches ? period.from || undefined : undefined,
+    acquisitionTo: windowedAllBranches ? period.to || undefined : undefined,
   } as const;
 
   const pager = useKeysetPager<Asset, { totalItems?: number }>({
@@ -91,7 +93,19 @@ export const AssetDeployments: React.FC<AssetDeploymentsProps> = ({
     // the query changes.
     fetchPage: (cursor) =>
       api.getFixedAssetCursorPage(pageParams, cursor, 15).then((page) => ({ ...page, meta: page })),
-    resetKey: [appliedSearch, branchFilter, locationFilter, typeFilter, refreshToken, retryToken].join('|'),
+    resetKey: [
+      appliedSearch,
+      branchFilter,
+      locationFilter,
+      typeFilter,
+      period.selection ? JSON.stringify(period.selection) : '',
+      period.from,
+      period.to,
+      refreshToken,
+      retryToken,
+    ].join('|'),
+    // A consolidated read waits for the shared window; a branch read needs none.
+    enabled: windowedAllBranches ? !period.scopePending && hasPeriod : true,
   });
   const { rows, loading, error: loadError, scopeError, loadingMore, hasMore, loadMore } = pager;
   // Deployments for the CURRENT query, from the page's `meta` (cleared on a
@@ -195,21 +209,16 @@ export const AssetDeployments: React.FC<AssetDeploymentsProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h2 className="text-lg font-serif font-bold tracking-tight flex items-center gap-2 text-slate-900 dark:text-white">
-            <MapPin className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-            <span>Asset Deployments</span>
-          </h2>
-          <p className="text-xs mt-1 text-slate-500 dark:text-slate-400">
-            Every assigned fixed asset — POP / network-site deployments and customer rental CPEs — including items without device serials (not visible in the Serial Log).
-          </p>
-        </div>
-        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800">
-          {totalItems.toLocaleString('en-IN')} Deployment{totalItems === 1 ? '' : 's'}
-        </span>
-      </div>
+      <PageHeader
+        title="Asset Deployments"
+        description="Every assigned fixed asset — POP / network-site deployments and customer rental CPEs — including items without device serials (not visible in the Serial Log)."
+        icon={<MapPin className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />}
+        actions={
+          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800">
+            {totalItems.toLocaleString('en-IN')} Deployment{totalItems === 1 ? '' : 's'}
+          </span>
+        }
+      />
 
       {/* Filters */}
       <FilterCard
@@ -218,48 +227,97 @@ export const AssetDeployments: React.FC<AssetDeploymentsProps> = ({
         onSearchApply={setAppliedSearch}
         onSearchDraftChange={(draft) => { searchDraftRef.current = draft; }}
         hasActiveFilters={
-          Boolean(appliedSearch) || branchFilter !== 'ALL' || locationFilter !== 'ALL' || typeFilter !== 'ALL'
+          Boolean(appliedSearch) || branchFilter !== 'ALL' || locationFilter !== 'ALL' || typeFilter !== 'ALL' ||
+          !period.isDefault
         }
         onClearAll={() => {
           setAppliedSearch('');
           setBranchFilter('ALL');
           setLocationFilter('ALL');
           setTypeFilter('ALL');
+          period.clearToFiscalYear();
         }}
         filterChildren={
           <>
-            <select
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              className="h-8 rounded-lg border px-2 text-xs font-semibold focus:outline-none bg-slate-50 border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-white"
-            >
-              <option value="ALL">All Branches</option>
-              {allowedBranches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
-              ))}
-            </select>
+            <div className="w-40">
+              <label className={filterLabelClass}>Branch</label>
+              <select
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className={`${filterControlClass} cursor-pointer`}
+              >
+                <option value="ALL">All Branches</option>
+                {allowedBranches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+                ))}
+              </select>
+            </div>
 
-            <select
-              value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
-              className="h-8 rounded-lg border px-2 text-xs font-semibold focus:outline-none bg-slate-50 border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-white"
-            >
-              <option value="ALL">All POP Locations</option>
-              {popLocations.map((l) => (
-                <option key={l.id} value={l.id}>{l.name}</option>
-              ))}
-            </select>
+            <div className="w-40">
+              <label className={filterLabelClass}>POP location</label>
+              <select
+                value={locationFilter}
+                onChange={(e) => setLocationFilter(e.target.value)}
+                className={`${filterControlClass} cursor-pointer`}
+              >
+                <option value="ALL">All POP Locations</option>
+                {popLocations.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </select>
+            </div>
 
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as 'ALL' | 'LOCATION' | 'CUSTOMER')}
-              className="h-8 rounded-lg border px-2 text-xs font-semibold focus:outline-none bg-slate-50 border-slate-300 dark:bg-slate-900 dark:border-slate-800 dark:text-white"
-            >
-              <option value="ALL">All Types</option>
-              <option value="LOCATION">POP / Network Site</option>
-              <option value="CUSTOMER">Customer Site</option>
-            </select>
+            <div className="w-36">
+              <label className={filterLabelClass}>Type</label>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as 'ALL' | 'LOCATION' | 'CUSTOMER')}
+                className={`${filterControlClass} cursor-pointer`}
+              >
+                <option value="ALL">All Types</option>
+                <option value="LOCATION">POP / Network Site</option>
+                <option value="CUSTOMER">Customer Site</option>
+              </select>
+            </div>
+            <div role="group" aria-label="Asset acquired date range" className="flex items-end gap-2">
+              <div className="min-w-fit">
+                <PeriodRangeField
+                  mode={dateMode}
+                  label="Asset acquired"
+                  startAriaLabel="Asset acquired from"
+                  endAriaLabel="Asset acquired to"
+                  requireEnd={false}
+                  from={period.draft.from}
+                  to={period.draft.to}
+                  onChange={(next) => {
+                    period.setFrom(next.from);
+                    period.setTo(next.to);
+                  }}
+                  onApply={period.applyPeriod}
+                  pending={period.pending}
+                />
+              </div>
+              <div className="min-w-fit">
+                <BsPeriodPicker
+                  enabled={period.dualDateEnabled}
+                  months={period.bsMonths}
+                  fiscalYear={period.bsFiscalYear}
+                  selection={period.pickerSelection}
+                  onSelect={period.selectBsPeriod}
+                />
+              </div>
+            </div>
           </>
+        }
+        footnote={
+          <span>
+            {loading
+              ? 'Loading deployments…'
+              : `Showing ${rows.length} loaded deployment${rows.length === 1 ? '' : 's'}${totalItems ? ` of ${totalItems.toLocaleString('en-IN')}` : ''}.`}
+            {windowedAllBranches && period.from && period.to
+              ? ` Window: ${period.from}..${period.to} — the all-branches read is limited to assets acquired inside it.`
+              : ''}
+          </span>
         }
         rightChildren={
           <button

@@ -54,9 +54,10 @@ test('DF-14: the vendor ledger follows procurement register events', () => {
     /if \(!isVisible\) return;/,
     'the effect must skip the read while the tab is hidden'
   );
-  assert.ok(
-    source.includes('[selectedSupplierId, activationKey, sseRefreshKey, isVisible]'),
-    'the fetch effect must re-run on a procurement event and keep the party/activation triggers'
+  assert.match(
+    source,
+    /\[\s*selectedSupplierId,\s*activationKey,\s*sseRefreshKey,\s*isVisible,\s*period\.from,\s*period\.to,\s*period\.selection,\s*branchId,\s*\]/,
+    'the fetch effect must re-run on a procurement event and keep the party/activation/period triggers'
   );
   assert.ok(
     source.includes('if (!selectedSupplierId) return;'),

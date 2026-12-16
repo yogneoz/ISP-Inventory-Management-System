@@ -412,6 +412,89 @@ describe('user permissions editor render', () => {
     }
   });
 
+  test('granting gl-delete in User Access saves a reason and sends the grant payload', async () => {
+    const base: Record<string, boolean> = {};
+    for (const [operationId, roles] of Object.entries(DEFAULT_PERMISSIONS_MATRIX)) {
+      base[operationId] = Boolean((roles as Record<string, boolean>).BRANCH_MANAGER);
+    }
+    const emptyResponse = {
+      userId: manager.id,
+      role: 'BRANCH_MANAGER',
+      base,
+      overrides: [],
+      setIds: [],
+      operations: Object.keys(base).filter((operationId) => base[operationId]),
+      version: 3,
+    };
+    let savedPayload: unknown = null;
+    const originalGet = api.getUserPermissionOverrides;
+    const originalSave = api.saveUserPermissionOverrides;
+    const originalGetSets = api.getPermissionSets;
+    api.getUserPermissionOverrides = async () => emptyResponse;
+    api.getPermissionSets = async () => [];
+    api.saveUserPermissionOverrides = async (_userId: string, overrides: any) => {
+      savedPayload = overrides;
+      return {
+        ...emptyResponse,
+        overrides: overrides.map((entry: any) => ({ ...entry, expired: false })),
+      };
+    };
+
+    const tree = mountTree(
+      h(DialogProvider, null, h(BootstrapDataProvider, { initial: { users: [manager], branches: [] } }, h(UserPermissions, {
+        currentUser: superAdmin,
+        dateMode: 'AD',
+      })))
+    );
+    try {
+      await flush();
+      await flush();
+
+      const operationLabel = [...tree.container.querySelectorAll('p')].find(
+        (node) => node.textContent?.trim() === 'Delete Posted Accounting Journals'
+      );
+      assert.ok(operationLabel, 'the renamed gl-delete operation must render in User Access');
+      const row = operationLabel!.closest('div.p-3') as HTMLElement;
+      assert.ok(row, 'the gl-delete row must be addressable');
+      const grant = [...row.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Grant'
+      );
+      assert.ok(grant, 'the gl-delete operation must offer Grant');
+      click(grant!);
+      await flush();
+
+      const reason = row.querySelector(
+        'input[placeholder="Why does this exception exist?"]'
+      ) as HTMLInputElement | null;
+      assert.ok(reason, 'Grant must ask for the typed reason');
+      setInputValue(reason!, 'allow supervised journal clean-up');
+      await flush();
+
+      const save = [...tree.container.querySelectorAll('button')].find((button) =>
+        button.textContent?.includes('Save 1 exception')
+      );
+      assert.ok(save, 'Save must name the staged gl-delete grant');
+      click(save!);
+      await flush();
+      await flush();
+
+      assert.deepEqual(savedPayload, [
+        {
+          operationId: 'gl-delete',
+          effect: 'grant',
+          reason: 'allow supervised journal clean-up',
+          expiresAt: null,
+        },
+      ]);
+      assert.match(tree.container.textContent || '', /Saved\./);
+    } finally {
+      tree.unmount();
+      api.getUserPermissionOverrides = originalGet;
+      api.saveUserPermissionOverrides = originalSave;
+      api.getPermissionSets = originalGetSets;
+    }
+  });
+
   test('ticking a permission set sends setIds and marks the grant as set-sourced', async () => {
     const base: Record<string, boolean> = {};
     for (const [operationId, roles] of Object.entries(DEFAULT_PERMISSIONS_MATRIX)) {
@@ -1180,4 +1263,99 @@ describe('user permissions editor render', () => {
       api.getPermissionSets = originalGetSets;
     }
   });
+  test('system accounts use a Super Admin-only modal and linked staff accounts are read-only', async () => {
+    const staffMember = {
+      ...manager,
+      id: 'u-staff',
+      name: 'Staff Person',
+      email: 'staff@example.com',
+      employeeId: 'emp-1',
+      employeeCode: 'EMP-001',
+    } as User;
+    const systemMember = {
+      ...manager,
+      id: 'u-system',
+      name: 'Service Bot',
+      email: 'bot@example.com',
+    } as User;
+
+    const superTree = mountTree(
+      h(DialogProvider, null, h(BootstrapDataProvider, { initial: { users: [staffMember, systemMember], branches: [] } }, h(UsersManagement, {
+        currentUser: superAdmin,
+      })))
+    );
+    try {
+      await flush();
+      const text = superTree.container.textContent || '';
+      assert.doesNotMatch(text, /Add New User/);
+      const add = [...superTree.container.querySelectorAll('button')].find((node) =>
+        node.textContent?.includes('Add system account')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(add, 'a Super Admin must see the system account action');
+      click(add!);
+      await flush();
+      const modalText = superTree.container.textContent || '';
+      assert.match(modalText, /Use this only for a service account or a break-glass admin/);
+      assert.match(modalText, /Staff login/);
+      assert.match(modalText, /System account/);
+
+      const roleSelect = [...superTree.container.querySelectorAll('select')].find((select) =>
+        [...(select as HTMLSelectElement).options].some((option) => option.value === 'FRONT_DESK')
+      ) as HTMLSelectElement | undefined;
+      assert.ok(roleSelect, 'the system account modal must offer a role list');
+      assert.equal(roleSelect!.value, '', 'the role must not be prefilled');
+
+      const cancel = [...superTree.container.querySelectorAll('button')].find((node) =>
+        node.textContent?.trim() === 'Cancel'
+      ) as HTMLButtonElement | undefined;
+      assert.ok(cancel);
+      click(cancel!);
+      await flush();
+      assert.equal(
+        superTree.container.querySelectorAll('button[title="Delete User"]').length,
+        1,
+        'linked staff accounts must not offer Delete'
+      );
+    } finally {
+      superTree.unmount();
+    }
+
+    const headTree = mountTree(
+      h(DialogProvider, null, h(BootstrapDataProvider, { initial: { users: [staffMember], branches: [] } }, h(UsersManagement, {
+        currentUser: { ...superAdmin, id: 'u-head-users', role: 'HEAD_OFFICE_ADMIN' } as User,
+      })))
+    );
+    try {
+      await flush();
+      assert.equal(
+        [...headTree.container.querySelectorAll('button')].some((node) =>
+          node.textContent?.includes('Add system account')
+        ),
+        false,
+        'a Sub Super Admin must not see the system account action'
+      );
+      const edit = headTree.container.querySelector('button[title="Edit User"]') as HTMLButtonElement | null;
+      assert.ok(edit, 'a Sub Super Admin may still edit a linked staff account');
+      click(edit!);
+      await flush();
+      await flush();
+      const nameInput = headTree.container.querySelector(
+        'input[placeholder="e.g., Full Name"]'
+      ) as HTMLInputElement | null;
+      const emailInput = headTree.container.querySelector(
+        'input[placeholder="user@example.com"]'
+      ) as HTMLInputElement | null;
+      assert.ok(nameInput && emailInput);
+      assert.equal(nameInput!.readOnly, true, 'a staff login name is owned by the employee record');
+      assert.equal(emailInput!.readOnly, true, 'a staff login e-mail is owned by the employee record');
+      const roleOptions = [...((headTree.container.querySelector(
+        'select'
+      ) as HTMLSelectElement | null)?.options || [])].map((option) => option.value);
+      assert.equal(roleOptions.includes('SUPER_ADMIN'), false);
+      assert.equal(roleOptions.includes('HEAD_OFFICE_ADMIN'), false);
+    } finally {
+      headTree.unmount();
+    }
+  });
+
 });

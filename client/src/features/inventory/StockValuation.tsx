@@ -18,7 +18,7 @@ import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { periodSelectionParams } from '../../utils/periodSelection';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
-import { linkButton } from '../../components/common/styleConstants';
+import { filterControlClass, filterLabelClass, linkButton } from '../../components/common/styleConstants';
 import { api } from '../../services/api';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
@@ -311,89 +311,101 @@ export const StockValuation: React.FC<StockValuationProps> = ({
         description="Stock value at cost price, estimated retail value, gross profit potential and category shares, valued as of the resolved period window."
         icon={<Coins className="h-5 w-5 text-emerald-500" />}
         actions={
-          <button
-            onClick={exportValuationCSV}
-            className="flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 shadow-md shadow-emerald-950/30 transition-all cursor-pointer"
-          >
-            <Download className="h-4 w-4 text-white" />
-            <span>Export Stock Valuation CSV</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex h-8 items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-slate-900">
+              <button
+                onClick={() => setSubView('ITEMIZED')}
+                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'ITEMIZED' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
+              >
+                Itemized Stock
+              </button>
+              <button
+                onClick={() => setSubView('CATEGORY')}
+                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'CATEGORY' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
+              >
+                Category Share
+              </button>
+              <button
+                onClick={() => setSubView('BRANCH')}
+                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'BRANCH' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
+              >
+                Branch Matrix
+              </button>
+            </div>
+            <button
+              onClick={exportValuationCSV}
+              className="flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-500 shadow-xs transition-all cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-white" />
+              <span>Export Stock Valuation CSV</span>
+            </button>
+          </div>
         }
       />
 
-      {/* Financial figures — one inline bar; every figure opens the itemized
-          sub-view where the margin columns live. */}
-      <KpiStrip
-        items={[
-          {
-            label: 'Total Inventory Cost Value',
-            icon: <Coins className="h-3.5 w-3.5" />,
-            tone: 'text-indigo-500 dark:text-indigo-400',
-            value: formatNPRInteger(grandCostValuation),
-            hint: `At purchase cost across ${(grandTotalUnits ?? 0).toLocaleString('en-IN')} units`,
-            onClick: () => setSubView('ITEMIZED'),
-            title: 'Show itemized stock table',
-          },
-          {
-            label: 'Estimated Retail Value',
-            icon: <TrendingUp className="h-3.5 w-3.5" />,
-            tone: 'text-sky-500 dark:text-sky-400',
-            value: formatNPRInteger(grandRetailValuation),
-            hint: 'At selling price market value',
-            onClick: () => setSubView('ITEMIZED'),
-            title: 'Show itemized stock table',
-          },
-          {
-            label: 'Potential Gross Profit',
-            icon: <ArrowUpRight className="h-3.5 w-3.5" />,
-            tone: 'text-emerald-500 dark:text-emerald-400',
-            value: formatNPRInteger(grandPotentialMargin),
-            hint: `${grandMarginPercent.toFixed(1)}% average margin`,
-            onClick: () => setSubView('ITEMIZED'),
-            title: 'Show itemized stock table',
-          },
-          {
-            label: 'Damaged Stock Loss Value',
-            icon: <AlertTriangle className="h-3.5 w-3.5" />,
-            tone: 'text-rose-500 dark:text-rose-400',
-            value: formatNPRInteger(grandDamagedLoss),
-            hint: 'Damaged stock on hand at cost',
-            onClick: () => setSubView('ITEMIZED'),
-            title: 'Show itemized stock table',
-          },
-        ]}
-      />
-
-      {/* Controls & Sub-view Switcher — view tabs on their own row, with the
-          shared search/filter card below, so the bar never balloons in height
-          on narrower desktops (1366x768) where the side-by-side layout forced
-          the filter fields to wrap and double the row height. */}
-      <div className={`p-3 rounded-2xl border flex flex-col items-stretch gap-3 bg-white border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
-        {/* View Switcher Buttons */}
-        <div className={`p-1 rounded-xl border flex items-center gap-1 self-start bg-slate-100 border-slate-200 dark:bg-slate-900 dark:border-slate-800`}>
-          <button
-            onClick={() => setSubView('ITEMIZED')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${subView === 'ITEMIZED' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
-          >
-            Itemized Stock
-          </button>
-          <button
-            onClick={() => setSubView('CATEGORY')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${subView === 'CATEGORY' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
-          >
-            Category Share
-          </button>
-          <button
-            onClick={() => setSubView('BRANCH')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${subView === 'BRANCH' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
-          >
-            Branch Matrix
-          </button>
-        </div>
-
-        {/* Search & Filter Card — shared inline card */}
-        <div className="w-full">
-          <FilterCard
+      <FilterCard
+        summary={
+    <KpiStrip
+      items={[
+        {
+          label: 'Total Inventory Cost Value',
+          icon: <Coins className="h-3.5 w-3.5" />,
+          tone: 'text-indigo-500 dark:text-indigo-400',
+          value: formatNPRInteger(grandCostValuation),
+          hint: `At purchase cost across ${(grandTotalUnits ?? 0).toLocaleString('en-IN')} units`,
+          onClick: () => setSubView('ITEMIZED'),
+          title: 'Show itemized stock table',
+        },
+        {
+          label: 'Estimated Retail Value',
+          icon: <TrendingUp className="h-3.5 w-3.5" />,
+          tone: 'text-sky-500 dark:text-sky-400',
+          value: formatNPRInteger(grandRetailValuation),
+          hint: 'At selling price market value',
+          onClick: () => setSubView('ITEMIZED'),
+          title: 'Show itemized stock table',
+        },
+        {
+          label: 'Potential Gross Profit',
+          icon: <ArrowUpRight className="h-3.5 w-3.5" />,
+          tone: 'text-emerald-500 dark:text-emerald-400',
+          value: formatNPRInteger(grandPotentialMargin),
+          hint: `${grandMarginPercent.toFixed(1)}% average margin`,
+          onClick: () => setSubView('ITEMIZED'),
+          title: 'Show itemized stock table',
+        },
+        {
+          label: 'Damaged Stock Loss Value',
+          icon: <AlertTriangle className="h-3.5 w-3.5" />,
+          tone: 'text-rose-500 dark:text-rose-400',
+          value: formatNPRInteger(grandDamagedLoss),
+          hint: 'Damaged stock on hand at cost',
+          onClick: () => setSubView('ITEMIZED'),
+          title: 'Show itemized stock table',
+        },
+      ]}
+    />
+        }
+        footnote={
+          (windowLabel || loading || error || capped) ? (
+            error ? (
+              <span>
+                {error}{' '}
+                <button
+                  onClick={() => setRetryKey((key) => key + 1)}
+                  className={`${linkButton} font-bold hover:underline cursor-pointer`}
+                >
+                  Retry
+                </button>
+              </span>
+            ) : (
+              <span>
+                {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
+                {capped ? ' — capped at the largest valuation the server returns in one read.' : ''}
+              </span>
+            )
+          ) : undefined
+        }
             searchPlaceholder="Scan Barcode or Search & Enter Product Name / SKU:"
             searchValue={searchQuery}
             onSearchApply={setSearchQuery}
@@ -409,7 +421,7 @@ export const StockValuation: React.FC<StockValuationProps> = ({
               setStockStatusFilter('ALL');
               period.clearToFiscalYear();
             }}
-            rightChildren={
+            filterChildren={
               <>
                 <BsPeriodPicker
                   enabled={period.dualDateEnabled}
@@ -418,12 +430,12 @@ export const StockValuation: React.FC<StockValuationProps> = ({
                   selection={period.pickerSelection}
                   onSelect={period.selectBsPeriod}
                 />
-                <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Branch Location</label>
+                <div className="w-40">
+                  <label className={filterLabelClass}>Branch Location</label>
                   <select
                     value={activeBranchId}
                     onChange={(e) => setActiveBranchId(e.target.value)}
-                    className={`h-8 w-40 rounded-xl border px-3 text-xs font-medium cursor-pointer bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-800 dark:text-white`}
+                    className={`${filterControlClass} cursor-pointer`}
                   >
                     <option value="ALL">All Branch Locations</option>
                     {branches.map((b) => (
@@ -431,12 +443,12 @@ export const StockValuation: React.FC<StockValuationProps> = ({
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Category</label>
+                <div className="w-40">
+                  <label className={filterLabelClass}>Category</label>
                   <select
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value)}
-                    className={`h-8 w-40 rounded-xl border px-3 text-xs font-medium cursor-pointer bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-800 dark:text-white`}
+                    className={`${filterControlClass} cursor-pointer`}
                   >
                     <option value="ALL">All Categories</option>
                     {categories.map((cat) => (
@@ -446,12 +458,12 @@ export const StockValuation: React.FC<StockValuationProps> = ({
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Stock Status</label>
+                <div className="w-36">
+                  <label className={filterLabelClass}>Stock Status</label>
                   <select
                     value={stockStatusFilter}
                     onChange={(e) => setStockStatusFilter(e.target.value as any)}
-                    className={`h-8 w-36 rounded-xl border px-3 text-xs font-medium cursor-pointer bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-800 dark:text-white`}
+                    className={`${filterControlClass} cursor-pointer`}
                   >
                     <option value="ALL">All</option>
                     <option value="LOW">Low Stock</option>
@@ -478,32 +490,7 @@ export const StockValuation: React.FC<StockValuationProps> = ({
                 </div>
               </>
             }
-          />
-        </div>
-      </div>
-
-      {(windowLabel || loading || error || capped) && (
-        <div className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${error
-          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30'
-          : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'}`}>
-          {error ? (
-            <span>
-              {error}{' '}
-              <button
-                onClick={() => setRetryKey((key) => key + 1)}
-                className={`${linkButton} font-bold hover:underline cursor-pointer`}
-              >
-                Retry
-              </button>
-            </span>
-          ) : (
-            <span>
-              {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
-              {capped ? ' — capped at the largest valuation the server returns in one read.' : ''}
-            </span>
-          )}
-        </div>
-      )}
+      />
 
       {/* SUBVIEW 1: Itemized Stock Table */}
       {subView === 'ITEMIZED' && (

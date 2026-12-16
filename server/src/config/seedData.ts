@@ -1,7 +1,7 @@
 // Seed constants: default company profile, document numbering, master data
 // (UoM, locations, branches, fiscal years, suppliers) and demo user accounts.
 // Extracted verbatim from app.ts. Runtime state declarations remain in app.ts.
-import type { CompanyProfile, DocumentNumberConfig, UnitOfMeasure, LocationRecord, Branch, FiscalYear, Supplier, User, ProductGroup, BillTerm } from '../../../client/src/types';
+import type { CompanyProfile, DocumentNumberConfig, UnitOfMeasure, LocationRecord, Branch, FiscalYear, Supplier, ProductGroup, BillTerm } from '../../../client/src/types';
 
 // EXAMPLE/DUMMY company profile (is_demo-labelled data). Replace via the
 // Company Setup screen once real company details are available.
@@ -185,23 +185,3 @@ export const INITIAL_MASTER_SUPPLIERS: Supplier[] = [
   },
 ];
 
-// EXAMPLE/DUMMY user accounts (is_demo = TRUE) so the application is fully
-// testable out of the box after a fresh setup. Shared demo password: Demo@123
-// (documented in README.md). Real users created in the app are unaffected
-// (seeded with ON CONFLICT (email) DO NOTHING).
-export const EXAMPLE_USER_PASSWORD = 'Demo@123';
-export const INITIAL_EXAMPLE_USERS: Array<{
-  id: string;
-  email: string;
-  name: string;
-  role: User['role'];
-  branchId: string;
-  canSwitchUser: boolean;
-}> = [
-  { id: 'usr-ex-superadmin', email: 'superadmin@example.com', name: 'Super Admin', role: 'SUPER_ADMIN', branchId: 'WH001', canSwitchUser: true },
-  { id: 'usr-ex-branch1', email: 'branch1@example.com', name: 'Branch 1 Manager', role: 'BRANCH_MANAGER', branchId: 'WH001', canSwitchUser: false },
-  { id: 'usr-ex-branch2', email: 'branch2@example.com', name: 'Branch 2 Manager', role: 'BRANCH_MANAGER', branchId: 'BRH01', canSwitchUser: false },
-  { id: 'usr-ex-inventory1', email: 'inventory1@example.com', name: 'Inventory Manager 1', role: 'INVENTORY_MANAGER', branchId: 'WH001', canSwitchUser: false },
-  { id: 'usr-ex-accountant1', email: 'accountant1@example.com', name: 'Accountant 1', role: 'ACCOUNTANT', branchId: 'WH001', canSwitchUser: false },
-  { id: 'usr-ex-frontdesk1', email: 'frontdesk1@example.com', name: 'Front Desk 1', role: 'FRONT_DESK', branchId: 'BRH01', canSwitchUser: false },
-];

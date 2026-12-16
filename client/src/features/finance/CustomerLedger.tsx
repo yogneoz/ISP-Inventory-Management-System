@@ -33,6 +33,8 @@ import { formatMoney } from '../../utils/nprFormat';
 import { localTodayAD } from '../../utils/localDate';
 import { ArrowDownRight, ArrowUpRight, Banknote, BookOpen, Loader2, SlidersHorizontal, Undo2, Users, Wallet } from 'lucide-react';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 
 interface CustomerLedgerProps {
   dateMode: 'BS' | 'AD';
@@ -64,7 +66,12 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
   const { branches } = useBootstrapData();
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [selectedCustomerLabel, setSelectedCustomerLabel] = useState<string>('');
-  const [filters, setFilters] = useState<LedgerFilters>({ fromAd: '', toAd: '', branchId: 'ALL' });
+  const period = useRegisterPeriodFilter();
+  const [branchId, setBranchId] = useState('ALL');
+  const filters: LedgerFilters = { fromAd: period.from, toAd: period.to, branchId };
+  const periodParams = periodSelectionParams(
+    period.pickerSelection
+  );
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [receiveSubmitting, setReceiveSubmitting] = useState(false);
   const [receiveError, setReceiveError] = useState('');
@@ -85,9 +92,8 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
   ): Promise<KeysetPage<SubLedgerLine, CustomerLedgerResponse | undefined>> => {
     if (!selectedCustomerId) return { items: [], nextCursor: null, hasMore: false, meta: undefined };
     const data = await api.getCustomerLedger(selectedCustomerId, {
-      fromAd: filters.fromAd || undefined,
-      toAd: filters.toAd || undefined,
-      branchId: filters.branchId === 'ALL' ? undefined : filters.branchId,
+      ...periodParams,
+      branchId: branchId === 'ALL' ? undefined : branchId,
       cursor,
       limit: 50,
     });
@@ -97,14 +103,13 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
       hasMore: Boolean(data.hasMore),
       meta: data,
     };
-  }, [selectedCustomerId, filters.fromAd, filters.toAd, filters.branchId]);
+  }, [selectedCustomerId, period.from, period.to, period.selection, branchId]);
 
   const fetchLedgerExport = useCallback(async (): Promise<SubLedgerData> => {
     if (!selectedCustomerId) throw new Error('Select a customer before exporting the statement.');
     const data = await api.exportCustomerLedger(selectedCustomerId, {
-      fromAd: filters.fromAd || undefined,
-      toAd: filters.toAd || undefined,
-      branchId: filters.branchId === 'ALL' ? undefined : filters.branchId,
+      ...periodParams,
+      branchId: branchId === 'ALL' ? undefined : branchId,
     });
     return {
       partyName: data.customer.name,
@@ -115,16 +120,18 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
       closingBalance: data.closingBalance,
       ledger: data.ledger,
       tieOut: data.tieOut,
+      windowLabel: data.window?.label,
     };
-  }, [selectedCustomerId, filters.fromAd, filters.toAd, filters.branchId]);
+  }, [selectedCustomerId, period.from, period.to, period.selection, branchId]);
 
   const ledgerPager = useKeysetPager<SubLedgerLine, CustomerLedgerResponse | undefined>({
     fetchPage: fetchStatementPage,
     resetKey: [
       selectedCustomerId,
-      filters.fromAd,
-      filters.toAd,
-      filters.branchId,
+      period.from,
+      period.to,
+      JSON.stringify(period.selection),
+      branchId,
       activationKey,
       sseRefreshKey ?? 0,
       returnsRefreshKey ?? 0,
@@ -145,6 +152,7 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
         closingBalance: statement.closingBalance,
         ledger: ledgerPager.rows,
         tieOut: statement.tieOut,
+        windowLabel: statement.window?.label,
       }
     : null;
 
@@ -159,7 +167,7 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
     // can still receive money.
     const result = await api.getSalesInvoices({
       customerId: selectedCustomerId,
-      branchId: filters.branchId === 'ALL' ? undefined : filters.branchId,
+      branchId: branchId === 'ALL' ? undefined : branchId,
       openOnly: true,
       cursor,
       limit: 20,
@@ -172,11 +180,11 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
           hasMore: Boolean(result.hasMore),
         };
     return envelope;
-  }, [selectedCustomerId, filters.branchId]);
+  }, [selectedCustomerId, branchId]);
 
   const openInvoicePager = useKeysetPager<SalesInvoice>({
     fetchPage: fetchOpenInvoicePage,
-    resetKey: [selectedCustomerId, filters.branchId, receiveOpen].join('\u0000'),
+    resetKey: [selectedCustomerId, branchId, receiveOpen].join('\u0000'),
     enabled: receiveOpen && Boolean(selectedCustomerId),
     onPage: (page) => {
       setReceiveAllocations((current) => {
@@ -237,7 +245,7 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
       await api.createCustomerPayment({
         customerId: selectedCustomerId,
         customerName: ledgerView?.partyName || selectedCustomerLabel,
-        branchId: openInvoices[0]?.branchId || (filters.branchId === 'ALL' ? undefined : filters.branchId),
+        branchId: openInvoices[0]?.branchId || (branchId === 'ALL' ? undefined : branchId),
         paymentDateAD: receiveDate,
         amount: receiveTotal,
         paymentMethod: receiveMethod,
@@ -295,8 +303,17 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
       onSelectParty={setSelectedCustomerId}
       branches={branches}
       filters={filters}
-      onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-      onLoad={ledgerPager.reload}
+      period={period}
+      onFilterChange={(patch) => {
+        if (patch.branchId !== undefined) setBranchId(patch.branchId);
+      }}
+      onLoad={() => {
+        if (period.pending) {
+          period.applyPeriod();
+          return;
+        }
+        ledgerPager.reload();
+      }}
       headerActions={
         selectedCustomerId ? (
           <button

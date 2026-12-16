@@ -304,6 +304,41 @@ LEFT JOIN (
 
 export const JOURNAL_BY_ID_SQL = `${JOURNAL_HEADER_SQL} WHERE j.id = $1`;
 
+/** The local GUC pair the append-only trigger accepts for a permitted delete. */
+export const LEDGER_DELETE_ON_SQL = "SELECT set_config('inventory.allow_ledger_delete', 'on', true)";
+export const LEDGER_DELETE_OFF_SQL = "SELECT set_config('inventory.allow_ledger_delete', 'off', true)";
+
+/**
+ * Deletes one posted journal in its branch/date partition. Its lines and
+ * subledger rows leave through the registry cascade inside the same
+ * transaction, under the scoped delete GUC.
+ */
+export const JOURNAL_DELETE_SQL = `DELETE FROM gl_journals
+ WHERE id = $1 AND journal_date_ad = $2 AND branch_id = $3`;
+
+/** Full copy of one journal and its child rows, read before gl-delete removes it. */
+export const JOURNAL_ARCHIVE_SNAPSHOT_SQL = `
+SELECT to_jsonb(j) AS journal,
+       COALESCE((
+         SELECT jsonb_agg(to_jsonb(l) ORDER BY l.line_no)
+           FROM gl_journal_lines l
+          WHERE l.journal_id = j.id AND l.journal_date_ad = j.journal_date_ad
+       ), '[]'::jsonb) AS lines,
+       COALESCE((
+         SELECT jsonb_agg(to_jsonb(s))
+           FROM gl_subledger_entries s
+          WHERE s.journal_id = j.id
+       ), '[]'::jsonb) AS subledger
+  FROM gl_journals j
+ WHERE j.id = $1 AND j.journal_date_ad = $2 AND j.branch_id = $3`;
+
+export const JOURNAL_DELETE_ARCHIVE_SQL = `
+INSERT INTO accounting_deletion_archives
+  (id, journal_id, journal_no, branch_id, journal_date_ad, journal_date_bs,
+   reason, deleted_by_email, deleted_by_name, journal_snapshot,
+   lines_snapshot, subledger_snapshot)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb)`;
+
 export const ACCOUNT_NORMAL_BALANCES_SQL = `
   SELECT id, normal_balance AS "normalBalance"
     FROM gl_accounts

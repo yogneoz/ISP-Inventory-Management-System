@@ -27,6 +27,10 @@ import { logAuditEvent } from '../services/audit.service';
 import { ensureDefaultChart, ensureDefaultSubledgers } from '../services/accountingSeed.service';
 import { resolveBranchScope } from './accounting.controller';
 import {
+  resolveOptionalStatementWindow,
+  statementWindowJson,
+} from '../services/accountingStatements.service';
+import {
   ACCOUNT_BY_ID_SQL,
   ACCOUNT_LIST_SQL,
   CHART_HEALTH_UNLINKED_SUBLEDGER_SAMPLE_SQL,
@@ -467,12 +471,18 @@ export async function get_subledgerEntries(req: any, res: Response): Promise<any
   const id = text(req.params?.id, 50);
   if (!id) throw new ApiError(400, 'A subledger id is required.');
   const book = await subledgerById(id);
-  const from = isoDateOrNull(req.query?.from);
-  const to = isoDateOrNull(req.query?.to);
-  if (from && to && from > to) {
+  const branchId = scope.branchId || null;
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    req.query,
+    'TRIAL_BALANCE',
+    { branchId, empty: false }
+  );
+  const from = period?.from ?? isoDateOrNull(req.query?.from);
+  const to = period?.to ?? isoDateOrNull(req.query?.to);
+  if (!period && from && to && from > to) {
     throw new ApiError(400, 'The from date must not be after the to date.');
   }
-  const branchId = scope.branchId || null;
   const { cursor, limit } = req.query || {};
   const wantsCursor = cursor !== undefined || limit !== undefined;
   if (wantsCursor && !requireLargeTableScope(res, {
@@ -516,6 +526,7 @@ export async function get_subledgerEntries(req: any, res: Response): Promise<any
     },
     from,
     to,
+    ...(period ? { window: statementWindowJson(period) } : {}),
     branchId,
     entries: rows,
     parties: partyRows,

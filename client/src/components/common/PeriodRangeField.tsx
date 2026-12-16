@@ -25,6 +25,7 @@
 import React, { useCallback, useState } from 'react';
 import { CalendarRange, Search } from 'lucide-react';
 import { DateField } from '../DateField';
+import { filterLabelClass } from './styleConstants';
 
 export interface PeriodRange {
   from: string;
@@ -193,12 +194,12 @@ export const PeriodRangeField: React.FC<{
     return (
       <div className="flex items-end gap-2" role="group" aria-label={`${label} date range`}>
         <div className="shrink-0">
-          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <span className={filterLabelClass}>
             {caption}
           </span>
           <div
             data-range-shell="shared"
-            className={`mt-1 flex h-8 w-max items-center gap-1 rounded-lg border bg-white px-1.5 dark:bg-slate-900 ${
+            className={`flex h-8 w-max items-center gap-1 rounded-lg border bg-white px-1.5 dark:bg-slate-900 ${
               invalid
                 ? 'border-rose-400 dark:border-rose-700'
                 : 'border-slate-300 dark:border-slate-700'
@@ -237,11 +238,11 @@ export const PeriodRangeField: React.FC<{
 
   return (
     <div className="flex items-end gap-2" role="group" aria-label={`${label} date range`}>
-      <label className="block shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <label className={`${filterLabelClass} shrink-0`}>
         {label}
         <span
           data-range-shell="shared"
-          className="mt-1 flex h-8 w-max items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 dark:border-slate-700 dark:bg-slate-900"
+          className="flex h-8 w-max items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 dark:border-slate-700 dark:bg-slate-900"
         >
           <CalendarRange className="ml-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
           <input

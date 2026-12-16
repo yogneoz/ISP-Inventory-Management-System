@@ -72,6 +72,9 @@ import { printLenderTdsCertificate } from '../../utils/lenderTdsCertificate';
 import { TDS_REASON_LABEL, TDS_REFERENCE_REQUIRED } from '../../utils/tdsExemption';
 import { LenderTdsWorklist } from '../../components/accounting/LenderTdsWorklist';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
+import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
+import { periodSelectionParams } from '../../utils/periodSelection';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
 interface LendersManagementProps {
@@ -243,8 +246,10 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
   const [statement, setStatement] = useState<LenderStatement | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const period = useRegisterPeriodFilter();
+  const periodParams = periodSelectionParams(
+    period.pickerSelection
+  );
   const [accounts, setAccounts] = useState<AccountingAccount[]>([]);
   const [loanStatusFilter, setLoanStatusFilter] = useState<'ALL' | LoanStatus>('ALL');
   const [loanOverdueOnly, setLoanOverdueOnly] = useState(false);
@@ -365,7 +370,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
           status: loanStatusFilter === 'ALL' ? undefined : loanStatusFilter,
           overdue: loanOverdueOnly,
         }),
-        getLenderStatement(id, { from: from || undefined, to: to || undefined }),
+        getLenderStatement(id, periodParams),
       ]);
       setLoans(Array.isArray(loanRows) ? loanRows : []);
       setStatement(statementRow);
@@ -380,7 +385,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
     void loadDetail(selectedId);
     // The date range and the loan filters are part of the reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, from, to, loanStatusFilter, loanOverdueOnly, activationKey]);
+  }, [selectedId, period.from, period.to, period.selection, loanStatusFilter, loanOverdueOnly, activationKey]);
 
   const openCreateLender = () => {
     setEditingLender(null);
@@ -828,7 +833,9 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
       filename: `Lender_Statement_${statement.lender.code}`,
       data: rows,
       columns,
-      reportTitle: `Lender Statement — ${statement.lender.name} (${statement.lender.code})`,
+      reportTitle: `Lender Statement — ${statement.lender.name} (${statement.lender.code})${
+        statement.window?.label ? ` — ${statement.window.label}` : ''
+      }`,
       branchName: statement.branchId,
     });
   };
@@ -1265,21 +1272,35 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                   </h3>
                   <div className="flex flex-wrap items-end gap-2">
                     <PeriodRangeField
-                      from={from}
-                      to={to}
+                      from={period.draft.from}
+                      to={period.draft.to}
                       onChange={(range) => {
-                        setFrom(range.from);
-                        setTo(range.to);
+                        period.setFrom(range.from);
+                        period.setTo(range.to);
                       }}
-                      label="Period (AD)"
+                      label="Period"
                       startAriaLabel="Lender statement from"
                       endAriaLabel="Lender statement to"
                       requireEnd={false}
+                      pending={period.pending}
                       mode={dateMode}
+                    />
+                    <BsPeriodPicker
+                      enabled={period.dualDateEnabled}
+                      months={period.bsMonths}
+                      fiscalYear={period.bsFiscalYear}
+                      selection={period.pickerSelection}
+                      onSelect={period.selectBsPeriod}
                     />
                     <button
                       type="button"
-                      onClick={() => void loadDetail(selected.id)}
+                      onClick={() => {
+                        if (period.pending) {
+                          period.applyPeriod();
+                          return;
+                        }
+                        void loadDetail(selected.id);
+                      }}
                       className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <RefreshCw className="h-3 w-3" /> Reload

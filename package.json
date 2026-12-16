@@ -67,6 +67,7 @@
     "verify:fresh-install": "node scripts/verify_fresh_install.mjs",
     "seed:bs-calendar": "tsx scripts/seedBsCalendar.ts",
     "seed:verify": "tsx scripts/seed_verification_data.ts",
+    "seed:fresh-demo": "tsx scripts/seed_fresh_demo.ts",
     "check:demo-coverage": "tsx scripts/check_demo_coverage.ts"
   },
   "dependencies": {

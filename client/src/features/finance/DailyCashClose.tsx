@@ -16,6 +16,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { FilterCard } from '../../components/common/FilterCard';
+import { DateField } from '../../components/DateField';
 import { PageHeader } from '../../components/common/PageHeader';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { api } from '../../services/api';
@@ -333,19 +334,19 @@ export const DailyCashClose: React.FC<DailyCashCloseProps> = ({
               </select>
             </div>
             <div className="w-full sm:w-48">
-              <label htmlFor="cash-close-date" className={filterLabelClass}>Business date (AD)</label>
-              <input
+              <DateField
                 id="cash-close-date"
-                aria-label="Cash close business date"
-                type="date"
+                label="Business date"
+                ariaLabel="Cash close business date"
                 value={dateAD}
-                onChange={(event) => {
-                  setDateAD(event.target.value);
+                mode={dateMode}
+                compact
+                onChange={(next) => {
+                  setDateAD(next);
                   setActionError('');
                   setActionMessage('');
                   setCountedInput('');
                 }}
-                className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs tabular-nums text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
           </>

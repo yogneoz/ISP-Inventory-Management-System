@@ -31,8 +31,10 @@ import { isOperationAllowed } from '../../../utils/permissions';
 import { useKeysetPager } from '../../../hooks/useKeysetPager';
 import { KeysetLoadMore } from '../../../components/common/KeysetLoadMore';
 import { FilterCard } from '../../../components/common/FilterCard';
+import { KpiStrip } from '../../../components/common/KpiStrip';
 import { LoadStateNotice } from '../../../components/common/LoadStateNotice';
 import { PageHeader } from '../../../components/common/PageHeader';
+import { filterControlClass, filterLabelClass } from '../../../components/common/styleConstants';
 import { DateField } from '../../../components/DateField';
 import { PeriodRangeField } from '../../../components/common/PeriodRangeField';
 import { BsPeriodPicker } from '../../../components/common/BsPeriodPicker';
@@ -329,49 +331,59 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
         />
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="rounded-2xl p-4 border shadow-xs bg-white border-slate-200 text-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100">
-          <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 break-words">
-            {isVendor ? 'Covered units' : 'Issued units'}
-          </div>
-          <div className="text-xl font-mono font-bold text-slate-900 dark:text-white mt-1">
-            {counts.total.toLocaleString('en-IN')}
-          </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">Whole filtered population</div>
-        </div>
-
-        <div className="rounded-2xl p-4 border shadow-xs bg-emerald-50/50 border-emerald-200 dark:bg-slate-900 dark:border-slate-800">
-          <div className="text-xs font-bold text-emerald-800 dark:text-emerald-400 break-words flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Valid</span>
-          </div>
-          <div className="text-xl font-mono font-extrabold text-emerald-700 dark:text-emerald-400 mt-1">
-            {counts.valid.toLocaleString('en-IN')}
-          </div>
-        </div>
-
-        <div className="rounded-2xl p-4 border shadow-xs bg-amber-50/50 border-amber-200 dark:bg-slate-900 dark:border-slate-800">
-          <div className="text-xs font-bold text-amber-800 dark:text-amber-400 break-words flex items-center gap-1.5">
-            <Timer className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            <span>Expiring ≤ 30 days</span>
-          </div>
-          <div className="text-xl font-mono font-extrabold text-amber-700 dark:text-amber-400 mt-1">
-            {counts.expiring.toLocaleString('en-IN')}
-          </div>
-        </div>
-
-        <div className="rounded-2xl p-4 border shadow-xs bg-rose-50/50 border-rose-200 dark:bg-slate-900 dark:border-slate-800">
-          <div className="text-xs font-bold text-rose-800 dark:text-rose-400 break-words flex items-center gap-1.5">
-            <ShieldAlert className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-            <span>Expired</span>
-          </div>
-          <div className="text-xl font-mono font-extrabold text-rose-700 dark:text-rose-400 mt-1">
-            {counts.expired.toLocaleString('en-IN')}
-          </div>
-        </div>
-      </div>
-
       <FilterCard
+        summary={
+          <KpiStrip
+            items={[
+              {
+                label: isVendor ? 'Covered units' : 'Issued units',
+                value: counts.total.toLocaleString('en-IN'),
+                hint: 'Whole filtered population',
+                hintVisible: true,
+              },
+              {
+                label: 'Valid',
+                icon: <ShieldCheck className="h-3.5 w-3.5" />,
+                tone: 'text-emerald-500 dark:text-emerald-400',
+                value: counts.valid.toLocaleString('en-IN'),
+                hint: 'Valid as of the window end',
+              },
+              {
+                label: 'Expiring ≤ 30 days',
+                icon: <Timer className="h-3.5 w-3.5" />,
+                tone: 'text-amber-500 dark:text-amber-400',
+                value: counts.expiring.toLocaleString('en-IN'),
+                hint: 'Expiring within 30 days of the window end',
+              },
+              {
+                label: 'Expired',
+                icon: <ShieldAlert className="h-3.5 w-3.5" />,
+                tone: 'text-rose-500 dark:text-rose-400',
+                value: counts.expired.toLocaleString('en-IN'),
+                hint: 'Already expired at the window end',
+              },
+            ]}
+          />
+        }
+        footnote={
+          loadError ? (
+            <span>
+              {loadError}{' '}
+              <button
+                type="button"
+                onClick={retry}
+                className="font-bold hover:underline cursor-pointer"
+              >
+                Retry
+              </button>
+            </span>
+          ) : (windowLabel || loading) ? (
+            <span>
+              {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
+              {' — rows are the coverages whose warranty started inside it; the state is read as of its last day.'}
+            </span>
+          ) : undefined
+        }
         searchPlaceholder={
           isVendor
             ? 'Search serial, product, supplier or source document…'
@@ -388,15 +400,15 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
         }}
         filterChildren={
           <>
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+            <div className="w-40">
+              <label className={filterLabelClass}>
                 Status
               </label>
               <select
                 value={status}
                 onChange={(event) => setStatus(event.target.value)}
                 aria-label="Warranty status"
-                className="h-8 w-48 rounded-xl border px-3 text-xs font-semibold focus:outline-none cursor-pointer border-slate-300 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                className={`${filterControlClass} cursor-pointer`}
               >
                 {STATUS_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -405,15 +417,15 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+            <div className="w-40">
+              <label className={filterLabelClass}>
                 {isVendor ? 'Category' : 'Type'}
               </label>
               <select
                 value={category}
                 onChange={(event) => setCategory(event.target.value)}
                 aria-label={isVendor ? 'Warranty category' : 'Warranty type'}
-                className="h-8 w-44 rounded-xl border px-3 text-xs font-semibold focus:outline-none cursor-pointer border-slate-300 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                className={`${filterControlClass} cursor-pointer`}
               >
                 {categoryOptions.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -479,30 +491,6 @@ export const WarrantyRegister: React.FC<WarrantyRegisterProps> = ({
           </>
         }
       />
-
-      {(windowLabel || loading || loadError) && (
-        <div className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${loadError
-          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30'
-          : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'}`}>
-          {loadError ? (
-            <span>
-              {loadError}{' '}
-              <button
-                type="button"
-                onClick={retry}
-                className="font-bold hover:underline cursor-pointer"
-              >
-                Retry
-              </button>
-            </span>
-          ) : (
-            <span>
-              {loading ? 'Reading the window…' : `Window: ${windowLabel || 'not resolved'}`}
-              {' — rows are the coverages whose warranty started inside it; the state is read as of its last day.'}
-            </span>
-          )}
-        </div>
-      )}
 
       <div className="rounded-2xl border shadow-xs overflow-hidden bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-800">
         <div className="bg-white dark:bg-[#0f1218] overflow-x-auto">

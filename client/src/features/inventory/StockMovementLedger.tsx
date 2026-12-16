@@ -101,6 +101,15 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
   const windowRowTotal = Number(movementPager.meta?.totalItems ?? 0);
   const openingPairs = movementPager.meta?.opening || [];
   const totalsPairs = movementPager.meta?.totals || [];
+  // The matrix derives every opening/closing figure from the server's window
+  // pairs. Until that read lands, an empty meta would print every product as
+  // zero on hand — a false balance, not a loading state — and an export taken
+  // then would write that false matrix. Gate rows and the summary export on the
+  // settled first page of the window.
+  const windowReady = Boolean(movementPager.meta) && !logsLoading && !logsError;
+  const windowNotice = logsError
+    ? `Could not load the movement window: ${logsError}`
+    : 'Reading the movement window…';
 
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -255,6 +264,10 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
 
   // Export Product Ledger CSV with Total Summary Row
   const exportLedgerCSV = () => {
+    if (!windowReady) {
+      utilityAlert('Export cancelled: the movement window has not finished loading. No file was written.');
+      return;
+    }
     // A file exported right after typing must reflect the draft, not the search
     // the table had applied a debounce earlier.
     const exportLedger = filterProductLedger(searchDraftRef.current ?? searchQuery);
@@ -391,7 +404,9 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
           viewTab === 'SUMMARY_MATRIX' ? (
             <button
               onClick={exportLedgerCSV}
-              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 shadow-xs transition-all cursor-pointer"
+              disabled={!windowReady}
+              title={windowReady ? 'Export the whole settled window matrix' : 'The movement window is still loading'}
+              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export Ledger Summary</span>
@@ -399,7 +414,9 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
           ) : (
             <button
               onClick={exportLogsCSV}
-              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 shadow-xs transition-all cursor-pointer"
+              disabled={!windowReady}
+              title={windowReady ? 'Export every movement inside the resolved window' : 'The movement window is still loading'}
+              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export Detailed Logs</span>
@@ -407,41 +424,41 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
           )
         }
       />
-      {/* Movement figures — one inline bar instead of a five-card band. */}
-      <KpiStrip
-        items={[
-          { label: 'Opening Value', value: formatNPR(totalOpeningVal ?? 0), hint: `${totalOpeningQty} Units` },
-          {
-            label: 'Inbound Received',
-            value: `+${formatNPR(totalReceivedVal ?? 0)}`,
-            hint: `+${totalReceivedQty} Units`,
-            tone: 'text-emerald-500 dark:text-emerald-400',
-          },
-          {
-            label: 'Outbound Delivered',
-            value: `-${formatNPR(totalDeliveredVal ?? 0)}`,
-            hint: `-${totalDeliveredQty} Units`,
-            tone: 'text-sky-500 dark:text-sky-400',
-          },
-          {
-            label: 'Damaged Loss',
-            value: `-${formatNPR(totalDamagedVal ?? 0)}`,
-            hint: `-${totalDamagedQty} Units`,
-            tone: 'text-rose-500 dark:text-rose-400',
-          },
-          {
-            label: 'Closing Value',
-            value: formatNPR(totalClosingVal ?? 0),
-            hint: `${totalClosingQty} Units`,
-            tone: 'text-indigo-500 dark:text-indigo-400',
-          },
-        ]}
-      />
-
       {/* Date Filter & Control Bar — shared FilterCard for consistency with
           every other register screen. Presets + subview switcher ride in the
           right-hand slot. */}
       <FilterCard
+        summary={
+    <KpiStrip
+            items={[
+              { label: 'Opening Value', value: formatNPR(totalOpeningVal ?? 0), hint: `${totalOpeningQty} Units` },
+              {
+                label: 'Inbound Received',
+                value: `+${formatNPR(totalReceivedVal ?? 0)}`,
+                hint: `+${totalReceivedQty} Units`,
+                tone: 'text-emerald-500 dark:text-emerald-400',
+              },
+              {
+                label: 'Outbound Delivered',
+                value: `-${formatNPR(totalDeliveredVal ?? 0)}`,
+                hint: `-${totalDeliveredQty} Units`,
+                tone: 'text-sky-500 dark:text-sky-400',
+              },
+              {
+                label: 'Damaged Loss',
+                value: `-${formatNPR(totalDamagedVal ?? 0)}`,
+                hint: `-${totalDamagedQty} Units`,
+                tone: 'text-rose-500 dark:text-rose-400',
+              },
+              {
+                label: 'Closing Value',
+                value: formatNPR(totalClosingVal ?? 0),
+                hint: `${totalClosingQty} Units`,
+                tone: 'text-indigo-500 dark:text-indigo-400',
+              },
+            ]}
+          />
+        }
         searchPlaceholder="Search by Product Name, SKU or Barcode..."
         searchValue={searchQuery}
         onSearchApply={setSearchQuery}
@@ -544,37 +561,27 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
             </div>
           </>
         }
-      />
-
-      {(logsLoading || logsError || logsCapped) && (
-        <div
-          className={`rounded-xl border px-3 py-2 text-[11px] ${
-            logsError
-              ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-300'
-              : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-300'
-          }`}
-          role="status"
-        >
-          {logsError ? (
+        footnote={
+          logsError ? (
             <span className="flex flex-wrap items-center gap-2">
               <span>{logsError}</span>
               <button
                 type="button"
                 onClick={() => setLogsRetryKey((v) => v + 1)}
-                className="rounded-lg border border-rose-300 px-2 py-0.5 font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-950/40 cursor-pointer"
+                className="font-bold text-rose-700 hover:underline dark:text-rose-300 cursor-pointer"
               >
                 Retry
               </button>
             </span>
           ) : logsLoading ? (
             <span>Loading the movement window…</span>
-          ) : (
+          ) : logsCapped ? (
             <span>
               Showing the first page of this window ({windowRowTotal} movement(s) in it). Narrow the range to see fewer rows.
             </span>
-          )}
-        </div>
-      )}
+          ) : undefined
+        }
+      />
 
       {/* VIEW 1: Summary Matrix Table - Maximize height */}
       {viewTab === 'SUMMARY_MATRIX' && (
@@ -597,7 +604,13 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
                 </tr>
               </thead>
               <tbody className={`divide-y divide-slate-200 dark:divide-slate-800`}>
-                {filteredProductLedger.length === 0 ? (
+                {!windowReady ? (
+                  <tr>
+                    <td colSpan={11} className="p-8 text-center text-slate-500">
+                      {windowNotice}
+                    </td>
+                  </tr>
+                ) : filteredProductLedger.length === 0 ? (
                   <tr>
                     <td colSpan={11} className="p-8 text-center text-slate-500">
                       No stock items found in movement ledger.
@@ -727,7 +740,13 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
                 </tr>
               </thead>
               <tbody className={`divide-y divide-slate-200 dark:divide-slate-800`}>
-                {filteredLogs.length === 0 ? (
+                {!windowReady ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center text-slate-500">
+                      {windowNotice}
+                    </td>
+                  </tr>
+                ) : filteredLogs.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="p-8 text-center text-slate-500">
                       No transaction movement logs match criteria.

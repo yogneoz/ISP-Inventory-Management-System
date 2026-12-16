@@ -6,6 +6,7 @@
  * original route handlers.
  */
 import { businessDateAD } from '../../../shared/businessDate';
+import crypto from 'crypto';
 import type { Request, Response } from 'express';
 import { pgPool, hydrateOperationalData, setDataVersion, getDataVersion, sseClients, users, getPgConnected, setCompanyProfile, companyProfile, logAuditEvent, branches, setBranches, withReplaced, withAppended, validateRole, hashPassword, setUsers, assetRegister, transactionLogs, inventoryStock, inMemoryBsCalendarYears, withTransaction, withConnection, buildBsDayRecordsForYear, setInMemoryBsCalendarYears, generateInMemoryBsDayRecords, inMemoryBsDayRecords, setDocNumberConfigs, docNumberConfigs, fiscalYears, setFiscalYears, withSorted, verifySuperAdminCredentials, getUserFromReq, findBsDayRecordForAdDate, NEPALI_MONTHS_EN_SERVER, NEPALI_MONTHS_NP_SERVER, DAYS_OF_WEEK_EN_SERVER, DAYS_OF_WEEK_NP_SERVER, DEFAULT_BS_YEARS_SERVER, hydrateBsCalendarFromDb, setInMemoryBsDayRecords, broadcastChange } from '../app';
 import { rememberSessionVersion, revokeSessionVersion } from '../state/sessionVersion';
@@ -50,9 +51,9 @@ import {
   BRANCH_UPDATE_SQL,
   branchUpdateParams,
   BRANCH_DELETE_SQL,
-  USER_EXISTS_SQL,
-  USER_UPSERT_SQL,
-  userUpsertParams,
+  USER_BY_ID_SQL,
+  USER_INSERT_TEMP_PASSWORD_SQL,
+  USER_LINKED_EMPLOYEE_SQL,
   USER_UPDATE_SQL,
   userUpdateParams,
   USER_DELETE_SQL,
@@ -400,37 +401,100 @@ try {
 }
 
 /** Forwarded from admin.routes.ts (get_users). */
+/** Staff logins are created with HR Self Service and may only hold staff roles. */
+const STAFF_LOGIN_ROLES = new Set([
+  'HR_SELF_SERVICE',
+  'HR_MANAGER',
+  'HR_OFFICER',
+  'BRANCH_MANAGER',
+  'INVENTORY_MANAGER',
+  'ACCOUNTANT',
+  'PROCUREMENT_OFFICER',
+  'FIELD_TECHNICIAN',
+  'FRONT_DESK',
+  'AUDITOR',
+]);
+
+const ADMINISTRATOR_ROLES = new Set(['SUPER_ADMIN', 'HEAD_OFFICE_ADMIN']);
+
+/** Returns the employee linked to a login. A null result means a system account. */
+async function linkedEmployeeOf(userId: string): Promise<{ id: string; employeeCode: string } | null> {
+  if (!getPgConnected()) return null;
+  const row = (await pgPool.query(USER_LINKED_EMPLOYEE_SQL, [userId])).rows[0];
+  return row || null;
+}
+
 /** Forwarded from admin.routes.ts (post_users). */
 export async function post_users(req: any, res: Response): Promise<any> {
 try {
-    const role = validateRole(req.body.role);
-    // Role assignment is an administrative act. HR (or any other operational
-    // role) may hand out HR Self Service and nothing else; only a Super Admin or
-    // Sub Super Admin assigns any other role.
     const actorRole = String((req as any).user?.role || '');
-    if (actorRole !== 'SUPER_ADMIN' && actorRole !== 'HEAD_OFFICE_ADMIN' && role !== 'HR_SELF_SERVICE') {
-      return res.status(403).json({
-        message: 'Only a Super Admin or Sub Super Admin can assign that role. An HR Manager may assign HR Self Service only.',
-      });
+    if (actorRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only a Super Admin can create a system account.' });
     }
-    const newUser = {
-      id: req.body.id || `usr-${Date.now()}`,
-      ...req.body,
-      role,
-      password: hashPassword(String(req.body.password || 'password@123')),
-    };
+    let role: string;
+    try {
+      role = validateRole(req.body?.role);
+    } catch (err: any) {
+      return res.status(400).json({ message: err?.message || 'Choose a valid role.' });
+    }
+    const name = String(req.body?.name || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!name || !email) {
+      return res.status(400).json({ message: 'Name and e-mail are required.' });
+    }
+    const id = req.body?.id || `usr-${crypto.randomUUID()}`;
+    const branchId = typeof req.body?.branchId === 'string' ? req.body.branchId.trim() : '';
+    if (!branchId) {
+      return res.status(400).json({ message: 'A primary branch is required for a system account.' });
+    }
+    const allowedBranchIds = Array.isArray(req.body?.allowedBranchIds)
+      ? req.body.allowedBranchIds.filter((value: unknown) => typeof value === 'string' && value.trim())
+      : [];
+    if (allowedBranchIds.length === 0) {
+      return res.status(400).json({ message: 'Choose at least one allowed branch for a system account.' });
+    }
+    const temporaryPassword = crypto.randomBytes(12).toString('base64url').slice(0, 14);
+    let newUser: any;
+    try {
+      if (getPgConnected()) {
+        newUser = (
+          await pgPool.query(USER_INSERT_TEMP_PASSWORD_SQL, [
+            id,
+            email,
+            hashPassword(temporaryPassword),
+            name,
+            role,
+            branchId,
+            allowedBranchIds,
+          ])
+        ).rows[0];
+      }
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        return res.status(409).json({ message: `A login already exists for ${email}.` });
+      }
+      throw err;
+    }
+    if (!newUser) {
+      newUser = {
+        id,
+        email,
+        name,
+        role,
+        branchId,
+        allowedBranchIds,
+        canSwitchUser: false,
+        mustChangePassword: true,
+        status: 'active',
+      };
+    }
     const idx = users.findIndex((u) => u.id === newUser.id || u.email === newUser.email);
-    setUsers(idx >= 0 ? withReplaced(users, idx, newUser) : withAppended(users, newUser));
-
-    if (getPgConnected()) {
-      await pgPool.query(USER_UPSERT_SQL, userUpsertParams(newUser as User));
-    }
+    setUsers(idx >= 0 ? withReplaced(users, idx, newUser as User) : withAppended(users, newUser as User));
     await rememberSessionVersion(newUser as User);
-    await logAuditEvent(req, 'CREATE_USER', 'AUTH', `Created new user account ${newUser.name} (${newUser.email}) - Role: ${newUser.role}`);
-    const { password: _, ...userWithoutPass } = newUser;
-    res.status(201).json(userWithoutPass);
+    await logAuditEvent(req, 'CREATE_USER', 'AUTH', `Created system account ${name} (${email}) - Role: ${role}`);
+    res.status(201).json({ ...newUser, temporaryPassword });
   } catch (err: any) {
-    console.error('Error creating user:', err);
+    console.error('Error creating system account:', err);
     res.status(500).json({ message: `Database error: ${err.message}` });
   }
 
@@ -440,31 +504,80 @@ try {
 export async function put_Id2(req: any, res: Response): Promise<any> {
 try {
     const { id } = req.params;
-    let idx = users.findIndex((u) => u.id === id);
-
-    if (idx === -1 && getPgConnected()) {
-      const r = await pgPool.query(USER_EXISTS_SQL, [id]);
-      if (r.rows.length === 0) return res.status(404).json({ message: 'User not found' });
-    }
-
-    const existingRole = (users[idx] || {}).role || 'FRONT_DESK';
-    const role = req.body.role !== undefined ? validateRole(req.body.role) : existingRole;
     const actorRole = String((req as any).user?.role || '');
-    if (existingRole === 'SUPER_ADMIN' && actorRole !== 'SUPER_ADMIN') {
-      return res.status(403).json({ message: 'Only a Super Admin can change a Super Admin account.' });
+    const idx = users.findIndex((u) => u.id === id);
+    let existing: any = idx !== -1 ? users[idx] : null;
+    if (!existing && getPgConnected()) {
+      const r = await pgPool.query(USER_BY_ID_SQL, [id]);
+      if (r.rows.length > 0) existing = r.rows[0];
     }
-    if (actorRole !== 'SUPER_ADMIN' && actorRole !== 'HEAD_OFFICE_ADMIN') {
-      if (role !== 'HR_SELF_SERVICE' || existingRole !== 'HR_SELF_SERVICE') {
-        return res.status(403).json({
-          message: 'Only a Super Admin or Sub Super Admin can assign roles. An HR Manager may assign HR Self Service only.',
+    if (!existing) return res.status(404).json({ message: 'User not found' });
+
+    const existingRole = existing.role;
+    const linkedEmployee = await linkedEmployeeOf(id);
+    const isStaffAccount = Boolean(linkedEmployee || existing.employeeId);
+    if (!isStaffAccount && actorRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only a Super Admin can change a system account.' });
+    }
+    let role: string;
+    try {
+      role = req.body.role !== undefined ? validateRole(req.body.role) : existingRole;
+    } catch (err: any) {
+      return res.status(400).json({ message: err?.message || 'Choose a valid role.' });
+    }
+    if (ADMINISTRATOR_ROLES.has(existingRole) && actorRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only a Super Admin can change an administrator account.' });
+    }
+    if (isStaffAccount) {
+      if (
+        req.body.name !== undefined &&
+        String(req.body.name).trim() !== String(existing.name || '').trim()
+      ) {
+        return res.status(400).json({
+          message: 'The employee record owns the name of a staff login. Change it on the employee record.',
         });
+      }
+      if (
+        req.body.email !== undefined &&
+        String(req.body.email).trim().toLowerCase() !== String(existing.email || '').toLowerCase()
+      ) {
+        return res.status(400).json({
+          message: 'The employee record owns the e-mail of a staff login. Change it on the employee record.',
+        });
+      }
+      if (!STAFF_LOGIN_ROLES.has(role) && role !== existingRole) {
+        return res.status(400).json({
+          message: 'Staff accounts can only hold staff roles. Create a system account for an administrator login.',
+        });
+      }
+      if (actorRole !== 'SUPER_ADMIN' && actorRole !== 'HEAD_OFFICE_ADMIN') {
+        if (role !== 'HR_SELF_SERVICE' || existingRole !== 'HR_SELF_SERVICE') {
+          return res.status(403).json({
+            message: 'Only a Super Admin or Sub Super Admin can assign staff roles. An HR Manager may assign HR Self Service only.',
+          });
+        }
       }
     }
     const updatedUser = {
-      ...(users[idx] || {}),
+      ...existing,
       ...req.body,
-      role,
       id,
+      name: isStaffAccount
+        ? existing.name
+        : req.body.name !== undefined
+          ? req.body.name
+          : existing.name,
+      email: isStaffAccount
+        ? existing.email
+        : req.body.email !== undefined
+          ? String(req.body.email).trim().toLowerCase()
+          : existing.email,
+      role,
+      branchId: req.body.branchId !== undefined ? req.body.branchId : existing.branchId,
+      allowedBranchIds:
+        req.body.allowedBranchIds !== undefined ? req.body.allowedBranchIds : existing.allowedBranchIds,
+      canSwitchUser:
+        req.body.canSwitchUser !== undefined ? req.body.canSwitchUser : existing.canSwitchUser,
     };
     if (req.body.password) updatedUser.password = hashPassword(String(req.body.password));
     if (idx !== -1) setUsers(withReplaced(users, idx, updatedUser));
@@ -487,16 +600,28 @@ try {
 export async function delete_Id2(req: any, res: Response): Promise<any> {
 try {
     const { id } = req.params;
+    const actorRole = String((req as any).user?.role || '');
     const idx = users.findIndex((u) => u.id === id);
-    let deletedEmail = '';
-    let deletedName = '';
-
+    let existing: any = idx !== -1 ? users[idx] : null;
+    if (!existing && getPgConnected()) {
+      const r = await pgPool.query(USER_BY_ID_SQL, [id]);
+      if (r.rows.length > 0) existing = r.rows[0];
+    }
+    if (!existing) return res.status(404).json({ message: 'User not found' });
+    const linkedEmployee = await linkedEmployeeOf(id);
+    if (linkedEmployee) {
+      return res.status(409).json({
+        message: `This is the login for employee ${linkedEmployee.employeeCode}. Staff accounts cannot be deleted. Deactivate the employee or complete offboarding instead.`,
+      });
+    }
+    if (actorRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only a Super Admin can delete a system account.' });
+    }
+    let deletedEmail = existing.email || '';
+    let deletedName = existing.name || '';
     if (idx !== -1) {
-      deletedEmail = users[idx].email;
-      deletedName = users[idx].name;
       setUsers(users.filter((_, i) => i !== idx));
     }
-
     if (getPgConnected()) {
       const r = await pgPool.query(USER_DELETE_SQL, [id]);
       if (r.rows.length > 0) {
@@ -505,7 +630,7 @@ try {
       }
     }
     await revokeSessionVersion(id);
-    await logAuditEvent(req, 'DELETE_USER', 'AUTH', `Deleted user account ${deletedName || id} (${deletedEmail || id})`);
+    await logAuditEvent(req, 'DELETE_USER', 'AUTH', `Deleted system account ${deletedName || id} (${deletedEmail || id})`);
     res.json({ success: true });
   } catch (err: any) {
     console.error('Error deleting user:', err);
@@ -519,19 +644,32 @@ export async function post_resetPassword(req: any, res: Response): Promise<any> 
 try {
     const { id } = req.params;
     const { newPassword } = req.body;
-    const userIdx = users.findIndex((u) => u.id === id);
-
     if (!newPassword || newPassword.trim().length < 3) {
       res.status(400).json({ message: 'New password must be at least 3 characters long.' });
       return;
+    }
+    const actorRole = String((req as any).user?.role || '');
+    const userIdx = users.findIndex((u) => u.id === id);
+    let existing: any = userIdx !== -1 ? users[userIdx] : null;
+    if (!existing && getPgConnected()) {
+      const r = await pgPool.query(USER_BY_ID_SQL, [id]);
+      if (r.rows.length > 0) existing = r.rows[0];
+    }
+    if (!existing) return res.status(404).json({ message: 'User not found' });
+    const linkedEmployee = await linkedEmployeeOf(id);
+    if (!linkedEmployee && actorRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only a Super Admin can reset the password of a system account.' });
+    }
+    if (ADMINISTRATOR_ROLES.has(existing.role) && actorRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only a Super Admin can reset an administrator password.' });
     }
 
     if (userIdx !== -1) {
       users[userIdx].password = hashPassword(newPassword.trim());
     }
 
-    let targetEmail = users[userIdx]?.email || id;
-    let targetName = users[userIdx]?.name || id;
+    let targetEmail = existing.email || id;
+    let targetName = existing.name || id;
 
     if (getPgConnected()) {
       const r = await pgPool.query(USER_RESET_PASSWORD_SQL, [hashPassword(newPassword.trim()), id]);
