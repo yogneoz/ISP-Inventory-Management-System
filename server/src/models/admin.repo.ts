@@ -346,12 +346,22 @@ export const BRANCH_DELETE_SQL = 'DELETE FROM branches WHERE id = $1';
 // no employee row (or no photo) simply returns NULL.
 export const USER_SELECT_SQL = `SELECT u.id, u.email, u.name, u.role,
   u.branch_id AS "branchId", u.allowed_branch_ids AS "allowedBranchIds",
-  u.can_switch_user AS "canSwitchUser", e.profile_photo AS "avatarUrl"
+  u.can_switch_user AS "canSwitchUser", e.id AS "employeeId",
+  e.employee_code AS "employeeCode", e.profile_photo AS "avatarUrl"
 FROM users u
 LEFT JOIN employees e ON e.user_id = u.id
 ORDER BY u.created_at ASC`;
 
 export const USER_EXISTS_SQL = 'SELECT * FROM users WHERE id = $1';
+
+export const USER_BY_ID_SQL = `SELECT u.id, u.email, u.name, u.role,
+  u.branch_id AS "branchId", u.allowed_branch_ids AS "allowedBranchIds",
+  u.can_switch_user AS "canSwitchUser"
+FROM users u WHERE u.id = $1`;
+
+/** The employee record linked to a login, if any. A null row means a system account. */
+export const USER_LINKED_EMPLOYEE_SQL =
+  'SELECT id, employee_code AS "employeeCode" FROM employees WHERE user_id = $1 LIMIT 1';
 
 /**
  * A login created from the employee record. It starts on a one-time password

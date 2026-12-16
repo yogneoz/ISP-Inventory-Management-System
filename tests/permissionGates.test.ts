@@ -132,6 +132,35 @@ describe('password reset for another account', () => {
     }
   });
 
+  test('a Head Office Admin token cannot create a system account', async () => {
+    setPermissionMatrix(DEFAULT_PERMISSIONS_MATRIX as any);
+    const app = createApp();
+    registerAllRoutes(app);
+    const server = await startServer(app);
+    try {
+      const reply = await post(
+        server.port,
+        '/api/users',
+        token({
+          id: 'pg-head-office',
+          email: 'pg-head-office@example.com',
+          role: 'HEAD_OFFICE_ADMIN',
+        }),
+        {
+          name: 'Blocked System Account',
+          email: 'pg-blocked@example.com',
+          role: 'FRONT_DESK',
+          branchId: 'WH001',
+          allowedBranchIds: ['WH001'],
+        }
+      );
+      assert.equal(reply.status, 403, JSON.stringify(reply.body));
+      assert.match(String(reply.body?.message || ''), /Super Admin|Forbidden/i);
+    } finally {
+      await server.close();
+    }
+  });
+
   test('the admin route carries the admin-users gate in source', () => {
     const routes = read('server/src/routes/admin.routes.ts');
     const line = routes
@@ -139,6 +168,29 @@ describe('password reset for another account', () => {
       .find((row) => row.includes('/api/users/:id/reset-password'));
     assert.ok(line, 'the reset-password route must exist');
     assert.match(line!, /requirePermission\('admin-users'\)/, 'reset-password must stay gated on admin-users');
+  });
+
+  test('POST /api/users is Super Admin only and system accounts use one-time passwords', () => {
+    const routes = read('server/src/routes/admin.routes.ts');
+    const createLine = routes
+      .split('\n')
+      .find((row) => row.includes("'/api/users'") && row.includes('post_users'));
+    assert.ok(createLine, 'the user create route must exist');
+    assert.match(createLine!, /requireRole\('SUPER_ADMIN'\)/, 'system account creation must be Super Admin only');
+    const controller = read('server/src/controllers/admin.controller.ts');
+    assert.doesNotMatch(controller, /password@123/, 'no shared fallback password may remain');
+    assert.match(controller, /Only a Super Admin can create a system account/);
+    assert.match(controller, /Staff accounts cannot be deleted/);
+    const payroll = read('server/src/controllers/payroll.controller.ts');
+    assert.match(payroll, /const STAFF_LOGIN_ROLE = 'HR_SELF_SERVICE'/, 'employee logins start as HR Self Service');
+    assert.doesNotMatch(payroll, /loginRole \|\| 'FRONT_DESK'/, 'employee paths must not accept a login role');
+  });
+
+  test('a fresh database boots without demo user accounts', () => {
+    const boot = read('server/src/boot/dbBoot.ts');
+    assert.doesNotMatch(boot, /INITIAL_EXAMPLE_USERS/, 'fresh install must not seed demo logins');
+    const seed = read('server/src/config/seedData.ts');
+    assert.doesNotMatch(seed, /EXAMPLE_USER_PASSWORD/, 'shared demo credentials must be removed');
   });
 
   test('the login-lock report and release routes carry the admin-users gate in source', () => {

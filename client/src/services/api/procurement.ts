@@ -52,8 +52,10 @@ export async function deleteSupplier(id: string): Promise<{ success: boolean }> 
   });
 }
 
-// Users
-export async function createUser(user: Omit<User, 'id'> & { password?: string }): Promise<User> {
+// Users. System accounts only (Super Admin); staff logins come from the employee record.
+export async function createUser(
+  user: Omit<User, 'id'> & { password?: string }
+): Promise<User & { temporaryPassword?: string }> {
   return fetchJson('/api/users', {
     method: 'POST',
     body: JSON.stringify(user),

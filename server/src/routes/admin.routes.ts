@@ -58,7 +58,7 @@ app.put('/api/branches/:id', requirePermission('admin-branches'), async (req, re
 
 app.delete('/api/branches/:id', requirePermission('admin-branches'), async (req, res, next) => { delete_Id(req as any, res as any).catch(next); });
 
-app.post('/api/users', requirePermission('admin-users'), async (req, res, next) => { post_users(req as any, res as any).catch(next); });
+app.post('/api/users', requireRole('SUPER_ADMIN'), async (req, res, next) => { post_users(req as any, res as any).catch(next); });
 
 app.put('/api/users/:id', requirePermission('admin-users'), async (req, res, next) => { put_Id2(req as any, res as any).catch(next); });
 

@@ -214,6 +214,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     await pool!.query("DELETE FROM hr_leave_types WHERE code LIKE 'PAYT-%'");
     await pool!.query("DELETE FROM hr_org_masters WHERE code LIKE 'PAYT-ORG-%'");
     await pool!.query('DELETE FROM users WHERE id = $1', [LINK_USER_ID]);
+    await pool!.query("DELETE FROM users WHERE email LIKE 'payt-%@example.test'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%pay-test-branch%'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE action = 'IMPORT_EMPLOYEES'");
     await purgeAuditLogs(pool!, 
@@ -673,6 +674,14 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
 
     const missing = await patch(`/api/employees/${emp1.id}`, { userId: 'missing-user' });
     assert.equal(missing.status, 400, JSON.stringify(missing.json));
+
+    // A login created from the employee master starts as HR Self Service.
+    const withLogin = await post('/api/employees', {
+      ...employeeBody('PAYT-004', 'Pay Test Four'),
+      createLogin: true,
+    });
+    assert.equal(withLogin.status, 201, JSON.stringify(withLogin.json));
+    assert.equal(withLogin.json.login?.role, 'HR_SELF_SERVICE');
 
     // An HR viewer can read the master but cannot write it without the manage
     // grant, and the legacy payroll grant is not silently implied.

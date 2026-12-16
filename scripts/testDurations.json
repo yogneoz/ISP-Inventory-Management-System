@@ -738,6 +738,10 @@
       "durationMs": 1972
     },
     {
+      "file": "tests/freshInstallAccounts.test.ts",
+      "durationMs": 6000
+    },
+    {
       "file": "tests/glPeriodBalances.test.ts",
       "durationMs": 2142
     },
@@ -1566,6 +1570,10 @@
       "durationMs": 179
     },
     {
+      "file": "tests/staffOnboardingLogin.api.test.ts",
+      "durationMs": 26000
+    },
+    {
       "file": "tests/startupGraphGuard.test.ts",
       "durationMs": 175
     },
@@ -1636,6 +1644,10 @@
     {
       "file": "tests/syncTestCounts.guard.test.ts",
       "durationMs": 159
+    },
+    {
+      "file": "tests/systemAccounts.api.test.ts",
+      "durationMs": 26000
     },
     {
       "file": "tests/testChildEnv.guard.test.ts",

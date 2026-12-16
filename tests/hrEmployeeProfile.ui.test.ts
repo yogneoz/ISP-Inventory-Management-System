@@ -300,3 +300,76 @@ test('saving sends the edited rows and normalises empty scalars to null', async 
     restore();
   }
 });
+
+test('the new employee form creates only an HR Self Service login and shows the one-time password', async () => {
+  let createPayload: Record<string, any> = {};
+  const restore = installApiStubs({
+    getEmployeeProfile: async () => profileResponse(),
+    getCostCenters: async () => [],
+    createEmployee: async (...received: unknown[]) => {
+      const input = received[0] as Record<string, any>;
+      createPayload = input;
+      return {
+        id: 'emp-created',
+        employeeCode: input.employeeCode,
+        name: input.name,
+        branchId: input.branchId,
+        login: {
+          email: 'new@example.com',
+          role: 'HR_SELF_SERVICE',
+          temporaryPassword: 'OneTime#1',
+        },
+      } as any;
+    },
+    saveEmployeeProfile: async () => profileResponse({ employeeId: 'emp-created' }),
+    updateEmployee: async () => ({ id: 'emp-created', employeeCode: 'SOB-UI-1', name: 'New Login UI', branchId: 'WH001' }),
+  });
+  const tree = mountTree(
+    createElement(
+      DialogProvider,
+      null,
+      createElement(EmployeeProfileDialog, {
+        employee: null,
+        canManage: true,
+        onClose: () => undefined,
+        branches: [{ id: 'WH001', name: 'Head Office', isHeadquarters: true }],
+        defaultBranchId: 'WH001',
+        userOptions: [],
+      })
+    )
+  );
+  try {
+    await settle();
+    assert.match(bodyText(), /Create login \(HR Self Service\)/);
+    assert.doesNotMatch(bodyText(), /Login role/);
+
+    const codeInput = document.querySelector('input[placeholder="EMP-0001"]') as HTMLInputElement | null;
+    assert.ok(codeInput);
+    await typeInto(codeInput!, 'SOB-UI-1');
+    const nameLabel = Array.from(document.querySelectorAll('label')).find((label) =>
+      (label.textContent || '').includes('Full name')
+    );
+    const nameInput = nameLabel?.parentElement?.querySelector('input') as HTMLInputElement | null;
+    assert.ok(nameInput);
+    await typeInto(nameInput!, 'New Login UI');
+
+    const loginLabel = Array.from(document.querySelectorAll('label')).find((label) =>
+      (label.textContent || '').includes('Create login (HR Self Service)')
+    );
+    const checkbox = loginLabel?.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
+    assert.ok(checkbox);
+    await click(checkbox!);
+    await settle();
+
+    await click(buttonByText('Create employee') as HTMLButtonElement);
+    await settle(5);
+
+    assert.equal(createPayload.createLogin, true);
+    assert.equal(Object.prototype.hasOwnProperty.call(createPayload, 'loginRole'), false);
+    assert.match(bodyText(), /Login created for new@example.com/);
+    assert.match(bodyText(), /OneTime#1/);
+  } finally {
+    tree.unmount();
+    restore();
+  }
+});

@@ -24,8 +24,6 @@ INITIAL_MASTER_LOCATIONS,
 INITIAL_MASTER_BRANCHES,
 INITIAL_MASTER_FISCAL_YEARS,
 INITIAL_MASTER_SUPPLIERS,
-EXAMPLE_USER_PASSWORD,
-INITIAL_EXAMPLE_USERS,
 } from '../config/seedData';
 import { DEFAULT_PERMISSIONS_MATRIX } from '../../../client/src/utils/permissionMatrixData';
 import { buildPermissionSeedEntries } from './permissionSeed';
@@ -419,17 +417,6 @@ async function seedInitialPostgresData(client: pg.PoolClient) {
         `INSERT INTO suppliers (id, supplier_code, name, contact_person, phone, email, address, pan_vat_number, rating, status, is_demo)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE) ON CONFLICT (id) DO NOTHING`,
         [sup.id, sup.supplierCode || '', sup.name, sup.contactPerson || '', sup.phone || '', sup.email || '', sup.address || '', sup.panVatNumber || '', sup.rating || 5.0, sup.status || 'ACTIVE']
-      );
-    }
-
-    // Example/dummy user accounts (is_demo = TRUE) so the app is testable out
-    // of the box after a fresh setup. Never overwrite existing accounts.
-    for (const eu of (isFreshInstall ? INITIAL_EXAMPLE_USERS : [])) {
-      const allowedBranchIds = eu.role === 'SUPER_ADMIN' ? INITIAL_MASTER_BRANCHES.map((b) => b.id) : [eu.branchId];
-      await client.query(
-        `INSERT INTO users (id, email, password, name, role, branch_id, allowed_branch_ids, can_switch_user, is_demo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE) ON CONFLICT (email) DO NOTHING`,
-        [eu.id, eu.email, hashPassword(EXAMPLE_USER_PASSWORD), eu.name, eu.role, eu.branchId, allowedBranchIds, eu.canSwitchUser]
       );
     }
 

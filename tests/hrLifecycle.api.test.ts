@@ -279,6 +279,9 @@ describe('HR lifecycle API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => 
   });
 
   test('onboarding derives branch custody, issues an asset, activates the linked account and locks on completion', async () => {
+    const usersBeforeChecklist = Number(
+      (await pool!.query('SELECT count(*)::int AS count FROM users')).rows[0].count
+    );
     const created = await request('POST', '/api/hr/lifecycle-checklists', managerAToken, {
       employeeId: employeeA1.id,
       type: 'ONBOARDING',
@@ -287,6 +290,14 @@ describe('HR lifecycle API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => 
     });
     assert.equal(created.status, 201, JSON.stringify(created.json));
     onboardingId = created.json.id;
+    const usersAfterChecklist = Number(
+      (await pool!.query('SELECT count(*)::int AS count FROM users')).rows[0].count
+    );
+    assert.equal(
+      usersAfterChecklist,
+      usersBeforeChecklist,
+      'creating a lifecycle checklist must not create a login'
+    );
     assert.equal(created.json.branchId, BRANCH_A);
     assert.equal(created.json.branchName, 'Lifecycle Branch A');
     assert.equal(created.json.status, 'DRAFT');

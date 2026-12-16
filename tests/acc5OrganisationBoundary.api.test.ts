@@ -91,6 +91,16 @@ const BRANCH_MANAGER = {
   canSwitchUser: false,
 } as any;
 
+const HEAD_OFFICE_ADMIN = {
+  id: 'acc5-head-office',
+  email: 'acc5-head-office@example.com',
+  name: 'ACC5 Sub Super Admin',
+  role: 'HEAD_OFFICE_ADMIN',
+  branchId: 'ALL',
+  allowedBranchIds: [],
+  canSwitchUser: false,
+} as any;
+
 describe('organisation defaults and HR/finance boundary (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
   let port = 0;
   let close: (() => Promise<void>) | null = null;
@@ -99,6 +109,7 @@ describe('organisation defaults and HR/finance boundary (real HTTP + PostgreSQL)
   const auditorToken = issueAuthToken(AUDITOR);
   const inventoryToken = issueAuthToken(INVENTORY_MANAGER);
   const branchManagerToken = issueAuthToken(BRANCH_MANAGER);
+  const subAdminToken = issueAuthToken(HEAD_OFFICE_ADMIN);
 
   let branchA = '';
   let branchB = '';
@@ -379,32 +390,40 @@ describe('organisation defaults and HR/finance boundary (real HTTP + PostgreSQL)
       internalEmail: `acc5-hr-login-${Date.now()}@example.com`,
       joiningDateAD: '2026-01-01',
       createLogin: true,
-      loginRole: 'FRONT_DESK',
     });
     assert.equal(withLogin.status, 201, JSON.stringify(withLogin.json));
     assert.ok(withLogin.json.login);
+    assert.equal(withLogin.json.login.role, 'HR_SELF_SERVICE');
 
-    const hrGrant = await post(
-      '/api/employees',
-      {
-        employeeCode: 'ACC5-HR3',
-        name: 'ACC5 HR Grant',
-        branchId: branchA,
-        internalEmail: `acc5-hr-grant-${Date.now()}@example.com`,
-        joiningDateAD: '2026-01-01',
-        createLogin: true,
-        loginRole: 'ACCOUNTANT',
-      },
-      hrToken
-    );
-    assert.equal(hrGrant.status, 403, JSON.stringify(hrGrant.json));
+    const loginRoleCreate = await post('/api/employees', {
+      employeeCode: 'ACC5-HR3',
+      name: 'ACC5 HR Role Override',
+      branchId: branchA,
+      internalEmail: `acc5-hr-role-${Date.now()}@example.com`,
+      joiningDateAD: '2026-01-01',
+      createLogin: true,
+      loginRole: 'ACCOUNTANT',
+    });
+    assert.equal(loginRoleCreate.status, 400, JSON.stringify(loginRoleCreate.json));
 
     const hrRoleChange = await patch(
       `/api/employees/${withLogin.json.id}`,
       { loginRole: 'ACCOUNTANT' },
       hrToken
     );
-    assert.equal(hrRoleChange.status, 403, JSON.stringify(hrRoleChange.json));
+    assert.equal(hrRoleChange.status, 400, JSON.stringify(hrRoleChange.json));
+
+    const staffDetail = await get(`/api/employees/${withLogin.json.id}`);
+    assert.ok(staffDetail.json.userId, 'the employee login must be linked');
+    const adminRoleChange = await put(`/api/users/${staffDetail.json.userId}`, {
+      name: 'ACC5 HR Login',
+      email: withLogin.json.login.email,
+      role: 'ACCOUNTANT',
+      branchId: branchA,
+      allowedBranchIds: [branchA],
+    });
+    assert.equal(adminRoleChange.status, 200, JSON.stringify(adminRoleChange.json));
+    assert.equal(adminRoleChange.json.role, 'ACCOUNTANT');
 
     const hrJournal = await post(
       '/api/accounting/journals',

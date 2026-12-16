@@ -219,3 +219,15 @@ describe('2026-10-31 overlay sweep — shared modal panel', () => {
     }
   });
 });
+
+test('the system account and one-time-password modals use the shared ModalPanel', () => {
+  const source = fs.readFileSync(
+    path.join(PROJECT_ROOT, 'client/src/features/settings/UsersManagement.tsx'),
+    'utf8'
+  );
+  assert.match(source, /<ModalPanel\b/);
+  assert.match(source, /label=\{modalTitle\}/);
+  assert.match(source, /label="System Account Created"/);
+  const panels = source.match(/<ModalPanel\b/g) || [];
+  assert.ok(panels.length >= 3, 'user, system account and reset dialogs must use ModalPanel');
+});

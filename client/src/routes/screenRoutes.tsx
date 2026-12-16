@@ -970,8 +970,9 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
       <UsersManagementLazy
         currentUser={currentUser}
         onCreateUser={async (u) => {
-          await api.createUser(u);
+          const created = await api.createUser(u);
           refreshAllData();
+          return created;
         }}
         onUpdateUser={async (id, u) => {
           await api.updateUser(id, u);

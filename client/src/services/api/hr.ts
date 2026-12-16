@@ -113,10 +113,8 @@ export interface EmployeeInput {
   branchId: string;
   userId?: string | null;
   defaultCostCenterId?: string | null;
-  /** Creates a login for this employee in the same save (create or first link). */
+  /** Creates an HR Self Service login for this employee in the same save. */
   createLogin?: boolean;
-  /** Role the new login starts with. Defaults to FRONT_DESK on the server. */
-  loginRole?: string | null;
   department?: string | null;
   designation?: string | null;
   designationCode?: string | null;
@@ -150,23 +148,6 @@ export interface EmployeeLoginHandoff {
   temporaryPassword: string;
 }
 
-/**
- * Roles a login created or edited from the employee record may take. Admin
- * roles are deliberately absent: HR can hand out operational access, never an
- * administrator's, and the server enforces the same list.
- */
-export const HR_LOGIN_ROLES: string[] = [
-  'HR_SELF_SERVICE',
-  'FRONT_DESK',
-  'FIELD_TECHNICIAN',
-  'INVENTORY_MANAGER',
-  'PROCUREMENT_OFFICER',
-  'ACCOUNTANT',
-  'BRANCH_MANAGER',
-  'HR_OFFICER',
-  'HR_MANAGER',
-  'AUDITOR',
-];
 
 export interface EmployeeQuery {
   branchId?: string;

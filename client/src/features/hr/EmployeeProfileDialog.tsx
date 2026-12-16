@@ -25,7 +25,7 @@ import type {
   EmployeeLoginHandoff,
   HrEmployeeBranchTransfer,
 } from '../../services/api';
-import { HR_BLOOD_GROUPS, HR_LOGIN_ROLES, HR_PROFILE_MAX_ROWS } from '../../services/api/hr';
+import { HR_BLOOD_GROUPS, HR_PROFILE_MAX_ROWS } from '../../services/api/hr';
 import { APP_ROLE_LABELS } from '../../utils/permissionMatrixData';
 import { EmployeeSelfServicePhotoDialog } from './EmployeeSelfServicePhotoDialog';
 import { EmployeeStockPanel } from '../inventory/EmployeeStockPanel';
@@ -310,7 +310,6 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
   // A login created with this save. There is no mailer, so the one-time
   // password is shown here exactly once: HR reads it and hands it over.
   const [createLogin, setCreateLogin] = useState(false);
-  const [loginRole, setLoginRole] = useState('FRONT_DESK');
   const [createdLogin, setCreatedLogin] = useState<EmployeeLoginHandoff | null>(null);
   const [record, setRecord] = useState<RecordDraft>(() => recordFrom(employee, defaultBranchId));
   // A designation chosen from the catalogue owns its code: the write path
@@ -469,23 +468,11 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
       ) : null}
     </div>
   );
-  // The account an employee is linked to. Its role is editable from here, but
-  // only between non-admin roles — the server refuses admin targets.
+  // The account an employee is linked to. Its role and branches are managed in
+  // User Management; the employee record shows the current role read-only.
   const linkedLogin = record.userId
     ? userOptions.find((option) => option.id === record.userId)
     : undefined;
-  // An administrator login linked to this employee is read-only here: the
-  // server refuses to re-role a Super Admin or Sub Super Admin account, so the
-  // dialog shows the real role instead of a picker that cannot save.
-  const canEditLinkedRole = Boolean(linkedLogin && HR_LOGIN_ROLES.includes(linkedLogin.role));
-
-  useEffect(() => {
-    // An administrator login linked to this employee cannot be re-roled from
-    // here, so never prefill an option the picker does not offer.
-    if (linkedLogin && HR_LOGIN_ROLES.includes(linkedLogin.role)) {
-      setLoginRole(linkedLogin.role);
-    }
-  }, [linkedLogin?.role, record.userId]);
 
   const applyResponse = (data: HrEmployeeProfileResponse) => {
     setMasked(Boolean(data.masked));
@@ -724,9 +711,6 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
         bankAccount: nullable(record.bankAccount),
         monthlySalary,
         isActive: record.isActive,
-        // A linked account keeps its role here; the server refuses admin roles
-        // and never demotes a Super Admin or Sub Super Admin from this form.
-        ...(canEditLinkedRole && HR_LOGIN_ROLES.includes(loginRole) ? { loginRole } : {}),
       };
 
       if (isCreate) {
@@ -737,7 +721,7 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
           branchId: record.branchId,
           ...master,
           defaultCostCenterId: record.defaultCostCenterId || null,
-          ...(createLogin ? { createLogin: true, loginRole } : {}),
+          ...(createLogin ? { createLogin: true } : {}),
         });
         await api.saveEmployeeProfile(created.id, payload, created.branchId);
         if (photo) await api.updateEmployee(created.id, { profilePhoto: photo });
@@ -763,7 +747,7 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
       // leave the employee record to give someone access.
       const savedRow = await api.updateEmployee(employee.id, {
         ...master,
-        ...(createLogin ? { createLogin: true, loginRole } : {}),
+        ...(createLogin ? { createLogin: true } : {}),
       });
       await onRecordSaved?.();
       if (savedRow.login) {
@@ -1020,40 +1004,15 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
                 {!readOnly && !createdLogin ? (
                   <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:col-span-3 dark:border-slate-700 dark:bg-slate-900/40">
                     {record.userId ? (
-                      canEditLinkedRole ? (
-                        <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
-                          <div>
-                            <label className={labelClass}>Login role</label>
-                            <select
-                              value={loginRole}
-                              onChange={(event) => setLoginRole(event.target.value)}
-                              className={inputClass}
-                            >
-                              {HR_LOGIN_ROLES.map((role) => (
-                                <option key={role} value={role}>
-                                  {APP_ROLE_LABELS[role] || role.replace(/_/g, ' ')}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <p className="text-[11px] text-slate-500 sm:col-span-2 dark:text-slate-400">
-                            {linkedLogin ? `${linkedLogin.name} · ${linkedLogin.email}. ` : ''}
-                            This role saves with the employee. Administrator roles cannot be
-                            assigned from here.
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                          {linkedLogin ? `${linkedLogin.name} · ${linkedLogin.email}` : 'Linked login'} —{' '}
-                          <span className="font-semibold">
-                            {linkedLogin
-                              ? APP_ROLE_LABELS[linkedLogin.role] || linkedLogin.role.replace(/_/g, ' ')
-                              : 'unknown role'}
-                          </span>
-                          . This is an administrator account, so its role is not editable from the
-                          employee record.
-                        </p>
-                      )
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                        {linkedLogin ? `${linkedLogin.name} · ${linkedLogin.email}` : 'Linked login'} —{' '}
+                        <span className="font-semibold">
+                          {linkedLogin
+                            ? APP_ROLE_LABELS[linkedLogin.role] || linkedLogin.role.replace(/_/g, ' ')
+                            : 'unknown role'}
+                        </span>
+                        . Change the role in User Access & Role Administration.
+                      </p>
                     ) : (
                       <>
                         <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
@@ -1063,30 +1022,15 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
                             onChange={(event) => setCreateLogin(event.target.checked)}
                             className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                           />
-                          Create a login for this employee
+                          Create login (HR Self Service)
                         </label>
                         {createLogin ? (
-                          <div className="mt-2 grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
-                            <div>
-                              <label className={labelClass}>Login role</label>
-                              <select
-                                value={loginRole}
-                                onChange={(event) => setLoginRole(event.target.value)}
-                                className={inputClass}
-                              >
-                                {HR_LOGIN_ROLES.map((role) => (
-                                  <option key={role} value={role}>
-                                    {APP_ROLE_LABELS[role] || role.replace(/_/g, ' ')}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <p className="text-[11px] text-slate-500 sm:col-span-2 dark:text-slate-400">
-                              The internal (or personal) e-mail becomes the username. The one-time
-                              password is shown once after saving; the employee must replace it at
-                              first sign-in.
-                            </p>
-                          </div>
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            The internal (or personal) e-mail becomes the username. The login starts
+                            with HR Self Service. An administrator can assign another staff role
+                            later in User Access & Role Administration. The one-time password is
+                            shown once after saving; the employee must replace it at first sign-in.
+                          </p>
                         ) : null}
                       </>
                     )}

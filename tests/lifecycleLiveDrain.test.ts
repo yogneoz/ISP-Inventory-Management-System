@@ -29,9 +29,9 @@
  * Isolation: the boot runs against a throwaway database this test creates and
  * drops (`inventory_drain_test`), never the application database — the rule the
  * CI service-container comment states for the whole suite. The app's own boot
- * then applies schema.sql and seeds that throwaway, which doubles as the proof
- * that the child really did boot against it: an app database would leave the
- * throwaway without a `users` table at all.
+ * then applies schema.sql to that throwaway, which doubles as the proof that
+ * the child really did boot against it: an app database would leave the
+ * throwaway without a `users` table at all. A fresh boot seeds no demo users.
  *
  * Skip rules, deliberately asymmetric:
  *   - Windows: skipped, because the OS cannot deliver the signal (see above).
@@ -519,18 +519,18 @@ describe('live drain on the real server entry', () => {
       const pool = new pg.Pool({ connectionString: drainUrl, max: 2, connectionTimeoutMillis: 5_000 });
       dbPool = pool;
 
-      // Isolation proof: the child's own boot created and seeded the schema in
-      // THIS database. Had it booted against the application database (a
-      // precedence trap db.ts invites — DATABASE_URL and the discrete
-      // POSTGRES_* options are both passed), this query would hit a missing
-      // table or an unseeded one instead.
+      // Isolation proof: the child's own boot created the schema in THIS
+      // database. Had it booted against the application database (a precedence
+      // trap db.ts invites — DATABASE_URL and the discrete POSTGRES_* options
+      // are both passed), this query would hit a missing table instead. The
+      // fresh boot must also leave no demo user rows behind.
       const assertedDb = await pool.query('SELECT current_database() AS db');
       assert.equal(assertedDb.rows[0].db, TEST_DB, 'this test must assert against its own throwaway');
-      const seeded = await pool.query('SELECT count(*)::int AS users FROM users');
-      assert.ok(
-        seeded.rows[0].users > 0,
-        'the boot must have applied schema.sql and seeded the throwaway database — an empty (or ' +
-          'schemeless) throwaway means the child booted against some other database'
+      const freshUsers = await pool.query('SELECT count(*)::int AS users FROM users');
+      assert.equal(
+        freshUsers.rows[0].users,
+        0,
+        'a fresh boot must apply schema.sql and create no demo user rows'
       );
 
       // Credentials are provisioned here rather than assumed: CI's databases are
