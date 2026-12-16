@@ -100,7 +100,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile } = useBootstrapData();
-  const { confirm: confirmDialog, alert: alertDialog } = useDialog();
+  const { confirm: confirmDialog, alert: alertDialog, prompt: promptDialog } = useDialog();
   // The tenant's seeded months are what the preset picker offers, and the
   // header's fiscal year is the window a fresh visit opens on.
   const calendarScope = useAccountingCalendarScope();
@@ -294,16 +294,25 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
 
   const deleteVoucher = async (journal: AccountingJournal) => {
     if (!canDelete || deletingId) return;
-    const ok = await confirmDialog(
-      `Delete voucher ${journal.journalNo}? This permanently removes the posted journal, its lines and subledger rows. Use reversal instead when the audit trail must stay intact.`,
-      { title: 'Delete accounting voucher' }
+    const reason = await promptDialog(
+      `Type a reason to delete voucher ${journal.journalNo}. This permanently removes the posted journal, its lines and subledger rows and saves a copy in the deletion archive. Use reversal when the audit trail must stay in the ledger.`,
+      {
+        title: 'Delete accounting voucher',
+        placeholder: 'Reason for deletion (required)',
+        confirmLabel: 'Delete voucher',
+      }
     );
-    if (!ok) return;
+    if (reason === null) return;
+    const trimmed = reason.trim();
+    if (trimmed.length < 3) {
+      await alertDialog('Type a reason of at least 3 characters to delete this voucher.');
+      return;
+    }
     setDeletingId(journal.id);
     setNotice('');
     try {
-      await api.deleteAccountingJournal(journal.id);
-      setNotice(`${journal.journalNo} deleted.`);
+      await api.deleteAccountingJournal(journal.id, trimmed);
+      setNotice(`${journal.journalNo} deleted and saved in the deletion archive.`);
       journalPager.reload();
     } catch (err: any) {
       await alertDialog(`Failed to delete voucher: ${err?.message || 'Database error'}`);
@@ -665,7 +674,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
                               onClick={() => void deleteVoucher(journal)}
                               disabled={deletingId === journal.id}
                               className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-950/30"
-                              title="Delete this posted voucher permanently (requires Delete Finance & Accounting Records permission)"
+                              title="Delete this posted voucher permanently (requires Delete Posted Accounting Journals permission)"
                             >
                               {deletingId === journal.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

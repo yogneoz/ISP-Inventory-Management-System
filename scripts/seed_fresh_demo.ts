@@ -1,14 +1,19 @@
 // ============================================================================
-// `npm run seed:fresh-demo` — wipe every operational table and log, apply the
-// schema, seed the canonical demo masters/data, then leave ONLY the Super Admin
-// system login and seed one unlinked employee for each staff role so the real
-// HR onboarding -> User Access role assignment workflow can be tested.
+// `npm run seed:fresh-demo -- --yes` — wipe every operational table and log,
+// apply the schema, seed the canonical demo masters/data, then leave ONLY the
+// Super Admin system login and create one active employee with a linked login
+// for each staff role so the real HR onboarding -> User Access workflow can be
+// tested.
 //
-// The BS calendar reference tables are preserved (they are not business data),
-// exactly like `npm run seed:verify`. Audit and transaction logs are wiped.
+// Safety: the command refuses to run without --yes and refuses production.
+// Pass `--backup [file]` to take a custom-format pg_dump copy before the wipe
+// (the default file goes under ./backups/). The BS calendar reference tables
+// are preserved (they are not business data), exactly like `npm run seed:verify`.
+// Audit and transaction logs are wiped.
 // ============================================================================
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runSchemaMigrations } from '../server/src/boot/migrations';
@@ -28,7 +33,64 @@ dotenv.config({ quiet: true } as any);
 const { Pool } = pg;
 const TARGET = resolveDbTarget();
 
+function usage(): void {
+  console.log('Usage: npm run seed:fresh-demo -- --yes [--backup [file]]');
+  console.log('  --yes            Confirm the destructive wipe of operational rows and logs.');
+  console.log('  --backup [file]  Run pg_dump (custom format) before the wipe; default ./backups/fresh-demo-<UTC>.dump.');
+  console.log('  --help           Show this help.');
+}
+
+function parseOptions(argv: string[]): { confirmed: boolean; backupPath: string | null; help: boolean } {
+  let confirmed = false;
+  let backupPath: string | null = null;
+  let help = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--yes') confirmed = true;
+    else if (arg === '--help' || arg === '-h') help = true;
+    else if (arg === '--backup') {
+      const next = argv[index + 1];
+      if (next && !next.startsWith('--')) {
+        backupPath = next;
+        index += 1;
+      } else {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        backupPath = path.join(process.cwd(), 'backups', `fresh-demo-${stamp}.dump`);
+      }
+    } else if (arg.startsWith('--backup=')) {
+      backupPath = arg.slice('--backup='.length);
+      if (!backupPath) throw new Error('--backup needs a file path after "=".');
+    } else {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+  return { confirmed, backupPath, help };
+}
+
 async function main() {
+  let options: { confirmed: boolean; backupPath: string | null; help: boolean };
+  try {
+    options = parseOptions(process.argv.slice(2));
+  } catch (err: any) {
+    console.error(`Fresh demo seed: ${err?.message || err}`);
+    usage();
+    process.exit(1);
+  }
+  if (options.help) {
+    usage();
+    return;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    console.error('Refusing to run seed:fresh-demo with NODE_ENV=production. It wipes operational data and logs.');
+    process.exit(1);
+  }
+  if (!options.confirmed) {
+    console.error('Refusing to wipe operational data and logs without --yes.');
+    usage();
+    process.exit(1);
+  }
+  const backupPath = options.backupPath ? path.resolve(options.backupPath) : null;
+
   const dataset = buildVerificationDataset();
   const invariantErrors = checkDatasetInvariants(dataset);
   if (invariantErrors.length > 0) {
@@ -49,6 +111,22 @@ async function main() {
     console.log(`Server reports ${reached.reached}; current_database() matches the target.`);
     const schemaSql = fs.readFileSync(path.join(process.cwd(), 'scripts', 'schema.sql'), 'utf8');
 
+    if (backupPath) {
+      fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+      console.log(`Taking a pre-wipe backup with pg_dump: ${backupPath}`);
+      const dump = spawnSync(
+        process.env.BACKUP_PG_DUMP || 'pg_dump',
+        ['-Fc', '--no-acl', '--no-owner', '-f', backupPath, TARGET.connectionString],
+        { encoding: 'utf8' }
+      );
+      if (dump.error) throw new Error(`pg_dump could not start: ${dump.error.message}`);
+      if (dump.status !== 0) {
+        throw new Error(`pg_dump failed (exit ${dump.status}): ${(dump.stderr || '').trim()}`);
+      }
+      console.log(`Pre-wipe backup saved: ${backupPath}`);
+    }
+
+    console.log('WARNING: this run will clear all operational rows and logs in the target above.');
     await assertBsCalendarReady(client);
 
     let wiped: string[] = [];

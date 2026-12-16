@@ -8,11 +8,25 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { createThrowawayDatabase, dropThrowawayDatabase } from './fixtures/throwawayDatabase';
+import { seedBsCalendar } from '../scripts/seed/bsCalendarSeed';
+import { verifyPassword } from '../server/src/middleware/auth';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf8');
+const tsxCli = (() => {
+  try {
+    return createRequire(import.meta.url).resolve('tsx/cli');
+  } catch {
+    return path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  }
+})();
+const SEED_TEST_DB = 'inventory_fresh_demo_seed_test';
 
 describe('fresh install accounts', () => {
   test('fresh database boot inserts no demo users', () => {
@@ -59,6 +73,90 @@ describe('fresh install accounts', () => {
     assert.match(accounts, /insertRows\(client, 'users'/, 'linked logins are inserted');
     assert.match(accounts, /user_id: employee\.userId/, 'each role employee is linked to its login');
     assert.match(accounts, /FRESH_DEMO_PASSWORD = 'Demo@123'/);
+    assert.match(script, /--yes/, 'a wipe needs explicit confirmation');
+    assert.match(script, /NODE_ENV === 'production'/, 'the wipe refuses production');
+    assert.match(script, /BACKUP_PG_DUMP/, 'an optional pre-wipe backup is supported');
+    assert.match(script, /spawnSync/, 'the backup runs the dump tool without a shell');
+  });
+
+  test('the real seed runs on a throwaway database and every role login verifies Demo@123', async () => {
+    const base = testDatabaseConnectionString();
+    if (!base) return; // DB-free unit runs skip this integration check
+    const db = await createThrowawayDatabase(base, SEED_TEST_DB);
+    try {
+      await seedBsCalendar(db.pool as any);
+      const url = new URL(db.url);
+      const result = spawnSync(
+        process.execPath,
+        [tsxCli, path.join(root, 'scripts', 'seed_fresh_demo.ts'), '--yes'],
+        {
+          cwd: root,
+          encoding: 'utf8',
+          timeout: 180_000,
+          env: {
+            ...process.env,
+            NODE_ENV: 'test',
+            DATABASE_URL: db.url,
+            TEST_DATABASE_URL: db.url,
+            POSTGRES_DB: SEED_TEST_DB,
+            POSTGRES_HOST: url.hostname,
+            POSTGRES_PORT: url.port || '5432',
+            POSTGRES_USER: decodeURIComponent(url.username),
+            POSTGRES_PASSWORD: decodeURIComponent(url.password),
+          },
+        }
+      );
+      assert.equal(
+        result.status,
+        0,
+        `fresh seed failed (exit ${result.status}): ${(result.stderr || result.stdout || '').slice(-4000)}`
+      );
+      const rows = (
+        await db.pool.query(
+          `SELECT u.email, u.role, u.status, u.password, u.must_change_password,
+                  e.employee_code, e.is_active
+             FROM users u
+             LEFT JOIN employees e ON e.user_id = u.id
+            ORDER BY u.email`
+        )
+      ).rows as Array<Record<string, any>>;
+      assert.equal(rows.length, 12, 'Super Admin plus the 11 role logins');
+      const superAdmin = rows.find((row) => row.email === 'superadmin@example.com');
+      assert.ok(superAdmin, 'the break-glass Super Admin remains');
+      assert.equal(superAdmin.employee_code, null, 'Super Admin stays unlinked');
+      const linked = rows.filter((row) => row.employee_code);
+      assert.equal(linked.length, 11, 'one linked employee per staff role');
+      assert.deepEqual(
+        linked.map((row) => row.role).sort(),
+        [
+          'ACCOUNTANT',
+          'AUDITOR',
+          'BRANCH_MANAGER',
+          'FIELD_TECHNICIAN',
+          'FRONT_DESK',
+          'HEAD_OFFICE_ADMIN',
+          'HR_MANAGER',
+          'HR_OFFICER',
+          'HR_SELF_SERVICE',
+          'INVENTORY_MANAGER',
+          'PROCUREMENT_OFFICER',
+        ].sort()
+      );
+      for (const row of linked) {
+        assert.equal(row.status, 'active', `${row.email} login is active`);
+        assert.equal(row.is_active, true, `${row.email} employee is active`);
+        assert.equal(row.must_change_password, false, `${row.email} can sign in immediately`);
+        assert.match(String(row.employee_code), /^EMP-R\d{2}$/);
+        assert.equal(
+          verifyPassword('Demo@123', row.password).valid,
+          true,
+          `${row.email} must verify the demo password`
+        );
+      }
+    } finally {
+      await db.pool.end().catch(() => undefined);
+      await dropThrowawayDatabase(db.adminPool, SEED_TEST_DB);
+    }
   });
 
   test('a fresh boot leaves no user permission overrides or permission sets', () => {

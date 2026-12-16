@@ -169,6 +169,7 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     await pool!.query("DELETE FROM gl_periods WHERE period_key = $1 AND id LIKE 'glp-%'", [PERIOD_KEY]);
     await pool!.query("DELETE FROM gl_accounts WHERE code LIKE 'ATC-%'");
     await pool!.query("DELETE FROM gl_account_groups WHERE code LIKE 'ATC-%'");
+    await pool!.query("DELETE FROM accounting_deletion_archives WHERE reason LIKE 'ACC TEST%'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%ACC TEST%' OR details LIKE '%ATC-%'");
 
     const matrix = JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS_MATRIX));
@@ -211,6 +212,7 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
       await pool.query("DELETE FROM gl_periods WHERE period_key = $1 AND id LIKE 'glp-%'", [PERIOD_KEY]);
       await pool.query("DELETE FROM gl_accounts WHERE code LIKE 'ATC-%'");
       await pool.query("DELETE FROM gl_account_groups WHERE code LIKE 'ATC-%'");
+      await pool.query("DELETE FROM accounting_deletion_archives WHERE reason LIKE 'ACC TEST%'");
       await purgeAuditLogs(pool, "DELETE FROM audit_logs WHERE details LIKE '%ACC TEST%' OR details LIKE '%ATC-%'");
       await pool.end();
     }
@@ -1215,6 +1217,82 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
       lines: [line(accounts.cash, 10, 0), line(accounts.sales, 0, 10)],
     });
     assert.equal(refused.status, 403);
+  });
+
+  test('gl-delete needs a reason, archives the full voucher, and writes an audit row', async () => {
+    const created = await post('/api/accounting/journals', tokens.accountant, {
+      journalDateAD: JOURNAL_DATE,
+      branchId: BR,
+      memo: 'ACC TEST delete archive voucher',
+      sourceId: 'ACC-TEST-DELETE',
+      lines: [
+        line(accounts.receivable, 310, 0, {
+          subledgerType: 'CUSTOMER',
+          partyId: 'ACC-TEST-CUST-DEL',
+          partyName: 'ACC Test Delete Customer',
+        }),
+        line(accounts.sales, 0, 310),
+      ],
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+
+    const denied = await request('DELETE', `/api/accounting/journals/${created.json.id}`, tokens.accountant, {
+      reason: 'ACC TEST delete should be denied',
+    });
+    assert.equal(denied.status, 403, 'an accountant without gl-delete must not delete');
+
+    const noReason = await request('DELETE', `/api/accounting/journals/${created.json.id}`, tokens.super, {});
+    assert.equal(noReason.status, 400);
+    assert.match(String(noReason.json.message), /reason/i);
+    assert.equal(
+      (await get(`/api/accounting/journals/${created.json.id}`, tokens.super)).status,
+      200,
+      'a refused delete leaves the journal in place'
+    );
+
+    const reasonTooShort = await request('DELETE', `/api/accounting/journals/${created.json.id}`, tokens.super, {
+      reason: 'x',
+    });
+    assert.equal(reasonTooShort.status, 400);
+
+    const deleteReason = 'ACC TEST delete with full archive';
+    const deleted = await request('DELETE', `/api/accounting/journals/${created.json.id}`, tokens.super, {
+      reason: deleteReason,
+    });
+    assert.equal(deleted.status, 200, JSON.stringify(deleted.json));
+    assert.equal(deleted.json.deleted, true);
+    assert.match(String(deleted.json.archiveId), /^acd-/);
+
+    const archived = await pool!.query('SELECT * FROM accounting_deletion_archives WHERE id = $1', [
+      deleted.json.archiveId,
+    ]);
+    assert.equal(archived.rowCount, 1, 'one archive row is saved');
+    const row = archived.rows[0];
+    assert.equal(row.journal_id, created.json.id);
+    assert.equal(row.journal_no, created.json.journalNo);
+    assert.equal(row.branch_id, BR);
+    assert.equal(row.reason, deleteReason);
+    assert.equal(row.deleted_by_email, USERS.super.email);
+    assert.equal(row.deleted_by_name, USERS.super.name);
+    assert.equal(row.journal_snapshot.id, created.json.id);
+    assert.equal(row.journal_snapshot.memo, 'ACC TEST delete archive voucher');
+    assert.equal(row.lines_snapshot.length, 2, 'both journal lines are archived');
+    assert.equal(row.subledger_snapshot.length, 1, 'the subledger row is archived');
+    assert.equal(row.subledger_snapshot[0].party_id, 'ACC-TEST-CUST-DEL');
+
+    const audit = await pool!.query(
+      "SELECT details, user_email, branch_id FROM audit_logs WHERE action = 'DELETE_ACCOUNTING_JOURNAL' AND details LIKE $1",
+      [`%${deleted.json.archiveId}%`]
+    );
+    assert.equal(audit.rowCount, 1, 'the audit row points at the archive');
+    assert.match(String(audit.rows[0].details), /ACC TEST delete with full archive/);
+    assert.equal(audit.rows[0].user_email, USERS.super.email);
+    assert.equal(audit.rows[0].branch_id, BR);
+    assert.equal(
+      (await get(`/api/accounting/journals/${created.json.id}`, tokens.super)).status,
+      404,
+      'the journal is gone after the permitted delete'
+    );
   });
 
   test('gl-view, gl-post, gl-reverse and gl-close are enforced independently', async () => {

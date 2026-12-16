@@ -405,8 +405,8 @@ export const DEFAULT_GROUPS: PermissionGroup[] = [
       },
       {
         id: 'gl-delete',
-        operationName: 'Delete Finance & Accounting Records',
-        description: 'Delete a posted journal and its lines and subledger rows. Off by default; enable only for supervised clean-up, because a deleted voucher leaves no reversal trail',
+        operationName: 'Delete Posted Accounting Journals',
+        description: 'Delete a posted journal and its lines and subledger rows after typing a reason; the full row copy is saved in the deletion archive. Off by default; use reversal when the ledger audit trail must stay complete',
         permissions: DEFAULT_PERMISSIONS_MATRIX['gl-delete'],
       },
       {

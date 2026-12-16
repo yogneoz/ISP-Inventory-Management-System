@@ -56,7 +56,6 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { createRequire } from 'node:module';
 import http from 'node:http';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -110,14 +109,6 @@ function unmetPrecondition(what: string, detail: string): never {
       'PostgreSQL service container, DATABASE_URL, and CREATEDB for the service user.'
   );
 }
-
-const tsxCli = (() => {
-  try {
-    return createRequire(import.meta.url).resolve('tsx/cli');
-  } catch {
-    return path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-  }
-})();
 
 /** Parse a PostgreSQL URL and swap in another database name. */
 function withDbName(baseUrl: string, dbName: string): string {
@@ -203,7 +194,11 @@ function lifecycleRedisUrl(): string {
 
 function bootEntry(drainUrl: string, port: number): BootedChild {
   const url = new URL(drainUrl);
-  const child = spawn(process.execPath, [tsxCli, path.join('server', 'index.ts')], {
+  // Run the real entry directly under the installed tsx loader instead of the
+  // tsx CLI wrapper. `child.kill('SIGTERM')` then reaches the process that owns
+  // the lifecycle handler; a wrapper process under load could exit first and
+  // take the child down without running the drain.
+  const child = spawn(process.execPath, ['--import', 'tsx', path.join('server', 'index.ts')], {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -262,8 +257,13 @@ async function waitForOutput(booted: BootedChild, pattern: RegExp, label: string
     if (booted.hasExited()) break;
     await delay(20);
   }
+  let exitDetail = '';
+  if (booted.hasExited()) {
+    const exit = await booted.exited;
+    exitDetail = ` — the server exited (code ${exit.code}, signal ${exit.signal})`;
+  }
   throw new Error(
-    `timed out waiting for ${label} (${pattern})${booted.hasExited() ? ' — the server exited' : ''}\n` +
+    `timed out waiting for ${label} (${pattern})${exitDetail}\n` +
       booted.output().slice(-4_000)
   );
 }

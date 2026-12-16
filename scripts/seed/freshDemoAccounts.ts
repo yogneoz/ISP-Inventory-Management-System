@@ -1,7 +1,7 @@
 /**
  * Fresh demo accounts for the HR onboarding and User Access workflow test.
  *
- * `npm run seed:fresh-demo` first runs the canonical wipe + seed, then this
+ * `npm run seed:fresh-demo -- --yes` first runs the canonical wipe + seed, then this
  * module removes every old demo login, keeps only the break-glass Super Admin
  * as an unlinked system account, and creates one active employee for each
  * staff role with a working login linked to that employee record. Each login

@@ -341,6 +341,11 @@ export const BRANCH_SCOPE_EXEMPTIONS: readonly BranchScopeExemption[] = [
     reason:
       'Append-only record of a partner stock pull: the external id is the natural key, branch_id comes from the resolved partner branch, and the guarded UPDATE on inventory_stock carries the same branch. The ingest refuses that branch when it is outside the API key\'s scope (assertKeyBranchScope), before the decrement. No row-id route exists.',
   },
+  {
+    table: 'accounting_deletion_archives',
+    reason:
+      'Internal audit archive written only inside the branch-checked gl-delete journal transaction, alongside the delete of the guarded gl_journals row. It has no API route and takes no client-supplied branch id, so there is no by-id lookup to guard.',
+  },
 ];
 
 /** Resource prefixes where a list read must name an authorized branch. */
