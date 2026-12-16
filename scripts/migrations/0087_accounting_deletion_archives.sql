@@ -20,13 +20,6 @@ CREATE TABLE IF NOT EXISTS accounting_deletion_archives (
     deleted_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- An installation that applied the earlier schema draft already has the table
--- without the BS pair; add it before the indexes so both paths converge.
-ALTER TABLE accounting_deletion_archives
-  ADD COLUMN IF NOT EXISTS journal_date_bs VARCHAR(30);
-UPDATE accounting_deletion_archives SET journal_date_bs = '' WHERE journal_date_bs IS NULL;
-ALTER TABLE accounting_deletion_archives ALTER COLUMN journal_date_bs SET NOT NULL;
-
 CREATE INDEX IF NOT EXISTS idx_accounting_deletion_archives_journal
     ON accounting_deletion_archives(journal_id);
 CREATE INDEX IF NOT EXISTS idx_accounting_deletion_archives_deleted_at

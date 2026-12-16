@@ -337,8 +337,7 @@ INSERT INTO accounting_deletion_archives
   (id, journal_id, journal_no, branch_id, journal_date_ad, journal_date_bs,
    reason, deleted_by_email, deleted_by_name, journal_snapshot,
    lines_snapshot, subledger_snapshot)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb)
-RETURNING id`;
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb)`;
 
 export const ACCOUNT_NORMAL_BALANCES_SQL = `
   SELECT id, normal_balance AS "normalBalance"
