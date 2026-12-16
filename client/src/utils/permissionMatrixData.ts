@@ -118,6 +118,11 @@ export const DEFAULT_PERMISSIONS_MATRIX: Record<string, Record<string, boolean>>
   // Reversal is a separate accounting control: a role may post journals
   // without being allowed to reverse a posted voucher.
   'gl-reverse': { SUPER_ADMIN: true, INVENTORY_MANAGER: false, BRANCH_MANAGER: false, FRONT_DESK: false, ACCOUNTANT: true, HEAD_OFFICE_ADMIN: true, PROCUREMENT_OFFICER: false, FIELD_TECHNICIAN: false, AUDITOR: false },
+  // Deleting a posted finance/accounting record is off by default. A Super
+  // Admin can enable it for a role or user in User Access & Role
+  // Administration; the route sets the database delete bypass only for a
+  // caller that holds this permission.
+  'gl-delete': { SUPER_ADMIN: true, INVENTORY_MANAGER: false, BRANCH_MANAGER: false, FRONT_DESK: false, ACCOUNTANT: false, HEAD_OFFICE_ADMIN: false, PROCUREMENT_OFFICER: false, FIELD_TECHNICIAN: false, AUDITOR: false },
   // Finance masters are separate controls: chart maintenance, subledger books,
   // analytical dimensions and bill terms no longer travel as one broad grant.
   'gl-chart-manage': { SUPER_ADMIN: true, INVENTORY_MANAGER: false, BRANCH_MANAGER: false, FRONT_DESK: false, ACCOUNTANT: true, HEAD_OFFICE_ADMIN: true, PROCUREMENT_OFFICER: false, FIELD_TECHNICIAN: false, AUDITOR: false },

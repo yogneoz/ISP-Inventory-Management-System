@@ -661,6 +661,7 @@ export const api = {
   completeHrLifecycleChecklistItem: hr.completeHrLifecycleChecklistItem,
   postAccountingJournal: accounting.postAccountingJournal,
   reverseAccountingJournal: accounting.reverseAccountingJournal,
+  deleteAccountingJournal: accounting.deleteAccountingJournal,
   getAccountingJournal: accounting.getAccountingJournal,
   getAccountingJournals: accounting.getAccountingJournals,
   seedChartDefaults: accounting.seedChartDefaults,

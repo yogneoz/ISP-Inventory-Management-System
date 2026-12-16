@@ -46,9 +46,31 @@ const SPLIT_AWAY = [
 ] as const;
 
 describe('finance micro permissions', () => {
+  test('deleting posted accounting records is an explicit, off-by-default permission', () => {
+    const row = DEFAULT_PERMISSIONS_MATRIX['gl-delete'];
+    assert.ok(row, 'gl-delete must be in the permission matrix');
+    assert.equal(row.SUPER_ADMIN, true, 'Super Admin holds the delete permission');
+    for (const role of APP_ROLES) {
+      if (role === 'SUPER_ADMIN') continue;
+      assert.equal(row[role], false, `${role} must not delete posted accounting rows by default`);
+    }
+    const routes = source('server/src/routes/accounting.routes.ts');
+    assert.ok(
+      routes.includes("app.delete('/api/accounting/journals/:id', requirePermission('gl-delete')"),
+      'journal delete route must enforce gl-delete'
+    );
+    const schema = source('scripts/schema.sql');
+    assert.match(schema, /inventory\.allow_ledger_delete/, 'append-only trigger accepts the scoped delete flag');
+    const controller = source('server/src/controllers/accounting.controller.ts');
+    assert.match(controller, /LEDGER_DELETE_ON_SQL/);
+    assert.match(controller, /LEDGER_DELETE_OFF_SQL/);
+    const groups = source('client/src/features/settings/permissionGroups.ts');
+    assert.match(groups, /id: 'gl-delete'/);
+  });
+
   test('the broad gl-manage grant is replaced by dedicated operations', () => {
     assert.equal(DEFAULT_PERMISSIONS_MATRIX['gl-manage'], undefined, 'gl-manage must not survive as a shadow gate');
-    assert.equal(Object.keys(DEFAULT_PERMISSIONS_MATRIX).length, 76, 'operation total');
+    assert.equal(Object.keys(DEFAULT_PERMISSIONS_MATRIX).length, 77, 'operation total');
     // `branch-asset-assign` was screen access for two screens with different
     // natures; it is retired, and neither half may come back as a shadow gate.
     assert.equal(DEFAULT_PERMISSIONS_MATRIX['branch-asset-assign'], undefined, 'retired cell');

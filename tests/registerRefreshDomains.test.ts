@@ -1174,6 +1174,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // (sales/procurement/stock/assets all bump it; a manual accounting event
     // falls back to the full refresh that bumps every counter).
     'finance/DayBookRegister.tsx': [
+      'deleteAccountingJournal',
       'getAccountingJournals',
       'reverseAccountingJournal',
     ],

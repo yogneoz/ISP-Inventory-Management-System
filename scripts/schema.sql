@@ -5276,14 +5276,17 @@ END $$;
 -- linked reversal journal (gl_journals.reversal_of_id) with its own posting
 -- date; the original row remains visible.
 --
--- The only bypass is the local GUC `inventory.allow_ledger_purge=on`, used by
--- (a) schema maintenance blocks above and (b) the test runner for fixture
--- cleanup. It is deliberately session/transaction-local: application code never
--- sets it, and the production connection path has no default for it.
+-- The bypass is a pair of local GUCs: `inventory.allow_ledger_purge=on` for
+-- schema maintenance and test fixture cleanup, and
+-- `inventory.allow_ledger_delete=on` for an explicit delete granted by the
+-- `gl-delete` permission. Both are session/transaction-local: the production
+-- connection path has no default for either, and only the delete endpoint sets
+-- the delete flag after the route permission has passed.
 CREATE OR REPLACE FUNCTION reject_posted_ledger_mutation()
 RETURNS trigger AS $$
 BEGIN
-  IF current_setting('inventory.allow_ledger_purge', true) = 'on' THEN
+  IF current_setting('inventory.allow_ledger_purge', true) = 'on'
+     OR current_setting('inventory.allow_ledger_delete', true) = 'on' THEN
     IF TG_OP = 'DELETE' THEN
       RETURN OLD;
     END IF;
@@ -5297,7 +5300,7 @@ BEGIN
       TG_TABLE_NAME,
       TG_OP
     ),
-    HINT = 'To remove test fixtures only, connect with options=-c inventory.allow_ledger_purge=on.';
+    HINT = 'Deleting a posted row requires the gl-delete permission. To remove test fixtures only, connect with options=-c inventory.allow_ledger_purge=on.';
 END;
 $$ LANGUAGE plpgsql;
 
@@ -5340,7 +5343,8 @@ END $$;
 CREATE OR REPLACE FUNCTION reject_fiscal_year_balance_mutation()
 RETURNS trigger AS $$
 BEGIN
-  IF current_setting('inventory.allow_ledger_purge', true) = 'on' THEN
+  IF current_setting('inventory.allow_ledger_purge', true) = 'on'
+     OR current_setting('inventory.allow_ledger_delete', true) = 'on' THEN
     IF TG_OP = 'DELETE' THEN
       RETURN OLD;
     END IF;

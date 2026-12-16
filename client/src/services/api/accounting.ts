@@ -3147,6 +3147,15 @@ export async function reverseAccountingJournal(
   });
 }
 
+/** Permanently delete a posted voucher (requires the `gl-delete` permission). */
+export async function deleteAccountingJournal(
+  id: string
+): Promise<{ deleted: boolean; id: string; journalNo: string }> {
+  return fetchJson(`/api/accounting/journals/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function getAccountingJournal(id: string): Promise<AccountingJournal> {
   return fetchJson(`/api/accounting/journals/${encodeURIComponent(id)}`);
 }

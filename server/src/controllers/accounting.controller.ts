@@ -24,6 +24,9 @@ import {
   FISCAL_YEAR_BALANCES_LIST_SQL,
   FISCAL_YEAR_BALANCE_HEADER_SQL,
   JOURNAL_BY_ID_SQL,
+  JOURNAL_DELETE_SQL,
+  LEDGER_DELETE_OFF_SQL,
+  LEDGER_DELETE_ON_SQL,
   PERIOD_LIST_SQL,
   SETTLEMENT_ACCOUNTS_SQL,
   buildAccountSearchQuery,
@@ -623,6 +626,51 @@ export async function post_reverseJournal(req: any, res: Response): Promise<any>
     return journal;
   });
   return res.status(201).json(reversed);
+}
+
+/**
+ * DELETE /api/accounting/journals/:id — permanently remove one posted voucher.
+ * The route requires `gl-delete` (off by default); the database append-only
+ * trigger accepts the delete only because this handler sets its local GUC
+ * inside the transaction. Lines and subledger rows go with the journal.
+ */
+export async function delete_journal(req: any, res: Response): Promise<any> {
+  const scope = resolveBranchScope(req, res);
+  if (!scope) return;
+  if (scope.empty) {
+    return res.status(403).json({ message: 'Forbidden: this account has no branch scope.' });
+  }
+  const journalId = String(req.params?.id || '').trim();
+  if (!journalId) throw new ApiError(400, 'A journal id is required.');
+
+  const journal = (await pgPool.query(JOURNAL_BY_ID_SQL, [journalId])).rows[0];
+  if (!journal) throw new ApiError(404, 'Journal not found.');
+  const inScope = scope.allowed
+    ? scope.allowed.has(journal.branchId)
+    : !scope.branchId || journal.branchId === scope.branchId;
+  if (!inScope) {
+    throw new ApiError(403, 'Forbidden: this journal belongs to another branch.');
+  }
+
+  await inTransaction(async (client) => {
+    await client.query(LEDGER_DELETE_ON_SQL);
+    const removed = await client.query(JOURNAL_DELETE_SQL, [
+      journal.id,
+      journal.journalDateAD,
+      journal.branchId,
+    ]);
+    await client.query(LEDGER_DELETE_OFF_SQL);
+    if (!removed.rowCount) throw new ApiError(404, 'Journal not found.');
+    await logAuditEvent(
+      req,
+      'DELETE_ACCOUNTING_JOURNAL',
+      'ACCOUNTING',
+      `Deleted journal ${journal.journalNo} on ${journal.journalDateAD} for ${journal.branchId}`,
+      journal.branchId,
+      client
+    );
+  });
+  return res.json({ deleted: true, id: journal.id, journalNo: journal.journalNo });
 }
 
 /**

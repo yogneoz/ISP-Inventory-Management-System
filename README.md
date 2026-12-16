@@ -358,18 +358,26 @@ All pre-seeded example accounts share the demo password:
 
 > **Security Note**: Demo accounts exist so the app is testable out of the box. Change these passwords or delete the demo users before going live. Your own Super Admin account (created during first-launch setup when no users exist) is a real account, not a demo one.
 
-### 🧪 Seeded Example Accounts
+### 🧪 Fresh Demo Seed Accounts
+
+Run `npm run seed:fresh-demo` to wipe all operational data and logs and seed a clean HR / User & Staff workflow dataset. The seed keeps `superadmin@example.com` as the only unlinked system account and creates one active employee with a linked login for each staff role. All logins use password `Demo@123`.
+
+| Email | Role | Employee |
+| :--- | :--- | :--- |
+| `superadmin@example.com` | SUPER_ADMIN | System account |
+| `onboard.manager@example.com` | INVENTORY_MANAGER (Manager) | EMP-R01 |
+| `onboard.branch.manager@example.com` | BRANCH_MANAGER | EMP-R02 |
+| `onboard.frontdesk@example.com` | FRONT_DESK | EMP-R03 |
+| `onboard.accountant@example.com` | ACCOUNTANT | EMP-R04 |
+| `onboard.subadmin@example.com` | HEAD_OFFICE_ADMIN (Sub Super Admin) | EMP-R05 |
+| `onboard.hr.manager@example.com` | HR_MANAGER | EMP-R06 |
+| `onboard.hr.officer@example.com` | HR_OFFICER | EMP-R07 |
+| `onboard.procurement@example.com` | PROCUREMENT_OFFICER | EMP-R08 |
+| `onboard.technician@example.com` | FIELD_TECHNICIAN | EMP-R09 |
+| `onboard.auditor@example.com` | AUDITOR | EMP-R10 |
+| `onboard.selfservice@example.com` | HR_SELF_SERVICE | EMP-R11 |
 
 All seeded accounts, branches, locations, suppliers, and operational records are **dummy data** (`is_demo = TRUE`) for testing.
-
-| Email | Role | Branch |
-| :--- | :--- | :--- |
-| `superadmin@example.com` | SUPER_ADMIN | WH001 (Head Office) |
-| `branch1@example.com` | BRANCH_MANAGER | WH001 |
-| `branch2@example.com` | BRANCH_MANAGER | BRH01 |
-| `inventory1@example.com` | INVENTORY_MANAGER | WH001 |
-| `accountant1@example.com` | ACCOUNTANT | WH001 |
-| `frontdesk1@example.com` | FRONT_DESK | BRH01 |
 
 ---
 
@@ -1043,7 +1051,7 @@ real sources, so an unwired new fetch fails the suite instead of shipping:
   with the BS calendar utility so the ~270 kB gz library downloads only on first
   use). Rarely-used screens use `React.lazy` + `Suspense`.
 - **CI gates** (`.github/workflows/ci.yml`, on every push/PR): typecheck →
-  full 3461-test suite against PostgreSQL 18 **and Redis 7** service containers
+  full 3463-test suite against PostgreSQL 18 **and Redis 7** service containers
   (zero DB or Redis skips; the two unconditional skips are Windows-only
   real-signal checks, which CI runs, and the live-drain check runs under
   `LIVE_DRAIN_REQUIRE_REAL_SIGNAL=1` so its preconditions cannot silently skip it) →

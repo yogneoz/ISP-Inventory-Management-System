@@ -304,6 +304,18 @@ LEFT JOIN (
 
 export const JOURNAL_BY_ID_SQL = `${JOURNAL_HEADER_SQL} WHERE j.id = $1`;
 
+/** The local GUC pair the append-only trigger accepts for a permitted delete. */
+export const LEDGER_DELETE_ON_SQL = "SELECT set_config('inventory.allow_ledger_delete', 'on', true)";
+export const LEDGER_DELETE_OFF_SQL = "SELECT set_config('inventory.allow_ledger_delete', 'off', true)";
+
+/**
+ * Deletes one posted journal in its branch/date partition. Its lines and
+ * subledger rows leave through the registry cascade inside the same
+ * transaction, under the scoped delete GUC.
+ */
+export const JOURNAL_DELETE_SQL = `DELETE FROM gl_journals
+ WHERE id = $1 AND journal_date_ad = $2 AND branch_id = $3`;
+
 export const ACCOUNT_NORMAL_BALANCES_SQL = `
   SELECT id, normal_balance AS "normalBalance"
     FROM gl_accounts
