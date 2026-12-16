@@ -886,11 +886,15 @@ export default function App() {
           setSelectedFiscalYearId(defaultFy.id);
         }
         // Scope the cache snapshot to the exact user + branch + FY view so a
-        // switch of any of those never leaks another view's data.
+        // switch of any of those never leaks another view's data. Key it by the
+        // FY the request was made for, not the default year this payload
+        // adopted: a reload starts with no FY selected and looks the cache up
+        // under that same key, so keying by defaultFy.id would miss on warm
+        // reload and flash the shell spinner.
         cacheScopeRef.current = {
           userId: currentUser?.id || rootUser?.id,
           branchId: requestBranchId,
-          fiscalYearId: requestFiscalYearId || defaultFy?.id || undefined,
+          fiscalYearId: requestFiscalYearId || undefined,
         };
         saveRecentBootstrapCache(data, cacheScopeRef.current);
         // Sell to Customer can only post serials that exist in inventory, so
