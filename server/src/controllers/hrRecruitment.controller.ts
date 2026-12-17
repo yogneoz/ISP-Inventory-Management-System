@@ -37,6 +37,10 @@ import {
 } from '../models/payroll.repo';
 import { resolveBsDateForLedger } from '../utils/bsDate';
 import {
+  HR_LIFECYCLE_INSERT_SQL,
+  HR_LIFECYCLE_ITEM_INSERT_SQL,
+} from '../models/hrLifecycle.repo';
+import {
   HR_RECRUITMENT_CANDIDATE_BY_ID_SQL,
   HR_RECRUITMENT_CANDIDATE_HIRE_SQL,
   HR_RECRUITMENT_CANDIDATE_INSERT_SQL,
@@ -1067,6 +1071,59 @@ export async function post_hrRecruitmentHire(req: any, res: Response): Promise<a
           })
         )
       ).rows[0];
+      // P2-11 recruitment-to-onboarding handoff: the hire creates the
+      // onboarding checklist and its default items in the same transaction.
+      const onboardingEffectiveDate = context.startDateAD || businessDateAD();
+      const onboardingDateBS = await resolveBsDateForLedger(onboardingEffectiveDate, client);
+      const onboardingId = `hr-lifecycle-${crypto.randomUUID()}`;
+      const onboardingNo = `ONB-${onboardingEffectiveDate.slice(0, 4)}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      await client.query(HR_LIFECYCLE_INSERT_SQL, [
+        onboardingId,
+        onboardingNo,
+        employeeId,
+        String(context.branchId),
+        'ONBOARDING',
+        'DRAFT',
+        onboardingEffectiveDate,
+        onboardingDateBS,
+        `Created automatically from recruitment candidate ${context.candidateNo}`,
+        actorOf(req),
+      ]);
+      const onboardingItems = [
+        {
+          category: 'DOCUMENT',
+          title: 'Signed offer and onboarding documents',
+          description: 'Collect the signed offer, identification, PAN and bank details.',
+        },
+        {
+          category: 'ACCESS',
+          title: 'Workspace, email and system access prepared',
+          description: 'Prepare the desk, internal email and the systems the role needs.',
+        },
+      ];
+      let onboardingOrder = 10;
+      for (const item of onboardingItems) {
+        await client.query(HR_LIFECYCLE_ITEM_INSERT_SQL, [
+          `hr-life-item-${crypto.randomUUID()}`,
+          onboardingId,
+          item.category,
+          item.title,
+          item.description,
+          true,
+          'NONE',
+          null,
+          onboardingOrder,
+        ]);
+        onboardingOrder += 10;
+      }
+      await logAuditEvent(
+        req,
+        'CREATE_HR_LIFECYCLE_CHECKLIST',
+        'ACCOUNTING',
+        `Created onboarding checklist ${onboardingNo} for hired candidate ${context.candidateNo}`,
+        String(context.branchId),
+        client
+      );
       const hired = await client.query(HR_RECRUITMENT_CANDIDATE_HIRE_SQL, [
         candidateId,
         employeeId,
@@ -1092,6 +1149,8 @@ export async function post_hrRecruitmentHire(req: any, res: Response): Promise<a
         branchId: employee.branchId,
         joiningDateAD: context.startDateAD,
         monthlySalary: Number(context.monthlySalary ?? 0),
+        onboardingChecklistId: onboardingId,
+        onboardingChecklistNo: onboardingNo,
       };
     });
     return res.status(201).json(result);

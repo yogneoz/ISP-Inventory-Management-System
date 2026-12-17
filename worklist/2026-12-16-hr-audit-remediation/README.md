@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-4, P2-5, P2-6, P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8 and P2-11 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -57,10 +57,17 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-8b Reporting manager UI: the employee form picks an eligible manager (excluding self), shows the assigned manager while editing, saves `reportingManagerId` and shows API rejection reasons as a field error; Employee Directory and Org Chart show managers and let the user walk one level up or down.
 - P2-9 Benefits and insurance records.
 - P2-10 Performance linked to pay (increment/promotion from appraisal).
-- P2-11 Recruitment-to-onboarding handoff.
+- [x] P2-11 Recruitment-to-onboarding handoff. Hiring an accepted candidate now creates the employee and a DRAFT ONBOARDING lifecycle checklist with the signed offer/document and workspace/access items in the same transaction. The hire response returns the checklist id and number, and the Recruitment screen confirms it.
 - P2-12 Expense claims in the HR web module.
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-11)
+
+- Focused tests passed: `tests/hrRecruitment.api.test.ts` (hire returns the onboarding checklist id/number, creates one DRAFT ONBOARDING checklist for the employee with two required PENDING items, and the refused hire creates no checklist), `tests/hrRecruitment.ui.test.ts` (hire confirmation names the onboarding checklist).
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:no-raw-dialogs`, `check:branch-predicates`, `check:audit-await`, `check:contract-parity`, `check:shard-plan`, `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`, `check:overrides`.
+- No test count or schema count change.
 
 ## Verification (2026-12-17 — P2-5)
 

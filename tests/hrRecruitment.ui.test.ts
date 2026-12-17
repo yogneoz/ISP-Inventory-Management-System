@@ -201,6 +201,7 @@ test('recruitment is route, nav, path, permission and preload wired', () => {
   assert.match(screen, /useActivationKey\('hr-recruitment'\)/);
   assert.match(screen, /getHrRecruitmentRequisitions/);
   assert.match(screen, /hireHrRecruitmentCandidate/);
+  assert.match(screen, /Onboarding checklist \$\{result\.onboardingChecklistNo\} was created/);
   assert.match(screen, /uploadHrRecruitmentResume/);
   assert.match(screen, /isOperationAllowed\('hr-employee-view'/);
 

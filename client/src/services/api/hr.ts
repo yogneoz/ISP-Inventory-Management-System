@@ -3162,6 +3162,8 @@ export interface HrRecruitmentHireResult {
   branchId: string;
   joiningDateAD: string;
   monthlySalary: number;
+  onboardingChecklistId: string;
+  onboardingChecklistNo: string;
 }
 
 export interface HrRecruitmentQuery {
