@@ -28,6 +28,7 @@ export const EMPLOYEE_COLUMNS = `id,
   joining_date_ad::text AS "joiningDateAD",
   date_of_birth_ad::text AS "dateOfBirthAD",
   contract_expiry_ad::text AS "contractExpiryAD",
+  probation_end_ad::text AS "probationEndAD",
   separation_date_ad::text AS "separationDateAD",
   designation_code AS "designationCode",
   work_station AS "workStation",
@@ -245,7 +246,7 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
   work_station, address, personal_contact, emergency_contact_person,
   emergency_contact_number, internal_email, personal_email, monthly_salary,
   ssf_eligible, is_active, user_id, is_demo, created_by, default_cost_center_id,
-  department_id, designation_id, workstation_id
+  department_id, designation_id, workstation_id, probation_end_ad
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, FALSE, $28, $29,
   (SELECT id FROM hr_org_masters WHERE kind = 'DEPARTMENT'
@@ -255,7 +256,8 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
       OR ($16::varchar IS NOT NULL AND lower(code) = lower($16::varchar)))
     ORDER BY (lower(name) = lower($6::varchar)) DESC LIMIT 1),
   (SELECT id FROM hr_org_masters WHERE kind = 'WORK_STATION'
-    AND lower(name) = lower($17::varchar) LIMIT 1)
+    AND lower(name) = lower($17::varchar) LIMIT 1),
+  $30
 )
 RETURNING ${EMPLOYEE_COLUMNS}`;
 
@@ -275,6 +277,7 @@ export interface EmployeeInsertInput {
   joiningDateAD: string | null;
   dateOfBirthAD: string | null;
   contractExpiryAD: string | null;
+  probationEndAD: string | null;
   separationDateAD: string | null;
   designationCode: string | null;
   workStation: string | null;
@@ -322,6 +325,7 @@ export function employeeInsertParams(input: EmployeeInsertInput): unknown[] {
     input.userId,
     input.createdBy,
     input.defaultCostCenterId,
+    input.probationEndAD,
   ];
 }
 
@@ -370,6 +374,7 @@ export const EMPLOYEE_UPDATE_SQL = `UPDATE employees SET
   ssf_eligible = COALESCE($23, ssf_eligible),
   updated_by = COALESCE($24, updated_by),
   separation_date_ad = CASE WHEN $25::boolean THEN $26::date ELSE separation_date_ad END,
+  probation_end_ad = CASE WHEN $27::boolean THEN $28::date ELSE probation_end_ad END,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING ${EMPLOYEE_COLUMNS}`;

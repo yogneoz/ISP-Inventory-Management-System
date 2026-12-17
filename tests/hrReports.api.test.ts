@@ -27,6 +27,7 @@ import { createApp, registerAllRoutes } from '../server/src/app';
 import { issueAuthToken } from '../server/src/middleware/auth';
 import { setPermissionMatrix } from '../server/src/state/runtimeState';
 import { DEFAULT_PERMISSIONS_MATRIX } from '../client/src/utils/permissionMatrixData';
+import { addDaysAD, businessDateAD } from '../shared/businessDate';
 
 dotenv.config();
 
@@ -192,6 +193,7 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
          (SELECT COUNT(*)::int FROM hr_leave_types WHERE id LIKE 'hr-rpt-%') AS leave_types,
          (SELECT COUNT(*)::int FROM payroll_run_lines WHERE id LIKE 'hr-rpt-%') AS payroll_lines,
          (SELECT COUNT(*)::int FROM payroll_runs WHERE id LIKE 'hr-rpt-%') AS payroll_runs,
+         (SELECT COUNT(*)::int FROM hr_employee_documents WHERE employee_id LIKE 'hr-rpt-emp-%') AS documents,
          (SELECT COUNT(*)::int FROM employees WHERE id LIKE 'hr-rpt-emp-%') AS employees,
          (SELECT COUNT(*)::int FROM users WHERE id LIKE 'hr-rpt-user-%') AS users,
          (SELECT COUNT(*)::int FROM branches WHERE id LIKE 'hr-rpt-br-%') AS branches`
@@ -200,6 +202,7 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
   }
 
   async function cleanup() {
+    await pool!.query("DELETE FROM hr_employee_documents WHERE employee_id LIKE 'hr-rpt-emp-%'");
     await pool!.query("DELETE FROM payroll_run_lines WHERE id LIKE 'hr-rpt-%'");
     await pool!.query("DELETE FROM payroll_runs WHERE id LIKE 'hr-rpt-%'");
     await pool!.query("DELETE FROM hr_leave_requests WHERE id LIKE 'hr-rpt-%'");
@@ -624,6 +627,179 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
     }
     const write = await request('POST', '/api/hr/reports/workforce', managerAToken);
     assert.equal(write.status, 404, 'the workforce report is read-only');
+  });
+
+  test('compliance alerts report expiry and missing master data in session scope', async () => {
+    const today = businessDateAD();
+    const yesterday = addDaysAD(today, -2);
+    const in10 = addDaysAD(today, 10);
+    const in20 = addDaysAD(today, 20);
+    const in40 = addDaysAD(today, 40);
+    const in100 = addDaysAD(today, 100);
+
+    await pool!.query(
+      `UPDATE employees SET contract_expiry_ad = $1, probation_end_ad = $2
+         WHERE id = 'hr-rpt-emp-a1'`,
+      [in10, in20]
+    );
+    await pool!.query(
+      `UPDATE employees SET bank_name = 'Report Bank', bank_account = 'ACC-2',
+              pan_number = 'PAN-2', ssf_eligible = TRUE, ssf_number = 'SSF-2'
+         WHERE id = 'hr-rpt-emp-a2'`
+    );
+    await pool!.query(
+      `UPDATE employees SET ssf_eligible = TRUE, ssf_number = NULL, pan_number = NULL,
+              bank_name = NULL, bank_account = NULL
+         WHERE id = 'hr-rpt-emp-a3'`
+    );
+    await pool!.query(
+      `UPDATE employees SET contract_expiry_ad = $1, probation_end_ad = $1
+         WHERE id = 'hr-rpt-emp-a4'`,
+      [in10]
+    );
+    await pool!.query(
+      `UPDATE employees SET contract_expiry_ad = $1 WHERE id = 'hr-rpt-emp-b1'`,
+      [in100]
+    );
+    await pool!.query(
+      `UPDATE employees SET bank_name = 'Report Bank', bank_account = 'ACC-3',
+              pan_number = 'PAN-3', ssf_eligible = TRUE, ssf_number = 'SSF-3'
+         WHERE id = 'hr-rpt-emp-b3'`
+    );
+    for (const [id, employeeId, docType, name, expiresOn] of [
+      ['hr-rpt-doc-a1-overdue', 'hr-rpt-emp-a1', 'PASSPORT', 'Alice passport.pdf', yesterday],
+      ['hr-rpt-doc-a1-outside', 'hr-rpt-emp-a1', 'CITIZENSHIP', 'Alice citizenship.pdf', in40],
+      ['hr-rpt-doc-a4-inactive', 'hr-rpt-emp-a4', 'PASSPORT', 'Inactive passport.pdf', in10],
+    ]) {
+      await pool!.query(
+        `INSERT INTO hr_employee_documents (
+           id, employee_id, doc_type, original_name, mime_type, byte_size,
+           storage_key, expires_on_ad, content
+         ) VALUES ($1, $2, $3, $4, 'application/pdf', 8, $5, $6, $7)`,
+        [id, employeeId, docType, name, `test-${id}`, expiresOn, Buffer.from('pdf-test')]
+      );
+    }
+
+    const beforeCounts = await fixtureCounts();
+    const response = await get('/api/hr/alerts', multiToken);
+    assert.equal(response.status, 200, JSON.stringify(response.json));
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.json.asOfAD, today);
+    assert.equal(response.json.withinDays, 30);
+    assert.equal(response.json.category, null);
+    assert.equal(response.json.scope.branchId, null);
+    assert.deepEqual(response.json.summary, {
+      total: 12,
+      overdue: 1,
+      due: 2,
+      missing: 9,
+      byCategory: {
+        DOCUMENT_EXPIRY: 1,
+        CONTRACT_EXPIRY: 1,
+        PROBATION_END: 1,
+        MISSING_BANK: 4,
+        MISSING_PAN: 4,
+        MISSING_SSF: 1,
+      },
+    });
+    assert.equal(response.json.alerts[0].id, 'DOCUMENT_EXPIRY:hr-rpt-doc-a1-overdue');
+    assert.equal(response.json.alerts[0].severity, 'OVERDUE');
+    assert.equal(response.json.alerts[0].daysRemaining, -2);
+    assert.equal(response.json.alerts[0].referenceType, 'PASSPORT');
+    assert.equal(response.json.alerts[0].referenceId, 'hr-rpt-doc-a1-overdue');
+    assert.equal(response.json.alerts[0].dueDateAD, yesterday);
+    assert.equal(response.json.alerts[0].title, 'PASSPORT expires');
+    assert.equal(response.json.alerts[1].id, 'CONTRACT_EXPIRY:hr-rpt-emp-a1');
+    assert.equal(response.json.alerts[1].severity, 'DUE');
+    assert.equal(response.json.alerts[2].id, 'PROBATION_END:hr-rpt-emp-a1');
+    assert.equal(
+      response.json.alerts.some((alert: any) => alert.employeeId === 'hr-rpt-emp-a4'),
+      false,
+      'inactive employees are excluded'
+    );
+    assert.equal(
+      response.json.alerts.some((alert: any) => alert.employeeId === 'hr-rpt-emp-a2'),
+      false,
+      'complete master data produces no missing-field alerts'
+    );
+
+    const managerA = await get('/api/hr/alerts', managerAToken);
+    assert.equal(managerA.status, 200, JSON.stringify(managerA.json));
+    assert.equal(managerA.json.scope.branchId, BRANCH_A);
+    assert.equal(managerA.json.summary.total, 8);
+    assert.equal(managerA.json.summary.overdue, 1);
+    assert.equal(managerA.json.summary.due, 2);
+    assert.equal(managerA.json.summary.missing, 5);
+
+    const managerB = await get('/api/hr/alerts', managerBToken);
+    assert.equal(managerB.status, 200, JSON.stringify(managerB.json));
+    assert.equal(managerB.json.scope.branchId, BRANCH_B);
+    assert.equal(managerB.json.summary.total, 4);
+    assert.equal(managerB.json.summary.byCategory.MISSING_BANK, 2);
+    assert.equal(managerB.json.summary.byCategory.MISSING_PAN, 2);
+    assert.equal(managerB.json.summary.byCategory.MISSING_SSF, 0);
+
+    const wider = await get('/api/hr/alerts?withinDays=365', multiToken);
+    assert.equal(wider.status, 200, JSON.stringify(wider.json));
+    assert.equal(wider.json.withinDays, 365);
+    assert.equal(wider.json.alerts.length, 14);
+    assert.equal(wider.json.summary.byCategory.DOCUMENT_EXPIRY, 2);
+    assert.equal(wider.json.summary.byCategory.CONTRACT_EXPIRY, 2);
+
+    const category = await get('/api/hr/alerts?category=MISSING_SSF', multiToken);
+    assert.equal(category.status, 200, JSON.stringify(category.json));
+    assert.equal(category.json.category, 'MISSING_SSF');
+    assert.equal(category.json.alerts.length, 1);
+    assert.equal(category.json.alerts[0].employeeId, 'hr-rpt-emp-a3');
+    assert.equal(category.json.alerts[0].severity, 'MISSING');
+    assert.equal(category.json.alerts[0].dueDateAD, null);
+
+    const todayOnly = await get('/api/hr/alerts?withinDays=0', multiToken);
+    assert.equal(todayOnly.status, 200, JSON.stringify(todayOnly.json));
+    assert.equal(todayOnly.json.summary.overdue, 1);
+    assert.equal(todayOnly.json.summary.due, 0);
+    assert.equal(todayOnly.json.summary.missing, 9);
+
+    assert.deepEqual(await fixtureCounts(), beforeCounts, 'alerts must not mutate source tables');
+  });
+
+  test('alert filters refuse cross-branch, ALL, repeated and malformed input, and the route is read-only', async () => {
+    const refused = [
+      `/api/hr/alerts?branchId=ALL`,
+      `/api/hr/alerts?branchId=${BRANCH_B}`,
+      `/api/hr/alerts?branchId=${BRANCH_A}&branchId=${BRANCH_B}`,
+      `/api/hr/alerts?branch_id=${BRANCH_B}`,
+      `/api/hr/alerts?employeeId=hr-rpt-emp-b1`,
+      `/api/hr/alerts?userId=hr-rpt-user-b`,
+      `/api/hr/alerts?tenantId=hr-rpt-br-b`,
+      `/api/hr/alerts?page=1`,
+    ];
+    for (const path of refused) {
+      const response = await get(path, managerAToken);
+      assert.equal(response.status, 403, `${path} must be refused`);
+    }
+
+    const adminAll = await get('/api/hr/alerts?branchId=ALL', adminToken);
+    assert.equal(adminAll.status, 403, 'even a global reader cannot request the ALL pseudo-branch');
+
+    const badWindow = [
+      '/api/hr/alerts?withinDays=abc',
+      '/api/hr/alerts?withinDays=-1',
+      '/api/hr/alerts?withinDays=1.5',
+      '/api/hr/alerts?withinDays=366',
+      `/api/hr/alerts?category=BAD`,
+    ];
+    for (const path of badWindow) {
+      const response = await get(path, managerAToken);
+      assert.equal(response.status, 400, `${path} must be rejected`);
+    }
+
+    const unauthenticated = await get('/api/hr/alerts', null);
+    assert.equal(unauthenticated.status, 401);
+    const denied = await get('/api/hr/alerts', frontDeskToken);
+    assert.equal(denied.status, 403, 'a role without the HR read grant must be refused');
+    const write = await request('POST', '/api/hr/alerts', managerAToken);
+    assert.equal(write.status, 404, 'the alerts endpoint is read-only');
   });
 
   test('payroll report returns stored cost, overtime and statutory figures and excludes drafts', async () => {

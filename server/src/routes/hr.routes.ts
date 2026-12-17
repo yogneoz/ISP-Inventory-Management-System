@@ -104,6 +104,7 @@ import {
   put_hrPayrollInput,
 } from '../controllers/hrPayrollInputs.controller';
 import { get_hrPayrollReport, get_hrWorkforceReport } from '../controllers/hrReports.controller';
+import { get_hrAlerts } from '../controllers/hrAlerts.controller';
 import { get_hrEmployeeBranchTransfers } from '../controllers/hrEmployeeBranchTransfers.controller';
 import {
   get_hrSelfServiceAttendance,
@@ -227,6 +228,17 @@ export function registerHrRoutes(app: Express) {
     requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
     async (req, res, next) => {
       get_hrPayrollReport(req as any, res as any).catch(next);
+    }
+  );
+
+  // P2-7 compliance reminders: a read-only projection over document, contract
+  // and probation expiry dates plus missing statutory master data. Scope is
+  // re-derived from the session and every unknown/repeated filter is refused.
+  app.get(
+    '/api/hr/alerts',
+    requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_hrAlerts(req as any, res as any).catch(next);
     }
   );
 

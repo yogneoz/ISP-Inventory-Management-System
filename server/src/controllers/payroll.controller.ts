@@ -616,7 +616,11 @@ export async function post_employee(req: any, res: Response): Promise<any> {
   if (!branchId || branchId === 'ALL') throw new ApiError(400, 'A concrete branch is required for an employee.');
   if (!assertInScope(scope, branchId, res)) return;
   const joiningDateAD = optionalDate(req.body?.joiningDateAD, 'Joining date');
+  const probationEndAD = optionalDate(req.body?.probationEndAD, 'Probation end');
   const separationDateAD = optionalDate(req.body?.separationDateAD, 'Separation date');
+  if (joiningDateAD && probationEndAD && probationEndAD < joiningDateAD) {
+    throw new ApiError(400, 'Probation end date must be on or after the joining date.');
+  }
   if (joiningDateAD && separationDateAD && separationDateAD < joiningDateAD) {
     throw new ApiError(400, 'Separation date must be on or after the joining date.');
   }
@@ -655,6 +659,7 @@ export async function post_employee(req: any, res: Response): Promise<any> {
           joiningDateAD,
           dateOfBirthAD: optionalDate(req.body?.dateOfBirthAD, 'Date of birth'),
           contractExpiryAD: optionalDate(req.body?.contractExpiryAD, 'Contract expiry'),
+          probationEndAD,
           separationDateAD,
           designationCode: optionalText(req.body?.designationCode, 30),
           workStation: optionalText(req.body?.workStation, 150),
@@ -770,6 +775,12 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
     const nextJoiningDateAD = has('joiningDateAD')
       ? optionalDate(req.body.joiningDateAD, 'Joining date')
       : existing.joiningDateAD;
+    const nextProbationEndAD = has('probationEndAD')
+      ? optionalDate(req.body.probationEndAD, 'Probation end')
+      : existing.probationEndAD;
+    if (nextJoiningDateAD && nextProbationEndAD && nextProbationEndAD < nextJoiningDateAD) {
+      throw new ApiError(400, 'Probation end date must be on or after the joining date.');
+    }
     const nextSeparationDateAD = has('separationDateAD')
       ? optionalDate(req.body.separationDateAD, 'Separation date')
       : existing.separationDateAD;
@@ -830,6 +841,8 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
         actorOf(req),
         has('separationDateAD'),
         nextSeparationDateAD,
+        has('probationEndAD'),
+        nextProbationEndAD,
       ])
     ).rows[0];
     if (has('defaultCostCenterId')) {

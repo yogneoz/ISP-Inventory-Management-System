@@ -3013,6 +3013,7 @@ CREATE TABLE IF NOT EXISTS employees (
     joining_date_ad DATE,
     date_of_birth_ad DATE,
     contract_expiry_ad DATE,
+    probation_end_ad DATE,
     separation_date_ad DATE,
     designation_code VARCHAR(30),
     work_station VARCHAR(150),
@@ -3057,7 +3058,10 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS employment_type VARCHAR(30);
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS joining_date_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS date_of_birth_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS contract_expiry_ad DATE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS probation_end_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS separation_date_ad DATE;
+CREATE INDEX IF NOT EXISTS idx_employees_probation_end
+  ON employees(probation_end_ad) WHERE probation_end_ad IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_employees_branch_separation ON employees(branch_id, separation_date_ad);
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS designation_code VARCHAR(30);
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS work_station VARCHAR(150);

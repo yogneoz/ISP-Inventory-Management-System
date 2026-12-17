@@ -1048,6 +1048,7 @@ export async function post_hrRecruitmentHire(req: any, res: Response): Promise<a
             joiningDateAD: context.startDateAD || null,
             dateOfBirthAD: null,
             contractExpiryAD: null,
+            probationEndAD: null,
             separationDateAD: null,
             designationCode: null,
             workStation: null,

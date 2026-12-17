@@ -298,6 +298,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       joiningDateAD: '2026-09-01',
       dateOfBirthAD: '1995-01-15',
       contractExpiryAD: '2027-09-01',
+      probationEndAD: '2027-03-01',
       separationDateAD: '2027-03-31',
       designationCode: 'TECH',
       workStation: 'Test Station',
@@ -399,6 +400,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(emp1.joiningDateAD, '2026-09-01');
     assert.equal(emp1.dateOfBirthAD, '1995-01-15');
     assert.equal(emp1.contractExpiryAD, '2027-09-01');
+    assert.equal(emp1.probationEndAD, '2027-03-01');
     assert.equal(emp1.separationDateAD, '2027-03-31');
     assert.equal(emp1.designationCode, 'TECH');
     assert.equal(emp1.workStation, 'Test Station');
@@ -423,12 +425,14 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       designation: 'Senior Technician',
       employmentType: 'Probation',
       monthlySalary: 26000,
+      probationEndAD: '2027-04-15',
       separationDateAD: '2027-04-30',
     });
     assert.equal(updated.status, 200, JSON.stringify(updated.json));
     assert.equal(updated.json.designation, 'Senior Technician');
     assert.equal(updated.json.employmentType, 'Probation');
     assert.equal(Number(updated.json.monthlySalary), 26000);
+    assert.equal(updated.json.probationEndAD, '2027-04-15');
     assert.equal(updated.json.separationDateAD, '2027-04-30');
     assert.equal(updated.json.name, 'Pay Test Two');
 
@@ -627,10 +631,18 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(invalidSeparation.status, 400, JSON.stringify(invalidSeparation.json));
     assert.match(invalidSeparation.json.message, /on or after the joining date/i);
 
+    const invalidProbation = await patch(`/api/employees/${emp2.id}`, {
+      probationEndAD: '2026-08-31',
+    });
+    assert.equal(invalidProbation.status, 400, JSON.stringify(invalidProbation.json));
+    assert.match(invalidProbation.json.message, /on or after the joining date/i);
+
     const clearedSeparation = await patch(`/api/employees/${emp2.id}`, {
+      probationEndAD: null,
       separationDateAD: null,
     });
     assert.equal(clearedSeparation.status, 200, JSON.stringify(clearedSeparation.json));
+    assert.equal(clearedSeparation.json.probationEndAD, null);
     assert.equal(clearedSeparation.json.separationDateAD, null);
 
     const search = await get(`/api/employees?branchId=${BR}&query=PAYT-002`);

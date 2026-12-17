@@ -476,6 +476,7 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
               joiningDateAD: record.joiningDateAD,
               dateOfBirthAD: record.dateOfBirthAD,
               contractExpiryAD: record.contractExpiryAD,
+              probationEndAD: null,
               separationDateAD: null,
               designationCode: record.designationCode,
               workStation: record.workStation,
@@ -519,6 +520,8 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
             record.monthlySalary,
             record.ssfEligible,
             actorOf(req),
+            false,
+            null,
             false,
             null,
           ]);
