@@ -137,6 +137,9 @@ import {
 import {
   buildPayrollBankFile,
   buildPayrollOutput,
+  buildPayrollSsfExport,
+  buildPayrollTdsCertificates,
+  buildPayrollTdsChallan,
   buildPayrollReconciliation,
   isPayrollOutputReady,
   type PayrollJournalSummary,
@@ -1532,6 +1535,41 @@ export async function get_payrollRunBankFile(req: any, res: Response): Promise<a
   res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
   res.setHeader('Cache-Control', 'private, no-store');
   return res.send(file.csv);
+}
+
+async function sendPayrollStatutoryCsv(
+  req: any,
+  res: Response,
+  build: (run: any, output: any) => { filename: string; csv: string }
+): Promise<any> {
+  if (!seesFullEmployeePii(req)) {
+    throw new ApiError(
+      403,
+      'Statutory payroll exports require employee-manage or payroll-manage permission.'
+    );
+  }
+  const loaded = await loadPayrollOutput(req, res);
+  if (!loaded) return;
+  const file = build(loaded.run, loaded.output);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.send(file.csv);
+}
+
+/** GET /api/payroll-runs/:id/ssf-export — SSF contribution schedule CSV. */
+export async function get_payrollRunSsfExport(req: any, res: Response): Promise<any> {
+  return sendPayrollStatutoryCsv(req, res, buildPayrollSsfExport);
+}
+
+/** GET /api/payroll-runs/:id/tds-challan — TDS challan summary CSV. */
+export async function get_payrollRunTdsChallan(req: any, res: Response): Promise<any> {
+  return sendPayrollStatutoryCsv(req, res, buildPayrollTdsChallan);
+}
+
+/** GET /api/payroll-runs/:id/tds-certificate — per-employee TDS certificate CSV. */
+export async function get_payrollRunTdsCertificate(req: any, res: Response): Promise<any> {
+  return sendPayrollStatutoryCsv(req, res, buildPayrollTdsCertificates);
 }
 
 /**

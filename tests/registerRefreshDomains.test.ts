@@ -1542,6 +1542,9 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     'hr/PayrollOutputsModal.tsx': [
       'downloadHrPayrollBankFile',
+      'downloadHrPayrollSsfExport',
+      'downloadHrPayrollTdsCertificate',
+      'downloadHrPayrollTdsChallan',
       'getHrPayrollPayslips',
       'getHrPayrollRegister',
     ],

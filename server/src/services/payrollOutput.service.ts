@@ -360,6 +360,91 @@ export function buildPayrollBankFile(run: any, output: PayrollOutput): PayrollBa
   };
 }
 
+export interface PayrollStatutoryExport {
+  filename: string;
+  csv: string;
+}
+
+function safeRunFilePart(run: any): string {
+  return String(run.runNo || run.id || 'run').replace(/[^A-Za-z0-9._-]+/g, '-');
+}
+
+/** SSF fund contribution schedule for the posted run (SSF-eligible lines only). */
+export function buildPayrollSsfExport(run: any, output: PayrollOutput): PayrollStatutoryExport {
+  const rows = [...output.payslips]
+    .filter((row) => row.ssf > 0 || row.employerSsf > 0)
+    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+  const lines = [
+    'Employee Code,Employee Name,SSF Number,Period,Basic (NPR),Employee SSF (NPR),Employer SSF (NPR),Total SSF (NPR)',
+    ...rows.map((row) =>
+      [
+        quoted(row.employeeCode),
+        quoted(row.employeeName),
+        quoted(row.ssfNumber || ''),
+        quoted(row.periodKey),
+        row.basicAmount.toFixed(2),
+        row.ssf.toFixed(2),
+        row.employerSsf.toFixed(2),
+        (row.ssf + row.employerSsf).toFixed(2),
+      ].join(',')
+    ),
+  ];
+  return {
+    filename: `payroll-ssf-export-${safeRunFilePart(run)}.csv`,
+    csv: `${lines.join('\r\n')}\r\n`,
+  };
+}
+
+/** TDS challan summary for the posted run. */
+export function buildPayrollTdsChallan(run: any, output: PayrollOutput): PayrollStatutoryExport {
+  const taxed = output.payslips.filter((row) => row.tds > 0);
+  const gross = taxed.reduce((sum, row) => sum + row.gross, 0);
+  const tds = taxed.reduce((sum, row) => sum + row.tds, 0);
+  const net = taxed.reduce((sum, row) => sum + row.net, 0);
+  const lines = [
+    'Run No,Period,Branch,Employees with TDS,Gross (NPR),Total TDS (NPR),Net Paid (NPR)',
+    [
+      quoted(run.runNo),
+      quoted(run.periodKey),
+      quoted(run.branchName || run.branchId),
+      String(taxed.length),
+      gross.toFixed(2),
+      tds.toFixed(2),
+      net.toFixed(2),
+    ].join(','),
+  ];
+  return {
+    filename: `payroll-tds-challan-${safeRunFilePart(run)}.csv`,
+    csv: `${lines.join('\r\n')}\r\n`,
+  };
+}
+
+/** Per-employee TDS certificate schedule for the posted run. */
+export function buildPayrollTdsCertificates(run: any, output: PayrollOutput): PayrollStatutoryExport {
+  const rows = [...output.payslips]
+    .filter((row) => row.tds > 0)
+    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+  const lines = [
+    'Certificate No,Employee Code,Employee Name,PAN,Period,Gross (NPR),TDS (NPR),Net Paid (NPR)',
+    ...rows.map((row) =>
+      [
+        quoted(`${run.runNo}-${row.employeeCode}`),
+        quoted(row.employeeCode),
+        quoted(row.employeeName),
+        quoted(row.panNumber || ''),
+        quoted(row.periodKey),
+        row.gross.toFixed(2),
+        row.tds.toFixed(2),
+        row.net.toFixed(2),
+      ].join(',')
+    ),
+  ];
+  return {
+    filename: `payroll-tds-certificates-${safeRunFilePart(run)}.csv`,
+    csv: `${lines.join('\r\n')}\r\n`,
+  };
+}
+
 export function buildPayrollReconciliation(
   run: any,
   output: PayrollOutput,

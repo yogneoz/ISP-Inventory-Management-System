@@ -50,7 +50,7 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-4a Final settlement API: preview and draft full-and-final statement (`hr_final_settlements`) with notice recovery, leave encashment, gratuity, other earnings/deductions and net; one live settlement per employee; finalize transition; migration 0094.
 - [x] P2-4b Final settlement UI and tests: Payroll screen Final settlement modal with draft form, breakdown table and finalize confirmation, plus API and screen tests.
 - P2-5 Attendance policy: late/early/undertime/overtime from shifts and grace; regularization workflow.
-- P2-6 Statutory reports: SSF export, TDS challan/certificate, bank disbursement files.
+- [x] P2-6 Statutory reports: SSF export, TDS challan/certificate, bank disbursement files. Posted payroll runs now download SSF contribution, TDS challan and TDS certificate CSVs from the Payroll outputs modal; the bank disbursement CSV was already present. All four exports use the manage-only gate because they carry bank, SSF or PAN data.
 - [x] P2-7a HR alerts and compliance reminders API: document expiry, contract expiry, probation end, missing bank/PAN/SSF through `GET /api/hr/alerts`, with session branch scope, strict filters and `probationEndAD` on employee records (migration 0089).
 - [x] P2-7b HR alerts UI: HR Reports shows the alert summary, severity badges and reminder list, and refetches with the period controls and Refresh button.
 - [x] P2-8a Reporting manager hierarchy API: employee records store `reportingManagerId` with active same-branch manager validation and cycle refusal (migration 0090).
@@ -61,6 +61,13 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-12 Expense claims in the HR web module.
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-6)
+
+- Focused tests passed: `tests/payrollRules.api.test.ts` (SSF export excludes non-SSF staff; TDS challan summary; TDS certificate rows match taxed lines; auditor gets 403), `tests/payrollOutputs.ui.test.ts` (modal pins the three new export buttons and API calls), `tests/registerRefreshDomains.test.ts` (updated Payroll outputs modal API pins).
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:no-raw-dialogs`, `check:branch-predicates`, `check:audit-await`, `check:contract-parity`, `check:shard-plan`, `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`, `check:overrides`.
+- Docs test counts synced to 3514.
 
 ## Verification (2026-12-17 — P2-4)
 

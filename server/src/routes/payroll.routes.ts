@@ -20,6 +20,9 @@ import {
   get_payrollRunPayslip,
   get_payrollRunPayslips,
   get_payrollRunRegister,
+  get_payrollRunSsfExport,
+  get_payrollRunTdsCertificate,
+  get_payrollRunTdsChallan,
   get_payrollPostings,
   get_payrollRuns,
   patch_employee,
@@ -197,6 +200,29 @@ export function registerPayrollRoutes(app: Express) {
     requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
     async (req, res, next) => {
       get_payrollRunBankFile(req as any, res as any).catch(next);
+    }
+  );
+  // P2-6 statutory exports carry SSF numbers or PAN, so they use the same
+  // manage-only gate as the bank file.
+  app.get(
+    '/api/payroll-runs/:id/ssf-export',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_payrollRunSsfExport(req as any, res as any).catch(next);
+    }
+  );
+  app.get(
+    '/api/payroll-runs/:id/tds-challan',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_payrollRunTdsChallan(req as any, res as any).catch(next);
+    }
+  );
+  app.get(
+    '/api/payroll-runs/:id/tds-certificate',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_payrollRunTdsCertificate(req as any, res as any).catch(next);
     }
   );
   app.post('/api/payroll-runs', requirePermission('gl-payroll-post'), async (req, res, next) => {

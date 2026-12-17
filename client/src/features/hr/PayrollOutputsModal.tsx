@@ -219,6 +219,7 @@ export const PayrollOutputsModal: React.FC<PayrollOutputsModalProps> = ({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [bankFileBusy, setBankFileBusy] = useState(false);
+  const [statutoryBusy, setStatutoryBusy] = useState('');
   const [bankFileNotice, setBankFileNotice] = useState<{
     kind: 'ok' | 'error';
     text: string;
@@ -301,6 +302,28 @@ export const PayrollOutputsModal: React.FC<PayrollOutputsModalProps> = ({
     }
   };
 
+  const handleStatutoryExport = async (kind: 'ssf' | 'challan' | 'certificate') => {
+    if (!register || !register.rows.length || statutoryBusy) return;
+    setStatutoryBusy(kind);
+    setBankFileNotice(null);
+    try {
+      const filename =
+        kind === 'ssf'
+          ? await api.downloadHrPayrollSsfExport(runId)
+          : kind === 'challan'
+            ? await api.downloadHrPayrollTdsChallan(runId)
+            : await api.downloadHrPayrollTdsCertificate(runId);
+      setBankFileNotice({ kind: 'ok', text: `${filename} downloaded.` });
+    } catch (err: any) {
+      setBankFileNotice({
+        kind: 'error',
+        text: err?.message || 'The statutory export could not be downloaded.',
+      });
+    } finally {
+      setStatutoryBusy('');
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <ModalPanel
@@ -371,6 +394,30 @@ export const PayrollOutputsModal: React.FC<PayrollOutputsModalProps> = ({
                   <Download className="h-3 w-3" />
                   {bankFileBusy ? 'Preparing…' : 'Bank file'}
                 </button>
+              )}
+            {canDownloadBankFile &&
+              register &&
+              register.rows.length > 0 &&
+              register.rows.every((row) => !row.detailsRestricted) && (
+                <>
+                  {([
+                    ['ssf', 'SSF export'],
+                    ['challan', 'TDS challan'],
+                    ['certificate', 'TDS certificate'],
+                  ] as const).map(([kind, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => void handleStatutoryExport(kind)}
+                      disabled={Boolean(statutoryBusy)}
+                      title={`Download the ${label} CSV for this run`}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <Download className="h-3 w-3" />
+                      {statutoryBusy === kind ? 'Preparing…' : label}
+                    </button>
+                  ))}
+                </>
               )}
             <button
               type="button"

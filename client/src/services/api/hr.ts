@@ -2705,6 +2705,43 @@ export async function downloadHrPayrollBankFile(id: string): Promise<string> {
   return filename;
 }
 
+async function downloadPayrollCsv(path: string, fallbackName: string): Promise<string> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: apiHeaders() });
+  if (!res.ok) throw await documentError(res);
+  const disposition = res.headers.get('content-disposition') || '';
+  const filename = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || fallbackName;
+  const href = URL.createObjectURL(await res.blob());
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+  return filename;
+}
+
+export async function downloadHrPayrollSsfExport(id: string): Promise<string> {
+  return downloadPayrollCsv(
+    `/api/payroll-runs/${encodeURIComponent(id)}/ssf-export`,
+    `payroll-ssf-export-${id}.csv`
+  );
+}
+
+export async function downloadHrPayrollTdsChallan(id: string): Promise<string> {
+  return downloadPayrollCsv(
+    `/api/payroll-runs/${encodeURIComponent(id)}/tds-challan`,
+    `payroll-tds-challan-${id}.csv`
+  );
+}
+
+export async function downloadHrPayrollTdsCertificate(id: string): Promise<string> {
+  return downloadPayrollCsv(
+    `/api/payroll-runs/${encodeURIComponent(id)}/tds-certificate`,
+    `payroll-tds-certificates-${id}.csv`
+  );
+}
+
 /** One progressive monthly TDS band, versioned by its parent fiscal year. */
 export interface HrTdsSlabRecord {
   id: string;

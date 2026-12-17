@@ -710,4 +710,37 @@ describe('payroll rules engine (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
     );
     assert.equal(Number(audit.rows[0].count), 2, 'both installments are audited');
   });
+
+  test('statutory exports produce SSF, TDS challan and TDS certificate CSVs', async () => {
+    const fetchCsv = async (path: string, auth = hrToken) => {
+      const res = await fetch('http://127.0.0.1:' + port + path, {
+        headers: { authorization: 'Bearer ' + auth },
+      });
+      return { status: res.status, text: await res.text(), type: res.headers.get('content-type') || '' };
+    };
+
+    const ssf = await fetchCsv(`/api/payroll-runs/${regularRun.id}/ssf-export`);
+    assert.equal(ssf.status, 200, ssf.text);
+    assert.match(ssf.type, /text\/csv/);
+    assert.match(ssf.text, /Employee Code,Employee Name,SSF Number/);
+    assert.match(ssf.text, /PRU-02/);
+    assert.doesNotMatch(ssf.text, /PRU-01/, 'non-SSF employees are excluded');
+
+    const challan = await fetchCsv(`/api/payroll-runs/${regularRun.id}/tds-challan`);
+    assert.equal(challan.status, 200, challan.text);
+    assert.match(challan.text, /Run No,Period,Branch,Employees with TDS/);
+    assert.match(challan.text, /2027-08/);
+
+    const certificates = await fetchCsv(`/api/payroll-runs/${regularRun.id}/tds-certificate`);
+    assert.equal(certificates.status, 200, certificates.text);
+    assert.match(certificates.text, /Certificate No,Employee Code,Employee Name,PAN/);
+    const detail = await get(`/api/payroll-runs/${regularRun.id}`, hrToken);
+    const taxed = (detail.json.lines || []).filter((line: any) => Number(line.tds) > 0);
+    for (const line of taxed) {
+      assert.match(certificates.text, new RegExp(line.employeeCode));
+    }
+
+    const auditor = await fetchCsv(`/api/payroll-runs/${regularRun.id}/ssf-export`, auditorToken);
+    assert.equal(auditor.status, 403, auditor.text);
+  });
 });
