@@ -357,7 +357,9 @@ describe('HR privacy controls (real HTTP + PostgreSQL)', { skip: skipNoDb }, () 
     assert.equal(list.json.length, 2);
     const bulkRows = (
       await pool!.query(
-        `SELECT * FROM hr_sensitive_access_logs WHERE source = 'GET /api/employees'`
+        `SELECT * FROM hr_sensitive_access_logs
+          WHERE source = 'GET /api/employees' AND user_email = $1 AND branch_id = $2`,
+        [HR_MANAGER.email, BRANCH]
       )
     ).rows;
     assert.equal(bulkRows.length, 1, 'one full-PII bulk list read appends one summary row');
@@ -369,7 +371,9 @@ describe('HR privacy controls (real HTTP + PostgreSQL)', { skip: skipNoDb }, () 
     assert.equal(maskedList.status, 200, JSON.stringify(maskedList.json));
     assert.equal(maskedList.json[0].panNumber, null);
     const bulkRowsAfterMasked = await pool!.query(
-      `SELECT id FROM hr_sensitive_access_logs WHERE source = 'GET /api/employees'`
+      `SELECT id FROM hr_sensitive_access_logs
+        WHERE source = 'GET /api/employees' AND user_email = $1 AND branch_id = $2`,
+      [HR_MANAGER.email, BRANCH]
     );
     assert.equal(bulkRowsAfterMasked.rows.length, 1);
 
