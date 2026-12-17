@@ -99,6 +99,8 @@ import {
   HR_PAYROLL_ADJUSTMENTS_BY_BRANCH_PERIOD_SQL,
   HR_PAYROLL_INPUT_LIST_SQL,
 } from '../models/hrPayrollInputs.repo';
+import { HR_EMPLOYEE_ACTIVE_LOANS_FOR_PERIOD_SQL } from '../models/hrEmployeeLoans.repo';
+import { applyPayrollLoanRecoveries } from '../services/payrollLoanRecovery.service';
 import {
   HR_SALARY_COMPONENTS_BY_SALARY_IDS_SQL,
   HR_SALARY_EFFECTIVE_LIST_SQL,
@@ -1922,6 +1924,17 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
       const adjustments = new Map<string, any>(
         adjustmentRows.map((row: any) => [String(row.employeeId), row])
       );
+      const loanRows = (
+        await client.query(HR_EMPLOYEE_ACTIVE_LOANS_FOR_PERIOD_SQL, [branchId, periodKey])
+      ).rows;
+      const loanInstallments = new Map<string, number>();
+      for (const row of loanRows) {
+        const employeeId = String(row.employeeId);
+        loanInstallments.set(
+          employeeId,
+          roundMoney((loanInstallments.get(employeeId) ?? 0) + Number(row.scheduledAmount || 0))
+        );
+      }
       const scheduledByEmployee = new Map<string, { bonus: number; arrears: number }>();
       for (const row of pendingSchedules) {
         const employeeId = String(row.employeeId);
@@ -1952,7 +1965,9 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
             Number(adjustment?.arrearsAmount ?? 0) + Number(scheduled?.arrears ?? 0)
           ),
           advanceAmount: adjustment?.advanceAmount ?? 0,
-          loanAmount: adjustment?.loanAmount ?? 0,
+          loanAmount: loanInstallments.has(String(row.employeeId))
+            ? loanInstallments.get(String(row.employeeId))!
+            : roundMoney(Number(adjustment?.loanAmount ?? 0)),
         };
       });
       const salaryRows = (
@@ -2168,9 +2183,27 @@ export async function post_payrollRunPost(req: any, res: Response): Promise<any>
       lines,
       actor: actorOf(req),
     });
+    const loanRecovery = await applyPayrollLoanRecoveries(client, {
+      runId: id,
+      runNo,
+      branchId: String(run.branchId),
+      periodKey: String(run.periodKey),
+      lines,
+      actor: actorOf(req),
+    });
     const updated = (
       await client.query(PAYROLL_RUN_SET_POSTED_SQL, [id, runNo, journal.id, actorOf(req)])
     ).rows[0];
+    if (loanRecovery.total > 0) {
+      await logAuditEvent(
+        req,
+        'RECOVER_HR_EMPLOYEE_LOANS',
+        'ACCOUNTING',
+        `Recovered NPR ${loanRecovery.total.toFixed(2)} from ${loanRecovery.entries} employee loan(s) on payroll run ${runNo}.`,
+        String(run.branchId),
+        client
+      );
+    }
     await logAuditEvent(
       req,
       'POST_PAYROLL_RUN',

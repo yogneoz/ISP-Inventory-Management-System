@@ -1957,6 +1957,67 @@ export interface HrPayrollScheduleInput {
   notes?: string | null;
 }
 
+export type HrEmployeeLoanKind = 'LOAN' | 'ADVANCE';
+export type HrEmployeeLoanStatus = 'ACTIVE' | 'CLOSED' | 'CANCELLED';
+export type HrEmployeeLoanEntryType = 'DISBURSEMENT' | 'REPAYMENT' | 'ADJUSTMENT';
+
+export interface HrEmployeeLoanEntryRecord {
+  id: string;
+  loanId: string;
+  branchId: string;
+  entryType: HrEmployeeLoanEntryType;
+  amount: number;
+  periodKey: string | null;
+  payrollRunId: string | null;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface HrEmployeeLoanRecord {
+  id: string;
+  loanNo: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  kind: HrEmployeeLoanKind;
+  principalAmount: number;
+  installmentAmount: number;
+  startPeriodKey: string;
+  remainingBalance: number;
+  status: HrEmployeeLoanStatus;
+  notes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  entries?: HrEmployeeLoanEntryRecord[];
+}
+
+export interface HrEmployeeLoanQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrEmployeeLoanStatus | '';
+  kind?: HrEmployeeLoanKind | '';
+}
+
+export interface HrEmployeeLoanInput {
+  employeeId: string;
+  kind: HrEmployeeLoanKind;
+  principalAmount: number;
+  installmentAmount: number;
+  startPeriodKey: string;
+  notes?: string | null;
+}
+
+export interface HrEmployeeLoanRepaymentInput {
+  amount: number;
+  periodKey?: string | null;
+  notes?: string | null;
+}
+
 export interface HrPayrollRunLine {
   id: string;
   runId: string;
@@ -2418,6 +2479,41 @@ export async function createHrPayrollSchedule(
 export async function cancelHrPayrollSchedule(id: string): Promise<HrPayrollScheduleItemRecord> {
   return fetchJson(`/api/hr/payroll-schedules/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+export async function getHrEmployeeLoans(
+  query: HrEmployeeLoanQuery = {}
+): Promise<HrEmployeeLoanRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  if (query.kind) params.set('kind', query.kind);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/employee-loans${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function getHrEmployeeLoan(id: string): Promise<HrEmployeeLoanRecord> {
+  return fetchJson(`/api/hr/employee-loans/${encodeURIComponent(id)}`);
+}
+
+export async function createHrEmployeeLoan(
+  input: HrEmployeeLoanInput
+): Promise<HrEmployeeLoanRecord> {
+  return fetchJson('/api/hr/employee-loans', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function repayHrEmployeeLoan(
+  id: string,
+  input: HrEmployeeLoanRepaymentInput
+): Promise<HrEmployeeLoanRecord> {
+  return fetchJson(`/api/hr/employee-loans/${encodeURIComponent(id)}/repayments`, {
+    method: 'POST',
+    body: JSON.stringify(input),
   });
 }
 

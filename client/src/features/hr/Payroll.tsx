@@ -38,6 +38,8 @@ import type {
   HrSalaryStructureRecord,
   HrStatutoryBreakdown,
   HrStatutoryConfigRecord,
+  HrEmployeeLoanKind,
+  HrEmployeeLoanRecord,
   HrPayrollRunRecord,
   HrPayrollRunStatus,
   HrPayrollRunType,
@@ -219,6 +221,25 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
     targetPeriodKey: today().slice(0, 7),
     notes: '',
   });
+  const [loansOpen, setLoansOpen] = useState(false);
+  const [loans, setLoans] = useState<HrEmployeeLoanRecord[]>([]);
+  const [loanBusy, setLoanBusy] = useState('');
+  const [loanForm, setLoanForm] = useState<{
+    employeeId: string;
+    kind: HrEmployeeLoanKind;
+    principalAmount: string;
+    installmentAmount: string;
+    startPeriodKey: string;
+    notes: string;
+  }>({
+    employeeId: '',
+    kind: 'LOAN',
+    principalAmount: '',
+    installmentAmount: '',
+    startPeriodKey: today().slice(0, 7),
+    notes: '',
+  });
+  const [repayAmounts, setRepayAmounts] = useState<Record<string, string>>({});
 
   const loadStructures = async () => {
     setLoading(true);
@@ -280,6 +301,19 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
       setSchedules(Array.isArray(next) ? next : []);
     } catch {
       setSchedules([]);
+    }
+  };
+
+  const refreshLoans = async () => {
+    if (!runBranchId || !canReadRuns) {
+      setLoans([]);
+      return;
+    }
+    try {
+      const next = await api.getHrEmployeeLoans({ branchId: runBranchId });
+      setLoans(Array.isArray(next) ? next : []);
+    } catch {
+      setLoans([]);
     }
   };
 
@@ -773,6 +807,84 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
     }
   };
 
+  const openLoansModal = async () => {
+    setLoansOpen(true);
+    const first = employees.find((employee) => employee.branchId === runBranchId);
+    setLoanForm({
+      employeeId: first?.id || '',
+      kind: 'LOAN',
+      principalAmount: '',
+      installmentAmount: '',
+      startPeriodKey: runPeriod,
+      notes: '',
+    });
+    await refreshLoans();
+  };
+
+  const handleCreateLoan = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!loanForm.employeeId) {
+      alertDialog('Choose an employee for the loan.');
+      return;
+    }
+    if (!loanForm.principalAmount || Number(loanForm.principalAmount) <= 0) {
+      alertDialog('Enter a principal amount greater than zero.');
+      return;
+    }
+    if (!loanForm.installmentAmount || Number(loanForm.installmentAmount) <= 0) {
+      alertDialog('Enter a monthly installment greater than zero.');
+      return;
+    }
+    if (!loanForm.startPeriodKey) {
+      alertDialog('Choose the start month.');
+      return;
+    }
+    setLoanBusy('create');
+    try {
+      await api.createHrEmployeeLoan({
+        employeeId: loanForm.employeeId,
+        kind: loanForm.kind,
+        principalAmount: Number(loanForm.principalAmount),
+        installmentAmount: Number(loanForm.installmentAmount),
+        startPeriodKey: loanForm.startPeriodKey,
+        notes: loanForm.notes.trim() || null,
+      });
+      setLoanForm((current) => ({
+        ...current,
+        principalAmount: '',
+        installmentAmount: '',
+        notes: '',
+      }));
+      await refreshLoans();
+    } catch (err: any) {
+      alertDialog(`Could not save the loan: ${err?.message || 'Database error'}`);
+    } finally {
+      setLoanBusy('');
+    }
+  };
+
+  const handleRepayLoan = async (loan: HrEmployeeLoanRecord) => {
+    const raw = (repayAmounts[loan.id] ?? '').trim();
+    const amount = Number(raw || loan.installmentAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      alertDialog('Enter a repayment amount greater than zero.');
+      return;
+    }
+    setLoanBusy(`repay:${loan.id}`);
+    try {
+      await api.repayHrEmployeeLoan(loan.id, {
+        amount,
+        periodKey: runPeriod || null,
+      });
+      setRepayAmounts((current) => ({ ...current, [loan.id]: '' }));
+      await refreshLoans();
+    } catch (err: any) {
+      alertDialog(`Could not record the repayment: ${err?.message || 'Database error'}`);
+    } finally {
+      setLoanBusy('');
+    }
+  };
+
   const openSchedulesModal = async () => {
     setSchedulesOpen(true);
     const first = employees.find((employee) => employee.branchId === runBranchId);
@@ -1007,6 +1119,14 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
               className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/50"
             >
               Schedules
+            </button>
+            <button
+              type="button"
+              onClick={() => void openLoansModal()}
+              disabled={!runBranchId}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/50"
+            >
+              Loans
             </button>
             {canManage && (
               <button
@@ -2071,6 +2191,173 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
               >
                 Close
               </button>
+            </div>
+          </ModalPanel>
+        </div>
+      )}
+
+      {loansOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <ModalPanel
+            label="Employee loans and advances"
+            onClose={() => setLoansOpen(false)}
+          >
+            <div className="max-h-[85vh] overflow-y-auto p-4">
+              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                Active loans recover their monthly installment automatically in the regular payroll draft. Repay here to record an ad-hoc recovery.
+              </p>
+              {canManage && (
+                <form onSubmit={handleCreateLoan} className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-3 md:grid-cols-3 dark:border-slate-800">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Employee</span>
+                    <select
+                      value={loanForm.employeeId}
+                      onChange={(event) => setLoanForm((current) => ({ ...current, employeeId: event.target.value }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <option value="">Choose employee</option>
+                      {employees
+                        .filter((employee) => !runBranchId || employee.branchId === runBranchId)
+                        .map((employee) => (
+                          <option key={employee.id} value={employee.id}>
+                            {employee.employeeCode} · {employee.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Kind</span>
+                    <select
+                      value={loanForm.kind}
+                      onChange={(event) => setLoanForm((current) => ({ ...current, kind: event.target.value as HrEmployeeLoanKind }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <option value="LOAN">Loan</option>
+                      <option value="ADVANCE">Advance</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Principal (NPR)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={loanForm.principalAmount}
+                      onChange={(event) => setLoanForm((current) => ({ ...current, principalAmount: event.target.value }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Monthly installment (NPR)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={loanForm.installmentAmount}
+                      onChange={(event) => setLoanForm((current) => ({ ...current, installmentAmount: event.target.value }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Start month</span>
+                    <input
+                      type="month"
+                      value={loanForm.startPeriodKey}
+                      onChange={(event) => setLoanForm((current) => ({ ...current, startPeriodKey: event.target.value }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Notes</span>
+                    <input
+                      type="text"
+                      value={loanForm.notes}
+                      onChange={(event) => setLoanForm((current) => ({ ...current, notes: event.target.value }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </label>
+                  <div className="col-span-2 flex items-end md:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={loanBusy === 'create'}
+                      className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                      {loanBusy === 'create' ? 'Saving…' : 'Add loan'}
+                    </button>
+                  </div>
+                </form>
+              )}
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <table className="min-w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60">
+                    <tr>
+                      <th className="px-2 py-1.5 font-semibold">Employee</th>
+                      <th className="px-2 py-1.5 font-semibold">Loan</th>
+                      <th className="px-2 py-1.5 font-semibold">Kind</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Principal</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Installment</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Remaining</th>
+                      <th className="px-2 py-1.5 font-semibold">Status</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loans.map((loan) => (
+                      <tr key={loan.id} className="border-t border-slate-100 dark:border-slate-800">
+                        <td className="px-2 py-1.5">{loan.employeeCode} · {loan.employeeName}</td>
+                        <td className="px-2 py-1.5 font-mono">{loan.loanNo}</td>
+                        <td className="px-2 py-1.5">{loan.kind}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{money(loan.principalAmount)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{money(loan.installmentAmount)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{money(loan.remainingBalance)}</td>
+                        <td className="px-2 py-1.5">{loan.status}</td>
+                        <td className="px-2 py-1.5 text-right">
+                          {loan.status === 'ACTIVE' && canManage && (
+                            <div className="flex items-center justify-end gap-1">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label={`Repayment amount for ${loan.loanNo}`}
+                                value={repayAmounts[loan.id] ?? ''}
+                                onChange={(event) =>
+                                  setRepayAmounts((current) => ({ ...current, [loan.id]: event.target.value }))
+                                }
+                                placeholder={String(loan.installmentAmount)}
+                                className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleRepayLoan(loan)}
+                                disabled={Boolean(loanBusy)}
+                                className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                              >
+                                Repay
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {loans.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="px-3 py-6 text-center text-xs text-slate-500">
+                          No employee loans or advances for this branch.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setLoansOpen(false)}
+                  className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </ModalPanel>
         </div>

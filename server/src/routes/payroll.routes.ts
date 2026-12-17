@@ -34,6 +34,12 @@ import {
 } from '../controllers/payroll.controller';
 import { get_payslipPrint } from '../controllers/pdf.controller';
 import {
+  get_hrEmployeeLoan,
+  get_hrEmployeeLoans,
+  post_hrEmployeeLoan,
+  post_hrEmployeeLoanRepayment,
+} from '../controllers/hrEmployeeLoans.controller';
+import {
   delete_hrPayrollSchedule,
   get_hrPayrollPolicy,
   get_hrPayrollSchedules,
@@ -100,6 +106,20 @@ export function registerPayrollRoutes(app: Express) {
   });
   app.delete('/api/hr/payroll-schedules/:id', payrollRulesWrite, async (req, res, next) => {
     delete_hrPayrollSchedule(req as any, res as any).catch(next);
+  });
+
+  // P2-3 employee loan/advance ledger.
+  app.get('/api/hr/employee-loans', payrollRulesRead, async (req, res, next) => {
+    get_hrEmployeeLoans(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-loans', payrollRulesWrite, async (req, res, next) => {
+    post_hrEmployeeLoan(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/employee-loans/:id', payrollRulesRead, async (req, res, next) => {
+    get_hrEmployeeLoan(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-loans/:id/repayments', payrollRulesWrite, async (req, res, next) => {
+    post_hrEmployeeLoanRepayment(req as any, res as any).catch(next);
   });
 
   // Payroll runs: one journal per posted run, one payment journal when paid.

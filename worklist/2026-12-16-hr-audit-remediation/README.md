@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -45,7 +45,8 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-1b Leave policy engine UI and tests: Attendance & Leave policy fields on the leave type form, half-day controls on the request form, new balance columns with expiry display and the Encash action, the Leave Policy tab for accrual, carry-forward and delegations, plus API and screen tests.
 - [x] P2-2a Payroll rules engine API: branch payroll policy (`proration_basis` CALENDAR_DAYS/WORKING_DAYS/FIXED_30, overtime enabled, multiplier and monthly cap), working-days denominator minus branch holidays, scheduled bonus/arrears items that join the regular draft and reset on discard, OFF_CYCLE runs that pay only pending adjusted amounts beside the regular run, partial payment installments that allocate across line balances, and migration 0092.
 - [x] P2-2b Payroll rules UI and tests: Payroll screen Run type selector, Payroll rules modal, Schedules modal with add/cancel, partial payment amount input and Paid card, plus API, unit, screen and schema replay tests.
-- P2-3 Employee loan/advance ledger with installments and balance tracking.
+- [x] P2-3a Employee loan/advance ledger API: branch-owned loan records (`hr_employee_loans`), immutable disbursement/repayment entries (`hr_employee_loan_entries`), create/list/detail/repayment endpoints, overpayment and closed-loan refusal, and migration 0093.
+- [x] P2-3b Payroll recovery and UI: active loan installments feed the regular payroll draft automatically, posting records repayment entries linked to the run (guarded once per loan per run), and the Payroll screen Loans modal creates loans and records repayments, plus API and screen tests.
 - P2-4 Exit and final settlement: notice pay, leave encashment, gratuity, full-and-final statement.
 - P2-5 Attendance policy: late/early/undertime/overtime from shifts and grace; regularization workflow.
 - P2-6 Statutory reports: SSF export, TDS challan/certificate, bank disbursement files.
@@ -59,6 +60,22 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-12 Expense claims in the HR web module.
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-3)
+
+- Focused tests passed: `tests/hrEmployeeLoans.api.test.ts` (loan validation,
+  permission and branch scope; repayment balance reduction, overpayment and
+  closed-loan refusal; auto installment in the regular payroll draft and
+  one-time recovery on posting), `tests/hrEmployeeLoans.ui.test.ts` (Loans
+  modal create payload and repayment action), `tests/registerRefreshDomains.test.ts`
+  (updated Payroll screen API pins), `tests/schemaMigrations.test.ts`
+  (migration 0093 replay), `tests/schema.drift.guard.test.ts` and
+  `tests/docsTruth.guard.test.ts` (new table counts).
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:audit-await`,
+  `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`,
+  `check:branch-predicates`, `check:shard-plan`.
+- Test count docs synced to 3509; shard plan rebuilt for the two new test files.
 
 ## Verification (2026-12-17 — P2-2)
 
