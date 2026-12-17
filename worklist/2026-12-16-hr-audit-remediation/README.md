@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-4, P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -47,7 +47,8 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-2b Payroll rules UI and tests: Payroll screen Run type selector, Payroll rules modal, Schedules modal with add/cancel, partial payment amount input and Paid card, plus API, unit, screen and schema replay tests.
 - [x] P2-3a Employee loan/advance ledger API: branch-owned loan records (`hr_employee_loans`), immutable disbursement/repayment entries (`hr_employee_loan_entries`), create/list/detail/repayment endpoints, overpayment and closed-loan refusal, and migration 0093.
 - [x] P2-3b Payroll recovery and UI: active loan installments feed the regular payroll draft automatically, posting records repayment entries linked to the run (guarded once per loan per run), and the Payroll screen Loans modal creates loans and records repayments, plus API and screen tests.
-- P2-4 Exit and final settlement: notice pay, leave encashment, gratuity, full-and-final statement.
+- [x] P2-4a Final settlement API: preview and draft full-and-final statement (`hr_final_settlements`) with notice recovery, leave encashment, gratuity, other earnings/deductions and net; one live settlement per employee; finalize transition; migration 0094.
+- [x] P2-4b Final settlement UI and tests: Payroll screen Final settlement modal with draft form, breakdown table and finalize confirmation, plus API and screen tests.
 - P2-5 Attendance policy: late/early/undertime/overtime from shifts and grace; regularization workflow.
 - P2-6 Statutory reports: SSF export, TDS challan/certificate, bank disbursement files.
 - [x] P2-7a HR alerts and compliance reminders API: document expiry, contract expiry, probation end, missing bank/PAN/SSF through `GET /api/hr/alerts`, with session branch scope, strict filters and `probationEndAD` on employee records (migration 0089).
@@ -60,6 +61,22 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-12 Expense claims in the HR web module.
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-4)
+
+- Focused tests passed: `tests/hrFinalSettlements.api.test.ts` (preview math
+  for notice recovery, leave encashment, gratuity and net; validation,
+  permission and branch scope; one live statement per employee; finalize lock
+  and audit), `tests/hrFinalSettlements.ui.test.ts` (Final settlement modal
+  draft payload and finalize confirmation), `tests/registerRefreshDomains.test.ts`
+  (updated Payroll screen API pins), `tests/schemaMigrations.test.ts`
+  (migration 0094 replay), `tests/schema.drift.guard.test.ts` and
+  `tests/docsTruth.guard.test.ts` (new table count).
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:audit-await`,
+  `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`,
+  `check:branch-predicates`, `check:shard-plan`.
+- Test count docs synced to 3513; shard plan rebuilt for the two new test files.
 
 ## Verification (2026-12-17 — P2-3)
 

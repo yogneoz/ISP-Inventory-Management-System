@@ -822,8 +822,8 @@ describe('leave policy engine (real HTTP + PostgreSQL)', { skip: skipNoDb }, () 
     await pool!.query(
       `INSERT INTO hr_leave_delegations (
          id, branch_id, delegator_employee_id, delegate_employee_id,
-         start_date_ad, end_date_ad, is_active
-       ) VALUES ('lp-del-expired', $1, 'lp-emp-1', 'lp-emp-3', '2020-01-01', '2020-12-31', TRUE)`,
+         start_date_ad, start_date_bs, end_date_ad, end_date_bs, is_active
+       ) VALUES ('lp-del-expired', $1, 'lp-emp-1', 'lp-emp-3', '2020-01-01', '2076-09-17 BS', '2020-12-31', '2077-09-16 BS', TRUE)`,
       [BR]
     );
     const expired = await post(

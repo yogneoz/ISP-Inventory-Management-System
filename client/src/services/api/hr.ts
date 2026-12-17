@@ -2018,6 +2018,74 @@ export interface HrEmployeeLoanRepaymentInput {
   notes?: string | null;
 }
 
+export type HrFinalSettlementStatus = 'DRAFT' | 'FINALIZED' | 'CANCELLED';
+
+export interface HrFinalSettlementRecord {
+  id: string;
+  settlementNo: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  separationDateAD: string;
+  separationDateBS: string;
+  joiningDateAD: string | null;
+  joiningDateBS: string | null;
+  serviceYears: number;
+  basicMonthly: number;
+  noticeDaysRequired: number;
+  noticeDaysServed: number;
+  noticeShortfallDays: number;
+  noticePayAmount: number;
+  leaveEncashDays: number;
+  leaveEncashAmount: number;
+  gratuityAmount: number;
+  otherEarnings: number;
+  otherDeductions: number;
+  netSettlement: number;
+  status: HrFinalSettlementStatus;
+  notes: string | null;
+  finalizedBy: string | null;
+  finalizedAt: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrFinalSettlementPreviewRecord {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  separationDateAD: string;
+  basicMonthly: number;
+  serviceYears: number;
+  noticeShortfallDays: number;
+  noticePayAmount: number;
+  leaveEncashAmount: number;
+  gratuityAmount: number;
+  netSettlement: number;
+}
+
+export interface HrFinalSettlementInput {
+  employeeId: string;
+  separationDateAD: string;
+  basicMonthly: number;
+  noticeDaysRequired?: number;
+  noticeDaysServed?: number;
+  leaveEncashDays?: number;
+  otherEarnings?: number;
+  otherDeductions?: number;
+  notes?: string | null;
+}
+
+export interface HrFinalSettlementQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrFinalSettlementStatus | '';
+}
+
 export interface HrPayrollRunLine {
   id: string;
   runId: string;
@@ -2514,6 +2582,46 @@ export async function repayHrEmployeeLoan(
   return fetchJson(`/api/hr/employee-loans/${encodeURIComponent(id)}/repayments`, {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export async function getHrFinalSettlements(
+  query: HrFinalSettlementQuery = {}
+): Promise<HrFinalSettlementRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/final-settlements${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function getHrFinalSettlement(id: string): Promise<HrFinalSettlementRecord> {
+  return fetchJson(`/api/hr/final-settlements/${encodeURIComponent(id)}`);
+}
+
+export async function createHrFinalSettlementPreview(
+  input: HrFinalSettlementInput
+): Promise<HrFinalSettlementPreviewRecord> {
+  return fetchJson('/api/hr/final-settlements/preview', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function createHrFinalSettlement(
+  input: HrFinalSettlementInput
+): Promise<HrFinalSettlementRecord> {
+  return fetchJson('/api/hr/final-settlements', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function finalizeHrFinalSettlement(id: string): Promise<HrFinalSettlementRecord> {
+  return fetchJson(`/api/hr/final-settlements/${encodeURIComponent(id)}/finalize`, {
+    method: 'POST',
+    body: '{}',
   });
 }
 

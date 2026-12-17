@@ -307,6 +307,41 @@ export const BRANCH_SCOPE_EXEMPTIONS: readonly BranchScopeExemption[] = [
       'Roster rows are read by employee, never by row id: the bootstrap and sync queries pin employee_id from the token and compare branch_id to the employee\'s own branch in SQL. There is no /shift-roster/:id route.',
   },
   {
+    table: 'hr_leave_encashments',
+    reason:
+      'Leave encashment rows are read and written only through /api/hr/leave-encashments: the controller resolves the session branch scope, verifies the employee branch before insert, and checks the row branch before delete. There is no standalone by-id read route.',
+  },
+  {
+    table: 'hr_leave_delegations',
+    reason:
+      'Approval delegations are read and written only through /api/hr/leave-delegations: the controller resolves the session branch scope, verifies both employees belong to the same branch, and checks the row branch before update. There is no standalone by-id read route.',
+  },
+  {
+    table: 'hr_payroll_policies',
+    reason:
+      'One payroll policy row per branch, addressed by branchId rather than a row id: the payroll rules controller resolves the session branch scope and refuses another branch before reading or upserting the policy.',
+  },
+  {
+    table: 'hr_payroll_schedule_items',
+    reason:
+      'Bonus and arrears schedules are read and written only through /api/hr/payroll-schedules: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before cancel. There is no standalone by-id read route.',
+  },
+  {
+    table: 'hr_employee_loans',
+    reason:
+      'Employee loans are read and written only through /api/hr/employee-loans: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before detail read or repayment. There is no cross-branch by-id path.',
+  },
+  {
+    table: 'hr_employee_loan_entries',
+    reason:
+      'Loan ledger entries are child rows of hr_employee_loans: they are written in the same transaction as the loan or payroll posting and read only through the branch-checked loan detail route. No standalone entry route exists.',
+  },
+  {
+    table: 'hr_final_settlements',
+    reason:
+      'Final settlements are read and written only through /api/hr/final-settlements: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before detail read or finalize. There is no cross-branch by-id path.',
+  },
+  {
     table: 'hr_expense_claims',
     reason:
       'A claim always belongs to the signed-in employee: submitClaim writes employee.branch_id from the session, and the only by-id read (MOBILE_CLAIM_BY_ID_SQL) filters on employee_id as well. A cross-branch by-id refusal is already impossible.',

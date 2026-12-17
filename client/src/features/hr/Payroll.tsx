@@ -40,6 +40,7 @@ import type {
   HrStatutoryConfigRecord,
   HrEmployeeLoanKind,
   HrEmployeeLoanRecord,
+  HrFinalSettlementRecord,
   HrPayrollRunRecord,
   HrPayrollRunStatus,
   HrPayrollRunType,
@@ -240,6 +241,30 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
     notes: '',
   });
   const [repayAmounts, setRepayAmounts] = useState<Record<string, string>>({});
+  const [finalsOpen, setFinalsOpen] = useState(false);
+  const [finals, setFinals] = useState<HrFinalSettlementRecord[]>([]);
+  const [finalBusy, setFinalBusy] = useState('');
+  const [finalForm, setFinalForm] = useState<{
+    employeeId: string;
+    separationDateAD: string;
+    basicMonthly: string;
+    noticeDaysRequired: string;
+    noticeDaysServed: string;
+    leaveEncashDays: string;
+    otherEarnings: string;
+    otherDeductions: string;
+    notes: string;
+  }>({
+    employeeId: '',
+    separationDateAD: today(),
+    basicMonthly: '',
+    noticeDaysRequired: '30',
+    noticeDaysServed: '0',
+    leaveEncashDays: '0',
+    otherEarnings: '0',
+    otherDeductions: '0',
+    notes: '',
+  });
 
   const loadStructures = async () => {
     setLoading(true);
@@ -314,6 +339,19 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
       setLoans(Array.isArray(next) ? next : []);
     } catch {
       setLoans([]);
+    }
+  };
+
+  const refreshFinals = async () => {
+    if (!runBranchId || !canReadRuns) {
+      setFinals([]);
+      return;
+    }
+    try {
+      const next = await api.getHrFinalSettlements({ branchId: runBranchId });
+      setFinals(Array.isArray(next) ? next : []);
+    } catch {
+      setFinals([]);
     }
   };
 
@@ -885,6 +923,75 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
     }
   };
 
+  const openFinalsModal = async () => {
+    setFinalsOpen(true);
+    const first = employees.find((employee) => employee.branchId === runBranchId);
+    setFinalForm({
+      employeeId: first?.id || '',
+      separationDateAD: today(),
+      basicMonthly: '',
+      noticeDaysRequired: '30',
+      noticeDaysServed: '0',
+      leaveEncashDays: '0',
+      otherEarnings: '0',
+      otherDeductions: '0',
+      notes: '',
+    });
+    await refreshFinals();
+  };
+
+  const handleCreateFinal = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!finalForm.employeeId) {
+      alertDialog('Choose an employee for the final settlement.');
+      return;
+    }
+    if (!finalForm.separationDateAD) {
+      alertDialog('Choose the separation date.');
+      return;
+    }
+    if (!finalForm.basicMonthly || Number(finalForm.basicMonthly) <= 0) {
+      alertDialog('Enter the basic monthly salary.');
+      return;
+    }
+    setFinalBusy('create');
+    try {
+      await api.createHrFinalSettlement({
+        employeeId: finalForm.employeeId,
+        separationDateAD: finalForm.separationDateAD,
+        basicMonthly: Number(finalForm.basicMonthly),
+        noticeDaysRequired: Number(finalForm.noticeDaysRequired || 30),
+        noticeDaysServed: Number(finalForm.noticeDaysServed || 0),
+        leaveEncashDays: Number(finalForm.leaveEncashDays || 0),
+        otherEarnings: Number(finalForm.otherEarnings || 0),
+        otherDeductions: Number(finalForm.otherDeductions || 0),
+        notes: finalForm.notes.trim() || null,
+      });
+      await refreshFinals();
+    } catch (err: any) {
+      alertDialog(`Could not save the final settlement: ${err?.message || 'Database error'}`);
+    } finally {
+      setFinalBusy('');
+    }
+  };
+
+  const handleFinalizeFinal = async (item: HrFinalSettlementRecord) => {
+    const confirmed = await confirmDialog(
+      `Finalize the final settlement for ${item.employeeName} (net NPR ${money(item.netSettlement)})?`,
+      { title: 'Finalize settlement', confirmLabel: 'Finalize settlement' }
+    );
+    if (!confirmed) return;
+    setFinalBusy(`finalize:${item.id}`);
+    try {
+      await api.finalizeHrFinalSettlement(item.id);
+      await refreshFinals();
+    } catch (err: any) {
+      alertDialog(`Could not finalize the settlement: ${err?.message || 'Database error'}`);
+    } finally {
+      setFinalBusy('');
+    }
+  };
+
   const openSchedulesModal = async () => {
     setSchedulesOpen(true);
     const first = employees.find((employee) => employee.branchId === runBranchId);
@@ -1128,6 +1235,14 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
             >
               Loans
             </button>
+            <button
+              type="button"
+              onClick={() => void openFinalsModal()}
+              disabled={!runBranchId}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/50"
+            >
+              Final settlement
+            </button>
             {canManage && (
               <button
                 type="button"
@@ -1187,7 +1302,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                   <td className="px-3 py-1.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
                     {run.runNo}
                     {run.runType === 'OFF_CYCLE' && (
-                      <span className="ml-1 rounded border border-amber-300 bg-amber-50 px-1 text-[9px] font-bold uppercase text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                      <span className="ml-1 rounded border border-amber-300 bg-amber-50 px-1 text-[10px] font-bold uppercase text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                         off-cycle
                       </span>
                     )}
@@ -2353,6 +2468,135 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 <button
                   type="button"
                   onClick={() => setLoansOpen(false)}
+                  className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </ModalPanel>
+        </div>
+      )}
+
+      {finalsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <ModalPanel
+            label="Final settlement statements"
+            onClose={() => setFinalsOpen(false)}
+          >
+            <div className="max-h-[85vh] overflow-y-auto p-4">
+              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                Notice recovery is basic / 30 × shortfall days; leave encashment is basic / 30 × days; gratuity is one month basic per completed service year.
+              </p>
+              {canManage && (
+                <form onSubmit={handleCreateFinal} className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-3 md:grid-cols-3 dark:border-slate-800">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Employee</span>
+                    <select
+                      value={finalForm.employeeId}
+                      onChange={(event) => setFinalForm((current) => ({ ...current, employeeId: event.target.value }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <option value="">Choose employee</option>
+                      {employees
+                        .filter((employee) => !runBranchId || employee.branchId === runBranchId)
+                        .map((employee) => (
+                          <option key={employee.id} value={employee.id}>
+                            {employee.employeeCode} · {employee.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {[
+                    ['separationDateAD', 'Separation date', 'date'],
+                    ['basicMonthly', 'Basic monthly (NPR)', 'number'],
+                    ['noticeDaysRequired', 'Notice days required', 'number'],
+                    ['noticeDaysServed', 'Notice days served', 'number'],
+                    ['leaveEncashDays', 'Leave encash days', 'number'],
+                    ['otherEarnings', 'Other earnings', 'number'],
+                    ['otherDeductions', 'Other deductions', 'number'],
+                    ['notes', 'Notes', 'text'],
+                  ].map(([key, label, type]) => (
+                    <label key={key} className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>
+                      <input
+                        type={type}
+                        step={type === 'number' ? '0.01' : undefined}
+                        value={(finalForm as any)[key]}
+                        onChange={(event) =>
+                          setFinalForm((current) => ({ ...current, [key]: event.target.value }))
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </label>
+                  ))}
+                  <div className="col-span-2 flex items-end md:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={finalBusy === 'create'}
+                      className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                      {finalBusy === 'create' ? 'Saving…' : 'Save settlement'}
+                    </button>
+                  </div>
+                </form>
+              )}
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <table className="min-w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60">
+                    <tr>
+                      <th className="px-2 py-1.5 font-semibold">Employee</th>
+                      <th className="px-2 py-1.5 font-semibold">Settlement</th>
+                      <th className="px-2 py-1.5 font-semibold">Separation</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Service yrs</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Notice pay</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Leave encash</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Gratuity</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Net</th>
+                      <th className="px-2 py-1.5 font-semibold">Status</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finals.map((item) => (
+                      <tr key={item.id} className="border-t border-slate-100 dark:border-slate-800">
+                        <td className="px-2 py-1.5">{item.employeeCode} · {item.employeeName}</td>
+                        <td className="px-2 py-1.5 font-mono">{item.settlementNo}</td>
+                        <td className="px-2 py-1.5 font-mono">{item.separationDateAD}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{item.serviceYears}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{money(item.noticePayAmount)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{money(item.leaveEncashAmount)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{money(item.gratuityAmount)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{money(item.netSettlement)}</td>
+                        <td className="px-2 py-1.5">{item.status}</td>
+                        <td className="px-2 py-1.5 text-right">
+                          {item.status === 'DRAFT' && canManage && (
+                            <button
+                              type="button"
+                              onClick={() => void handleFinalizeFinal(item)}
+                              disabled={Boolean(finalBusy)}
+                              className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
+                            >
+                              Finalize
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {finals.length === 0 && (
+                      <tr>
+                        <td colSpan={10} className="px-3 py-6 text-center text-xs text-slate-500">
+                          No final settlements for this branch.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setFinalsOpen(false)}
                   className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
                 >
                   Close

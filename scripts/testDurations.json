@@ -770,6 +770,14 @@
       "durationMs": 3790
     },
     {
+      "file": "tests/hrFinalSettlements.api.test.ts",
+      "durationMs": 35000
+    },
+    {
+      "file": "tests/hrFinalSettlements.ui.test.ts",
+      "durationMs": 4000
+    },
+    {
       "file": "tests/hrLeavePolicy.api.test.ts",
       "durationMs": 35000
     },

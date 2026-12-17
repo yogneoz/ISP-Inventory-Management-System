@@ -34,6 +34,13 @@ import {
 } from '../controllers/payroll.controller';
 import { get_payslipPrint } from '../controllers/pdf.controller';
 import {
+  get_hrFinalSettlement,
+  get_hrFinalSettlements,
+  post_hrFinalSettlement,
+  post_hrFinalSettlementFinalize,
+  post_hrFinalSettlementPreview,
+} from '../controllers/hrFinalSettlements.controller';
+import {
   get_hrEmployeeLoan,
   get_hrEmployeeLoans,
   post_hrEmployeeLoan,
@@ -120,6 +127,23 @@ export function registerPayrollRoutes(app: Express) {
   });
   app.post('/api/hr/employee-loans/:id/repayments', payrollRulesWrite, async (req, res, next) => {
     post_hrEmployeeLoanRepayment(req as any, res as any).catch(next);
+  });
+
+  // P2-4 exit and final settlement statements.
+  app.post('/api/hr/final-settlements/preview', payrollRulesRead, async (req, res, next) => {
+    post_hrFinalSettlementPreview(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/final-settlements', payrollRulesRead, async (req, res, next) => {
+    get_hrFinalSettlements(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/final-settlements', payrollRulesWrite, async (req, res, next) => {
+    post_hrFinalSettlement(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/final-settlements/:id', payrollRulesRead, async (req, res, next) => {
+    get_hrFinalSettlement(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/final-settlements/:id/finalize', payrollRulesWrite, async (req, res, next) => {
+    post_hrFinalSettlementFinalize(req as any, res as any).catch(next);
   });
 
   // Payroll runs: one journal per posted run, one payment journal when paid.
