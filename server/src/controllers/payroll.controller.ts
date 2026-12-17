@@ -32,6 +32,7 @@ import {
 import { effectivePermission } from '../services/permissionOverrides.service';
 import { withTransaction } from '../db/transactions';
 import { logAuditEvent } from '../services/audit.service';
+import { HR_EMPLOYEE_PII_FIELDS, logSensitiveAccess } from '../services/hrPrivacy.service';
 import { getUserFromReq, hashPassword } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
@@ -398,21 +399,6 @@ function optionalBoolean(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
 
-/** Fields a read-only HR caller must not receive; all are nullable on the wire. */
-const EMPLOYEE_PII_FIELDS = [
-  'dateOfBirthAD',
-  'address',
-  'personalContact',
-  'emergencyContactPerson',
-  'emergencyContactNumber',
-  'personalEmail',
-  'panNumber',
-  'ssfNumber',
-  'bankName',
-  'bankAccount',
-  'monthlySalary',
-] as const;
-
 /**
  * Full employee detail requires the manage grant. The legacy payroll grant is
  * explicitly treated as full access so existing payroll managers keep working;
@@ -441,7 +427,7 @@ export function seesFullEmployeePii(req: any): boolean {
 function presentEmployee(req: any, employee: any): any {
   if (!employee || seesFullEmployeePii(req)) return employee;
   const masked = { ...employee };
-  for (const field of EMPLOYEE_PII_FIELDS) masked[field] = null;
+  for (const field of HR_EMPLOYEE_PII_FIELDS) masked[field] = null;
   return masked;
 }
 
@@ -616,6 +602,23 @@ export async function get_employees(req: any, res: Response): Promise<any> {
     limit: req.query?.limit ? Number(req.query.limit) : undefined,
   });
   const rows = (await pgPool.query(sql, params)).rows;
+  if (rows.length > 0 && seesFullEmployeePii(req)) {
+    const logBranch =
+      scope.branchId && scope.branchId !== 'ALL'
+        ? scope.branchId
+        : scope.allowed && scope.allowed.size === 1
+          ? [...scope.allowed][0]
+          : null;
+    await logSensitiveAccess(req, {
+      employeeId: null,
+      employeeCode: null,
+      employeeName: `Bulk employee list (${rows.length} employee${rows.length === 1 ? '' : 's'})`,
+      branchId: logBranch,
+      accessScope: 'HR',
+      fields: [...HR_EMPLOYEE_PII_FIELDS],
+      source: 'GET /api/employees',
+    });
+  }
   return res.json(rows.map((row: any) => presentEmployee(req, row)));
 }
 
@@ -658,6 +661,17 @@ export async function get_employee(req: any, res: Response): Promise<any> {
   const employee = (await pgPool.query(EMPLOYEE_BY_ID_SQL, [id])).rows[0];
   if (!employee) throw new ApiError(404, 'Employee not found.');
   if (!assertInScope(scope, String(employee.branchId), res)) return;
+  if (seesFullEmployeePii(req)) {
+    await logSensitiveAccess(req, {
+      employeeId: String(employee.id),
+      employeeCode: employee.employeeCode,
+      employeeName: employee.name,
+      branchId: String(employee.branchId),
+      accessScope: 'HR',
+      fields: [...HR_EMPLOYEE_PII_FIELDS],
+      source: 'GET /api/employees/:id',
+    });
+  }
   return res.json(presentEmployee(req, employee));
 }
 

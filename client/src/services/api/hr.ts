@@ -422,6 +422,28 @@ export interface HrSelfDocumentsResponse {
   documents: HrSelfDocument[];
 }
 
+export interface HrSensitiveAccessLogRow {
+  id: string;
+  userId: string | null;
+  userEmail: string;
+  userName: string;
+  userRole: string | null;
+  employeeId: string | null;
+  employeeCode: string | null;
+  employeeName: string | null;
+  branchId: string | null;
+  accessScope: 'HR' | 'SELF';
+  fields: string[];
+  source: string;
+  accessedAt: string;
+}
+
+export interface HrSensitiveAccessLogResponse {
+  scope: { branchId: string | null };
+  limit: number;
+  rows: HrSensitiveAccessLogRow[];
+}
+
 /** Own document metadata; no employee/document selector and no write path. */
 export async function getMyHrDocuments(): Promise<HrSelfDocumentsResponse> {
   return fetchJson('/api/hr/self-service/documents');
@@ -435,6 +457,24 @@ export async function downloadMyHrDocument(document: HrSelfDocument): Promise<vo
   const anchor = window.document.createElement('a');
   anchor.href = href;
   anchor.download = document.title;
+  window.document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+export async function downloadMyHrDataExport(): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/hr/self-service/export`, {
+    headers: apiHeaders(),
+  });
+  if (!res.ok) throw await documentError(res);
+  const disposition = res.headers.get('content-disposition') || '';
+  const filenameMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = filenameMatch?.[1] || 'my-data-export.json';
+  const href = URL.createObjectURL(await res.blob());
+  const anchor = window.document.createElement('a');
+  anchor.href = href;
+  anchor.download = filename;
   window.document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -741,6 +781,11 @@ export async function getHrWorkforceReport(
 /** Session-scoped payroll cost, overtime and SSF/TDS filing aggregates. */
 export async function getHrAlerts(): Promise<HrAlertsResponse> {
   return fetchJson('/api/hr/alerts');
+}
+
+/** Session-scoped sensitive-field access log; no client branch widening. */
+export async function getHrSensitiveAccessLog(): Promise<HrSensitiveAccessLogResponse> {
+  return fetchJson('/api/hr/privacy/sensitive-access');
 }
 
 export async function getHrPayrollReport(

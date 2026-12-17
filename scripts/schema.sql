@@ -794,6 +794,32 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     PRIMARY KEY (id, timestamp_ad)
 ) PARTITION BY RANGE (timestamp_ad);
 
+-- P2-14 privacy controls: sensitive-field access log. Append-only, no foreign keys so
+-- the log survives deletion of the employee or branch it names.
+CREATE TABLE IF NOT EXISTS hr_sensitive_access_logs (
+  id VARCHAR(60) PRIMARY KEY,
+  user_id VARCHAR(50),
+  user_email VARCHAR(150) NOT NULL,
+  user_name VARCHAR(150) NOT NULL,
+  user_role VARCHAR(50),
+  employee_id VARCHAR(50),
+  employee_code VARCHAR(50),
+  employee_name VARCHAR(200),
+  branch_id VARCHAR(50),
+  access_scope VARCHAR(10) NOT NULL DEFAULT 'HR'
+    CHECK (access_scope IN ('HR', 'SELF')),
+  fields_accessed TEXT[] NOT NULL,
+  source VARCHAR(120) NOT NULL,
+  accessed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_branch
+  ON hr_sensitive_access_logs(branch_id, accessed_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_employee
+  ON hr_sensitive_access_logs(employee_id, accessed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_time
+  ON hr_sensitive_access_logs(accessed_at DESC, id DESC);
+
 -- ==========================================
 -- 14a. Accounting deletion archive
 -- ==========================================
@@ -5025,6 +5051,8 @@ CREATE TABLE IF NOT EXISTS transaction_logs_default PARTITION OF transaction_log
 
 CREATE OR REPLACE TRIGGER trg_audit_logs_append_only
   BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation();
+CREATE OR REPLACE TRIGGER trg_hr_sensitive_access_logs_append_only
+  BEFORE UPDATE OR DELETE ON hr_sensitive_access_logs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation();
 
 -- A child-level trigger does not fire from the parent and vice versa, so every
 -- audit child carries the guard too.

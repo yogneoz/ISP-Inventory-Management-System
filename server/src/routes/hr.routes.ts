@@ -134,10 +134,12 @@ import {
 } from '../controllers/hrPayrollInputs.controller';
 import { get_hrPayrollReport, get_hrWorkforceReport } from '../controllers/hrReports.controller';
 import { get_hrAlerts } from '../controllers/hrAlerts.controller';
+import { get_hrSensitiveAccessLog } from '../controllers/hrPrivacy.controller';
 import { get_hrEmployeeBranchTransfers } from '../controllers/hrEmployeeBranchTransfers.controller';
 import {
   get_hrSelfServiceAttendance,
   get_hrSelfServiceDocuments,
+  get_hrSelfServiceExport,
   get_hrSelfServiceLeave,
   get_hrSelfServicePayslips,
   get_hrSelfServiceProfile,
@@ -240,6 +242,15 @@ export function registerHrRoutes(app: Express) {
       get_hrSelfServiceDocuments(req as any, res as any).catch(next);
     }
   );
+  // P2-14 privacy controls: the caller's own data export, resolved from the
+  // session's employee link. Selectors and branch widening are refused.
+  app.get(
+    '/api/hr/self-service/export',
+    requirePermissionAny('hr-self-service'),
+    async (req, res, next) => {
+      get_hrSelfServiceExport(req as any, res as any).catch(next);
+    }
+  );
 
   // Workforce analytics is a read-only aggregate over the employee master and
   // the leave ledger. No employee/user/tenant selector is accepted; the
@@ -268,6 +279,16 @@ export function registerHrRoutes(app: Express) {
     requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
     async (req, res, next) => {
       get_hrAlerts(req as any, res as any).catch(next);
+    }
+  );
+
+  // P2-14 privacy controls: recent sensitive-field reads in the caller's
+  // branch scope. The log is append-only; this endpoint is read-only.
+  app.get(
+    '/api/hr/privacy/sensitive-access',
+    requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_hrSensitiveAccessLog(req as any, res as any).catch(next);
     }
   );
 

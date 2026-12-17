@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-9, P2-10, P2-11, P2-12 and P2-13 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-9, P2-10, P2-11, P2-12, P2-13 and P2-14 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -60,7 +60,15 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-11 Recruitment-to-onboarding handoff. Hiring an accepted candidate now creates the employee and a DRAFT ONBOARDING lifecycle checklist with the signed offer/document and workspace/access items in the same transaction. The hire response returns the checklist id and number, and the Recruitment screen confirms it.
 - [x] P2-12 Expense claims in the HR web module. HR can create and submit expense claims from the People & HR Expense Claims screen (`/people/expense-claims`, existing `hr_expense_claims` table) with employee, category, amount, currency, optional ticket code, description and receipt flag. The branch-scoped `/api/hr/expense-claims` API lists claims with filters and decides submitted claims: approve queues an accounting outbox posting, reject cancels it, self-approval is refused, and approval accepts an active `approve.expense` delegation. The screen also shows claim status, decision note and posting state, with a view-only mode for roles without the HR manage grant.
 - [x] P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards. HR Reports now shows an Attendance card with present, absent and leave days plus recorded attendance overtime hours, aggregated from `hr_attendance` in the selected period and branch scope.
-- P2-14 Privacy controls: sensitive-field access log, self-service export.
+- [x] P2-14 Privacy controls: sensitive-field access log, self-service export. Sensitive employee reads (employee detail and bulk list, F1 profile, own self-service profile, mobile sensitive view and self-service export) append a row to `hr_sensitive_access_logs` (migration 0098, append-only) with the signed-in user, employee, branch, field names, scope and source. HR Reports shows the branch-scoped Sensitive access log. My Profile has a Download my data action that exports the caller's own profile, payslips, leave, attendance, document metadata, benefits, expense claims and loans as a JSON download, with an audit row and access-log entry; employee/user/branch selectors are refused.
+
+## Verification (2026-12-17 — P2-14)
+
+- Focused tests passed: `tests/hrPrivacy.api.test.ts` (sensitive detail, bulk list, F1 profile and own profile reads append scoped access rows while masked or cross-branch reads do not; access-log listing is branch-scoped and refuses selectors, repeated filters and missing permission; self-service export returns only own data with download headers, audit row and access row, and refuses selectors and branch widening; the access log is append-only), `tests/hrReports.ui.test.ts` (Sensitive access log panel renders and refetches with the reports), `tests/hrSelfService.ui.test.ts` (Download my data calls the export helper and shows its note), `tests/hrSelfService.api.test.ts` (existing self-service contract still passes).
+- Guard tests passed: `tests/registerRefreshDomains.test.ts` (updated HrReports and EmployeeSelfService surface pins), `tests/branchScopeRegistry.test.ts` (`hr_sensitive_access_logs` exemption), `tests/schemaSource.parity.test.ts`, `tests/schema.drift.guard.test.ts`, `tests/docsTruth.guard.test.ts`, `tests/auditModuleVocabulary.guard.test.ts`, `tests/auditAwait.guard.test.ts`.
+- `npx tsc --noEmit` and `npm run lint` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:no-raw-dialogs`, `check:branch-predicates`, `check:audit-await`, `check:contract-parity`, `check:shard-plan`, `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`, `check:overrides`.
+- Schema counts synced to 173 top-level tables and 181 CREATE TABLE blocks; docs test counts synced to 3533; shard plan rebuilt for the new test file.
 
 ## Verification (2026-12-17 — P2-12)
 

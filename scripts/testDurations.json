@@ -854,6 +854,10 @@
       "durationMs": 2703
     },
     {
+      "file": "tests/hrPrivacy.api.test.ts",
+      "durationMs": 33000
+    },
+    {
       "file": "tests/hrRecruitment.api.test.ts",
       "durationMs": 33193
     },

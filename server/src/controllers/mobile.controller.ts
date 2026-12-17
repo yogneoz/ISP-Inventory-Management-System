@@ -27,6 +27,7 @@ import {
   MOBILE_REFRESH_REVOKE_SQL,
 } from '../models/mobile.repo';
 import { logAuditEvent } from '../services/audit.service';
+import { logSensitiveAccess } from '../services/hrPrivacy.service';
 import { decideClaim, listApprovals, reviewPunch } from '../services/approvalInbox.service';
 import { workplaceCapabilitiesFor } from '../../../shared/workplaceCapabilities';
 import {
@@ -233,6 +234,15 @@ export async function get_v1SensitiveProfile(req: any, res: Response): Promise<a
     'Opened PAN/SSF/bank details from the app',
     String(user.branchId || '')
   );
+  await logSensitiveAccess(req, {
+    employeeId: row.id,
+    employeeCode: row.employeeCode,
+    employeeName: user.name,
+    branchId: String(user.branchId || ''),
+    accessScope: 'SELF',
+    fields: ['panNumber', 'ssfNumber', 'ssfEligible', 'bankName', 'bankAccount', 'monthlySalary'],
+    source: 'GET /api/v1/hr/me/sensitive',
+  });
   res.setHeader('Cache-Control', 'private, no-store');
   return res.json({ ...row, viewedAt: new Date().toISOString() });
 }

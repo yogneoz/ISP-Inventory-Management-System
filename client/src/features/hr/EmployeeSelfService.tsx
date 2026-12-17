@@ -13,6 +13,7 @@ import {
   AlertCircle,
   BadgeCheck,
   Camera,
+  Download,
   Lock,
   Pencil,
   RefreshCw,
@@ -123,6 +124,7 @@ export const EmployeeSelfService: React.FC<EmployeeSelfServiceProps> = ({ curren
   const [saveError, setSaveError] = useState('');
   const [savedNote, setSavedNote] = useState('');
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     if (!allowed) {
@@ -225,6 +227,20 @@ export const EmployeeSelfService: React.FC<EmployeeSelfServiceProps> = ({ curren
     setSavedNote(dataUrl ? 'Profile picture updated.' : 'Profile picture removed.');
   };
 
+  const handleExport = async (): Promise<void> => {
+    setSaveError('');
+    setSavedNote('');
+    setExporting(true);
+    try {
+      await api.downloadMyHrDataExport();
+      setSavedNote('Your data export was downloaded.');
+    } catch (err: any) {
+      setSaveError(err?.message || 'Your data export could not be downloaded.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   if (!allowed) {
     return (
       <div className="space-y-4">
@@ -248,10 +264,22 @@ export const EmployeeSelfService: React.FC<EmployeeSelfServiceProps> = ({ curren
         description="Your record, your contact details and your photo. Salary, statutory ids, bank details and employment terms are managed by HR."
         icon={<UserCheck className="h-5 w-5 text-emerald-500" />}
         actions={
-          <button type="button" onClick={() => void load()} disabled={loading} className={ghostButton}>
-            <RefreshCw className={`h-3.5 w-3.5 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleExport()}
+              disabled={exporting || !profile}
+              aria-label="Download my data"
+              className={ghostButton}
+            >
+              <Download className={`h-3.5 w-3.5 text-slate-400 ${exporting ? 'animate-pulse' : ''}`} />
+              {exporting ? 'Preparing…' : 'Download my data'}
+            </button>
+            <button type="button" onClick={() => void load()} disabled={loading} className={ghostButton}>
+              <RefreshCw className={`h-3.5 w-3.5 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
         }
       />
 
@@ -515,7 +543,8 @@ export const EmployeeSelfService: React.FC<EmployeeSelfServiceProps> = ({ curren
             <p className="mt-3 text-[10px] text-slate-400">
               Monthly salary is the master-sheet reference value. Posted payroll comes from the
               effective-dated salary structure and payslips. Only the profile linked to your login is
-              returned; HR manages all other changes.
+              returned; HR manages all other changes. Use Download my data for a copy of your own
+              profile, payslips, leave, attendance, documents, benefits, claims and loans.
             </p>
           </section>
 

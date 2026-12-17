@@ -44,6 +44,7 @@ import type {
   HrReportPayrollCostBranchRow,
   HrReportPayrollCostPeriodRow,
   HrReportStatutoryPeriodRow,
+  HrSensitiveAccessLogResponse,
   HrWorkforceReport,
 } from '../../services/api';
 import type { User } from '../../types';
@@ -436,6 +437,7 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
   const [report, setReport] = useState<HrWorkforceReport | null>(null);
   const [payroll, setPayroll] = useState<HrPayrollReport | null>(null);
   const [alerts, setAlerts] = useState<HrAlertsResponse | null>(null);
+  const [accessLog, setAccessLog] = useState<HrSensitiveAccessLogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -447,19 +449,22 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
     setLoading(true);
     setError('');
     try {
-      const [nextReport, nextPayroll, nextAlerts] = await Promise.all([
+      const [nextReport, nextPayroll, nextAlerts, nextAccessLog] = await Promise.all([
         api.getHrWorkforceReport({ ...periodParams }),
         api.getHrPayrollReport({ ...periodParams }),
         api.getHrAlerts(),
+        api.getHrSensitiveAccessLog(),
       ]);
       setReport(nextReport);
       setPayroll(nextPayroll);
       setAlerts(nextAlerts);
+      setAccessLog(nextAccessLog);
     } catch (err: any) {
       setError(err?.message || 'The HR reports could not be loaded.');
       setReport(null);
       setPayroll(null);
       setAlerts(null);
+      setAccessLog(null);
     } finally {
       setLoading(false);
     }
@@ -724,6 +729,68 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
                 )}
               </>
             )}
+          </section>
+
+          <section className={panel} aria-label="Privacy access log">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Sensitive access log
+                </h3>
+                <p className={`mt-0.5 ${mutedText}`}>
+                  Reads of PAN, SSF, bank, salary or medical fields in your branch scope.
+                </p>
+              </div>
+              <span className="text-[10px] text-slate-400">
+                {accessLog?.rows.length ?? 0} event{accessLog?.rows.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            {!accessLog || accessLog.rows.length === 0 ? (
+              <p className="px-1 py-6 text-center text-xs text-slate-400">
+                No sensitive-field access is recorded in this scope.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
+                      <th className="px-1 py-2 font-semibold">When</th>
+                      <th className="px-1 py-2 font-semibold">User</th>
+                      <th className="px-1 py-2 font-semibold">Employee</th>
+                      <th className="px-1 py-2 font-semibold">Fields</th>
+                      <th className="px-1 py-2 font-semibold">Source</th>
+                      <th className="px-1 py-2 font-semibold">Scope</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {accessLog.rows.map((row) => (
+                      <tr key={row.id} className="border-b border-slate-100 last:border-0 dark:border-slate-800">
+                        <td className="px-1 py-2 text-slate-500 dark:text-slate-400">
+                          {row.accessedAt.slice(0, 19).replace('T', ' ')}
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          {row.userName || row.userEmail}
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          {row.employeeName || row.employeeCode || '—'}
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          {row.fields.join(', ')}
+                        </td>
+                        <td className="px-1 py-2 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                          {row.source}
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">{row.accessScope}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className={`mt-3 ${mutedText}`}>
+              Rows are append-only. Sensitive-field reads and self-service exports record the
+              signed-in user, employee, branch, field names and source.
+            </p>
           </section>
 
           <section className={panel}>

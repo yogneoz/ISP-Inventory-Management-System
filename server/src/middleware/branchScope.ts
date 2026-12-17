@@ -353,6 +353,11 @@ export const BRANCH_SCOPE_EXEMPTIONS: readonly BranchScopeExemption[] = [
       'Employee benefits are read and written only through /api/hr/employee-benefits: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before ending a record. There is no cross-branch by-id path.',
   },
   {
+    table: 'hr_sensitive_access_logs',
+    reason:
+      'The sensitive-field access log is append-only and written only by the server when a read discloses personal data. Its one read endpoint filters branch_id by the session allowed scope and accepts no by-id or mutation path, so there is no cross-branch record route to guard.',
+  },
+  {
     table: 'company_announcements',
     reason:
       'Announcements are broadcast to every employee of the branch (or all branches when branch_id is NULL) and are read through the bootstrap/sync payload that filters on the employee\'s branch; there is no announcement detail route.',
