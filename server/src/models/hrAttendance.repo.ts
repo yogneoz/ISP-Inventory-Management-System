@@ -174,6 +174,9 @@ export const HR_ATTENDANCE_COLUMNS = `a.id,
   a.shift_id AS "shiftId",
   s.code AS "shiftCode",
   s.name AS "shiftName",
+  to_char(s.start_time, 'HH24:MI') AS "shiftStartTime",
+  to_char(s.end_time, 'HH24:MI') AS "shiftEndTime",
+  s.grace_minutes AS "shiftGraceMinutes",
   a.status,
   to_char(a.check_in_time, 'HH24:MI') AS "checkInTime",
   to_char(a.check_out_time, 'HH24:MI') AS "checkOutTime",
@@ -254,5 +257,72 @@ ON CONFLICT (employee_id, attendance_date_ad) DO UPDATE SET
 RETURNING id`;
 
 export const HR_ATTENDANCE_DELETE_SQL = `DELETE FROM hr_attendance
+WHERE id = $1
+RETURNING id`;
+
+export const HR_ATTENDANCE_REGULARIZATION_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type HrAttendanceRegularizationStatus = (typeof HR_ATTENDANCE_REGULARIZATION_STATUSES)[number];
+
+export const HR_ATTENDANCE_REGULARIZATION_COLUMNS = `r.id,
+  r.branch_id AS "branchId",
+  br.name AS "branchName",
+  r.employee_id AS "employeeId",
+  e.employee_code AS "employeeCode",
+  e.name AS "employeeName",
+  r.attendance_date_ad::text AS "attendanceDateAD",
+  r.attendance_date_bs AS "attendanceDateBS",
+  r.requested_status AS "requestedStatus",
+  r.requested_shift_id AS "requestedShiftId",
+  s.code AS "requestedShiftCode",
+  s.name AS "requestedShiftName",
+  to_char(r.requested_check_in_time, 'HH24:MI') AS "requestedCheckInTime",
+  to_char(r.requested_check_out_time, 'HH24:MI') AS "requestedCheckOutTime",
+  r.requested_overtime_hours::numeric AS "requestedOvertimeHours",
+  r.reason,
+  r.status,
+  r.reviewed_by AS "reviewedBy",
+  r.reviewed_at AS "reviewedAt",
+  r.review_notes AS "reviewNotes",
+  r.created_by AS "createdBy",
+  r.updated_by AS "updatedBy",
+  r.created_at AS "createdAt",
+  r.updated_at AS "updatedAt"`;
+
+const HR_ATTENDANCE_REGULARIZATION_FROM = `FROM hr_attendance_regularizations r
+JOIN employees e ON e.id = r.employee_id
+JOIN branches br ON br.id = r.branch_id
+LEFT JOIN hr_shifts s ON s.id = r.requested_shift_id`;
+
+export const HR_ATTENDANCE_REGULARIZATION_LIST_SQL = `SELECT ${HR_ATTENDANCE_REGULARIZATION_COLUMNS}
+${HR_ATTENDANCE_REGULARIZATION_FROM}
+WHERE ($1::varchar IS NULL OR r.branch_id = $1)
+  AND ($2::varchar[] IS NULL OR r.branch_id = ANY($2::varchar[]))
+  AND ($3::date IS NULL OR r.attendance_date_ad >= $3)
+  AND ($4::date IS NULL OR r.attendance_date_ad <= $4)
+  AND ($5::varchar IS NULL OR r.employee_id = $5)
+  AND ($6::varchar IS NULL OR r.status = $6)
+ORDER BY r.attendance_date_ad DESC, e.employee_code ASC, r.id ASC
+LIMIT 2000`;
+
+export const HR_ATTENDANCE_REGULARIZATION_BY_ID_SQL = `SELECT ${HR_ATTENDANCE_REGULARIZATION_COLUMNS}
+${HR_ATTENDANCE_REGULARIZATION_FROM}
+WHERE r.id = $1
+LIMIT 1`;
+
+export const HR_ATTENDANCE_REGULARIZATION_INSERT_SQL = `INSERT INTO hr_attendance_regularizations (
+  id, branch_id, employee_id, attendance_date_ad, attendance_date_bs,
+  requested_status, requested_shift_id, requested_check_in_time,
+  requested_check_out_time, requested_overtime_hours, reason, status,
+  is_demo, created_by, updated_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'PENDING', FALSE, $12, $13)
+RETURNING id`;
+
+export const HR_ATTENDANCE_REGULARIZATION_REVIEW_SQL = `UPDATE hr_attendance_regularizations SET
+  status = $2,
+  reviewed_by = $3,
+  reviewed_at = CURRENT_TIMESTAMP,
+  review_notes = $4,
+  updated_by = $3,
+  updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING id`;

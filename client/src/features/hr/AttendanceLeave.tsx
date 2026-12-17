@@ -39,6 +39,7 @@ import type {
   EmployeeRecord,
   HrAttendanceImportResult,
   HrAttendanceRecord,
+  HrAttendanceRegularizationRecord,
   HrAttendanceStatus,
   HrHolidayRecord,
   HrLeaveBalanceRecord,
@@ -67,6 +68,7 @@ type Tab =
   | 'LEAVE_REQUESTS'
   | 'BALANCES'
   | 'LEAVE_POLICY'
+  | 'REGULARIZATIONS'
   | 'PAYROLL_INPUTS';
 
 interface AttendanceForm {
@@ -168,6 +170,17 @@ interface PayrollInputForm {
   notes: string;
 }
 
+interface RegularizationForm {
+  employeeId: string;
+  attendanceDateAD: string;
+  requestedStatus: HrAttendanceStatus;
+  requestedShiftId: string;
+  requestedCheckInTime: string;
+  requestedCheckOutTime: string;
+  requestedOvertimeHours: string;
+  reason: string;
+}
+
 const TABS: Array<{ id: Tab; label: string; icon: React.ElementType }> = [
   { id: 'ATTENDANCE', label: 'Daily Attendance', icon: Users },
   { id: 'SHIFTS', label: 'Shifts', icon: Clock },
@@ -176,6 +189,7 @@ const TABS: Array<{ id: Tab; label: string; icon: React.ElementType }> = [
   { id: 'LEAVE_REQUESTS', label: 'Leave Requests', icon: CalendarCheck },
   { id: 'BALANCES', label: 'Leave Balances', icon: Scale },
   { id: 'LEAVE_POLICY', label: 'Leave Policy', icon: Settings },
+  { id: 'REGULARIZATIONS', label: 'Regularizations', icon: CalendarCheck },
   { id: 'PAYROLL_INPUTS', label: 'Payroll Inputs', icon: Calculator },
 ];
 
@@ -327,6 +341,17 @@ const emptyPayrollInput = (): PayrollInputForm => ({
   notes: '',
 });
 
+const emptyRegularization = (): RegularizationForm => ({
+  employeeId: '',
+  attendanceDateAD: today(),
+  requestedStatus: 'PRESENT',
+  requestedShiftId: '',
+  requestedCheckInTime: '',
+  requestedCheckOutTime: '',
+  requestedOvertimeHours: '0',
+  reason: '',
+});
+
 const inputClass =
   'h-9 w-full rounded-lg border border-slate-300 bg-transparent px-3 text-xs dark:border-slate-700';
 const labelClass = 'mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400';
@@ -374,6 +399,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
     periodSelectionWindow(period.pickerSelection, period.bsMonths)?.label || '';
   const [statusFilter, setStatusFilter] = useState<HrAttendanceStatus | ''>('');
   const [attendance, setAttendance] = useState<HrAttendanceRecord[]>([]);
+  const [regularizations, setRegularizations] = useState<HrAttendanceRegularizationRecord[]>([]);
   const [shifts, setShifts] = useState<HrShiftRecord[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<HrLeaveTypeRecord[]>([]);
   const [holidays, setHolidays] = useState<HrHolidayRecord[]>([]);
@@ -390,11 +416,12 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
   const payrollInputPeriod =
     from && to && from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : null;
 
-  const [modal, setModal] = useState<'ATTENDANCE' | 'IMPORT' | 'SHIFT' | 'HOLIDAY' | 'LEAVE_TYPE' | 'LEAVE_REQUEST' | 'ENCASH' | 'BALANCE' | 'PAYROLL_INPUT' | null>(null);
+  const [modal, setModal] = useState<'ATTENDANCE' | 'IMPORT' | 'SHIFT' | 'HOLIDAY' | 'LEAVE_TYPE' | 'LEAVE_REQUEST' | 'ENCASH' | 'BALANCE' | 'PAYROLL_INPUT' | 'REGULARIZATION' | null>(null);
   const [saving, setSaving] = useState(false);
   const [editingShift, setEditingShift] = useState<HrShiftRecord | null>(null);
   const [editingLeaveType, setEditingLeaveType] = useState<HrLeaveTypeRecord | null>(null);
   const [attendanceForm, setAttendanceForm] = useState<AttendanceForm>(emptyAttendance);
+  const [regularizationForm, setRegularizationForm] = useState<RegularizationForm>(emptyRegularization);
   const [shiftForm, setShiftForm] = useState<ShiftForm>(emptyShift);
   const [leaveTypeForm, setLeaveTypeForm] = useState<LeaveTypeForm>(emptyLeaveType);
   const [holidayForm, setHolidayForm] = useState<HolidayForm>(() => emptyHoliday());
@@ -442,6 +469,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         leaveBalanceRows,
         delegationRows,
         payrollInputRows,
+        regularizationRows,
       ] = await Promise.all([
         api.getHrAttendance({
           branchId: branchScope,
@@ -465,6 +493,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         from && to
           ? api.getHrPayrollInputs({ branchId: branchScope, ...periodParams })
           : Promise.resolve([] as HrPayrollInputRecord[]),
+        api.getHrAttendanceRegularizations({ branchId: branchScope, ...periodParams }),
       ]);
       setAttendance(Array.isArray(attendanceRows) ? attendanceRows : []);
       setShifts(Array.isArray(shiftRows) ? shiftRows : []);
@@ -475,6 +504,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
       setLeaveBalances(Array.isArray(leaveBalanceRows) ? leaveBalanceRows : []);
       setDelegations(Array.isArray(delegationRows) ? delegationRows : []);
       setPayrollInputs(Array.isArray(payrollInputRows) ? payrollInputRows : []);
+      setRegularizations(Array.isArray(regularizationRows) ? regularizationRows : []);
       setError('');
     } catch (err: any) {
       setError(err?.message || 'The attendance register could not be read.');
@@ -502,6 +532,28 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
       shiftId: activeShifts[0]?.id || '',
     });
     setModal('ATTENDANCE');
+  };
+
+  const openRegularization = (row?: HrAttendanceRecord) => {
+    setRegularizationForm(
+      row
+        ? {
+            employeeId: row.employeeId,
+            attendanceDateAD: row.attendanceDateAD,
+            requestedStatus: row.status,
+            requestedShiftId: row.shiftId || '',
+            requestedCheckInTime: row.checkInTime || '',
+            requestedCheckOutTime: row.checkOutTime || '',
+            requestedOvertimeHours: String(Number(row.overtimeHours || 0)),
+            reason: '',
+          }
+        : {
+            ...emptyRegularization(),
+            employeeId: employees[0]?.id || '',
+            requestedShiftId: activeShifts[0]?.id || '',
+          }
+    );
+    setModal('REGULARIZATION');
   };
 
   const openShift = (shift?: HrShiftRecord) => {
@@ -841,6 +893,50 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
     }
   };
 
+  const saveRegularization = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!regularizationForm.employeeId) {
+      alertDialog('Choose an employee.');
+      return;
+    }
+    if (!regularizationForm.reason.trim()) {
+      alertDialog('Enter a reason for the regularization.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createHrAttendanceRegularization({
+        employeeId: regularizationForm.employeeId,
+        attendanceDateAD: regularizationForm.attendanceDateAD,
+        requestedStatus: regularizationForm.requestedStatus,
+        requestedShiftId: regularizationForm.requestedShiftId || null,
+        requestedCheckInTime: regularizationForm.requestedCheckInTime || null,
+        requestedCheckOutTime: regularizationForm.requestedCheckOutTime || null,
+        requestedOvertimeHours: Number(regularizationForm.requestedOvertimeHours || 0),
+        reason: regularizationForm.reason.trim(),
+      });
+      setModal(null);
+      await load();
+    } catch (err: any) {
+      alertDialog(`Failed to request regularization: ${err?.message || 'database error'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const decideRegularization = async (
+    row: HrAttendanceRegularizationRecord,
+    action: 'approve' | 'reject'
+  ) => {
+    try {
+      if (action === 'approve') await api.approveHrAttendanceRegularization(row.id);
+      else await api.rejectHrAttendanceRegularization(row.id);
+      await load();
+    } catch (err: any) {
+      alertDialog(`Failed to ${action} regularization: ${err?.message || 'database error'}`);
+    }
+  };
+
   const saveShift = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
@@ -1000,6 +1096,17 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
           className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md hover:bg-indigo-500"
         >
           <Plus className="h-4 w-4" /> Add Balance
+        </button>
+      );
+    }
+    if (activeTab === 'REGULARIZATIONS') {
+      return (
+        <button
+          type="button"
+          onClick={() => openRegularization()}
+          className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md hover:bg-indigo-500"
+        >
+          <Plus className="h-4 w-4" /> New Regularization
         </button>
       );
     }
@@ -1181,7 +1288,8 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
             leaveRequests.length +
             leaveBalances.length +
             delegations.length +
-            payrollInputs.length >
+            payrollInputs.length +
+            regularizations.length >
           0
         }
         onRetry={load}
@@ -1200,12 +1308,14 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                 <th className="px-2.5 py-1.5 text-right">OT hrs</th>
                 <th className="px-2.5 py-1.5">Source</th>
                 <th className="px-2.5 py-1.5">Notes</th>
+                <th className="px-2.5 py-1.5">Policy (min)</th>
+                <th className="px-2.5 py-1.5 text-center">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {attendance.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-6 text-center text-slate-500">
+                  <td colSpan={10} className="p-6 text-center text-slate-500">
                     {loading ? 'Loading attendance…' : 'No attendance rows in this date range.'}
                   </td>
                 </tr>
@@ -1232,6 +1342,87 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                     <td className="px-2.5 py-1.5 text-[10px] text-slate-500">{row.source}</td>
                     <td className="max-w-[16rem] truncate px-2.5 py-1.5 text-slate-500" title={row.notes || ''}>
                       {row.notes || '—'}
+                    </td>
+                    <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-[10px] text-slate-600 dark:text-slate-300" title="Late / Early / Undertime / Overtime minutes from the shift and its grace">
+                      L {row.lateMinutes ?? 0} · E {row.earlyMinutes ?? 0} · U {row.undertimeMinutes ?? 0} · OT {row.overtimeMinutes ?? 0}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center">
+                      {canManage ? (
+                        <button
+                          type="button"
+                          onClick={() => openRegularization(row)}
+                          className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                        >
+                          Regularize
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        )}
+
+        {activeTab === 'REGULARIZATIONS' && (
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
+              <tr>
+                <th className="px-2.5 py-1.5">Date</th>
+                <th className="px-2.5 py-1.5">Employee</th>
+                <th className="px-2.5 py-1.5">Requested</th>
+                <th className="px-2.5 py-1.5">Reason</th>
+                <th className="px-2.5 py-1.5">Status</th>
+                <th className="px-2.5 py-1.5">Reviewed</th>
+                <th className="px-2.5 py-1.5 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {regularizations.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-slate-500">
+                    {loading ? 'Loading regularizations…' : 'No attendance regularizations in this date range.'}
+                  </td>
+                </tr>
+              ) : (
+                regularizations.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-200 dark:hover:bg-slate-800/40">
+                    <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-slate-600 dark:text-slate-300">{row.attendanceDateAD}</td>
+                    <td className="px-2.5 py-1.5">
+                      <div className="font-bold text-slate-900 dark:text-white">{row.employeeName}</div>
+                      <div className="font-mono text-[10px] text-slate-500">{row.employeeCode}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
+                      {STATUS_LABEL[row.requestedStatus]} · {row.requestedCheckInTime || '—'} / {row.requestedCheckOutTime || '—'} · OT {Number(row.requestedOvertimeHours || 0).toFixed(2)}
+                    </td>
+                    <td className="max-w-[16rem] truncate px-2.5 py-1.5 text-slate-500" title={row.reason}>{row.reason}</td>
+                    <td className="px-2.5 py-1.5 text-[10px] font-bold">{row.status}</td>
+                    <td className="px-2.5 py-1.5 text-[10px] text-slate-500">
+                      {row.reviewedBy ? `${row.reviewedBy}${row.reviewNotes ? ` · ${row.reviewNotes}` : ''}` : '—'}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center">
+                      {canManage && row.status === 'PENDING' ? (
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void decideRegularization(row, 'approve')}
+                            className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void decideRegularization(row, 'reject')}
+                            className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                          >
+                            Reject
+                          </button>
+                        </span>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                   </tr>
                 ))
@@ -2020,6 +2211,111 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               Saving the same employee and date updates that day instead of creating a duplicate.
             </p>
             <ModalActions saving={saving} onCancel={() => setModal(null)} label="Save day" />
+          </form>
+        </ModalShell>
+      )}
+
+      {modal === 'REGULARIZATION' && (
+        <ModalShell title="Request attendance regularization" onClose={() => setModal(null)}>
+          <form onSubmit={saveRegularization} className="space-y-3 text-xs">
+            <label className="block">
+              <span className={labelClass}>Employee *</span>
+              <select
+                required
+                value={regularizationForm.employeeId}
+                onChange={(event) => setRegularizationForm({ ...regularizationForm, employeeId: event.target.value })}
+                className={inputClass}
+              >
+                <option value="">Choose an employee</option>
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.employeeCode} — {employee.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className={labelClass}>Date *</span>
+                <input
+                  type="date"
+                  required
+                  value={regularizationForm.attendanceDateAD}
+                  onChange={(event) => setRegularizationForm({ ...regularizationForm, attendanceDateAD: event.target.value })}
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Requested status *</span>
+                <select
+                  value={regularizationForm.requestedStatus}
+                  onChange={(event) => setRegularizationForm({ ...regularizationForm, requestedStatus: event.target.value as HrAttendanceStatus })}
+                  className={inputClass}
+                >
+                  {STATUS_OPTIONS.map((status) => (
+                    <option key={status} value={status}>{STATUS_LABEL[status]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Shift</span>
+                <select
+                  value={regularizationForm.requestedShiftId}
+                  onChange={(event) => setRegularizationForm({ ...regularizationForm, requestedShiftId: event.target.value })}
+                  className={inputClass}
+                >
+                  <option value="">No shift</option>
+                  {activeShifts.map((shift) => (
+                    <option key={shift.id} value={shift.id}>{shift.code} — {shift.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Requested OT hours</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="24"
+                  step="0.25"
+                  value={regularizationForm.requestedOvertimeHours}
+                  onChange={(event) => setRegularizationForm({ ...regularizationForm, requestedOvertimeHours: event.target.value })}
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Requested check in</span>
+                <input
+                  type="time"
+                  value={regularizationForm.requestedCheckInTime}
+                  onChange={(event) => setRegularizationForm({ ...regularizationForm, requestedCheckInTime: event.target.value })}
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Requested check out</span>
+                <input
+                  type="time"
+                  value={regularizationForm.requestedCheckOutTime}
+                  onChange={(event) => setRegularizationForm({ ...regularizationForm, requestedCheckOutTime: event.target.value })}
+                  className={inputClass}
+                />
+              </label>
+            </div>
+            <label className="block">
+              <span className={labelClass}>Reason *</span>
+              <textarea
+                required
+                rows={2}
+                maxLength={500}
+                value={regularizationForm.reason}
+                onChange={(event) => setRegularizationForm({ ...regularizationForm, reason: event.target.value })}
+                className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-xs dark:border-slate-700"
+              />
+            </label>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Approval updates the attendance day with the requested values. Only one pending request is allowed per employee and date.
+            </p>
+            <ModalActions saving={saving} onCancel={() => setModal(null)} label="Submit regularization" />
           </form>
         </ModalShell>
       )}

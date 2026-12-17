@@ -104,6 +104,7 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   // filter lists by the caller's allowedBranchScope; this by-id entry closes
   // the direct-delete path as well.
   { prefix: '/hr/attendance', table: 'hr_attendance', columns: ['branch_id'] },
+  { prefix: '/hr/attendance-regularizations', table: 'hr_attendance_regularizations', columns: ['branch_id'] },
   { prefix: '/hr/holidays', table: 'hr_holidays', columns: ['branch_id'] },
   // Leave balances and requests carry the employee's branch. The controllers
   // filter lists and refuse out-of-scope employees; these by-id entries close

@@ -1371,8 +1371,10 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     //   the two dialogs are opened by EmployeeDirectory and only mutate/read
     //   the selected employee's documents or import file.
     'hr/AttendanceLeave.tsx': [
+      'approveHrAttendanceRegularization',
       'approveHrLeaveRequest',
       'cancelHrLeaveRequest',
+      'createHrAttendanceRegularization',
       'createHrHoliday',
       'createHrLeaveBalance',
       'createHrLeaveDelegation',
@@ -1382,6 +1384,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'createHrShift',
       'getEmployees',
       'getHrAttendance',
+      'getHrAttendanceRegularizations',
       'getHrHolidays',
       'getHrLeaveBalances',
       'getHrLeaveDelegations',
@@ -1390,6 +1393,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getHrPayrollInputs',
       'getHrShifts',
       'importHrAttendance',
+      'rejectHrAttendanceRegularization',
       'rejectHrLeaveRequest',
       'runHrLeaveAccrual',
       'runHrLeaveCarryForward',

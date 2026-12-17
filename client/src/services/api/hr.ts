@@ -1351,6 +1351,13 @@ export interface HrAttendanceRecord {
   checkInTime: string | null;
   checkOutTime: string | null;
   overtimeHours: string | number;
+  shiftStartTime?: string | null;
+  shiftEndTime?: string | null;
+  shiftGraceMinutes?: number | null;
+  lateMinutes?: number;
+  earlyMinutes?: number;
+  undertimeMinutes?: number;
+  overtimeMinutes?: number;
   notes: string | null;
   source: 'MANUAL' | 'IMPORT';
   recordedBy: string | null;
@@ -1476,6 +1483,93 @@ export async function importHrAttendance(csv: string): Promise<HrAttendanceImpor
 
 export async function deleteHrAttendance(id: string): Promise<void> {
   return fetchJson(`/api/hr/attendance/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export type HrAttendanceRegularizationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface HrAttendanceRegularizationRecord {
+  id: string;
+  branchId: string;
+  branchName: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  attendanceDateAD: string;
+  attendanceDateBS: string | null;
+  requestedStatus: HrAttendanceStatus;
+  requestedShiftId: string | null;
+  requestedShiftCode: string | null;
+  requestedShiftName: string | null;
+  requestedCheckInTime: string | null;
+  requestedCheckOutTime: string | null;
+  requestedOvertimeHours: string | number;
+  reason: string;
+  status: HrAttendanceRegularizationStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNotes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrAttendanceRegularizationInput {
+  employeeId: string;
+  attendanceDateAD: string;
+  requestedStatus: HrAttendanceStatus;
+  requestedShiftId?: string | null;
+  requestedCheckInTime?: string | null;
+  requestedCheckOutTime?: string | null;
+  requestedOvertimeHours?: number;
+  reason: string;
+}
+
+export interface HrAttendanceRegularizationQuery extends HrPeriodQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrAttendanceRegularizationStatus;
+}
+
+export async function getHrAttendanceRegularizations(
+  options: HrAttendanceRegularizationQuery = {}
+): Promise<HrAttendanceRegularizationRecord[]> {
+  const params = new URLSearchParams();
+  if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  appendHrPeriodQuery(params, options);
+  if (options.employeeId) params.set('employeeId', options.employeeId);
+  if (options.status) params.set('status', options.status);
+  const query = params.toString();
+  return fetchJson(`/api/hr/attendance-regularizations${query ? `?${query}` : ''}`);
+}
+
+export async function createHrAttendanceRegularization(
+  input: HrAttendanceRegularizationInput
+): Promise<HrAttendanceRegularizationRecord> {
+  return fetchJson('/api/hr/attendance-regularizations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function approveHrAttendanceRegularization(
+  id: string,
+  reviewNotes?: string | null
+): Promise<HrAttendanceRegularizationRecord> {
+  return fetchJson(`/api/hr/attendance-regularizations/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ reviewNotes: reviewNotes ?? null }),
+  });
+}
+
+export async function rejectHrAttendanceRegularization(
+  id: string,
+  reviewNotes?: string | null
+): Promise<HrAttendanceRegularizationRecord> {
+  return fetchJson(`/api/hr/attendance-regularizations/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reviewNotes: reviewNotes ?? null }),
+  });
 }
 
 export type HrLeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';

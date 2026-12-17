@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-4, P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-4, P2-5, P2-6, P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -49,7 +49,7 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-3b Payroll recovery and UI: active loan installments feed the regular payroll draft automatically, posting records repayment entries linked to the run (guarded once per loan per run), and the Payroll screen Loans modal creates loans and records repayments, plus API and screen tests.
 - [x] P2-4a Final settlement API: preview and draft full-and-final statement (`hr_final_settlements`) with notice recovery, leave encashment, gratuity, other earnings/deductions and net; one live settlement per employee; finalize transition; migration 0094.
 - [x] P2-4b Final settlement UI and tests: Payroll screen Final settlement modal with draft form, breakdown table and finalize confirmation, plus API and screen tests.
-- P2-5 Attendance policy: late/early/undertime/overtime from shifts and grace; regularization workflow.
+- [x] P2-5 Attendance policy: late/early/undertime/overtime from shifts and grace; regularization workflow. Attendance rows now return late, early, undertime and overtime minutes derived from the shift start/end and grace. HR can request a corrected day through `hr_attendance_regularizations` (migration 0095); approval updates or creates the attendance day and rejection leaves it unchanged. The Attendance & Leave screen shows policy minutes, a Regularize row action, and a Regularizations tab with Approve and Reject actions.
 - [x] P2-6 Statutory reports: SSF export, TDS challan/certificate, bank disbursement files. Posted payroll runs now download SSF contribution, TDS challan and TDS certificate CSVs from the Payroll outputs modal; the bank disbursement CSV was already present. All four exports use the manage-only gate because they carry bank, SSF or PAN data.
 - [x] P2-7a HR alerts and compliance reminders API: document expiry, contract expiry, probation end, missing bank/PAN/SSF through `GET /api/hr/alerts`, with session branch scope, strict filters and `probationEndAD` on employee records (migration 0089).
 - [x] P2-7b HR alerts UI: HR Reports shows the alert summary, severity badges and reminder list, and refetches with the period controls and Refresh button.
@@ -61,6 +61,14 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-12 Expense claims in the HR web module.
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-5)
+
+- Focused tests passed: `tests/hrAttendancePolicy.api.test.ts` (late/early/undertime/overtime minutes from shift and grace; regularization validation, permission and branch scope; one pending request per employee/date; approval creates and updates attendance; rejection leaves attendance unchanged), `tests/hrAttendancePolicy.ui.test.ts` (policy minutes, Regularize payload, Regularizations tab approve/reject).
+- Guard tests passed: `registerRefreshDomains.test.ts`, `uiUxSweep20261030.test.ts`, `schemaSource.parity.test.ts`, `schema.drift.guard.test.ts`, `docsTruth.guard.test.ts`, `branchScopeRegistry.test.ts`, `schemaMigrations.test.ts` (migration 0095 replay), `hrSelfServiceAttendance.api.test.ts`.
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:no-raw-dialogs`, `check:branch-predicates`, `check:audit-await`, `check:contract-parity`, `check:shard-plan`, `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`, `check:overrides`.
+- Docs test counts synced to 3518; shard plan rebuilt for the two new test files.
 
 ## Verification (2026-12-17 — P2-6)
 

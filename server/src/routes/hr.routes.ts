@@ -78,6 +78,7 @@ import {
   delete_hrAttendance,
   delete_hrHoliday,
   get_hrAttendance,
+  get_hrAttendanceRegularizations,
   get_hrHolidays,
   get_hrLeaveTypes,
   get_hrShifts,
@@ -85,6 +86,9 @@ import {
   patch_hrShift,
   post_hrAttendance,
   post_hrAttendanceImport,
+  post_hrAttendanceRegularization,
+  post_hrAttendanceRegularizationApprove,
+  post_hrAttendanceRegularizationReject,
   post_hrHoliday,
   post_hrLeaveType,
   post_hrShift,
@@ -392,6 +396,20 @@ export function registerHrRoutes(app: Express) {
   });
   app.delete('/api/hr/attendance/:id', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
     delete_hrAttendance(req as any, res as any).catch(next);
+  });
+
+  // P2-5 attendance regularization: HR requests and reviews corrected days.
+  app.get('/api/hr/attendance-regularizations', requirePermissionAny(...HR_VIEW), async (req, res, next) => {
+    get_hrAttendanceRegularizations(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/attendance-regularizations', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrAttendanceRegularization(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/attendance-regularizations/:id/approve', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrAttendanceRegularizationApprove(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/attendance-regularizations/:id/reject', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrAttendanceRegularizationReject(req as any, res as any).catch(next);
   });
 
   // Phase 2 salary structure. Reads need the employee view/manage grant; writes
