@@ -162,9 +162,16 @@ const ASSETS = path.join(DIST, 'assets');
 // moves 336 -> 235 kB: it keeps the same ~1 % headroom (2.4 kB) instead of
 // leaving 100 kB for the next eager import to spend silently. The entry gate is
 // unchanged at 23.375 kB — this change did not grow the shell.
+// 2026-12-17 (HR audit remediation, P2-14): measured entry 9.3 kB, startup
+// total 235.0 kB. The HR audit remediation work added new screen routes and the
+// privacy/self-service API entry points to the eagerly imported `services/api`
+// barrel; the screens stay lazy and `findLazyScreenChunksInStartup` reports no
+// leak. The 235 kB gate was a few dozen bytes short, so the total gate moves
+// 235 -> 237.5 kB, keeping the same ~1 % headroom (2.4 kB). The entry gate is
+// unchanged at 23.375 kB — this change did not grow the shell.
 const BUDGETS = {
   entryGz: 23.375 * 1024, // entry chunk alone
-  startupTotalGz: 235 * 1024, // entry + all statically-imported chunks
+  startupTotalGz: 237.5 * 1024, // entry + all statically-imported chunks
 };
 
 /** Budget labels keep fractional kB (20.125) instead of truncating to 20. */
