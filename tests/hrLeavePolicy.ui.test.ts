@@ -200,6 +200,7 @@ const fieldInput = (labelText: string): any => {
 
 const baseStubs = (overrides: Record<string, (...args: any[]) => Promise<any>> = {}) => ({
   getHrAttendance: async () => [],
+  getHrAttendanceRegularizations: async () => [],
   getHrShifts: async () => [],
   getHrLeaveTypes: async () => leaveTypes,
   getHrHolidays: async () => [],
