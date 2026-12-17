@@ -1477,6 +1477,11 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'rejectHrBranchTransfer',
     ],
     'hr/EmployeeTransferDialog.tsx': ['transferEmployee'],
+    'hr/EmployeeBenefitsDialog.tsx': [
+      'createHrEmployeeBenefit',
+      'endHrEmployeeBenefit',
+      'getHrEmployeeBenefits',
+    ],
     'hr/EmployeeDocumentsDialog.tsx': [
       'HR_DOCUMENT_MAX_BYTES',
       'deleteEmployeeDocument',

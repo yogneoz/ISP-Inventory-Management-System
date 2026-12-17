@@ -2125,6 +2125,61 @@ export interface HrEmployeeLoanRepaymentInput {
   notes?: string | null;
 }
 
+export type HrBenefitType =
+  | 'HEALTH_INSURANCE'
+  | 'LIFE_INSURANCE'
+  | 'ACCIDENT_INSURANCE'
+  | 'PROVIDENT_FUND'
+  | 'GRATUITY'
+  | 'WELFARE'
+  | 'OTHER';
+export type HrEmployeeBenefitStatus = 'ACTIVE' | 'ENDED';
+
+export interface HrEmployeeBenefitRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  benefitType: HrBenefitType;
+  planName: string;
+  provider: string | null;
+  policyNumber: string | null;
+  coverageAmount: number;
+  employeeContribution: number;
+  employerContribution: number;
+  startDateAD: string;
+  endDateAD: string | null;
+  status: HrEmployeeBenefitStatus;
+  notes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrEmployeeBenefitQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrEmployeeBenefitStatus | '';
+  benefitType?: HrBenefitType | '';
+}
+
+export interface HrEmployeeBenefitInput {
+  employeeId: string;
+  benefitType: HrBenefitType;
+  planName: string;
+  provider?: string | null;
+  policyNumber?: string | null;
+  coverageAmount?: number;
+  employeeContribution?: number;
+  employerContribution?: number;
+  startDateAD: string;
+  endDateAD?: string | null;
+  notes?: string | null;
+}
+
 export type HrFinalSettlementStatus = 'DRAFT' | 'FINALIZED' | 'CANCELLED';
 
 export interface HrFinalSettlementRecord {
@@ -2689,6 +2744,37 @@ export async function repayHrEmployeeLoan(
   return fetchJson(`/api/hr/employee-loans/${encodeURIComponent(id)}/repayments`, {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export async function getHrEmployeeBenefits(
+  query: HrEmployeeBenefitQuery = {}
+): Promise<HrEmployeeBenefitRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  if (query.benefitType) params.set('benefitType', query.benefitType);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/employee-benefits${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function createHrEmployeeBenefit(
+  input: HrEmployeeBenefitInput
+): Promise<HrEmployeeBenefitRecord> {
+  return fetchJson('/api/hr/employee-benefits', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function endHrEmployeeBenefit(
+  id: string,
+  endDateAD?: string | null
+): Promise<HrEmployeeBenefitRecord> {
+  return fetchJson(`/api/hr/employee-benefits/${encodeURIComponent(id)}/end`, {
+    method: 'POST',
+    body: JSON.stringify(endDateAD ? { endDateAD } : {}),
   });
 }
 

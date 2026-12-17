@@ -343,6 +343,11 @@ export const BRANCH_SCOPE_EXEMPTIONS: readonly BranchScopeExemption[] = [
       'Final settlements are read and written only through /api/hr/final-settlements: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before detail read or finalize. There is no cross-branch by-id path.',
   },
   {
+    table: 'hr_employee_benefits',
+    reason:
+      'Employee benefits are read and written only through /api/hr/employee-benefits: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before ending a record. There is no cross-branch by-id path.',
+  },
+  {
     table: 'hr_expense_claims',
     reason:
       'A claim always belongs to the signed-in employee: submitClaim writes employee.branch_id from the session, and the only by-id read (MOBILE_CLAIM_BY_ID_SQL) filters on employee_id as well. A cross-branch by-id refusal is already impossible.',

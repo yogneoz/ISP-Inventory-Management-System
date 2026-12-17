@@ -19,6 +19,7 @@ import {
   CalendarDays,
   Edit2,
   FileText,
+  HeartPulse,
   History,
   Link2,
   Mail,
@@ -45,6 +46,7 @@ import type {
 import { isOperationAllowed } from '../../utils/permissions';
 import type { Branch, User } from '../../types';
 import { EmployeeDocumentsDialog } from './EmployeeDocumentsDialog';
+import { EmployeeBenefitsDialog } from './EmployeeBenefitsDialog';
 import { EmployeeProfileDialog } from './EmployeeProfileDialog';
 import { EmployeeImportDialog } from './EmployeeImportDialog';
 import { EmployeeBranchTransfersDialog } from './EmployeeBranchTransfersDialog';
@@ -112,6 +114,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
   const [userOptions, setUserOptions] = useState<EmployeeUserOption[]>([]);
   const [orgMasters, setOrgMasters] = useState<HrOrgMasterRecord[]>([]);
   const [documentsFor, setDocumentsFor] = useState<EmployeeRecord | null>(null);
+  const [benefitsFor, setBenefitsFor] = useState<EmployeeRecord | null>(null);
   const [profileFor, setProfileFor] = useState<EmployeeRecord | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [transfersOpen, setTransfersOpen] = useState(false);
@@ -591,6 +594,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                           </button>
                         ) : null}
                         <button
+                          onClick={() => setBenefitsFor(employee)}
+                          title={`Benefits for ${employee.name}`}
+                          aria-label={`Benefits for ${employee.name}`}
+                          className="cursor-pointer rounded-lg p-1 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          <HeartPulse className="h-3.5 w-3.5" />
+                        </button>
+                        <button
                           onClick={() => setDocumentsFor(employee)}
                           title={`Documents for ${employee.name}`}
                           className="cursor-pointer rounded-lg p-1 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -675,6 +686,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
           employee={documentsFor}
           canManage={canManage}
           onClose={() => setDocumentsFor(null)}
+        />
+      ) : null}
+
+      {benefitsFor ? (
+        <EmployeeBenefitsDialog
+          employee={benefitsFor}
+          canManage={canManage}
+          onClose={() => setBenefitsFor(null)}
         />
       ) : null}
     </div>

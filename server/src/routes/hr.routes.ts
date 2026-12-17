@@ -26,6 +26,11 @@ import {
   post_hrEmployeeDocument,
 } from '../controllers/hrDocuments.controller';
 import {
+  get_hrEmployeeBenefits,
+  post_hrEmployeeBenefit,
+  post_hrEmployeeBenefitEnd,
+} from '../controllers/hrEmployeeBenefits.controller';
+import {
   get_hrEmployeeProfile,
   put_hrEmployeeProfile,
 } from '../controllers/hrEmployeeProfile.controller';
@@ -569,6 +574,18 @@ export function registerHrRoutes(app: Express) {
       post_hrEmployeeImport(req as any, res as any).catch(next);
     }
   );
+
+  // P2-9 employee benefits and insurance records. Reads follow the employee
+  // view grant; writes need employee-manage and are branch-scoped by the controller.
+  app.get('/api/hr/employee-benefits', requirePermissionAny(...HR_SALARY_READ), async (req, res, next) => {
+    get_hrEmployeeBenefits(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-benefits', requirePermissionAny(...HR_SALARY_WRITE), async (req, res, next) => {
+    post_hrEmployeeBenefit(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-benefits/:id/end', requirePermissionAny(...HR_SALARY_WRITE), async (req, res, next) => {
+    post_hrEmployeeBenefitEnd(req as any, res as any).catch(next);
+  });
 
   // Employee document vault. Metadata needs only the view grant; mutations
   // need the manage grant because a citizenship/PAN scan would otherwise

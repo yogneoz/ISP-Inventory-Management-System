@@ -762,6 +762,14 @@
       "durationMs": 5000
     },
     {
+      "file": "tests/hrEmployeeBenefits.api.test.ts",
+      "durationMs": 5000
+    },
+    {
+      "file": "tests/hrEmployeeBenefits.ui.test.ts",
+      "durationMs": 3000
+    },
+    {
       "file": "tests/hrEmployeeLoans.api.test.ts",
       "durationMs": 35000
     },
