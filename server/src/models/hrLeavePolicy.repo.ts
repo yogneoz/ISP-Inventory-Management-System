@@ -94,8 +94,8 @@ LIMIT 1`;
 
 export const HR_LEAVE_DELEGATION_INSERT_SQL = `INSERT INTO hr_leave_delegations (
   id, branch_id, delegator_employee_id, delegate_employee_id, start_date_ad,
-  end_date_ad, is_active, notes, is_demo, created_by, updated_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, $9, $9)
+  start_date_bs, end_date_ad, end_date_bs, is_active, notes, is_demo, created_by, updated_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11, $11)
 RETURNING id`;
 
 export const HR_LEAVE_DELEGATION_UPDATE_SQL = `UPDATE hr_leave_delegations SET
@@ -246,14 +246,15 @@ ORDER BY branch_id ASC, employee_id ASC, leave_type_id ASC`;
 export const HR_LEAVE_CARRY_FORWARD_UPSERT_SQL = `INSERT INTO hr_leave_balances (
   id, employee_id, branch_id, leave_type_id, balance_year, entitlement_days,
   adjustment_days, accrued_days, carried_forward_days,
-  carry_forward_expiry_date, is_demo, created_by, updated_by
+  carry_forward_expiry_date, carry_forward_expiry_date_bs, is_demo, created_by, updated_by
 ) VALUES (
   'hr-leave-bal-' || substr(md5($1::varchar || ':' || $2::varchar || ':' || $3::text), 1, 24),
-  $1::varchar, $4::varchar, $2::varchar, $3::int, 0, 0, 0, $5, $6::date, FALSE, $7, $7
+  $1::varchar, $4::varchar, $2::varchar, $3::int, 0, 0, 0, $5, $6::date, $8, FALSE, $7, $7
 )
 ON CONFLICT (employee_id, leave_type_id, balance_year) DO UPDATE SET
   carried_forward_days = EXCLUDED.carried_forward_days,
   carry_forward_expiry_date = EXCLUDED.carry_forward_expiry_date,
+  carry_forward_expiry_date_bs = EXCLUDED.carry_forward_expiry_date_bs,
   updated_by = EXCLUDED.updated_by,
   updated_at = CURRENT_TIMESTAMP
 RETURNING id`;

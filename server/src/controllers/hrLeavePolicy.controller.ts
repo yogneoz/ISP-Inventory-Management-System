@@ -24,6 +24,7 @@ import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
 import { isAccountingDate } from '../services/accounting.service';
+import { resolveBsDateForLedger } from '../utils/bsDate';
 import {
   HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL,
   HR_LEAVE_TYPE_BY_ID_SQL,
@@ -335,14 +336,19 @@ export async function post_hrLeavePolicyCarryForward(req: any, res: Response): P
     for (const row of candidates) {
       const days = Number(row.carryDays ?? 0);
       if (days <= 0) continue;
+      const expiryDate = row.expiryDate ? String(row.expiryDate) : null;
+      const expiryDateBS = expiryDate
+        ? await resolveBsDateForLedger(expiryDate, client)
+        : null;
       await client.query(HR_LEAVE_CARRY_FORWARD_UPSERT_SQL, [
         String(row.employeeId),
         String(row.leaveTypeId),
         toYear,
         String(row.branchId),
         days,
-        row.expiryDate ?? null,
+        expiryDate,
         actorOf(req),
+        expiryDateBS,
       ]);
       carried += 1;
       totalDays = Math.round((totalDays + days) * 100) / 100;
@@ -513,13 +519,17 @@ export async function post_hrLeaveDelegation(req: any, res: Response): Promise<a
   const notes = optionalText(req.body?.notes, 500);
   const id = `hr-leave-del-${crypto.randomUUID()}`;
   const saved = await withTransaction(async (client) => {
+    const startDateBS = await resolveBsDateForLedger(startDateAD, client);
+    const endDateBS = await resolveBsDateForLedger(endDateAD, client);
     await client.query(HR_LEAVE_DELEGATION_INSERT_SQL, [
       id,
       String(delegator.branchId),
       delegatorId,
       delegateId,
       startDateAD,
+      startDateBS,
       endDateAD,
+      endDateBS,
       true,
       notes,
       actorOf(req),

@@ -89,10 +89,10 @@ describe('schema.sql vs live database drift guard', () => {
     if (pool) await pool.end();
   });
 
-  test('schema.sql exists and parses to the expected 170 tables', () => {
+  test('schema.sql exists and parses to the expected 172 tables', () => {
     const sqlText = fs.readFileSync(SCHEMA_SQL_PATH, 'utf8');
     const tables = parseSchemaSql(sqlText);
-    assert.equal(Object.keys(tables).length, 170, 'schema.sql should declare exactly 170 tables (including the eight default partitions)');
+    assert.equal(Object.keys(tables).length, 172, 'schema.sql should declare exactly 172 tables (including the eight default partitions)');
   });
 
   test('every live database column is declared in a schema.sql CREATE TABLE block', async () => {
