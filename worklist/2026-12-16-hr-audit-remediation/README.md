@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
-Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-7a API
-delivered)**. Phase 1 items passed code review, focused tests, the full test
+Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-7
+complete)**. Phase 1 items passed code review, focused tests, the full test
 suite and the repo gates. Phase 2 slices record their own checks in the
 verification notes below.
 
@@ -48,7 +48,7 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-5 Attendance policy: late/early/undertime/overtime from shifts and grace; regularization workflow.
 - P2-6 Statutory reports: SSF export, TDS challan/certificate, bank disbursement files.
 - [x] P2-7a HR alerts and compliance reminders API: document expiry, contract expiry, probation end, missing bank/PAN/SSF through `GET /api/hr/alerts`, with session branch scope, strict filters and `probationEndAD` on employee records (migration 0089).
-- [ ] P2-7b HR alerts UI: show the alert summary and list on the HR workspace/dashboard.
+- [x] P2-7b HR alerts UI: HR Reports shows the alert summary, severity badges and reminder list, and refetches with the period controls and Refresh button.
 - P2-8 Reporting manager hierarchy on employee records.
 - P2-9 Benefits and insurance records.
 - P2-10 Performance linked to pay (increment/promotion from appraisal).
@@ -57,18 +57,19 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
 
-## Verification (2026-12-17 — P2-7a)
+## Verification (2026-12-17 — P2-7)
 
 - Focused tests passed: `tests/hrReports.api.test.ts` (including new alert
-  coverage), `tests/payrollAccounting.api.test.ts` (employee probation date and
-  import coverage), `tests/schemaMigrations.test.ts` (replay with migration
-  0089).
+  coverage), `tests/hrReports.ui.test.ts` (alert card render, empty state and
+  refetch), `tests/registerRefreshDomains.test.ts` (screen API pin),
+  `tests/payrollAccounting.api.test.ts` (employee probation date and import
+  coverage), `tests/schemaMigrations.test.ts` (replay with migration 0089).
 - `npx tsc --noEmit` passed.
 - Repo gates passed: `check:no-inline-sql`, `check:audit-await`,
   `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`,
   `check:branch-predicates`, `check:shard-plan`.
 - Test count docs synced to 3480.
-- Full test suite not rerun for this slice; run it before push/PR.
+- Full test suite not rerun for P2-7; run it before push/PR.
 
 ## Verification (2026-12-16)
 

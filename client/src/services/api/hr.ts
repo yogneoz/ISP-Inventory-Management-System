@@ -663,6 +663,38 @@ export interface HrReportSsfReconciliation {
   rateNote: string | null;
 }
 
+export interface HrAlert {
+  id: string;
+  category: string;
+  severity: 'OVERDUE' | 'DUE' | 'MISSING';
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  dueDateAD: string | null;
+  daysRemaining: number | null;
+  referenceType: string | null;
+  referenceId: string | null;
+  title: string;
+  detail: string;
+}
+
+export interface HrAlertsResponse {
+  asOfAD: string;
+  withinDays: number;
+  category: string | null;
+  scope: { branchId: string | null };
+  summary: {
+    total: number;
+    overdue: number;
+    due: number;
+    missing: number;
+    byCategory: Record<string, number>;
+  };
+  alerts: HrAlert[];
+}
+
 export interface HrPayrollReport {
   period: HrWorkforceReportPeriod;
   window?: ReportingWindowPayload;
@@ -690,6 +722,10 @@ export async function getHrWorkforceReport(
 }
 
 /** Session-scoped payroll cost, overtime and SSF/TDS filing aggregates. */
+export async function getHrAlerts(): Promise<HrAlertsResponse> {
+  return fetchJson('/api/hr/alerts');
+}
+
 export async function getHrPayrollReport(
   options: HrWorkforceReportQuery = {}
 ): Promise<HrPayrollReport> {

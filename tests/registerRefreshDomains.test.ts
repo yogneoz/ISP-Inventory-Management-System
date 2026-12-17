@@ -1406,7 +1406,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'hr/EmployeeAttendance.tsx': ['getMyHrAttendance'],
     'hr/EmployeeDocuments.tsx': ['downloadMyHrDocument', 'getMyHrDocuments'],
     // Two read-only aggregates; the session, not the screen, owns branch scope.
-    'hr/HrReports.tsx': ['getHrPayrollReport', 'getHrWorkforceReport'],
+    'hr/HrReports.tsx': ['getHrAlerts', 'getHrPayrollReport', 'getHrWorkforceReport'],
     // The pipeline reads and writes every recruitment family; the resume
     // download is the one binary read and the hire action is the only
     // candidate-to-employee conversion.
