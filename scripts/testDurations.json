@@ -762,16 +762,16 @@
       "durationMs": 3790
     },
     {
-      "file": "tests/hrLifecycle.api.test.ts",
-      "durationMs": 33943
-    },
-    {
       "file": "tests/hrLeavePolicy.api.test.ts",
       "durationMs": 35000
     },
     {
       "file": "tests/hrLeavePolicy.ui.test.ts",
       "durationMs": 5000
+    },
+    {
+      "file": "tests/hrLifecycle.api.test.ts",
+      "durationMs": 33943
     },
     {
       "file": "tests/hrLifecycle.ui.test.ts",
@@ -1112,6 +1112,14 @@
     {
       "file": "tests/payrollOutputs.ui.test.ts",
       "durationMs": 4068
+    },
+    {
+      "file": "tests/payrollRules.api.test.ts",
+      "durationMs": 35000
+    },
+    {
+      "file": "tests/payrollRules.ui.test.ts",
+      "durationMs": 3000
     },
     {
       "file": "tests/pdfPrint.api.test.ts",

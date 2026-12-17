@@ -35,10 +35,7 @@ import { logAuditEvent } from '../services/audit.service';
 import { getUserFromReq, hashPassword } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
-import {
-  BRANCH_EXISTS_SQL,
-  JOURNAL_FIND_BY_SOURCE_SQL,
-} from '../models/accounting.repo';
+import { BRANCH_EXISTS_SQL } from '../models/accounting.repo';
 import {
   EMPLOYEE_BY_CODE_SQL,
   EMPLOYEE_BY_ID_SQL,
@@ -64,6 +61,7 @@ import {
   PAYROLL_EMPLOYEE_PERIOD_CONFLICTS_SQL,
   PAYROLL_LINES_BY_RUN_SQL,
   PAYROLL_LINES_FOR_OUTPUT_SQL,
+  PAYROLL_LINE_ADD_PAID_SQL,
   PAYROLL_LINE_INSERT_SQL,
   PAYROLL_JOURNALS_BY_SOURCE_SQL,
   PAYROLL_RUN_BY_BRANCH_PERIOD_SQL,
@@ -73,6 +71,7 @@ import {
   PAYROLL_RUN_INSERT_SQL,
   PAYROLL_RUN_LOCK_ROW_SQL,
   PAYROLL_RUN_LOCK_SQL,
+  PAYROLL_RUN_RECORD_PARTIAL_PAYMENT_SQL,
   PAYROLL_RUN_SET_APPROVED_SQL,
   PAYROLL_RUN_SET_JOURNAL_SQL,
   PAYROLL_RUN_SET_PAID_SQL,
@@ -122,9 +121,17 @@ import {
   type PayrollPostingLine,
 } from '../services/payrollPosting.service';
 import {
+  buildOffCycleDraft,
   buildPayrollDraft,
   type PayrollDraftStructure,
 } from '../services/payrollDraft.service';
+import {
+  HR_PAYROLL_POLICY_BY_BRANCH_SQL,
+  HR_PAYROLL_SCHEDULE_MARK_APPLIED_SQL,
+  HR_PAYROLL_SCHEDULE_PENDING_FOR_PERIOD_SQL,
+  HR_PAYROLL_SCHEDULE_RESET_FOR_RUN_SQL,
+  HR_PAYROLL_WORKING_DAYS_SQL,
+} from '../models/payrollRules.repo';
 import {
   buildPayrollBankFile,
   buildPayrollOutput,
@@ -246,6 +253,34 @@ function nonNegativeAmount(value: unknown, field: string): number {
   }
   if (parsed > 99_999_999_999.99) throw new ApiError(400, `${field} exceeds the ledger limit.`);
   return parsed;
+}
+
+type PayrollPolicySnapshot = {
+  prorationBasis: 'CALENDAR_DAYS' | 'WORKING_DAYS' | 'FIXED_30';
+  overtimeEnabled: boolean;
+  overtimeMultiplier: number;
+  overtimeCapHours: number | null;
+};
+
+/** Row or defaults for a branch with no saved payroll policy. */
+function normalizePayrollPolicy(row: any): PayrollPolicySnapshot {
+  const basisRaw = String(row?.prorationBasis || '');
+  const prorationBasis: PayrollPolicySnapshot['prorationBasis'] = [
+    'CALENDAR_DAYS',
+    'WORKING_DAYS',
+    'FIXED_30',
+  ].includes(basisRaw)
+    ? (basisRaw as PayrollPolicySnapshot['prorationBasis'])
+    : 'CALENDAR_DAYS';
+  const multiplier = Number(row?.overtimeMultiplier);
+  const capRaw = row?.overtimeCapHours;
+  const cap = capRaw === null || capRaw === undefined ? null : Number(capRaw);
+  return {
+    prorationBasis,
+    overtimeEnabled: row ? Boolean(row.overtimeEnabled) : true,
+    overtimeMultiplier: Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1,
+    overtimeCapHours: cap !== null && Number.isFinite(cap) ? cap : null,
+  };
 }
 
 /**
@@ -1730,23 +1765,32 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
   }
   if (!assertInScope(scope, branchId, res)) return;
 
-  const { periodKey, endDateAD: runDateAD } = periodBounds(req.body?.periodKey);
+  const runTypeRaw = text(req.body?.runType, 20).toUpperCase() || 'REGULAR';
+  if (!['REGULAR', 'OFF_CYCLE'].includes(runTypeRaw)) {
+    throw new ApiError(400, 'Run type must be REGULAR or OFF_CYCLE.');
+  }
+  const runType = runTypeRaw as 'REGULAR' | 'OFF_CYCLE';
+  const { periodKey, startDateAD, endDateAD: runDateAD } = periodBounds(req.body?.periodKey);
   const runDateBS = await bsDateOrThrow(runDateAD);
-  const runNo = `DRAFT-${crypto.randomUUID()}`;
+  const runNo = runType === 'OFF_CYCLE'
+    ? `DRAFT-OC-${crypto.randomUUID()}`
+    : `DRAFT-${crypto.randomUUID()}`;
 
   const created = await withTransaction(async (client) => {
     await client.query(PAYROLL_RUN_LOCK_SQL, [`payroll:${branchId}:${periodKey}`]);
     if (!(await client.query(BRANCH_EXISTS_SQL, [branchId])).rows[0]) {
       throw new ApiError(400, `Branch ${branchId} does not exist.`);
     }
-    const existing = (
-      await client.query(PAYROLL_RUN_BY_BRANCH_PERIOD_SQL, [branchId, periodKey])
-    ).rows[0];
-    if (existing) {
-      throw new ApiError(
-        409,
-        `Payroll for ${periodKey} already exists for ${branchId} (run ${existing.runNo}, status ${existing.status}). Discard a draft or open the existing run instead.`
-      );
+    if (runType === 'REGULAR') {
+      const existing = (
+        await client.query(PAYROLL_RUN_BY_BRANCH_PERIOD_SQL, [branchId, periodKey])
+      ).rows[0];
+      if (existing) {
+        throw new ApiError(
+          409,
+          `Payroll for ${periodKey} already exists for ${branchId} (run ${existing.runNo}, status ${existing.status}). Discard a draft or open the existing run instead.`
+        );
+      }
     }
 
     const fiscalYear = (
@@ -1765,83 +1809,190 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
     const slabs = (
       await client.query(HR_STATUTORY_SLABS_BY_CONFIG_IDS_SQL, [[String(config.id)]])
     ).rows;
+    const statutoryConfig = {
+      id: String(config.id),
+      fiscalYearCode: String(fiscalYear.code),
+      employeeSsfPercent: config.employeeSsfPercent,
+      employerSsfPercent: config.employerSsfPercent,
+      slabs: slabs.map((slab: any) => ({
+        lowerBound: Number(slab.lowerBound),
+        upperBound: slab.upperBound === null ? null : Number(slab.upperBound),
+        ratePercent: Number(slab.ratePercent),
+      })),
+    };
 
-    const inputRows = (
-      await client.query(HR_PAYROLL_INPUT_LIST_SQL, [
-        `${periodKey}-01`,
-        runDateAD,
-        branchId,
-        null,
-        null,
-        periodKey,
-      ])
-    ).rows;
-    const inputEmployeeIds = inputRows.map((row: any) => String(row.employeeId));
-    const employeeBankRows = inputEmployeeIds.length
-      ? (await client.query(EMPLOYEES_BY_IDS_SQL, [inputEmployeeIds])).rows
-      : [];
-    const bankByEmployee = new Map<string, any>(
-      employeeBankRows.map((employee: any) => [String(employee.id), employee])
-    );
-    const adjustmentRows = (
-      await client.query(HR_PAYROLL_ADJUSTMENTS_BY_BRANCH_PERIOD_SQL, [periodKey, branchId])
-    ).rows;
-    const adjustments = new Map<string, any>(
-      adjustmentRows.map((row: any) => [String(row.employeeId), row])
-    );
-    const inputs = inputRows.map((row: any) => {
-      const adjustment = adjustments.get(String(row.employeeId));
-      const bank = bankByEmployee.get(String(row.employeeId));
-      return {
-        ...row,
-        bankName: bank?.bankName ?? null,
-        bankAccount: bank?.bankAccount ?? null,
-        incentiveAmount: adjustment?.incentiveAmount ?? 0,
-        arrearsAmount: adjustment?.arrearsAmount ?? 0,
-        advanceAmount: adjustment?.advanceAmount ?? 0,
-        loanAmount: adjustment?.loanAmount ?? 0,
-      };
-    });
-    const salaryRows = (
-      await client.query(HR_SALARY_EFFECTIVE_LIST_SQL, [branchId, null, null, runDateAD])
-    ).rows;
-    const salaryIds = salaryRows.map((row: any) => String(row.id));
-    const componentRows = salaryIds.length
-      ? (await client.query(HR_SALARY_COMPONENTS_BY_SALARY_IDS_SQL, [salaryIds])).rows
-      : [];
-    const componentsBySalary = new Map<string, any[]>();
-    for (const component of componentRows) {
-      const list = componentsBySalary.get(String(component.salaryId)) || [];
-      list.push(component);
-      componentsBySalary.set(String(component.salaryId), list);
+    const policyRow = (
+      await client.query(HR_PAYROLL_POLICY_BY_BRANCH_SQL, [branchId])
+    ).rows[0];
+    const policy = normalizePayrollPolicy(policyRow);
+    let workingDaysInPeriod: number | undefined;
+    if (policy.prorationBasis === 'WORKING_DAYS') {
+      const wd = (
+        await client.query(HR_PAYROLL_WORKING_DAYS_SQL, [branchId, startDateAD, runDateAD])
+      ).rows[0];
+      workingDaysInPeriod = Number(wd?.days ?? 0);
     }
-    const structures = new Map<string, PayrollDraftStructure>();
-    for (const salary of salaryRows) {
-      structures.set(String(salary.employeeId), {
-        id: String(salary.id),
-        employeeId: String(salary.employeeId),
-        ssfEligible: Boolean(salary.ssfEligible),
-        overtimeRate: Number(salary.overtimeRate ?? 0),
-        components: componentsBySalary.get(String(salary.id)) || [],
+
+    const pendingSchedules = (
+      await client.query(HR_PAYROLL_SCHEDULE_PENDING_FOR_PERIOD_SQL, [branchId, periodKey])
+    ).rows;
+    let scheduledItemIds: string[] = [];
+    let draft;
+
+    if (runType === 'OFF_CYCLE') {
+      if (pendingSchedules.length === 0) {
+        throw new ApiError(
+          422,
+          `No pending bonus or arrears schedules exist for ${periodKey} in ${branchId}.`
+        );
+      }
+      const grouped = new Map<string, { bonus: number; arrears: number }>();
+      for (const row of pendingSchedules) {
+        const employeeId = String(row.employeeId);
+        const entry = grouped.get(employeeId) || { bonus: 0, arrears: 0 };
+        if (String(row.kind) === 'BONUS') {
+          entry.bonus = roundMoney(entry.bonus + Number(row.amount || 0));
+        } else {
+          entry.arrears = roundMoney(entry.arrears + Number(row.amount || 0));
+        }
+        grouped.set(employeeId, entry);
+      }
+      const employeeIds = [...grouped.keys()];
+      const employeeRows = (await client.query(EMPLOYEES_BY_IDS_SQL, [employeeIds])).rows;
+      const employeeById = new Map<string, any>(
+        employeeRows.map((employee: any) => [String(employee.id), employee])
+      );
+      const offInputs = employeeIds.map((employeeId) => {
+        const employee = employeeById.get(employeeId);
+        if (!employee) {
+          throw new ApiError(422, `Scheduled employee ${employeeId} no longer exists.`);
+        }
+        if (!employee.isActive) {
+          throw new ApiError(
+            422,
+            `Employee ${employee.employeeCode} is inactive; cancel or move its scheduled items before generating an off-cycle run.`
+          );
+        }
+        if (String(employee.branchId) !== branchId) {
+          throw new ApiError(
+            422,
+            `Employee ${employee.employeeCode} now belongs to another branch; cancel or move its scheduled items.`
+          );
+        }
+        const entry = grouped.get(employeeId)!;
+        return {
+          employeeId,
+          employeeCode: String(employee.employeeCode),
+          employeeName: String(employee.name),
+          bankName: employee.bankName ?? null,
+          bankAccount: employee.bankAccount ?? null,
+          ssfEligible: Boolean(employee.ssfEligible),
+          bonus: entry.bonus,
+          arrears: entry.arrears,
+        };
+      });
+      draft = buildOffCycleDraft({
+        periodKey,
+        inputs: offInputs,
+        config: statutoryConfig,
+      });
+      scheduledItemIds = pendingSchedules.map((row: any) => String(row.id));
+    } else {
+      const inputRows = (
+        await client.query(HR_PAYROLL_INPUT_LIST_SQL, [
+          `${periodKey}-01`,
+          runDateAD,
+          branchId,
+          null,
+          null,
+          periodKey,
+        ])
+      ).rows;
+      const inputEmployeeIds = inputRows.map((row: any) => String(row.employeeId));
+      const inputEmployeeSet = new Set(inputEmployeeIds);
+      const employeeBankRows = inputEmployeeIds.length
+        ? (await client.query(EMPLOYEES_BY_IDS_SQL, [inputEmployeeIds])).rows
+        : [];
+      const bankByEmployee = new Map<string, any>(
+        employeeBankRows.map((employee: any) => [String(employee.id), employee])
+      );
+      const adjustmentRows = (
+        await client.query(HR_PAYROLL_ADJUSTMENTS_BY_BRANCH_PERIOD_SQL, [periodKey, branchId])
+      ).rows;
+      const adjustments = new Map<string, any>(
+        adjustmentRows.map((row: any) => [String(row.employeeId), row])
+      );
+      const scheduledByEmployee = new Map<string, { bonus: number; arrears: number }>();
+      for (const row of pendingSchedules) {
+        const employeeId = String(row.employeeId);
+        if (!inputEmployeeSet.has(employeeId)) continue;
+        const entry = scheduledByEmployee.get(employeeId) || { bonus: 0, arrears: 0 };
+        if (String(row.kind) === 'BONUS') {
+          entry.bonus = roundMoney(entry.bonus + Number(row.amount || 0));
+        } else {
+          entry.arrears = roundMoney(entry.arrears + Number(row.amount || 0));
+        }
+        scheduledByEmployee.set(employeeId, entry);
+      }
+      scheduledItemIds = pendingSchedules
+        .filter((row: any) => inputEmployeeSet.has(String(row.employeeId)))
+        .map((row: any) => String(row.id));
+      const inputs = inputRows.map((row: any) => {
+        const adjustment = adjustments.get(String(row.employeeId));
+        const scheduled = scheduledByEmployee.get(String(row.employeeId));
+        const bank = bankByEmployee.get(String(row.employeeId));
+        return {
+          ...row,
+          bankName: bank?.bankName ?? null,
+          bankAccount: bank?.bankAccount ?? null,
+          incentiveAmount: roundMoney(
+            Number(adjustment?.incentiveAmount ?? 0) + Number(scheduled?.bonus ?? 0)
+          ),
+          arrearsAmount: roundMoney(
+            Number(adjustment?.arrearsAmount ?? 0) + Number(scheduled?.arrears ?? 0)
+          ),
+          advanceAmount: adjustment?.advanceAmount ?? 0,
+          loanAmount: adjustment?.loanAmount ?? 0,
+        };
+      });
+      const salaryRows = (
+        await client.query(HR_SALARY_EFFECTIVE_LIST_SQL, [branchId, null, null, runDateAD])
+      ).rows;
+      const salaryIds = salaryRows.map((row: any) => String(row.id));
+      const componentRows = salaryIds.length
+        ? (await client.query(HR_SALARY_COMPONENTS_BY_SALARY_IDS_SQL, [salaryIds])).rows
+        : [];
+      const componentsBySalary = new Map<string, any[]>();
+      for (const component of componentRows) {
+        const list = componentsBySalary.get(String(component.salaryId)) || [];
+        list.push(component);
+        componentsBySalary.set(String(component.salaryId), list);
+      }
+      const structures = new Map<string, PayrollDraftStructure>();
+      for (const salary of salaryRows) {
+        structures.set(String(salary.employeeId), {
+          id: String(salary.id),
+          employeeId: String(salary.employeeId),
+          ssfEligible: Boolean(salary.ssfEligible),
+          overtimeRate: Number(salary.overtimeRate ?? 0),
+          components: componentsBySalary.get(String(salary.id)) || [],
+        });
+      }
+
+      draft = buildPayrollDraft({
+        periodKey,
+        inputs,
+        structures,
+        config: statutoryConfig,
+        rules: {
+          prorationBasis: policy.prorationBasis,
+          workingDaysInPeriod,
+          overtimeEnabled: policy.overtimeEnabled,
+          overtimeMultiplier: policy.overtimeMultiplier,
+          overtimeCapHours: policy.overtimeCapHours,
+        },
       });
     }
-
-    const draft = buildPayrollDraft({
-      periodKey,
-      inputs,
-      structures,
-      config: {
-        id: String(config.id),
-        fiscalYearCode: String(fiscalYear.code),
-        employeeSsfPercent: config.employeeSsfPercent,
-        employerSsfPercent: config.employerSsfPercent,
-        slabs: slabs.map((slab: any) => ({
-          lowerBound: Number(slab.lowerBound),
-          upperBound: slab.upperBound === null ? null : Number(slab.upperBound),
-          ratePercent: Number(slab.ratePercent),
-        })),
-      },
-    });
 
     const runId = `payrun-${crypto.randomUUID()}`;
     await client.query(
@@ -1864,6 +2015,10 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
         netTotal: draft.totals.net,
         preparedBy: actorOf(req),
         statutoryConfigId: draft.statutoryConfigId,
+        runType,
+        prorationBasis: policy.prorationBasis,
+        overtimeMultiplier: policy.overtimeMultiplier,
+        overtimeCapHours: policy.overtimeCapHours,
       })
     );
     for (const line of draft.lines) {
@@ -1900,6 +2055,13 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
         })
       );
     }
+    if (scheduledItemIds.length > 0) {
+      await client.query(HR_PAYROLL_SCHEDULE_MARK_APPLIED_SQL, [
+        scheduledItemIds,
+        runId,
+        actorOf(req),
+      ]);
+    }
 
     const run = (await client.query(PAYROLL_RUN_BY_ID_SQL, [runId])).rows[0];
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [runId])).rows;
@@ -1907,7 +2069,9 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
       req,
       'CREATE_PAYROLL_RUN_DRAFT',
       'ACCOUNTING',
-      `Prepared payroll draft ${runNo} for ${periodKey} at ${branchId}: ${draft.lines.length} employees, gross NPR ${draft.totals.gross.toFixed(2)}, net NPR ${draft.totals.net.toFixed(2)}, FY ${draft.fiscalYearCode}.`,
+      `${
+        runType === 'OFF_CYCLE' ? 'Prepared off-cycle payroll draft' : 'Prepared payroll draft'
+      } ${runNo} for ${periodKey} at ${branchId}: ${draft.lines.length} employees, gross NPR ${draft.totals.gross.toFixed(2)}, net NPR ${draft.totals.net.toFixed(2)}, FY ${draft.fiscalYearCode}.`,
       branchId,
       client
     );
@@ -2040,6 +2204,7 @@ export async function delete_payrollRunDraft(req: any, res: Response): Promise<a
         `Payroll run ${run.runNo} is ${run.status}; only a DRAFT can be discarded.`
       );
     }
+    await client.query(HR_PAYROLL_SCHEDULE_RESET_FOR_RUN_SQL, [id, actorOf(req)]);
     await client.query(PAYROLL_RUN_DELETE_DRAFT_SQL, [id]);
     await logAuditEvent(
       req,
@@ -2055,7 +2220,7 @@ export async function delete_payrollRunDraft(req: any, res: Response): Promise<a
   return res.status(204).send();
 }
 
-/** POST /api/payroll-runs/:id/pay — clear salary payable for every net line. */
+/** POST /api/payroll-runs/:id/pay — clear salary payable fully or in installments. */
 export async function post_payrollPayment(req: any, res: Response): Promise<any> {
   requireDb();
   requirePost(req);
@@ -2079,11 +2244,25 @@ export async function post_payrollPayment(req: any, res: Response): Promise<any>
         `Payroll run ${run.runNo} is ${run.status}; only a POSTED run can be paid.`
       );
     }
-    const existingPayment = (
-      await client.query(JOURNAL_FIND_BY_SOURCE_SQL, ['PAYROLL_PAYMENT', id])
-    ).rows[0];
-    if (existingPayment) {
-      throw new ApiError(409, `Payroll run ${run.runNo} already has a payment journal (${existingPayment.journalNo}).`);
+    const runNet = roundMoney(Number(run.netTotal));
+    const paidSoFar = roundMoney(Number(run.paidAmountTotal ?? 0));
+    const remaining = roundMoney(Math.max(0, runNet - paidSoFar));
+    if (remaining <= 0.005) {
+      throw new ApiError(409, `Payroll run ${run.runNo} has no outstanding salary payable.`);
+    }
+    const rawAmount = req.body?.amount;
+    const paymentAmount =
+      rawAmount === undefined || rawAmount === null || rawAmount === ''
+        ? remaining
+        : roundMoney(nonNegativeAmount(rawAmount, 'Payment amount'));
+    if (paymentAmount <= 0) {
+      throw new ApiError(400, 'Payment amount must be greater than zero.');
+    }
+    if (paymentAmount > remaining + 0.005) {
+      throw new ApiError(
+        400,
+        `Payment amount ${paymentAmount.toFixed(2)} exceeds the remaining salary payable ${remaining.toFixed(2)}.`
+      );
     }
     const dateAD = requestedDate || String(run.runDateAD);
     if (!isAccountingDate(dateAD)) {
@@ -2095,6 +2274,24 @@ export async function post_payrollPayment(req: any, res: Response): Promise<any>
     const paidDateBS = await bsDateOrThrow(dateAD, client);
 
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
+    let left = paymentAmount;
+    const postingLines: any[] = [];
+    const allocations: Array<{ id: string; amount: number }> = [];
+    for (const line of lines) {
+      if (left <= 0.005) break;
+      const lineRemaining = roundMoney(
+        Math.max(0, Number(line.net || 0) - Number(line.paidAmount || 0))
+      );
+      if (lineRemaining <= 0.005) continue;
+      const take = roundMoney(Math.min(lineRemaining, left));
+      if (take <= 0) continue;
+      postingLines.push({ ...line, net: take });
+      allocations.push({ id: String(line.id), amount: take });
+      left = roundMoney(left - take);
+    }
+    if (left > 0.009) {
+      throw new ApiError(409, 'Payroll run lines do not match the outstanding salary payable.');
+    }
     const journal = await postPayrollPaymentJournal(client, {
       runId: id,
       runNo: String(run.runNo),
@@ -2102,23 +2299,43 @@ export async function post_payrollPayment(req: any, res: Response): Promise<any>
       periodKey: String(run.periodKey),
       dateAD,
       paymentMethod,
-      lines,
+      lines: postingLines,
       actor: actorOf(req),
     });
     if (!journal) {
       throw new ApiError(400, 'This run has no net salary to pay: every employee line is fully deducted.');
     }
-    await client.query(PAYROLL_RUN_SET_PAID_SQL, [id, journal.id, dateAD, paidDateBS, paymentMethod]);
-    const updated = (await client.query(PAYROLL_RUN_BY_ID_SQL, [id])).rows[0];
+    for (const allocation of allocations) {
+      await client.query(PAYROLL_LINE_ADD_PAID_SQL, [allocation.id, allocation.amount]);
+    }
+    const newPaidTotal = roundMoney(paidSoFar + paymentAmount);
+    const fullyPaid = newPaidTotal >= roundMoney(runNet - 0.005);
+    const updated = fullyPaid
+      ? (
+          await client.query(PAYROLL_RUN_SET_PAID_SQL, [
+            id,
+            journal.id,
+            dateAD,
+            paidDateBS,
+            paymentMethod,
+          ])
+        ).rows[0]
+      : (
+          await client.query(PAYROLL_RUN_RECORD_PARTIAL_PAYMENT_SQL, [id, newPaidTotal])
+        ).rows[0];
+    const remainingAfter = roundMoney(Math.max(0, runNet - (fullyPaid ? runNet : newPaidTotal)));
     await logAuditEvent(
       req,
       'PAY_PAYROLL_RUN',
       'ACCOUNTING',
-      `Paid payroll run ${run.runNo} for ${run.periodKey} at ${run.branchId}: net NPR ${Number(run.netTotal).toFixed(2)} via ${paymentMethod} (journal ${journal.journalNo}).`,
+      fullyPaid
+        ? `Paid payroll run ${run.runNo} for ${run.periodKey} at ${run.branchId}: net NPR ${runNet.toFixed(2)} via ${paymentMethod} (journal ${journal.journalNo}).`
+        : `Recorded partial payment on payroll run ${run.runNo} for ${run.periodKey} at ${run.branchId}: NPR ${paymentAmount.toFixed(2)} via ${paymentMethod}, remaining NPR ${remainingAfter.toFixed(2)} (journal ${journal.journalNo}).`,
       String(run.branchId),
       client
     );
-    return { run: updated, journal, lines };
+    const updatedLines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
+    return { run: updated, journal, lines: updatedLines };
   });
 
   if (!paid) return; // assertInScope already wrote the 403

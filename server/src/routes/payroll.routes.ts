@@ -33,6 +33,13 @@ import {
   search_employees,
 } from '../controllers/payroll.controller';
 import { get_payslipPrint } from '../controllers/pdf.controller';
+import {
+  delete_hrPayrollSchedule,
+  get_hrPayrollPolicy,
+  get_hrPayrollSchedules,
+  post_hrPayrollSchedule,
+  put_hrPayrollPolicy,
+} from '../controllers/payrollRules.controller';
 
 export function registerPayrollRoutes(app: Express) {
   // Bounded employee picker for the voucher form. A manual poster may search
@@ -68,6 +75,31 @@ export function registerPayrollRoutes(app: Express) {
   });
   app.get('/api/employees/:id/ledger', requirePermission('gl-view'), async (req, res, next) => {
     get_employeeLedger(req as any, res as any).catch(next);
+  });
+
+  // P2-2 payroll rules: branch policy and scheduled bonus/arrears items.
+  const payrollRulesRead = requirePermissionAny(
+    'gl-view',
+    'hr-employee-view',
+    'hr-attendance-manage',
+    'hr-employee-manage',
+    'gl-payroll-manage'
+  );
+  const payrollRulesWrite = requirePermissionAny('hr-employee-manage', 'gl-payroll-manage');
+  app.get('/api/hr/payroll-policy', payrollRulesRead, async (req, res, next) => {
+    get_hrPayrollPolicy(req as any, res as any).catch(next);
+  });
+  app.put('/api/hr/payroll-policy', payrollRulesWrite, async (req, res, next) => {
+    put_hrPayrollPolicy(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/payroll-schedules', payrollRulesRead, async (req, res, next) => {
+    get_hrPayrollSchedules(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/payroll-schedules', payrollRulesWrite, async (req, res, next) => {
+    post_hrPayrollSchedule(req as any, res as any).catch(next);
+  });
+  app.delete('/api/hr/payroll-schedules/:id', payrollRulesWrite, async (req, res, next) => {
+    delete_hrPayrollSchedule(req as any, res as any).catch(next);
   });
 
   // Payroll runs: one journal per posted run, one payment journal when paid.

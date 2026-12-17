@@ -40,7 +40,12 @@ import type {
   HrStatutoryConfigRecord,
   HrPayrollRunRecord,
   HrPayrollRunStatus,
+  HrPayrollRunType,
   HrPayrollOutputView,
+  HrPayrollPolicyRecord,
+  HrPayrollProrationBasis,
+  HrPayrollScheduleItemRecord,
+  HrPayrollScheduleKind,
 } from '../../services/api';
 import type { Branch, FiscalYear, User } from '../../types';
 import { isOperationAllowed } from '../../utils/permissions';
@@ -181,7 +186,39 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
   const [runRefreshKey, setRunRefreshKey] = useState(0);
   const [runBusy, setRunBusy] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [payAmount, setPayAmount] = useState('');
+  const [runType, setRunType] = useState<HrPayrollRunType>('REGULAR');
   const [outputView, setOutputView] = useState<HrPayrollOutputView | null>(null);
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [policy, setPolicy] = useState<HrPayrollPolicyRecord | null>(null);
+  const [policyForm, setPolicyForm] = useState<{
+    prorationBasis: HrPayrollProrationBasis;
+    overtimeEnabled: boolean;
+    overtimeMultiplier: string;
+    overtimeCapHours: string;
+  }>({
+    prorationBasis: 'CALENDAR_DAYS',
+    overtimeEnabled: true,
+    overtimeMultiplier: '1',
+    overtimeCapHours: '',
+  });
+  const [policySaving, setPolicySaving] = useState(false);
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [schedules, setSchedules] = useState<HrPayrollScheduleItemRecord[]>([]);
+  const [scheduleBusy, setScheduleBusy] = useState('');
+  const [scheduleForm, setScheduleForm] = useState<{
+    employeeId: string;
+    kind: HrPayrollScheduleKind;
+    amount: string;
+    targetPeriodKey: string;
+    notes: string;
+  }>({
+    employeeId: '',
+    kind: 'BONUS',
+    amount: '',
+    targetPeriodKey: today().slice(0, 7),
+    notes: '',
+  });
 
   const loadStructures = async () => {
     setLoading(true);
@@ -219,6 +256,48 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
       setRunsLoading(false);
     }
   };
+
+  const applyPolicyForm = (next: HrPayrollPolicyRecord) => {
+    setPolicy(next);
+    setPolicyForm({
+      prorationBasis: next.prorationBasis,
+      overtimeEnabled: next.overtimeEnabled,
+      overtimeMultiplier: String(next.overtimeMultiplier ?? 1),
+      overtimeCapHours:
+        next.overtimeCapHours === null || next.overtimeCapHours === undefined
+          ? ''
+          : String(next.overtimeCapHours),
+    });
+  };
+
+  const refreshSchedules = async () => {
+    if (!runBranchId || !canReadRuns) {
+      setSchedules([]);
+      return;
+    }
+    try {
+      const next = await api.getHrPayrollSchedules({ branchId: runBranchId });
+      setSchedules(Array.isArray(next) ? next : []);
+    } catch {
+      setSchedules([]);
+    }
+  };
+
+  const loadPayrollRules = async () => {
+    if (!runBranchId || !canReadRuns) return;
+    try {
+      const next = await api.getHrPayrollPolicy(runBranchId);
+      if (next) applyPolicyForm(next);
+    } catch {
+      /* the rules endpoint is optional until the first policy is saved */
+    }
+    await refreshSchedules();
+  };
+
+  useEffect(() => {
+    void loadPayrollRules();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activationKey, canReadRuns, runBranchId]);
 
   useEffect(() => {
     void loadStructures();
@@ -598,6 +677,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
       const created = await api.createHrPayrollRunDraft({
         branchId: runBranchId,
         periodKey: runPeriod,
+        runType,
       });
       await loadRuns();
       setSelectedRunId(created.id);
@@ -622,7 +702,9 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
     const messages = {
       approve: `Approve ${run.runNo} for ${run.periodKey}? HR cannot change the prepared lines after approval.`,
       post: `Post ${run.runNo} for ${run.periodKey} to the ledger? This cannot be undone without a reversal.`,
-      pay: `Pay ${run.runNo} via ${paymentMethod}? This clears salary payable for every employee in the run.`,
+      pay: payAmount.trim()
+        ? `Record a payment of NPR ${Number(payAmount).toFixed(2)} on ${run.runNo} via ${paymentMethod}?`
+        : `Pay ${run.runNo} via ${paymentMethod}? This clears salary payable for every employee in the run.`,
       discard: `Discard draft ${run.runNo} for ${run.periodKey}? The generated lines will be removed.`,
     } as const;
     const confirmed = await confirmDialog(messages[action], {
@@ -635,7 +717,12 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
     try {
       if (action === 'approve') await api.approveHrPayrollRun(run.id);
       if (action === 'post') await api.postHrPayrollRun(run.id);
-      if (action === 'pay') await api.payHrPayrollRun(run.id, { paymentMethod });
+      if (action === 'pay') {
+        const input: { paymentMethod: string; amount?: number } = { paymentMethod };
+        if (payAmount.trim()) input.amount = Number(payAmount);
+        await api.payHrPayrollRun(run.id, input);
+        setPayAmount('');
+      }
       if (action === 'discard') await api.discardHrPayrollRunDraft(run.id);
       if (action === 'discard') {
         setSelectedRunId('');
@@ -647,6 +734,104 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
       alertDialog(`Payroll action failed: ${err?.message || 'Database error'}`);
     } finally {
       setRunBusy('');
+    }
+  };
+
+  const openPolicyModal = async () => {
+    setPolicyOpen(true);
+    if (!runBranchId) return;
+    try {
+      const next = await api.getHrPayrollPolicy(runBranchId);
+      if (next) applyPolicyForm(next);
+    } catch (err: any) {
+      alertDialog(`Could not read the payroll policy: ${err?.message || 'Database error'}`);
+    }
+  };
+
+  const handleSavePolicy = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!runBranchId) {
+      alertDialog('Choose a branch before saving payroll rules.');
+      return;
+    }
+    setPolicySaving(true);
+    try {
+      const saved = await api.saveHrPayrollPolicy({
+        branchId: runBranchId,
+        prorationBasis: policyForm.prorationBasis,
+        overtimeEnabled: policyForm.overtimeEnabled,
+        overtimeMultiplier: Number(policyForm.overtimeMultiplier || 0),
+        overtimeCapHours:
+          policyForm.overtimeCapHours.trim() === '' ? null : Number(policyForm.overtimeCapHours),
+      });
+      applyPolicyForm(saved);
+      setPolicyOpen(false);
+    } catch (err: any) {
+      alertDialog(`Could not save payroll rules: ${err?.message || 'Database error'}`);
+    } finally {
+      setPolicySaving(false);
+    }
+  };
+
+  const openSchedulesModal = async () => {
+    setSchedulesOpen(true);
+    const first = employees.find((employee) => employee.branchId === runBranchId);
+    setScheduleForm({
+      employeeId: first?.id || '',
+      kind: 'BONUS',
+      amount: '',
+      targetPeriodKey: runPeriod,
+      notes: '',
+    });
+    await refreshSchedules();
+  };
+
+  const handleCreateSchedule = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!scheduleForm.employeeId) {
+      alertDialog('Choose an employee for the schedule.');
+      return;
+    }
+    if (!scheduleForm.amount || Number(scheduleForm.amount) <= 0) {
+      alertDialog('Enter a schedule amount greater than zero.');
+      return;
+    }
+    if (!scheduleForm.targetPeriodKey) {
+      alertDialog('Choose the target payroll month.');
+      return;
+    }
+    setScheduleBusy('create');
+    try {
+      await api.createHrPayrollSchedule({
+        employeeId: scheduleForm.employeeId,
+        kind: scheduleForm.kind,
+        amount: Number(scheduleForm.amount),
+        targetPeriodKey: scheduleForm.targetPeriodKey,
+        notes: scheduleForm.notes.trim() || null,
+      });
+      setScheduleForm((current) => ({ ...current, amount: '', notes: '' }));
+      await refreshSchedules();
+    } catch (err: any) {
+      alertDialog(`Could not save the schedule: ${err?.message || 'Database error'}`);
+    } finally {
+      setScheduleBusy('');
+    }
+  };
+
+  const handleCancelSchedule = async (item: HrPayrollScheduleItemRecord) => {
+    const confirmed = await confirmDialog(
+      `Cancel the ${item.kind} schedule for ${item.employeeName} (${item.targetPeriodKey})?`,
+      { title: 'Cancel schedule', confirmLabel: 'Cancel schedule' }
+    );
+    if (!confirmed) return;
+    setScheduleBusy(`cancel:${item.id}`);
+    try {
+      await api.cancelHrPayrollSchedule(item.id);
+      await refreshSchedules();
+    } catch (err: any) {
+      alertDialog(`Could not cancel the schedule: ${err?.message || 'Database error'}`);
+    } finally {
+      setScheduleBusy('');
     }
   };
 
@@ -794,6 +979,35 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
               />
             </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                Run type
+              </span>
+              <select
+                value={runType}
+                onChange={(event) => setRunType(event.target.value as HrPayrollRunType)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+              >
+                <option value="REGULAR">Regular payroll</option>
+                <option value="OFF_CYCLE">Off-cycle bonus/arrears</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => void openPolicyModal()}
+              disabled={!runBranchId}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/50"
+            >
+              Payroll rules
+            </button>
+            <button
+              type="button"
+              onClick={() => void openSchedulesModal()}
+              disabled={!runBranchId}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/50"
+            >
+              Schedules
+            </button>
             {canManage && (
               <button
                 type="button"
@@ -802,7 +1016,11 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Plus className="h-3.5 w-3.5" />
-                {runBusy === 'draft' ? 'Generating…' : 'Generate draft'}
+                {runBusy === 'draft'
+                  ? 'Generating…'
+                  : runType === 'OFF_CYCLE'
+                    ? 'Generate off-cycle'
+                    : 'Generate draft'}
               </button>
             )}
             <button
@@ -848,6 +1066,11 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 >
                   <td className="px-3 py-1.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
                     {run.runNo}
+                    {run.runType === 'OFF_CYCLE' && (
+                      <span className="ml-1 rounded border border-amber-300 bg-amber-50 px-1 text-[9px] font-bold uppercase text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                        off-cycle
+                      </span>
+                    )}
                   </td>
                   <td className="px-2 py-1.5 font-mono">{run.periodKey}</td>
                   <td className="px-2 py-1.5">
@@ -958,6 +1181,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 </div>
                 <p className="text-[11px] text-slate-500">
                   {selectedRun.periodKey} · {selectedRun.runDateAD}
+                  {selectedRun.runType === 'OFF_CYCLE' ? ' · Off-cycle bonus/arrears' : ''}
                   {selectedRun.fiscalYearCode ? ` · FY ${selectedRun.fiscalYearCode}` : ''} ·{' '}
                   {selectedRun.lines?.length || 0} employees
                 </p>
@@ -982,20 +1206,41 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                   </div>
                 )}
                 {selectedRun.status === 'POSTED' && canPost && (
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      Payment method
-                    </span>
-                    <select
-                      value={paymentMethod}
-                      onChange={(event) => setPaymentMethod(event.target.value)}
-                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
-                    >
-                      <option value="CASH">Cash</option>
-                      <option value="BANK">Bank</option>
-                      <option value="CHEQUE">Cheque</option>
-                    </select>
-                  </label>
+                  <>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        Payment method
+                      </span>
+                      <select
+                        value={paymentMethod}
+                        onChange={(event) => setPaymentMethod(event.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <option value="CASH">Cash</option>
+                        <option value="BANK">Bank</option>
+                        <option value="CHEQUE">Cheque</option>
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        Amount (blank = full)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={payAmount}
+                        onChange={(event) => setPayAmount(event.target.value)}
+                        placeholder={money(
+                          Math.max(
+                            0,
+                            Number(selectedRun.netTotal || 0) - Number(selectedRun.paidAmountTotal || 0)
+                          )
+                        )}
+                        className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </label>
+                  </>
                 )}
                 <span className="text-[10px] text-slate-500">
                   Prepared: {selectedRun.preparedBy || '—'} {when(selectedRun.preparedAt)}
@@ -1008,12 +1253,13 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 {runDetailError}
               </div>
             )}
-            <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-6">
               {[
                 { label: 'Gross', value: selectedRun.grossTotal },
                 { label: 'TDS', value: selectedRun.tdsTotal },
                 { label: 'Employee SSF', value: selectedRun.ssfTotal },
                 { label: 'Net', value: selectedRun.netTotal },
+                { label: 'Paid', value: selectedRun.paidAmountTotal || 0 },
                 {
                   label: 'Approved by',
                   value: selectedRun.approvedBy || '—',
@@ -1561,6 +1807,271 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                 </button>
               </div>
             </form>
+          </ModalPanel>
+        </div>
+      )}
+
+      {policyOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <ModalPanel
+            label="Payroll rules"
+            onClose={() => setPolicyOpen(false)}
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#0f1218] dark:text-white"
+          >
+            <form onSubmit={(event) => void handleSavePolicy(event)} className="space-y-3">
+              <p className="text-[11px] text-slate-500">
+                {runBranchOptions.find((branch) => branch.id === runBranchId)?.name || runBranchId} ·
+                these rules apply to the next generated draft.
+              </p>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Proration basis
+                <select
+                  value={policyForm.prorationBasis}
+                  onChange={(event) =>
+                    setPolicyForm((current) => ({
+                      ...current,
+                      prorationBasis: event.target.value as HrPayrollProrationBasis,
+                    }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <option value="CALENDAR_DAYS">Calendar days in month</option>
+                  <option value="WORKING_DAYS">Working days (weekdays minus holidays)</option>
+                  <option value="FIXED_30">Fixed 30 days</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={policyForm.overtimeEnabled}
+                  onChange={(event) =>
+                    setPolicyForm((current) => ({
+                      ...current,
+                      overtimeEnabled: event.target.checked,
+                    }))
+                  }
+                />
+                Overtime enabled
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Overtime multiplier
+                  <input
+                    type="number"
+                    min="0"
+                    max="10"
+                    step="0.01"
+                    value={policyForm.overtimeMultiplier}
+                    onChange={(event) =>
+                      setPolicyForm((current) => ({
+                        ...current,
+                        overtimeMultiplier: event.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </label>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Monthly overtime cap (hours)
+                  <input
+                    type="number"
+                    min="0"
+                    max="744"
+                    step="0.01"
+                    placeholder="No cap"
+                    value={policyForm.overtimeCapHours}
+                    onChange={(event) =>
+                      setPolicyForm((current) => ({
+                        ...current,
+                        overtimeCapHours: event.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </label>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {policy?.updatedBy
+                  ? `Last saved by ${policy.updatedBy}${policy.updatedAt ? ` at ${when(policy.updatedAt)}` : ''}.`
+                  : 'Default rules apply until you save a branch policy.'}
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPolicyOpen(false)}
+                  className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={policySaving}
+                  className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+                >
+                  {policySaving ? 'Saving…' : 'Save policy'}
+                </button>
+              </div>
+            </form>
+          </ModalPanel>
+        </div>
+      )}
+
+      {schedulesOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <ModalPanel
+            label="Bonus and arrears schedules"
+            onClose={() => setSchedulesOpen(false)}
+            className="w-full max-w-4xl rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#0f1218] dark:text-white"
+          >
+            <p className="mb-3 text-[11px] text-slate-500">
+              Pending items join the regular draft for their target month. Generating an off-cycle
+              run pays only the pending items for the chosen month.
+            </p>
+            <form
+              onSubmit={(event) => void handleCreateSchedule(event)}
+              className="grid grid-cols-2 gap-2 sm:grid-cols-6"
+            >
+              <label className="col-span-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Employee
+                <select
+                  value={scheduleForm.employeeId}
+                  onChange={(event) =>
+                    setScheduleForm((current) => ({ ...current, employeeId: event.target.value }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <option value="">Choose employee</option>
+                  {employees
+                    .filter((employee) => employee.branchId === runBranchId)
+                    .map((employee) => (
+                      <option key={employee.id} value={employee.id}>
+                        {employee.employeeCode} · {employee.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Kind
+                <select
+                  value={scheduleForm.kind}
+                  onChange={(event) =>
+                    setScheduleForm((current) => ({
+                      ...current,
+                      kind: event.target.value as HrPayrollScheduleKind,
+                    }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <option value="BONUS">Bonus</option>
+                  <option value="ARREARS">Arrears</option>
+                </select>
+              </label>
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Amount
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={scheduleForm.amount}
+                  onChange={(event) =>
+                    setScheduleForm((current) => ({ ...current, amount: event.target.value }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Target month
+                <input
+                  type="month"
+                  value={scheduleForm.targetPeriodKey}
+                  onChange={(event) =>
+                    setScheduleForm((current) => ({
+                      ...current,
+                      targetPeriodKey: event.target.value,
+                    }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Notes
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={scheduleForm.notes}
+                  onChange={(event) =>
+                    setScheduleForm((current) => ({ ...current, notes: event.target.value }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={scheduleBusy === 'create'}
+                className="cursor-pointer self-end rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+              >
+                {scheduleBusy === 'create' ? 'Saving…' : 'Add schedule'}
+              </button>
+            </form>
+            <div className="mt-3 max-h-64 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/80">
+                  <tr>
+                    <th className="px-2 py-1.5 font-semibold">Employee</th>
+                    <th className="px-2 py-1.5 font-semibold">Kind</th>
+                    <th className="px-2 py-1.5 text-right font-semibold">Amount</th>
+                    <th className="px-2 py-1.5 font-semibold">Target</th>
+                    <th className="px-2 py-1.5 font-semibold">Status</th>
+                    <th className="px-2 py-1.5 font-semibold">Notes</th>
+                    <th className="px-2 py-1.5 text-right font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {schedules.map((item) => (
+                    <tr key={item.id} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="px-2 py-1.5">
+                        {item.employeeCode} · {item.employeeName}
+                      </td>
+                      <td className="px-2 py-1.5">{item.kind}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{money(Number(item.amount))}</td>
+                      <td className="px-2 py-1.5 font-mono">{item.targetPeriodKey}</td>
+                      <td className="px-2 py-1.5">{item.status}</td>
+                      <td className="max-w-[160px] truncate px-2 py-1.5 text-slate-500">
+                        {item.notes || '—'}
+                      </td>
+                      <td className="px-2 py-1.5 text-right">
+                        {item.status === 'PENDING' && canManage && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelSchedule(item)}
+                            disabled={Boolean(scheduleBusy)}
+                            className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:text-rose-300 dark:hover:bg-rose-950/30"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {schedules.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-6 text-center text-xs text-slate-500">
+                        No bonus or arrears schedules for this branch.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSchedulesOpen(false)}
+                className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+              >
+                Close
+              </button>
+            </div>
           </ModalPanel>
         </div>
       )}

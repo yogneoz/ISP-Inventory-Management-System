@@ -567,6 +567,11 @@ export const PAYROLL_RUN_COLUMNS = `id,
   incentive_total::numeric AS "incentiveTotal",
   arrears_total::numeric AS "arrearsTotal",
   net_total::numeric AS "netTotal",
+  run_type AS "runType",
+  proration_basis AS "prorationBasis",
+  overtime_multiplier::numeric AS "overtimeMultiplier",
+  overtime_cap_hours::numeric AS "overtimeCapHours",
+  paid_amount_total::numeric AS "paidAmountTotal",
   status,
   journal_id AS "journalId",
   paid_journal_id AS "paidJournalId",
@@ -620,6 +625,7 @@ export const PAYROLL_LINE_COLUMNS = `id,
   advance_deduction::numeric AS "advance",
   loan_deduction::numeric AS "loan",
   other_deduction::numeric AS "otherDeduction",
+  paid_amount::numeric AS "paidAmount",
   net_amount::numeric AS "net"`;
 
 /** Output-only line projection; bank details stay out of generic run payloads. */
@@ -804,7 +810,8 @@ export const PAYROLL_RUN_LOCK_ROW_SQL = `SELECT ${PAYROLL_RUN_COLUMNS}
 FROM payroll_runs WHERE id = $1 FOR UPDATE`;
 
 export const PAYROLL_RUN_BY_BRANCH_PERIOD_SQL = `SELECT ${PAYROLL_RUN_COLUMNS}
-FROM payroll_runs WHERE branch_id = $1 AND period_key = $2`;
+FROM payroll_runs
+WHERE branch_id = $1 AND period_key = $2 AND run_type = 'REGULAR'`;
 
 export const PAYROLL_LINES_BY_RUN_SQL = `SELECT ${PAYROLL_LINE_COLUMNS}
 FROM payroll_run_lines
@@ -834,6 +841,7 @@ FROM payroll_run_lines l
 JOIN payroll_runs r ON r.id = l.run_id
 WHERE l.period_key = $1
   AND l.employee_id = ANY($2::varchar[])
+  AND r.run_type = 'REGULAR'
 ORDER BY l.employee_code ASC`;
 
 /** One branch+period at a time; the duplicate check runs under this lock. */
@@ -848,9 +856,10 @@ export const PAYROLL_RUN_INSERT_SQL = `INSERT INTO payroll_runs (
 export const PAYROLL_RUN_DRAFT_INSERT_SQL = `INSERT INTO payroll_runs (
   id, run_no, branch_id, period_key, run_date_ad, run_date_bs, gross_total, tds_total,
   ssf_total, advance_total, loan_total, incentive_total, arrears_total, net_total,
-  status, prepared_by, prepared_at, statutory_config_id, is_demo, other_deduction_total
+  status, prepared_by, prepared_at, statutory_config_id, is_demo, other_deduction_total,
+  run_type, proration_basis, overtime_multiplier, overtime_cap_hours
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-  'DRAFT', $15, CURRENT_TIMESTAMP, $16, FALSE, $17)`;
+  'DRAFT', $15, CURRENT_TIMESTAMP, $16, FALSE, $17, $18, $19, $20, $21)`;
 
 export interface PayrollDraftInsertInput {
   id: string;
@@ -870,6 +879,10 @@ export interface PayrollDraftInsertInput {
   netTotal: number;
   preparedBy: string | null;
   statutoryConfigId: string;
+  runType?: 'REGULAR' | 'OFF_CYCLE';
+  prorationBasis?: string | null;
+  overtimeMultiplier?: number | null;
+  overtimeCapHours?: number | null;
 }
 
 export function payrollDraftInsertParams(input: PayrollDraftInsertInput): unknown[] {
@@ -891,6 +904,10 @@ export function payrollDraftInsertParams(input: PayrollDraftInsertInput): unknow
     input.preparedBy,
     input.statutoryConfigId,
     input.otherDeductionTotal ?? 0,
+    input.runType ?? 'REGULAR',
+    input.prorationBasis ?? null,
+    input.overtimeMultiplier ?? null,
+    input.overtimeCapHours ?? null,
   ];
 }
 
@@ -1033,6 +1050,20 @@ export const PAYROLL_RUN_SET_PAID_SQL = `UPDATE payroll_runs SET
   paid_date_ad = $3,
   paid_date_bs = $4,
   payment_method = $5,
+  paid_amount_total = net_total,
   paid_at = CURRENT_TIMESTAMP,
   updated_at = CURRENT_TIMESTAMP
-WHERE id = $1`;
+WHERE id = $1
+RETURNING ${PAYROLL_RUN_COLUMNS}`;
+
+/** Partial payment: keep the run POSTED until the last installment clears it. */
+export const PAYROLL_RUN_RECORD_PARTIAL_PAYMENT_SQL = `UPDATE payroll_runs SET
+  paid_amount_total = $2,
+  updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING ${PAYROLL_RUN_COLUMNS}`;
+
+export const PAYROLL_LINE_ADD_PAID_SQL = `UPDATE payroll_run_lines SET
+  paid_amount = paid_amount + $2
+WHERE id = $1
+RETURNING id`;

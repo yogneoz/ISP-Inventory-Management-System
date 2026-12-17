@@ -1900,6 +1900,62 @@ export interface HrSalaryComponentRecord {
 }
 
 export type HrPayrollRunStatus = 'DRAFT' | 'APPROVED' | 'POSTED' | 'PAID';
+export type HrPayrollRunType = 'REGULAR' | 'OFF_CYCLE';
+export type HrPayrollProrationBasis = 'CALENDAR_DAYS' | 'WORKING_DAYS' | 'FIXED_30';
+export type HrPayrollScheduleKind = 'BONUS' | 'ARREARS';
+export type HrPayrollScheduleStatus = 'PENDING' | 'APPLIED' | 'CANCELLED';
+
+export interface HrPayrollPolicyRecord {
+  branchId: string;
+  prorationBasis: HrPayrollProrationBasis;
+  overtimeEnabled: boolean;
+  overtimeMultiplier: number;
+  overtimeCapHours: number | null;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface HrPayrollPolicyInput {
+  branchId: string;
+  prorationBasis?: HrPayrollProrationBasis;
+  overtimeEnabled?: boolean;
+  overtimeMultiplier?: number;
+  overtimeCapHours?: number | null;
+}
+
+export interface HrPayrollScheduleItemRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  kind: HrPayrollScheduleKind;
+  amount: number;
+  targetPeriodKey: string;
+  notes: string | null;
+  status: HrPayrollScheduleStatus;
+  appliedRunId: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrPayrollScheduleQuery {
+  branchId?: string;
+  periodKey?: string;
+  employeeId?: string;
+  status?: HrPayrollScheduleStatus | '';
+}
+
+export interface HrPayrollScheduleInput {
+  employeeId: string;
+  kind: HrPayrollScheduleKind;
+  amount: number;
+  targetPeriodKey: string;
+  notes?: string | null;
+}
 
 export interface HrPayrollRunLine {
   id: string;
@@ -1923,6 +1979,8 @@ export interface HrPayrollRunLine {
   employerSsf: number | string;
   advance: number | string;
   loan: number | string;
+  otherDeduction?: number | string;
+  paidAmount?: number | string;
   net: number | string;
 }
 
@@ -1941,6 +1999,11 @@ export interface HrPayrollRunRecord {
   incentiveTotal: number | string;
   arrearsTotal: number | string;
   netTotal: number | string;
+  runType?: HrPayrollRunType;
+  prorationBasis?: HrPayrollProrationBasis | null;
+  overtimeMultiplier?: number | string | null;
+  overtimeCapHours?: number | string | null;
+  paidAmountTotal?: number | string;
   status: HrPayrollRunStatus;
   journalId: string | null;
   paidJournalId: string | null;
@@ -2180,11 +2243,13 @@ export interface HrPayrollPostingsResponse {
 export interface HrPayrollDraftInput {
   branchId: string;
   periodKey: string;
+  runType?: HrPayrollRunType;
 }
 
 export interface HrPayrollPaymentInput {
   paymentMethod?: string;
   dateAD?: string;
+  amount?: number;
 }
 
 /**
@@ -2316,6 +2381,46 @@ export async function getHrPayrollRun(id: string): Promise<HrPayrollRunRecord> {
 }
 
 /** Generates a DRAFT from effective structures, payroll inputs and statutory rules. */
+export async function getHrPayrollPolicy(branchId: string): Promise<HrPayrollPolicyRecord> {
+  return fetchJson(`/api/hr/payroll-policy?branchId=${encodeURIComponent(branchId)}`);
+}
+
+export async function saveHrPayrollPolicy(
+  input: HrPayrollPolicyInput
+): Promise<HrPayrollPolicyRecord> {
+  return fetchJson('/api/hr/payroll-policy', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getHrPayrollSchedules(
+  query: HrPayrollScheduleQuery = {}
+): Promise<HrPayrollScheduleItemRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.periodKey) params.set('periodKey', query.periodKey);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/payroll-schedules${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function createHrPayrollSchedule(
+  input: HrPayrollScheduleInput
+): Promise<HrPayrollScheduleItemRecord> {
+  return fetchJson('/api/hr/payroll-schedules', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function cancelHrPayrollSchedule(id: string): Promise<HrPayrollScheduleItemRecord> {
+  return fetchJson(`/api/hr/payroll-schedules/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function createHrPayrollRunDraft(
   input: HrPayrollDraftInput
 ): Promise<HrPayrollRunRecord> {

@@ -77,7 +77,7 @@ export interface PayrollDraftLine {
   employeeName: string;
   bankName: string | null;
   bankAccount: string | null;
-  salaryId: string;
+  salaryId: string | null;
   basicAmount: number;
   payableDays: number;
   lopDays: number;
@@ -119,6 +119,27 @@ export interface PayrollDraft {
   fiscalYearCode: string | null;
 }
 
+export interface PayrollDraftRules {
+  prorationBasis?: 'CALENDAR_DAYS' | 'WORKING_DAYS' | 'FIXED_30';
+  /** Weekdays minus branch holidays in the period; used by WORKING_DAYS. */
+  workingDaysInPeriod?: number;
+  overtimeEnabled?: boolean;
+  overtimeMultiplier?: number | string;
+  /** Null means no monthly cap; 0 blocks all overtime. */
+  overtimeCapHours?: number | string | null;
+}
+
+export interface PayrollOffCycleInput {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  bankName?: string | null;
+  bankAccount?: string | null;
+  ssfEligible?: boolean;
+  bonus: number | string;
+  arrears: number | string;
+}
+
 function daysInPeriod(periodKey: string): number {
   const [year, month] = periodKey.split('-').map(Number);
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -129,6 +150,7 @@ export function buildPayrollDraft(input: {
   inputs: PayrollDraftInput[];
   structures: Map<string, PayrollDraftStructure>;
   config: PayrollDraftConfig;
+  rules?: PayrollDraftRules;
 }): PayrollDraft {
   if (input.inputs.length === 0) {
     throw new ApiError(422, 'Payroll cannot be generated: there are no active employees in this branch.');
@@ -145,6 +167,22 @@ export function buildPayrollDraft(input: {
   }
 
   const daysInMonth = daysInPeriod(input.periodKey);
+  const rules = input.rules || {};
+  const prorationBasis = rules.prorationBasis || 'CALENDAR_DAYS';
+  const workingDaysInPeriod = Math.max(0, Math.round(Number(rules.workingDaysInPeriod) || 0));
+  const prorationDenominator =
+    prorationBasis === 'FIXED_30'
+      ? 30
+      : prorationBasis === 'WORKING_DAYS'
+        ? Math.max(1, workingDaysInPeriod || daysInMonth)
+        : daysInMonth;
+  const overtimeEnabled = rules.overtimeEnabled !== false;
+  const rawMultiplier = Number(rules.overtimeMultiplier ?? 1);
+  const overtimeMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier >= 0 ? rawMultiplier : 1;
+  const overtimeCapHours =
+    rules.overtimeCapHours === null || rules.overtimeCapHours === undefined
+      ? null
+      : Math.max(0, Number(rules.overtimeCapHours));
   const lines: PayrollDraftLine[] = input.inputs.map((employee) => {
     const structure = input.structures.get(employee.employeeId)!;
     const flag = (component: PayrollDraftComponent, key: 'taxable' | 'ssfApplicable'): boolean => {
@@ -190,13 +228,22 @@ export function buildPayrollDraft(input: {
     );
 
     const lopDays = Math.min(
-      daysInMonth,
+      prorationDenominator,
       Math.max(0, round2(Number(employee.lopDays) || 0))
     );
-    const lopDeduction = round2((earnings * lopDays) / daysInMonth);
+    const lopDeduction = round2((earnings * lopDays) / prorationDenominator);
     const reducedGross = round2(Math.max(0, earnings - lopDeduction));
-    const overtimeHours = Math.max(0, round2(Number(employee.overtimeHours) || 0));
-    const overtimeAmount = round2(overtimeHours * Number(structure.overtimeRate || 0));
+    const rawOvertimeHours = Math.max(0, round2(Number(employee.overtimeHours) || 0));
+    const overtimeHours = overtimeEnabled
+      ? overtimeCapHours === null
+        ? rawOvertimeHours
+        : Math.min(rawOvertimeHours, overtimeCapHours)
+      : 0;
+    const overtimeAmount = round2(
+      overtimeHours *
+        Number(structure.overtimeRate || 0) *
+        (overtimeEnabled ? overtimeMultiplier : 0)
+    );
     const incentive = Math.max(0, round2(Number(employee.incentiveAmount) || 0));
     const arrears = Math.max(0, round2(Number(employee.arrearsAmount) || 0));
     const advance = Math.max(0, round2(Number(employee.advanceAmount) || 0));
@@ -293,6 +340,100 @@ export function buildPayrollDraft(input: {
     throw new ApiError(422, 'Payroll has no positive gross wage to prepare.');
   }
 
+  return {
+    lines,
+    totals,
+    statutoryConfigId: input.config.id,
+    fiscalYearCode: input.config.fiscalYearCode || null,
+  };
+}
+
+/**
+ * Off-cycle draft: pays only scheduled bonus and arrears for the selected
+ * employees. No monthly salary is prorated, no SSF base exists, and TDS uses
+ * the same one-off statutory treatment the regular draft applies to incentives
+ * and arrears.
+ */
+export function buildOffCycleDraft(input: {
+  periodKey: string;
+  inputs: PayrollOffCycleInput[];
+  config: PayrollDraftConfig;
+}): PayrollDraft {
+  if (input.inputs.length === 0) {
+    throw new ApiError(422, 'No pending bonus or arrears schedules exist for this period.');
+  }
+  const lines: PayrollDraftLine[] = input.inputs.map((entry) => {
+    const bonus = round2(Math.max(0, Number(entry.bonus) || 0));
+    const arrears = round2(Math.max(0, Number(entry.arrears) || 0));
+    const gross = round2(bonus + arrears);
+    if (gross <= 0) {
+      throw new ApiError(422, `Off-cycle schedule for ${entry.employeeCode} has no positive amount.`);
+    }
+    const statutory = calculateStatutory({
+      monthlyGross: gross,
+      oneOffEarnings: gross,
+      basicAmount: 0,
+      ssfBase: 0,
+      ssfEligible: Boolean(entry.ssfEligible),
+      employeeSsfPercent: Number(input.config.employeeSsfPercent),
+      employerSsfPercent: Number(input.config.employerSsfPercent),
+      slabs: input.config.slabs,
+    });
+    const net = round2(gross - statutory.employeeSsf - statutory.monthlyTds);
+    if (net < 0) {
+      throw new ApiError(422, `Deductions exceed the off-cycle amount for ${entry.employeeCode}.`);
+    }
+    return {
+      employeeId: entry.employeeId,
+      employeeCode: entry.employeeCode,
+      employeeName: entry.employeeName,
+      bankName: entry.bankName?.trim() || null,
+      bankAccount: entry.bankAccount?.trim() || null,
+      salaryId: null,
+      basicAmount: 0,
+      payableDays: 0,
+      lopDays: 0,
+      lopDeduction: 0,
+      overtimeHours: 0,
+      overtimeAmount: 0,
+      incentive: bonus,
+      arrears,
+      gross,
+      tds: statutory.monthlyTds,
+      ssf: statutory.employeeSsf,
+      employerSsf: statutory.employerSsf,
+      employeeSsfPercent: Number(input.config.employeeSsfPercent),
+      employerSsfPercent: Number(input.config.employerSsfPercent),
+      advance: 0,
+      loan: 0,
+      otherDeduction: 0,
+      net,
+    };
+  });
+  const totals = lines.reduce(
+    (sum, line) => ({
+      gross: round2(sum.gross + line.gross),
+      tds: round2(sum.tds + line.tds),
+      ssf: round2(sum.ssf + line.ssf),
+      advance: round2(sum.advance + line.advance),
+      loan: round2(sum.loan + line.loan),
+      otherDeduction: round2(sum.otherDeduction + line.otherDeduction),
+      incentive: round2(sum.incentive + line.incentive),
+      arrears: round2(sum.arrears + line.arrears),
+      net: round2(sum.net + line.net),
+    }),
+    {
+      gross: 0,
+      tds: 0,
+      ssf: 0,
+      advance: 0,
+      loan: 0,
+      otherDeduction: 0,
+      incentive: 0,
+      arrears: 0,
+      net: 0,
+    }
+  );
   return {
     lines,
     totals,
