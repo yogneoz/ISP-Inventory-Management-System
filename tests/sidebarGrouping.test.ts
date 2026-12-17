@@ -157,7 +157,7 @@ const EXPECTED: Record<string, { sections: string[]; items: string[] }> = {
     sections: ['People'],
     items: [
       'employees', 'org-chart', 'hr-attendance', 'hr-recruitment', 'hr-performance',
-      'hr-lifecycle', 'hr-payroll', 'hr-reports',
+      'hr-lifecycle', 'hr-expense-claims', 'hr-payroll', 'hr-reports',
     ],
   },
   'inventory-setup': {
