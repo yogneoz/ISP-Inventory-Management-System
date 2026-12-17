@@ -30,6 +30,7 @@ import {
 } from '../services/accountingStatements.service';
 import {
   HR_REPORTS_ATTRITION_BY_BRANCH_SQL,
+  HR_REPORTS_ATTENDANCE_SQL,
   HR_REPORTS_BALANCE_YEAR_SQL,
   HR_REPORTS_HEADCOUNT_SQL,
   HR_REPORTS_LEAVE_LIABILITY_SQL,
@@ -173,16 +174,22 @@ export async function get_hrWorkforceReport(req: any, res: Response): Promise<an
   const filters = await readFilters(req);
   const scope = readScope(req, filters.branchId);
 
-  const [headcountResult, leaveResult, yearResult, attritionResult] = await Promise.all([
-    pgPool.query(HR_REPORTS_HEADCOUNT_SQL, [scope.branchIds]),
-    pgPool.query(HR_REPORTS_LEAVE_LIABILITY_SQL, [scope.branchIds]),
-    pgPool.query(HR_REPORTS_BALANCE_YEAR_SQL),
-    pgPool.query(HR_REPORTS_ATTRITION_BY_BRANCH_SQL, [
-      filters.dateFrom,
-      filters.dateTo,
-      scope.branchIds,
-    ]),
-  ]);
+  const [headcountResult, leaveResult, yearResult, attritionResult, attendanceResult] =
+    await Promise.all([
+      pgPool.query(HR_REPORTS_HEADCOUNT_SQL, [scope.branchIds]),
+      pgPool.query(HR_REPORTS_LEAVE_LIABILITY_SQL, [scope.branchIds]),
+      pgPool.query(HR_REPORTS_BALANCE_YEAR_SQL),
+      pgPool.query(HR_REPORTS_ATTRITION_BY_BRANCH_SQL, [
+        filters.dateFrom,
+        filters.dateTo,
+        scope.branchIds,
+      ]),
+      pgPool.query(HR_REPORTS_ATTENDANCE_SQL, [
+        filters.dateFrom,
+        filters.dateTo,
+        scope.branchIds,
+      ]),
+    ]);
 
   const branchMap = new Map<string, { branchId: string; branchName: string; count: number }>();
   const departmentMap = new Map<string, number>();
@@ -303,6 +310,17 @@ export async function get_hrWorkforceReport(req: any, res: Response): Promise<an
       unknownJoiningCount: attritionTotals.unknownJoiningCount,
       reason: attritionReason,
       byBranch: attritionByBranch,
+    },
+    attendance: {
+      available: true,
+      presentDays: Number(attendanceResult.rows[0]?.presentDays ?? 0),
+      absentDays: Number(attendanceResult.rows[0]?.absentDays ?? 0),
+      leaveDays: Number(attendanceResult.rows[0]?.leaveDays ?? 0),
+      halfDays: Number(attendanceResult.rows[0]?.halfDays ?? 0),
+      holidayDays: Number(attendanceResult.rows[0]?.holidayDays ?? 0),
+      weekendDays: Number(attendanceResult.rows[0]?.weekendDays ?? 0),
+      employeeCount: Number(attendanceResult.rows[0]?.employeeCount ?? 0),
+      overtimeHours: num(attendanceResult.rows[0]?.overtimeHours),
     },
     leaveLiability: {
       balanceYear: Number(yearResult.rows[0]?.balanceYear ?? businessDateAD().slice(0, 4)),

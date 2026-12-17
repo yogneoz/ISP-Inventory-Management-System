@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8 and P2-11 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-11 and P2-13 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -59,8 +59,15 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-10 Performance linked to pay (increment/promotion from appraisal).
 - [x] P2-11 Recruitment-to-onboarding handoff. Hiring an accepted candidate now creates the employee and a DRAFT ONBOARDING lifecycle checklist with the signed offer/document and workspace/access items in the same transaction. The hire response returns the checklist id and number, and the Recruitment screen confirms it.
 - P2-12 Expense claims in the HR web module.
-- P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
+- [x] P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards. HR Reports now shows an Attendance card with present, absent and leave days plus recorded attendance overtime hours, aggregated from `hr_attendance` in the selected period and branch scope.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-13)
+
+- Focused tests passed: `tests/hrReports.api.test.ts` (attendance summary counts presence, absence, leave, half-day, holiday and weekend days, distinct employees and overtime hours in the selected period; branch scope limits the counts; the report still does not mutate source tables), `tests/hrReports.ui.test.ts` (Attendance card renders present, absent and leave figures, and the empty scope renders zero counts).
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:no-raw-dialogs`, `check:branch-predicates`, `check:audit-await`, `check:contract-parity`, `check:shard-plan`, `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`, `check:overrides`.
+- No test count or schema count change.
 
 ## Verification (2026-12-17 — P2-11)
 

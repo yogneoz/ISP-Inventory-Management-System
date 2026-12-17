@@ -504,6 +504,18 @@ export interface HrReportLeaveLiability {
   byLeaveType: HrReportLeaveTypeRow[];
 }
 
+export interface HrReportAttendance {
+  available: boolean;
+  presentDays: number;
+  absentDays: number;
+  leaveDays: number;
+  halfDays: number;
+  holidayDays: number;
+  weekendDays: number;
+  employeeCount: number;
+  overtimeHours: number;
+}
+
 export interface HrWorkforceReport {
   period: HrWorkforceReportPeriod;
   window?: ReportingWindowPayload;
@@ -511,6 +523,7 @@ export interface HrWorkforceReport {
   scope: { branchId: string | null };
   headcount: HrReportHeadcount;
   attrition: HrReportAttrition;
+  attendance: HrReportAttendance;
   leaveLiability: HrReportLeaveLiability;
 }
 

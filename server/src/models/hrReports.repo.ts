@@ -21,6 +21,20 @@
 export const HR_REPORTS_BALANCE_YEAR_SQL = `SELECT
   EXTRACT(YEAR FROM CURRENT_DATE)::int AS "balanceYear"`;
 
+export const HR_REPORTS_ATTENDANCE_SQL = `SELECT
+  COUNT(*) FILTER (WHERE a.status = 'PRESENT')::int AS "presentDays",
+  COUNT(*) FILTER (WHERE a.status = 'ABSENT')::int AS "absentDays",
+  COUNT(*) FILTER (WHERE a.status = 'LEAVE')::int AS "leaveDays",
+  COUNT(*) FILTER (WHERE a.status = 'HALF_DAY')::int AS "halfDays",
+  COUNT(*) FILTER (WHERE a.status = 'HOLIDAY')::int AS "holidayDays",
+  COUNT(*) FILTER (WHERE a.status = 'WEEKEND')::int AS "weekendDays",
+  COUNT(DISTINCT a.employee_id)::int AS "employeeCount",
+  COALESCE(SUM(a.overtime_hours), 0)::numeric AS "overtimeHours"
+FROM hr_attendance a
+WHERE a.attendance_date_ad >= $1::date
+  AND a.attendance_date_ad <= $2::date
+  AND ($3::varchar[] IS NULL OR a.branch_id = ANY($3::varchar[]))`;
+
 export const HR_REPORTS_HEADCOUNT_SQL = `SELECT
   e.branch_id AS "branchId",
   COALESCE(b.name, e.branch_id) AS "branchName",

@@ -46,6 +46,17 @@ const report: HrWorkforceReport = {
       { department: 'Unassigned', count: 1 },
     ],
   },
+  attendance: {
+    available: true,
+    presentDays: 1,
+    absentDays: 1,
+    leaveDays: 1,
+    halfDays: 0,
+    holidayDays: 0,
+    weekendDays: 0,
+    employeeCount: 6,
+    overtimeHours: 3.5,
+  },
   attrition: {
     available: true,
     separations: 2,
@@ -467,6 +478,17 @@ const emptyReport: HrWorkforceReport = {
     reason: 'No employees with a recorded joining date were employed at the start of the period.',
     byBranch: [],
   },
+  attendance: {
+    available: true,
+    presentDays: 0,
+    absentDays: 0,
+    leaveDays: 0,
+    halfDays: 0,
+    holidayDays: 0,
+    weekendDays: 0,
+    employeeCount: 0,
+    overtimeHours: 0,
+  },
   leaveLiability: {
     balanceYear: 2026,
     totalEntitlementDays: 0,
@@ -487,6 +509,8 @@ test('HR Reports is route/nav/preload wired and renders payroll and statutory re
   assert.match(screen, /Payroll cost/);
   assert.match(screen, /Overtime/);
   assert.match(screen, /SSF & TDS filing/);
+  assert.match(screen, /report\.attendance\.presentDays/);
+  assert.match(screen, /Attendance/);
   assert.doesNotMatch(screen, /useDialog|text-\[9px\]/, 'no raw dialog or micro-label scale');
 
   const app = readScreenRoutes();
@@ -549,6 +573,8 @@ test('the real /people/reports route renders all report families and refetches b
     const text = tree.container.textContent || '';
     assert.match(text, /HR Reports/);
     assert.match(text, /Active headcount/);
+    assert.match(text, /1 present/);
+    assert.match(text, /1 absent/);
     assert.match(text, /Report Branch A/);
     assert.match(text, /Report Branch B/);
     assert.match(text, /Operations/);

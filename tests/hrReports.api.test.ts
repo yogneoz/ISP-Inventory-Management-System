@@ -140,6 +140,15 @@ const PAYROLL_LINES = [
   ['hr-rpt-payline-a1-2026-11', 'hr-rpt-payrun-a-2026-11', 'hr-rpt-emp-a1', 'RPT-A1', 'Report Alice', '2026-11', 99999, 0, 0, 100, 10000, 0, 0, 109999, 0, 0, 0, 0, 0, 109999],
 ] as const;
 
+const ATTENDANCE = [
+  ['hr-rpt-att-a1-present', 'hr-rpt-emp-a1', BRANCH_A, `${REPORT_YEAR}-03-01`, 'PRESENT', 2],
+  ['hr-rpt-att-a2-absent', 'hr-rpt-emp-a2', BRANCH_A, `${REPORT_YEAR}-03-01`, 'ABSENT', 0],
+  ['hr-rpt-att-b1-leave', 'hr-rpt-emp-b1', BRANCH_B, `${REPORT_YEAR}-03-01`, 'LEAVE', 0],
+  ['hr-rpt-att-b2-half', 'hr-rpt-emp-b2', BRANCH_B, `${REPORT_YEAR}-03-02`, 'HALF_DAY', 1.5],
+  ['hr-rpt-att-b3-holiday', 'hr-rpt-emp-b3', BRANCH_B, `${REPORT_YEAR}-03-03`, 'HOLIDAY', 0],
+  ['hr-rpt-att-a3-weekend', 'hr-rpt-emp-a3', BRANCH_A, `${REPORT_YEAR}-03-06`, 'WEEKEND', 0],
+] as const;
+
 const REQUESTS = [
   // a1 annual: 3 approved this year, 2 approved last year (excluded by year).
   ['hr-rpt-req-a1-now', 'RPT-REQ-A1-NOW', 'hr-rpt-emp-a1', BRANCH_A, 'hr-rpt-lt-annual', 3, 'APPROVED', 0],
@@ -191,6 +200,7 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
          (SELECT COUNT(*)::int FROM hr_leave_requests WHERE id LIKE 'hr-rpt-%') AS requests,
          (SELECT COUNT(*)::int FROM hr_leave_balances WHERE id LIKE 'hr-rpt-%') AS balances,
          (SELECT COUNT(*)::int FROM hr_leave_types WHERE id LIKE 'hr-rpt-%') AS leave_types,
+         (SELECT COUNT(*)::int FROM hr_attendance WHERE id LIKE 'hr-rpt-%') AS attendance,
          (SELECT COUNT(*)::int FROM payroll_run_lines WHERE id LIKE 'hr-rpt-%') AS payroll_lines,
          (SELECT COUNT(*)::int FROM payroll_runs WHERE id LIKE 'hr-rpt-%') AS payroll_runs,
          (SELECT COUNT(*)::int FROM hr_employee_documents WHERE employee_id LIKE 'hr-rpt-emp-%') AS documents,
@@ -203,6 +213,7 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
 
   async function cleanup() {
     await pool!.query("DELETE FROM hr_employee_documents WHERE employee_id LIKE 'hr-rpt-emp-%'");
+    await pool!.query("DELETE FROM hr_attendance WHERE id LIKE 'hr-rpt-%'");
     await pool!.query("DELETE FROM payroll_run_lines WHERE id LIKE 'hr-rpt-%'");
     await pool!.query("DELETE FROM payroll_runs WHERE id LIKE 'hr-rpt-%'");
     await pool!.query("DELETE FROM hr_leave_requests WHERE id LIKE 'hr-rpt-%'");
@@ -245,6 +256,15 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
            joining_date_ad, separation_date_ad
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [id, code, name, branchId, department, active, joiningDateAD, separationDateAD]
+      );
+    }
+
+    for (const [id, employeeId, branchId, attendanceDateAD, status, overtimeHours] of ATTENDANCE) {
+      await pool!.query(
+        `INSERT INTO hr_attendance (
+           id, employee_id, branch_id, attendance_date_ad, status, overtime_hours
+         ) VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, employeeId, branchId, attendanceDateAD, status, overtimeHours]
       );
     }
 
@@ -396,6 +416,7 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
     assert.deepEqual(Object.keys(response.json).sort(), [
       'asOf',
+      'attendance',
       'attrition',
       'headcount',
       'leaveLiability',
@@ -412,6 +433,15 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
     assert.equal(response.json.window.toAd, `${balanceYear}-12-31`);
     assert.equal(response.json.scope.branchId, null, 'a multi-branch reader has no single branch scope');
     assert.equal(response.json.headcount.total, 6, 'four inactive employees stay out');
+    assert.equal(response.json.attendance.available, true);
+    assert.equal(response.json.attendance.presentDays, 1);
+    assert.equal(response.json.attendance.absentDays, 1);
+    assert.equal(response.json.attendance.leaveDays, 1);
+    assert.equal(response.json.attendance.halfDays, 1);
+    assert.equal(response.json.attendance.holidayDays, 1);
+    assert.equal(response.json.attendance.weekendDays, 1);
+    assert.equal(response.json.attendance.employeeCount, 6);
+    assert.equal(response.json.attendance.overtimeHours, 3.5);
     assert.deepEqual(
       response.json.headcount.byBranch,
       [
@@ -497,6 +527,10 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
     assert.equal(defaultScope.status, 200, JSON.stringify(defaultScope.json));
     assert.equal(defaultScope.json.scope.branchId, BRANCH_A);
     assert.equal(defaultScope.json.headcount.total, 3);
+    assert.equal(defaultScope.json.attendance.presentDays, 1);
+    assert.equal(defaultScope.json.attendance.absentDays, 1);
+    assert.equal(defaultScope.json.attendance.employeeCount, 3);
+    assert.equal(defaultScope.json.attendance.overtimeHours, 2);
     assert.deepEqual(defaultScope.json.headcount.byBranch, [
       { branchId: BRANCH_A, branchName: 'Report Branch A', count: 3 },
     ]);

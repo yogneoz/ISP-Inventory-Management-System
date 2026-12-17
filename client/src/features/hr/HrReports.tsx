@@ -14,6 +14,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  CalendarCheck,
   Clock,
   FileBarChart,
   Landmark,
@@ -577,7 +578,7 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
         </section>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <SummaryCard
               label="Active headcount"
               value={report.headcount.total.toLocaleString('en-US')}
@@ -599,6 +600,12 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
               value={`${formatDays(report.leaveLiability.totalRemainingDays)} days`}
               hint={`Balance year ${report.leaveLiability.balanceYear} · current workforce`}
               icon={<Scale className="h-4 w-4" />}
+            />
+            <SummaryCard
+              label="Attendance"
+              value={`${report.attendance.presentDays.toLocaleString('en-US')} present`}
+              hint={`${report.attendance.absentDays} absent · ${report.attendance.leaveDays} leave · ${formatDays(report.attendance.overtimeHours)} OT hrs`}
+              icon={<CalendarCheck className="h-4 w-4" />}
             />
           </div>
 
