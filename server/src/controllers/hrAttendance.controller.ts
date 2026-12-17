@@ -140,6 +140,52 @@ function parseBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function parseAccrualMethod(value: unknown, fallback: 'ANNUAL' | 'MONTHLY'): 'ANNUAL' | 'MONTHLY' {
+  if (value === undefined || value === null || value === '') return fallback;
+  const method = text(value, 10).toUpperCase();
+  if (method !== 'ANNUAL' && method !== 'MONTHLY') {
+    throw new ApiError(400, 'Accrual method must be ANNUAL or MONTHLY.');
+  }
+  return method;
+}
+
+function parsePolicyDays(value: unknown, label: string, max: number): number {
+  const days = Number(value);
+  if (!Number.isFinite(days) || days < 0 || days > max) {
+    throw new ApiError(400, `${label} must be between 0 and ${max} days.`);
+  }
+  return Math.round(days * 100) / 100;
+}
+
+function parsePolicyMonth(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const month = Number(value);
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    throw new ApiError(400, 'Carry-forward expiry month must be between 1 and 12.');
+  }
+  return month;
+}
+
+function validateLeaveTypePolicy(policy: {
+  accrualMethod: 'ANNUAL' | 'MONTHLY';
+  accrualDaysPerMonth: number;
+  carryForwardEnabled: boolean;
+  maxCarryForwardDays: number;
+}): void {
+  if (policy.accrualMethod === 'MONTHLY' && policy.accrualDaysPerMonth <= 0) {
+    throw new ApiError(
+      400,
+      'Monthly accrual days must be greater than 0 when the accrual method is MONTHLY.'
+    );
+  }
+  if (policy.carryForwardEnabled && policy.maxCarryForwardDays <= 0) {
+    throw new ApiError(
+      400,
+      'Max carry-forward days must be greater than 0 when carry-forward is enabled.'
+    );
+  }
+}
+
 function parseDate(value: unknown, label: string): string {
   const date = text(value, 10);
   if (!date) throw new ApiError(400, `${label} is required.`);
@@ -386,6 +432,29 @@ export async function post_hrLeaveType(req: any, res: Response): Promise<any> {
   }
   const isPaid = parseBoolean(req.body?.isPaid, true);
   const isActive = parseBoolean(req.body?.isActive, true);
+  const accrualMethod = parseAccrualMethod(req.body?.accrualMethod, 'ANNUAL');
+  const accrualDaysPerMonth = parsePolicyDays(
+    req.body?.accrualDaysPerMonth ?? 0,
+    'Monthly accrual days',
+    31
+  );
+  const carryForwardEnabled = parseBoolean(req.body?.carryForwardEnabled, false);
+  const maxCarryForwardDays = parsePolicyDays(
+    req.body?.maxCarryForwardDays ?? 0,
+    'Max carry-forward days',
+    366
+  );
+  const carryForwardExpiryMonth = parsePolicyMonth(req.body?.carryForwardExpiryMonth);
+  validateLeaveTypePolicy({
+    accrualMethod,
+    accrualDaysPerMonth,
+    carryForwardEnabled,
+    maxCarryForwardDays,
+  });
+  const halfDayAllowed = parseBoolean(req.body?.halfDayAllowed, false);
+  const workingDaysOnly = parseBoolean(req.body?.workingDaysOnly, false);
+  const isCompOff = parseBoolean(req.body?.isCompOff, false);
+  const encashable = parseBoolean(req.body?.encashable, false);
 
   try {
     const saved = await withTransaction(async (client) => {
@@ -396,6 +465,15 @@ export async function post_hrLeaveType(req: any, res: Response): Promise<any> {
           name,
           Math.round(quota * 10) / 10,
           isPaid,
+          accrualMethod,
+          accrualDaysPerMonth,
+          carryForwardEnabled,
+          maxCarryForwardDays,
+          carryForwardExpiryMonth,
+          halfDayAllowed,
+          workingDaysOnly,
+          isCompOff,
+          encashable,
           isActive,
           actorOf(req),
         ])
@@ -440,6 +518,41 @@ export async function patch_hrLeaveType(req: any, res: Response): Promise<any> {
   }
   const isPaid = parseBoolean(req.body?.isPaid, Boolean(existing.isPaid));
   const isActive = parseBoolean(req.body?.isActive, Boolean(existing.isActive));
+  const accrualMethod = parseAccrualMethod(
+    req.body?.accrualMethod,
+    existing.accrualMethod === 'MONTHLY' ? 'MONTHLY' : 'ANNUAL'
+  );
+  const accrualDaysPerMonth =
+    req.body?.accrualDaysPerMonth === undefined
+      ? Number(existing.accrualDaysPerMonth ?? 0)
+      : parsePolicyDays(req.body.accrualDaysPerMonth, 'Monthly accrual days', 31);
+  const carryForwardEnabled = parseBoolean(
+    req.body?.carryForwardEnabled,
+    Boolean(existing.carryForwardEnabled)
+  );
+  const maxCarryForwardDays =
+    req.body?.maxCarryForwardDays === undefined
+      ? Number(existing.maxCarryForwardDays ?? 0)
+      : parsePolicyDays(req.body.maxCarryForwardDays, 'Max carry-forward days', 366);
+  const carryForwardExpiryMonth =
+    req.body?.carryForwardExpiryMonth === undefined
+      ? existing.carryForwardExpiryMonth === null || existing.carryForwardExpiryMonth === undefined
+        ? null
+        : Number(existing.carryForwardExpiryMonth)
+      : parsePolicyMonth(req.body.carryForwardExpiryMonth);
+  validateLeaveTypePolicy({
+    accrualMethod,
+    accrualDaysPerMonth,
+    carryForwardEnabled,
+    maxCarryForwardDays,
+  });
+  const halfDayAllowed = parseBoolean(req.body?.halfDayAllowed, Boolean(existing.halfDayAllowed));
+  const workingDaysOnly = parseBoolean(
+    req.body?.workingDaysOnly,
+    Boolean(existing.workingDaysOnly)
+  );
+  const isCompOff = parseBoolean(req.body?.isCompOff, Boolean(existing.isCompOff));
+  const encashable = parseBoolean(req.body?.encashable, Boolean(existing.encashable));
 
   try {
     const saved = await withTransaction(async (client) => {
@@ -450,6 +563,15 @@ export async function patch_hrLeaveType(req: any, res: Response): Promise<any> {
           name,
           Math.round(quota * 10) / 10,
           isPaid,
+          accrualMethod,
+          accrualDaysPerMonth,
+          carryForwardEnabled,
+          maxCarryForwardDays,
+          carryForwardExpiryMonth,
+          halfDayAllowed,
+          workingDaysOnly,
+          isCompOff,
+          encashable,
           isActive,
           actorOf(req),
         ])

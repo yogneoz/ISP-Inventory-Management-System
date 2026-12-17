@@ -66,6 +66,15 @@ export const HR_LEAVE_TYPE_COLUMNS = `id,
   name,
   annual_quota_days::numeric AS "annualQuotaDays",
   is_paid AS "isPaid",
+  accrual_method AS "accrualMethod",
+  accrual_days_per_month::numeric AS "accrualDaysPerMonth",
+  carry_forward_enabled AS "carryForwardEnabled",
+  max_carry_forward_days::numeric AS "maxCarryForwardDays",
+  carry_forward_expiry_month AS "carryForwardExpiryMonth",
+  half_day_allowed AS "halfDayAllowed",
+  working_days_only AS "workingDaysOnly",
+  is_comp_off AS "isCompOff",
+  encashable,
   is_active AS "isActive",
   is_demo AS "isDemo",
   created_at AS "createdAt",
@@ -83,8 +92,11 @@ WHERE id = $1
 LIMIT 1`;
 
 export const HR_LEAVE_TYPE_INSERT_SQL = `INSERT INTO hr_leave_types (
-  id, code, name, annual_quota_days, is_paid, is_active, is_demo, created_by
-) VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
+  id, code, name, annual_quota_days, is_paid, accrual_method,
+  accrual_days_per_month, carry_forward_enabled, max_carry_forward_days,
+  carry_forward_expiry_month, half_day_allowed, working_days_only, is_comp_off,
+  encashable, is_active, is_demo, created_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, FALSE, $16)
 RETURNING ${HR_LEAVE_TYPE_COLUMNS}`;
 
 export const HR_LEAVE_TYPE_UPDATE_SQL = `UPDATE hr_leave_types SET
@@ -92,11 +104,27 @@ export const HR_LEAVE_TYPE_UPDATE_SQL = `UPDATE hr_leave_types SET
   name = $3,
   annual_quota_days = $4,
   is_paid = $5,
-  is_active = $6,
-  updated_by = $7,
+  accrual_method = $6,
+  accrual_days_per_month = $7,
+  carry_forward_enabled = $8,
+  max_carry_forward_days = $9,
+  carry_forward_expiry_month = $10,
+  half_day_allowed = $11,
+  working_days_only = $12,
+  is_comp_off = $13,
+  encashable = $14,
+  is_active = $15,
+  updated_by = $16,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING ${HR_LEAVE_TYPE_COLUMNS}`;
+
+/** Branch holidays inside a date window, for working-day-only leave counting. */
+export const HR_BRANCH_HOLIDAY_DATES_SQL = `SELECT holiday_date_ad::text AS "holidayDateAD"
+FROM hr_holidays
+WHERE branch_id = $1
+  AND holiday_date_ad >= $2::date
+  AND holiday_date_ad <= $3::date`;
 
 export const HR_HOLIDAY_COLUMNS = `h.id,
   h.branch_id AS "branchId",

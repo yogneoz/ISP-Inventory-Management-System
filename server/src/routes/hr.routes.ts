@@ -100,6 +100,16 @@ import {
   post_hrLeaveRequestReject,
 } from '../controllers/hrLeave.controller';
 import {
+  delete_hrLeaveEncashment,
+  get_hrLeaveDelegations,
+  get_hrLeaveEncashments,
+  patch_hrLeaveDelegation,
+  post_hrLeaveDelegation,
+  post_hrLeaveEncashment,
+  post_hrLeavePolicyAccrual,
+  post_hrLeavePolicyCarryForward,
+} from '../controllers/hrLeavePolicy.controller';
+import {
   get_hrPayrollInputs,
   put_hrPayrollInput,
 } from '../controllers/hrPayrollInputs.controller';
@@ -490,14 +500,45 @@ export function registerHrRoutes(app: Express) {
   app.post('/api/hr/leave-requests', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
     post_hrLeaveRequest(req as any, res as any).catch(next);
   });
-  app.post('/api/hr/leave-requests/:id/approve', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+  // Approve/reject also admit hr-self-service at the route so an active
+  // delegation can decide; the controller refuses a caller who is neither an
+  // HR manager nor an active delegate for the request.
+  app.post('/api/hr/leave-requests/:id/approve', requirePermissionAny(...HR_ATTENDANCE_WRITE, 'hr-self-service'), async (req, res, next) => {
     post_hrLeaveRequestApprove(req as any, res as any).catch(next);
   });
-  app.post('/api/hr/leave-requests/:id/reject', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+  app.post('/api/hr/leave-requests/:id/reject', requirePermissionAny(...HR_ATTENDANCE_WRITE, 'hr-self-service'), async (req, res, next) => {
     post_hrLeaveRequestReject(req as any, res as any).catch(next);
   });
   app.post('/api/hr/leave-requests/:id/cancel', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
     post_hrLeaveRequestCancel(req as any, res as any).catch(next);
+  });
+
+  // P2-1 leave policy engine: accrual and carry-forward runs, encashment
+  // records and approval delegations. Reads share the HR view surface; every
+  // write is the attendance-manage control (legacy payroll grant included).
+  app.post('/api/hr/leave-policies/run-accrual', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeavePolicyAccrual(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/leave-policies/run-carry-forward', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeavePolicyCarryForward(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/leave-encashments', requirePermissionAny(...HR_VIEW), async (req, res, next) => {
+    get_hrLeaveEncashments(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/leave-encashments', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeaveEncashment(req as any, res as any).catch(next);
+  });
+  app.delete('/api/hr/leave-encashments/:id', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    delete_hrLeaveEncashment(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/leave-delegations', requirePermissionAny(...HR_VIEW), async (req, res, next) => {
+    get_hrLeaveDelegations(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/leave-delegations', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeaveDelegation(req as any, res as any).catch(next);
+  });
+  app.patch('/api/hr/leave-delegations/:id', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    patch_hrLeaveDelegation(req as any, res as any).catch(next);
   });
 
   // Master-sheet import: DRY_RUN validates only, COMMIT writes every valid row

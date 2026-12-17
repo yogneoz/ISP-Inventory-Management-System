@@ -1274,6 +1274,8 @@ export interface HrShiftInput {
   isActive?: boolean;
 }
 
+export type HrLeaveAccrualMethod = 'ANNUAL' | 'MONTHLY';
+
 export interface HrLeaveTypeRecord {
   id: string;
   code: string;
@@ -1281,6 +1283,15 @@ export interface HrLeaveTypeRecord {
   annualQuotaDays: string | number;
   isPaid: boolean;
   isActive: boolean;
+  accrualMethod?: HrLeaveAccrualMethod;
+  accrualDaysPerMonth?: string | number;
+  carryForwardEnabled?: boolean;
+  maxCarryForwardDays?: string | number;
+  carryForwardExpiryMonth?: number | null;
+  halfDayAllowed?: boolean;
+  workingDaysOnly?: boolean;
+  isCompOff?: boolean;
+  encashable?: boolean;
   isDemo: boolean;
   createdAt: string;
   updatedAt: string;
@@ -1292,6 +1303,15 @@ export interface HrLeaveTypeInput {
   annualQuotaDays?: number;
   isPaid?: boolean;
   isActive?: boolean;
+  accrualMethod?: HrLeaveAccrualMethod;
+  accrualDaysPerMonth?: number;
+  carryForwardEnabled?: boolean;
+  maxCarryForwardDays?: number;
+  carryForwardExpiryMonth?: number | null;
+  halfDayAllowed?: boolean;
+  workingDaysOnly?: boolean;
+  isCompOff?: boolean;
+  encashable?: boolean;
 }
 
 export interface HrHolidayRecord {
@@ -1473,9 +1493,19 @@ export interface HrLeaveBalanceRecord {
   leaveTypeCode: string;
   leaveTypeName: string;
   leaveTypePaid: boolean;
+  leaveTypeEncashable?: boolean;
+  leaveTypeCompOff?: boolean;
+  leaveTypeHalfDayAllowed?: boolean;
+  leaveTypeWorkingDaysOnly?: boolean;
   balanceYear: number;
   entitlementDays: string | number;
   adjustmentDays: string | number;
+  accruedDays?: string | number;
+  carriedForwardDays?: string | number;
+  carryForwardExpiryDate?: string | null;
+  expiredCarriedForwardDays?: string | number;
+  compOffEarnedDays?: string | number;
+  encashedDays?: string | number;
   usedDays: string | number;
   remainingDays: string | number;
   notes: string | null;
@@ -1515,6 +1545,8 @@ export interface HrLeaveRequestRecord {
   startDateBS: string | null;
   endDateBS: string | null;
   daysCount: string | number;
+  startHalfDay?: boolean;
+  endHalfDay?: boolean;
   reason: string | null;
   status: HrLeaveRequestStatus;
   decidedBy: string | null;
@@ -1530,6 +1562,8 @@ export interface HrLeaveRequestInput {
   leaveTypeId: string;
   startDateAD: string;
   endDateAD: string;
+  startHalfDay?: boolean;
+  endHalfDay?: boolean;
   reason?: string | null;
 }
 
@@ -1621,6 +1655,170 @@ export async function cancelHrLeaveRequest(
   note?: string | null
 ): Promise<HrLeaveRequestRecord> {
   return decideHrLeaveRequest(id, 'cancel', note);
+}
+
+export interface HrLeaveAccrualRunInput {
+  year: number;
+  month: number;
+  branchId?: string;
+}
+
+export interface HrLeaveAccrualRunResult {
+  year: number;
+  month: number;
+  updated: number;
+}
+
+export async function runHrLeaveAccrual(
+  input: HrLeaveAccrualRunInput
+): Promise<HrLeaveAccrualRunResult> {
+  return fetchJson('/api/hr/leave-policies/run-accrual', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface HrLeaveCarryForwardRunInput {
+  fromYear: number;
+  branchId?: string;
+}
+
+export interface HrLeaveCarryForwardRunResult {
+  fromYear: number;
+  toYear: number;
+  carried: number;
+  totalDays: number;
+}
+
+export async function runHrLeaveCarryForward(
+  input: HrLeaveCarryForwardRunInput
+): Promise<HrLeaveCarryForwardRunResult> {
+  return fetchJson('/api/hr/leave-policies/run-carry-forward', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface HrLeaveEncashmentRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeName: string;
+  encashYear: number;
+  days: string | number;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrLeaveEncashmentInput {
+  employeeId: string;
+  leaveTypeId: string;
+  encashYear: number;
+  days: number;
+  notes?: string | null;
+}
+
+export interface HrLeaveEncashmentQuery {
+  branchId?: string;
+  year?: number;
+  employeeId?: string;
+  leaveTypeId?: string;
+}
+
+export async function getHrLeaveEncashments(
+  options: HrLeaveEncashmentQuery = {}
+): Promise<HrLeaveEncashmentRecord[]> {
+  const params = new URLSearchParams();
+  if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  if (options.year) params.set('year', String(options.year));
+  if (options.employeeId) params.set('employeeId', options.employeeId);
+  if (options.leaveTypeId) params.set('leaveTypeId', options.leaveTypeId);
+  const query = params.toString();
+  return fetchJson(`/api/hr/leave-encashments${query ? `?${query}` : ''}`);
+}
+
+export async function createHrLeaveEncashment(
+  input: HrLeaveEncashmentInput
+): Promise<HrLeaveEncashmentRecord> {
+  return fetchJson('/api/hr/leave-encashments', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteHrLeaveEncashment(id: string): Promise<void> {
+  return fetchJson(`/api/hr/leave-encashments/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export interface HrLeaveDelegationRecord {
+  id: string;
+  branchId: string;
+  branchName: string;
+  delegatorEmployeeId: string;
+  delegatorEmployeeCode: string;
+  delegatorEmployeeName: string;
+  delegateEmployeeId: string;
+  delegateEmployeeCode: string;
+  delegateEmployeeName: string;
+  startDateAD: string;
+  endDateAD: string;
+  isActive: boolean;
+  notes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrLeaveDelegationInput {
+  delegatorEmployeeId: string;
+  delegateEmployeeId: string;
+  startDateAD: string;
+  endDateAD: string;
+  notes?: string | null;
+}
+
+export interface HrLeaveDelegationQuery {
+  branchId?: string;
+  activeOnly?: boolean;
+}
+
+export async function getHrLeaveDelegations(
+  options: HrLeaveDelegationQuery = {}
+): Promise<HrLeaveDelegationRecord[]> {
+  const params = new URLSearchParams();
+  if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  if (options.activeOnly) params.set('activeOnly', '1');
+  const query = params.toString();
+  return fetchJson(`/api/hr/leave-delegations${query ? `?${query}` : ''}`);
+}
+
+export async function createHrLeaveDelegation(
+  input: HrLeaveDelegationInput
+): Promise<HrLeaveDelegationRecord> {
+  return fetchJson('/api/hr/leave-delegations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateHrLeaveDelegation(
+  id: string,
+  patch: { isActive?: boolean; notes?: string | null }
+): Promise<HrLeaveDelegationRecord> {
+  return fetchJson(`/api/hr/leave-delegations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
 }
 
 /** Derived on read from attendance + approved leave; one row per employee. */

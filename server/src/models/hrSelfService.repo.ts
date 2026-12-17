@@ -9,6 +9,8 @@
  * projection can be pinned field-by-field by the API suite.
  */
 
+import { hrLeaveCompOffEarnedSql, hrLeaveUsedDaysSql } from './hrLeave.repo';
+
 export const HR_SELF_PROFILE_SQL = `SELECT
   e.id,
   e.employee_code AS "employeeCode",
@@ -178,18 +180,26 @@ export const HR_SELF_LEAVE_BALANCES_SQL = `SELECT
   b.balance_year AS "balanceYear",
   b.entitlement_days::numeric AS "entitlementDays",
   b.adjustment_days::numeric AS "adjustmentDays",
+  b.accrued_days::numeric AS "accruedDays",
+  b.carried_forward_days::numeric AS "carriedForwardDays",
+  b.carry_forward_expiry_date::text AS "carryForwardExpiryDate",
+  (CASE WHEN b.carry_forward_expiry_date IS NOT NULL AND b.carry_forward_expiry_date < CURRENT_DATE
+    THEN b.carried_forward_days ELSE 0 END)::numeric AS "expiredCarriedForwardDays",
+  (CASE WHEN t.is_comp_off THEN ${hrLeaveCompOffEarnedSql('b.balance_year')} ELSE 0 END)::numeric AS "compOffEarnedDays",
+  COALESCE(x.encashed_days, 0)::numeric AS "encashedDays",
   COALESCE(u.used_days, 0)::numeric AS "usedDays",
-  (b.entitlement_days + b.adjustment_days - COALESCE(u.used_days, 0))::numeric AS "remainingDays",
+  (b.entitlement_days + b.adjustment_days + b.accrued_days
+    + CASE WHEN b.carry_forward_expiry_date IS NULL OR b.carry_forward_expiry_date >= CURRENT_DATE
+        THEN b.carried_forward_days ELSE 0 END
+    + CASE WHEN t.is_comp_off THEN ${hrLeaveCompOffEarnedSql('b.balance_year')} ELSE 0 END
+    - COALESCE(u.used_days, 0) - COALESCE(x.encashed_days, 0))::numeric AS "remainingDays",
   b.notes,
   b.updated_at AS "updatedAt"
 FROM employees e
 JOIN hr_leave_balances b ON b.employee_id = e.id
 JOIN hr_leave_types t ON t.id = b.leave_type_id
 LEFT JOIN LATERAL (
-  SELECT SUM(
-    GREATEST(0, LEAST(r.end_date_ad, make_date(b.balance_year, 12, 31))
-      - GREATEST(r.start_date_ad, make_date(b.balance_year, 1, 1)) + 1)
-  ) AS used_days
+  SELECT COALESCE(SUM(${hrLeaveUsedDaysSql('b.balance_year')}), 0) AS used_days
   FROM hr_leave_requests r
   WHERE r.employee_id = b.employee_id
     AND r.leave_type_id = b.leave_type_id
@@ -197,6 +207,13 @@ LEFT JOIN LATERAL (
     AND r.start_date_ad <= make_date(b.balance_year, 12, 31)
     AND r.end_date_ad >= make_date(b.balance_year, 1, 1)
 ) u ON TRUE
+LEFT JOIN LATERAL (
+  SELECT COALESCE(SUM(le.days), 0) AS encashed_days
+  FROM hr_leave_encashments le
+  WHERE le.employee_id = b.employee_id
+    AND le.leave_type_id = b.leave_type_id
+    AND le.encash_year = b.balance_year
+) x ON TRUE
 WHERE e.user_id = $1
 ORDER BY b.balance_year DESC, t.name ASC, b.id ASC`;
 
@@ -216,6 +233,8 @@ export const HR_SELF_LEAVE_REQUESTS_SQL = `SELECT
   r.start_date_bs AS "startDateBS",
   r.end_date_bs AS "endDateBS",
   r.days_count::numeric AS "daysCount",
+  r.start_half_day AS "startHalfDay",
+  r.end_half_day AS "endHalfDay",
   r.reason,
   r.status,
   r.decided_by AS "decidedBy",

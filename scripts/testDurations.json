@@ -766,6 +766,14 @@
       "durationMs": 33943
     },
     {
+      "file": "tests/hrLeavePolicy.api.test.ts",
+      "durationMs": 35000
+    },
+    {
+      "file": "tests/hrLeavePolicy.ui.test.ts",
+      "durationMs": 5000
+    },
+    {
       "file": "tests/hrLifecycle.ui.test.ts",
       "durationMs": 2587
     },

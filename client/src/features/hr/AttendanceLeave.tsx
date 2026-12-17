@@ -20,6 +20,7 @@ import {
   FileText,
   Plus,
   Scale,
+  Settings,
   UploadCloud,
   Users,
   X,
@@ -41,6 +42,7 @@ import type {
   HrAttendanceStatus,
   HrHolidayRecord,
   HrLeaveBalanceRecord,
+  HrLeaveDelegationRecord,
   HrLeaveRequestRecord,
   HrLeaveRequestStatus,
   HrLeaveTypeRecord,
@@ -64,6 +66,7 @@ type Tab =
   | 'LEAVE_TYPES'
   | 'LEAVE_REQUESTS'
   | 'BALANCES'
+  | 'LEAVE_POLICY'
   | 'PAYROLL_INPUTS';
 
 interface AttendanceForm {
@@ -92,6 +95,15 @@ interface LeaveTypeForm {
   annualQuotaDays: string;
   isPaid: boolean;
   isActive: boolean;
+  accrualMethod: 'ANNUAL' | 'MONTHLY';
+  accrualDaysPerMonth: string;
+  carryForwardEnabled: boolean;
+  maxCarryForwardDays: string;
+  carryForwardExpiryMonth: string;
+  halfDayAllowed: boolean;
+  workingDaysOnly: boolean;
+  isCompOff: boolean;
+  encashable: boolean;
 }
 
 interface HolidayForm {
@@ -107,6 +119,8 @@ interface LeaveRequestForm {
   leaveTypeId: string;
   startDateAD: string;
   endDateAD: string;
+  startHalfDay: boolean;
+  endHalfDay: boolean;
   reason: string;
 }
 
@@ -116,6 +130,29 @@ interface BalanceForm {
   balanceYear: string;
   entitlementDays: string;
   adjustmentDays: string;
+  notes: string;
+}
+
+interface AccrualRunForm {
+  year: string;
+  month: string;
+}
+
+interface CarryForwardRunForm {
+  fromYear: string;
+}
+
+interface EncashForm {
+  balance: HrLeaveBalanceRecord | null;
+  days: string;
+  notes: string;
+}
+
+interface DelegationForm {
+  delegatorEmployeeId: string;
+  delegateEmployeeId: string;
+  startDateAD: string;
+  endDateAD: string;
   notes: string;
 }
 
@@ -138,6 +175,7 @@ const TABS: Array<{ id: Tab; label: string; icon: React.ElementType }> = [
   { id: 'LEAVE_TYPES', label: 'Leave Types', icon: FileText },
   { id: 'LEAVE_REQUESTS', label: 'Leave Requests', icon: CalendarCheck },
   { id: 'BALANCES', label: 'Leave Balances', icon: Scale },
+  { id: 'LEAVE_POLICY', label: 'Leave Policy', icon: Settings },
   { id: 'PAYROLL_INPUTS', label: 'Payroll Inputs', icon: Calculator },
 ];
 
@@ -194,6 +232,25 @@ const codeFromName = (name: string) =>
     .replace(/^_+|_+$/g, '')
     .slice(0, 30);
 
+const leaveTypePolicySummary = (type: HrLeaveTypeRecord): string => {
+  const parts: string[] = [];
+  if (type.accrualMethod === 'MONTHLY' || Number(type.accrualDaysPerMonth || 0) > 0) {
+    parts.push(`Accrues ${Number(type.accrualDaysPerMonth || 0).toFixed(1)}/month`);
+  }
+  if (type.carryForwardEnabled) {
+    parts.push(
+      `Carry ${Number(type.maxCarryForwardDays || 0).toFixed(1)}d${
+        type.carryForwardExpiryMonth ? ` · expires month ${type.carryForwardExpiryMonth}` : ' · no expiry'
+      }`
+    );
+  }
+  if (type.halfDayAllowed) parts.push('Half-day');
+  if (type.workingDaysOnly) parts.push('Working days only');
+  if (type.isCompOff) parts.push('Comp-off');
+  if (type.encashable) parts.push('Encashable');
+  return parts.length > 0 ? parts.join(' · ') : '—';
+};
+
 const emptyAttendance = (): AttendanceForm => ({
   employeeId: '',
   attendanceDateAD: today(),
@@ -220,6 +277,15 @@ const emptyLeaveType = (): LeaveTypeForm => ({
   annualQuotaDays: '0',
   isPaid: true,
   isActive: true,
+  accrualMethod: 'ANNUAL',
+  accrualDaysPerMonth: '0',
+  carryForwardEnabled: false,
+  maxCarryForwardDays: '0',
+  carryForwardExpiryMonth: '',
+  halfDayAllowed: false,
+  workingDaysOnly: false,
+  isCompOff: false,
+  encashable: false,
 });
 
 const emptyHoliday = (branchId = ''): HolidayForm => ({
@@ -235,6 +301,8 @@ const emptyLeaveRequest = (): LeaveRequestForm => ({
   leaveTypeId: '',
   startDateAD: today(),
   endDateAD: today(),
+  startHalfDay: false,
+  endHalfDay: false,
   reason: '',
 });
 
@@ -322,7 +390,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
   const payrollInputPeriod =
     from && to && from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : null;
 
-  const [modal, setModal] = useState<'ATTENDANCE' | 'IMPORT' | 'SHIFT' | 'HOLIDAY' | 'LEAVE_TYPE' | 'LEAVE_REQUEST' | 'BALANCE' | 'PAYROLL_INPUT' | null>(null);
+  const [modal, setModal] = useState<'ATTENDANCE' | 'IMPORT' | 'SHIFT' | 'HOLIDAY' | 'LEAVE_TYPE' | 'LEAVE_REQUEST' | 'ENCASH' | 'BALANCE' | 'PAYROLL_INPUT' | null>(null);
   const [saving, setSaving] = useState(false);
   const [editingShift, setEditingShift] = useState<HrShiftRecord | null>(null);
   const [editingLeaveType, setEditingLeaveType] = useState<HrLeaveTypeRecord | null>(null);
@@ -335,6 +403,24 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
   const [editingBalance, setEditingBalance] = useState<HrLeaveBalanceRecord | null>(null);
   const [leaveRequestForm, setLeaveRequestForm] = useState<LeaveRequestForm>(emptyLeaveRequest);
   const [balanceForm, setBalanceForm] = useState<BalanceForm>(() => emptyBalance());
+  const [delegations, setDelegations] = useState<HrLeaveDelegationRecord[]>([]);
+  const [accrualForm, setAccrualForm] = useState<AccrualRunForm>(() => ({
+    year: String(new Date().getFullYear()),
+    month: String(new Date().getMonth() + 1),
+  }));
+  const [carryForm, setCarryForm] = useState<CarryForwardRunForm>(() => ({
+    fromYear: String(new Date().getFullYear() - 1),
+  }));
+  const [encashForm, setEncashForm] = useState<EncashForm>({ balance: null, days: '1', notes: '' });
+  const [delegationForm, setDelegationForm] = useState<DelegationForm>(() => ({
+    delegatorEmployeeId: '',
+    delegateEmployeeId: '',
+    startDateAD: today(),
+    endDateAD: today(),
+    notes: '',
+  }));
+  const selectedRequestLeaveType =
+    leaveTypes.find((type) => type.id === leaveRequestForm.leaveTypeId) || null;
 
   const defaultHolidayBranch = useMemo(() => {
     if (branchScope) return branchScope;
@@ -354,6 +440,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         employeeRows,
         leaveRequestRows,
         leaveBalanceRows,
+        delegationRows,
         payrollInputRows,
       ] = await Promise.all([
         api.getHrAttendance({
@@ -374,6 +461,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
           branchId: branchScope,
           year: /^\d{4}$/.test(balanceYear) ? Number(balanceYear) : undefined,
         }),
+        api.getHrLeaveDelegations({ branchId: branchScope }),
         from && to
           ? api.getHrPayrollInputs({ branchId: branchScope, ...periodParams })
           : Promise.resolve([] as HrPayrollInputRecord[]),
@@ -385,6 +473,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
       setEmployees(Array.isArray(employeeRows) ? employeeRows : []);
       setLeaveRequests(Array.isArray(leaveRequestRows) ? leaveRequestRows : []);
       setLeaveBalances(Array.isArray(leaveBalanceRows) ? leaveBalanceRows : []);
+      setDelegations(Array.isArray(delegationRows) ? delegationRows : []);
       setPayrollInputs(Array.isArray(payrollInputRows) ? payrollInputRows : []);
       setError('');
     } catch (err: any) {
@@ -442,6 +531,17 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
             annualQuotaDays: String(type.annualQuotaDays),
             isPaid: type.isPaid,
             isActive: type.isActive,
+            accrualMethod: type.accrualMethod === 'MONTHLY' ? 'MONTHLY' : 'ANNUAL',
+            accrualDaysPerMonth: String(type.accrualDaysPerMonth ?? 0),
+            carryForwardEnabled: Boolean(type.carryForwardEnabled),
+            maxCarryForwardDays: String(type.maxCarryForwardDays ?? 0),
+            carryForwardExpiryMonth: type.carryForwardExpiryMonth
+              ? String(type.carryForwardExpiryMonth)
+              : '',
+            halfDayAllowed: Boolean(type.halfDayAllowed),
+            workingDaysOnly: Boolean(type.workingDaysOnly),
+            isCompOff: Boolean(type.isCompOff),
+            encashable: Boolean(type.encashable),
           }
         : emptyLeaveType()
     );
@@ -549,6 +649,8 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         leaveTypeId: leaveRequestForm.leaveTypeId,
         startDateAD: leaveRequestForm.startDateAD,
         endDateAD: leaveRequestForm.endDateAD,
+        startHalfDay: leaveRequestForm.startHalfDay,
+        endHalfDay: leaveRequestForm.endHalfDay,
         reason: leaveRequestForm.reason.trim() || null,
       });
       setModal(null);
@@ -616,6 +718,102 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
     }
   };
 
+  const runAccrual = async () => {
+    setSaving(true);
+    try {
+      const result = await api.runHrLeaveAccrual({
+        year: Number(accrualForm.year),
+        month: Number(accrualForm.month),
+        branchId: branchScope,
+      });
+      alertDialog(
+        `Accrual updated ${result.updated} balance row(s) for ${result.year}-${String(
+          result.month
+        ).padStart(2, '0')}.`
+      );
+      await load();
+    } catch (err: any) {
+      alertDialog(`Leave accrual failed: ${err?.message || 'database error'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const runCarryForward = async () => {
+    setSaving(true);
+    try {
+      const result = await api.runHrLeaveCarryForward({
+        fromYear: Number(carryForm.fromYear),
+        branchId: branchScope,
+      });
+      alertDialog(
+        `Carry-forward ${result.fromYear} → ${result.toYear}: ${result.carried} balance row(s), ${result.totalDays} day(s).`
+      );
+      await load();
+    } catch (err: any) {
+      alertDialog(`Leave carry-forward failed: ${err?.message || 'database error'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openEncash = (balance: HrLeaveBalanceRecord) => {
+    setEncashForm({ balance, days: '1', notes: '' });
+    setModal('ENCASH');
+  };
+
+  const saveEncashment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const balance = encashForm.balance;
+    if (!balance) return;
+    setSaving(true);
+    try {
+      await api.createHrLeaveEncashment({
+        employeeId: balance.employeeId,
+        leaveTypeId: balance.leaveTypeId,
+        encashYear: balance.balanceYear,
+        days: Number(encashForm.days || 0),
+        notes: encashForm.notes.trim() || null,
+      });
+      setModal(null);
+      setEncashForm({ balance: null, days: '1', notes: '' });
+      await load();
+    } catch (err: any) {
+      alertDialog(`Leave encashment failed: ${err?.message || 'database error'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveDelegation = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await api.createHrLeaveDelegation({
+        delegatorEmployeeId: delegationForm.delegatorEmployeeId,
+        delegateEmployeeId: delegationForm.delegateEmployeeId,
+        startDateAD: delegationForm.startDateAD,
+        endDateAD: delegationForm.endDateAD,
+        notes: delegationForm.notes.trim() || null,
+      });
+      setDelegationForm({ ...delegationForm, notes: '' });
+      await load();
+    } catch (err: any) {
+      alertDialog(`Failed to save the leave delegation: ${err?.message || 'database error'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleDelegation = async (delegation: HrLeaveDelegationRecord) => {
+    try {
+      await api.updateHrLeaveDelegation(delegation.id, { isActive: !delegation.isActive });
+      await load();
+    } catch (err: any) {
+      alertDialog(`Failed to update the leave delegation: ${err?.message || 'database error'}`);
+    }
+  };
+
   const saveAttendance = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!attendanceForm.employeeId) {
@@ -677,6 +875,17 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         annualQuotaDays: Number(leaveTypeForm.annualQuotaDays || 0),
         isPaid: leaveTypeForm.isPaid,
         isActive: leaveTypeForm.isActive,
+        accrualMethod: leaveTypeForm.accrualMethod,
+        accrualDaysPerMonth: Number(leaveTypeForm.accrualDaysPerMonth || 0),
+        carryForwardEnabled: leaveTypeForm.carryForwardEnabled,
+        maxCarryForwardDays: Number(leaveTypeForm.maxCarryForwardDays || 0),
+        carryForwardExpiryMonth: leaveTypeForm.carryForwardExpiryMonth
+          ? Number(leaveTypeForm.carryForwardExpiryMonth)
+          : null,
+        halfDayAllowed: leaveTypeForm.halfDayAllowed,
+        workingDaysOnly: leaveTypeForm.workingDaysOnly,
+        isCompOff: leaveTypeForm.isCompOff,
+        encashable: leaveTypeForm.encashable,
       };
       if (editingLeaveType) await api.updateHrLeaveType(editingLeaveType.id, payload);
       else await api.createHrLeaveType(payload);
@@ -794,7 +1003,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         </button>
       );
     }
-    if (activeTab === 'PAYROLL_INPUTS') {
+    if (activeTab === 'PAYROLL_INPUTS' || activeTab === 'LEAVE_POLICY') {
       return null;
     }
     return (
@@ -852,7 +1061,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-[#0f1218]">
-        {activeTab !== 'BALANCES' && (
+        {activeTab !== 'BALANCES' && activeTab !== 'LEAVE_POLICY' && (
           <>
             <PeriodRangeField
               from={period.draft.from}
@@ -971,6 +1180,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
             holidays.length +
             leaveRequests.length +
             leaveBalances.length +
+            delegations.length +
             payrollInputs.length >
           0
         }
@@ -1122,6 +1332,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                 <th className="px-2.5 py-1.5">Code</th>
                 <th className="px-2.5 py-1.5 text-right">Annual quota</th>
                 <th className="px-2.5 py-1.5">Paid</th>
+                <th className="px-2.5 py-1.5">Policy</th>
                 <th className="px-2.5 py-1.5">Status</th>
                 <th className="px-2.5 py-1.5 text-center">Action</th>
               </tr>
@@ -1129,7 +1340,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {leaveTypes.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-slate-500">
+                  <td colSpan={7} className="p-6 text-center text-slate-500">
                     {loading ? 'Loading leave types…' : 'No leave types configured yet.'}
                   </td>
                 </tr>
@@ -1140,6 +1351,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                     <td className="px-2.5 py-1.5 font-mono">{type.code}</td>
                     <td className="px-2.5 py-1.5 text-right font-mono">{Number(type.annualQuotaDays).toFixed(1)}</td>
                     <td className="px-2.5 py-1.5 text-[10px]">{type.isPaid ? 'Paid' : 'Unpaid'}</td>
+                    <td className="max-w-[20rem] px-2.5 py-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                      {leaveTypePolicySummary(type)}
+                    </td>
                     <td className="px-2.5 py-1.5 text-[10px] font-bold">{type.isActive ? 'Active' : 'Inactive'}</td>
                     <td className="px-2.5 py-1.5 text-center">
                       {canManage ? (
@@ -1194,6 +1408,13 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                     <td className="px-2.5 py-1.5">{request.leaveTypeName}</td>
                     <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-slate-600 dark:text-slate-300">
                       {request.startDateAD} → {request.endDateAD}
+                      {(request.startHalfDay || request.endHalfDay) && (
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                          {request.startHalfDay ? 'Start half day' : ''}
+                          {request.startHalfDay && request.endHalfDay ? ' · ' : ''}
+                          {request.endHalfDay ? 'End half day' : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono">
                       {Number(request.daysCount).toFixed(1)}
@@ -1265,8 +1486,12 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                 <th className="px-2.5 py-1.5">Employee</th>
                 <th className="px-2.5 py-1.5">Leave type</th>
                 <th className="px-2.5 py-1.5 text-right">Entitled</th>
+                <th className="px-2.5 py-1.5 text-right">Accrued</th>
                 <th className="px-2.5 py-1.5 text-right">Adjustment</th>
+                <th className="px-2.5 py-1.5 text-right">Carried</th>
+                <th className="px-2.5 py-1.5 text-right">Comp-off</th>
                 <th className="px-2.5 py-1.5 text-right">Used</th>
+                <th className="px-2.5 py-1.5 text-right">Encashed</th>
                 <th className="px-2.5 py-1.5 text-right">Remaining</th>
                 <th className="px-2.5 py-1.5">Notes</th>
                 <th className="px-2.5 py-1.5 text-center">Action</th>
@@ -1275,7 +1500,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {leaveBalances.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-6 text-center text-slate-500">
+                  <td colSpan={13} className="p-6 text-center text-slate-500">
                     {loading ? 'Loading leave balances…' : 'No leave balances for this year.'}
                   </td>
                 </tr>
@@ -1292,10 +1517,32 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                       {Number(balance.entitlementDays).toFixed(1)}
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono text-slate-500">
+                      {Number(balance.accruedDays || 0).toFixed(1)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono text-slate-500">
                       {Number(balance.adjustmentDays).toFixed(1)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono text-slate-500">
+                      {Number(balance.carriedForwardDays || 0).toFixed(1)}
+                      {balance.carryForwardExpiryDate && (
+                        <div className="text-[10px] font-sans text-slate-400">
+                          expires {balance.carryForwardExpiryDate}
+                        </div>
+                      )}
+                      {Number(balance.expiredCarriedForwardDays || 0) > 0 && (
+                        <div className="text-[10px] font-sans text-rose-500">
+                          {Number(balance.expiredCarriedForwardDays).toFixed(1)} expired
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono text-slate-500">
+                      {Number(balance.compOffEarnedDays || 0).toFixed(1)}
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono">
                       {Number(balance.usedDays).toFixed(1)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono text-slate-500">
+                      {Number(balance.encashedDays || 0).toFixed(1)}
                     </td>
                     <td
                       className={`px-2.5 py-1.5 text-right font-mono font-bold ${
@@ -1314,13 +1561,24 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                     </td>
                     <td className="px-2.5 py-1.5 text-center">
                       {canManage ? (
-                        <button
-                          type="button"
-                          onClick={() => openBalance(balance)}
-                          className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
-                        >
-                          Edit
-                        </button>
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openBalance(balance)}
+                            className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                          >
+                            Edit
+                          </button>
+                          {balance.leaveTypeEncashable && (
+                            <button
+                              type="button"
+                              onClick={() => openEncash(balance)}
+                              className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/40"
+                            >
+                              Encash
+                            </button>
+                          )}
+                        </span>
                       ) : (
                         '—'
                       )}
@@ -1330,6 +1588,231 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
+        )}
+
+        {activeTab === 'LEAVE_POLICY' && (
+          <div className="grid gap-3 p-3 text-xs lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+              <h3 className="font-bold text-slate-800 dark:text-slate-100">Monthly accrual run</h3>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                Credit each active monthly-accrual leave type for the selected month. Running the
+                same month again refreshes the same accrued grant instead of adding it twice.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="block">
+                  <span className={labelClass}>Year</span>
+                  <input
+                    type="number"
+                    min="2000"
+                    max="2100"
+                    value={accrualForm.year}
+                    onChange={(event) => setAccrualForm({ ...accrualForm, year: event.target.value })}
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block">
+                  <span className={labelClass}>Month</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="12"
+                    value={accrualForm.month}
+                    onChange={(event) => setAccrualForm({ ...accrualForm, month: event.target.value })}
+                    className={inputClass}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={!canManage || saving}
+                  onClick={() => void runAccrual()}
+                  className="h-9 cursor-pointer rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Run accrual
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+              <h3 className="font-bold text-slate-800 dark:text-slate-100">Year-end carry-forward</h3>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                Move unused days from the selected year into the next year, capped by each leave
+                type policy. Carried days expire on the configured month end.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="block">
+                  <span className={labelClass}>From year</span>
+                  <input
+                    type="number"
+                    min="2000"
+                    max="2099"
+                    value={carryForm.fromYear}
+                    onChange={(event) => setCarryForm({ fromYear: event.target.value })}
+                    className={inputClass}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={!canManage || saving}
+                  onClick={() => void runCarryForward()}
+                  className="h-9 cursor-pointer rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Run carry-forward
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800 lg:col-span-2">
+              <h3 className="font-bold text-slate-800 dark:text-slate-100">Approval delegations</h3>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                An active delegate can approve or reject leave requests for the delegator&apos;s direct
+                reports while the delegation dates cover today.
+              </p>
+              {canManage && (
+                <form onSubmit={saveDelegation} className="mt-3 grid gap-2 sm:grid-cols-5">
+                  <label className="block">
+                    <span className={labelClass}>Delegator *</span>
+                    <select
+                      required
+                      value={delegationForm.delegatorEmployeeId}
+                      onChange={(event) =>
+                        setDelegationForm({ ...delegationForm, delegatorEmployeeId: event.target.value })
+                      }
+                      className={inputClass}
+                    >
+                      <option value="">Choose</option>
+                      {employees.map((employee) => (
+                        <option key={employee.id} value={employee.id}>
+                          {employee.employeeCode} — {employee.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>Delegate *</span>
+                    <select
+                      required
+                      value={delegationForm.delegateEmployeeId}
+                      onChange={(event) =>
+                        setDelegationForm({ ...delegationForm, delegateEmployeeId: event.target.value })
+                      }
+                      className={inputClass}
+                    >
+                      <option value="">Choose</option>
+                      {employees.map((employee) => (
+                        <option key={employee.id} value={employee.id}>
+                          {employee.employeeCode} — {employee.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>Start date *</span>
+                    <input
+                      type="date"
+                      required
+                      value={delegationForm.startDateAD}
+                      onChange={(event) =>
+                        setDelegationForm({ ...delegationForm, startDateAD: event.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>End date *</span>
+                    <input
+                      type="date"
+                      required
+                      value={delegationForm.endDateAD}
+                      onChange={(event) =>
+                        setDelegationForm({ ...delegationForm, endDateAD: event.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+                  <div className="flex items-end gap-2">
+                    <label className="block min-w-0 flex-1">
+                      <span className={labelClass}>Notes</span>
+                      <input
+                        maxLength={500}
+                        value={delegationForm.notes}
+                        onChange={(event) =>
+                          setDelegationForm({ ...delegationForm, notes: event.target.value })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="h-9 cursor-pointer rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </form>
+              )}
+              <table className="mt-3 w-full border-collapse text-left text-xs">
+                <thead className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800">
+                  <tr>
+                    <th className="px-2 py-1.5">Delegator</th>
+                    <th className="px-2 py-1.5">Delegate</th>
+                    <th className="px-2 py-1.5">Dates</th>
+                    <th className="px-2 py-1.5">Status</th>
+                    <th className="px-2 py-1.5">Notes</th>
+                    <th className="px-2 py-1.5 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {delegations.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-4 text-center text-slate-500">
+                        {loading ? 'Loading delegations…' : 'No leave approval delegations yet.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    delegations.map((delegation) => (
+                      <tr key={delegation.id}>
+                        <td className="px-2 py-1.5">
+                          {delegation.delegatorEmployeeName}{' '}
+                          <span className="font-mono text-[10px] text-slate-500">
+                            {delegation.delegatorEmployeeCode}
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5">
+                          {delegation.delegateEmployeeName}{' '}
+                          <span className="font-mono text-[10px] text-slate-500">
+                            {delegation.delegateEmployeeCode}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-1.5 font-mono text-[10px]">
+                          {delegation.startDateAD} → {delegation.endDateAD}
+                        </td>
+                        <td className="px-2 py-1.5 text-[10px] font-bold">
+                          {delegation.isActive ? 'Active' : 'Inactive'}
+                        </td>
+                        <td className="max-w-[16rem] truncate px-2 py-1.5 text-slate-500">
+                          {delegation.notes || '—'}
+                        </td>
+                        <td className="px-2 py-1.5 text-center">
+                          {canManage ? (
+                            <button
+                              type="button"
+                              onClick={() => void toggleDelegation(delegation)}
+                              className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                            >
+                              {delegation.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
 
         {activeTab === 'PAYROLL_INPUTS' && (
@@ -1719,6 +2202,37 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                   className={inputClass}
                 />
               </label>
+              <label className="block">
+                <span className={labelClass}>Accrual method</span>
+                <select
+                  value={leaveTypeForm.accrualMethod}
+                  onChange={(event) =>
+                    setLeaveTypeForm({
+                      ...leaveTypeForm,
+                      accrualMethod: event.target.value === 'MONTHLY' ? 'MONTHLY' : 'ANNUAL',
+                    })
+                  }
+                  className={inputClass}
+                >
+                  <option value="ANNUAL">Annual quota</option>
+                  <option value="MONTHLY">Monthly accrual</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Accrual days per month</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="31"
+                  step="0.5"
+                  disabled={leaveTypeForm.accrualMethod !== 'MONTHLY'}
+                  value={leaveTypeForm.accrualDaysPerMonth}
+                  onChange={(event) =>
+                    setLeaveTypeForm({ ...leaveTypeForm, accrualDaysPerMonth: event.target.value })
+                  }
+                  className={`${inputClass} disabled:opacity-50`}
+                />
+              </label>
             </div>
             <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 font-semibold">
@@ -1739,6 +2253,103 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                 />
                 Active
               </label>
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={leaveTypeForm.halfDayAllowed}
+                  onChange={(event) =>
+                    setLeaveTypeForm({ ...leaveTypeForm, halfDayAllowed: event.target.checked })
+                  }
+                  className="h-4 w-4"
+                />
+                Half days allowed
+              </label>
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={leaveTypeForm.workingDaysOnly}
+                  onChange={(event) =>
+                    setLeaveTypeForm({ ...leaveTypeForm, workingDaysOnly: event.target.checked })
+                  }
+                  className="h-4 w-4"
+                />
+                Count working days only
+              </label>
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={leaveTypeForm.isCompOff}
+                  onChange={(event) =>
+                    setLeaveTypeForm({ ...leaveTypeForm, isCompOff: event.target.checked })
+                  }
+                  className="h-4 w-4"
+                />
+                Comp-off type
+              </label>
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={leaveTypeForm.encashable}
+                  onChange={(event) =>
+                    setLeaveTypeForm({ ...leaveTypeForm, encashable: event.target.checked })
+                  }
+                  className="h-4 w-4"
+                />
+                Allow encashment
+              </label>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={leaveTypeForm.carryForwardEnabled}
+                  onChange={(event) =>
+                    setLeaveTypeForm({ ...leaveTypeForm, carryForwardEnabled: event.target.checked })
+                  }
+                  className="h-4 w-4"
+                />
+                Carry forward unused days
+              </label>
+              {leaveTypeForm.carryForwardEnabled && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className={labelClass}>Max carry-forward days</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="366"
+                      step="0.5"
+                      value={leaveTypeForm.maxCarryForwardDays}
+                      onChange={(event) =>
+                        setLeaveTypeForm({ ...leaveTypeForm, maxCarryForwardDays: event.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>Expiry month (next year)</span>
+                    <select
+                      value={leaveTypeForm.carryForwardExpiryMonth}
+                      onChange={(event) =>
+                        setLeaveTypeForm({
+                          ...leaveTypeForm,
+                          carryForwardExpiryMonth: event.target.value,
+                        })
+                      }
+                      className={inputClass}
+                    >
+                      <option value="">No expiry</option>
+                      {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => (
+                        <option key={month} value={String(month)}>
+                          {new Date(2026, month - 1, 1).toLocaleString('en-US', { month: 'short' })}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
             </div>
             <ModalActions saving={saving} onCancel={() => setModal(null)} label={editingLeaveType ? 'Save leave type' : 'Add leave type'} />
           </form>
@@ -1857,7 +2468,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                   required
                   value={leaveRequestForm.startDateAD}
                   onChange={(event) =>
-                    setLeaveRequestForm({ ...leaveRequestForm, startDateAD: event.target.value })
+                    setLeaveRequestForm({ ...leaveRequestForm, startDateAD: event.target.value, startHalfDay: false })
                   }
                   className={inputClass}
                 />
@@ -1869,12 +2480,48 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
                   required
                   value={leaveRequestForm.endDateAD}
                   onChange={(event) =>
-                    setLeaveRequestForm({ ...leaveRequestForm, endDateAD: event.target.value })
+                    setLeaveRequestForm({ ...leaveRequestForm, endDateAD: event.target.value, endHalfDay: false })
                   }
                   className={inputClass}
                 />
               </label>
             </div>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  disabled={!selectedRequestLeaveType?.halfDayAllowed}
+                  checked={leaveRequestForm.startHalfDay}
+                  onChange={(event) =>
+                    setLeaveRequestForm({ ...leaveRequestForm, startHalfDay: event.target.checked })
+                  }
+                  className="h-4 w-4 disabled:opacity-40"
+                />
+                Start day is a half day
+              </label>
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  disabled={!selectedRequestLeaveType?.halfDayAllowed}
+                  checked={leaveRequestForm.endHalfDay}
+                  onChange={(event) =>
+                    setLeaveRequestForm({ ...leaveRequestForm, endHalfDay: event.target.checked })
+                  }
+                  className="h-4 w-4 disabled:opacity-40"
+                />
+                End day is a half day
+              </label>
+            </div>
+            {selectedRequestLeaveType && (
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                {selectedRequestLeaveType.workingDaysOnly
+                  ? 'This leave type counts working days only: weekends and branch holidays are skipped. '
+                  : 'Days are counted on the calendar. '}
+                {selectedRequestLeaveType.halfDayAllowed
+                  ? 'A half day removes 0.5 day from the start or end date.'
+                  : 'This leave type does not allow half days.'}
+              </p>
+            )}
             <label className="block">
               <span className={labelClass}>Reason</span>
               <textarea
@@ -1888,11 +2535,54 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               />
             </label>
             <p className="text-[10px] text-slate-500 dark:text-slate-400">
-              Days are inclusive and the request must stay inside one calendar year. A request
-              cannot overlap another pending or approved request; approval spends the employee's
+              Days follow the leave type policy and may cross a calendar year. A request cannot
+              overlap another pending or approved request; approval spends the employee&apos;s
               balance for that leave type and year.
             </p>
             <ModalActions saving={saving} onCancel={() => setModal(null)} label="Submit request" />
+          </form>
+        </ModalShell>
+      )}
+
+      {modal === 'ENCASH' && encashForm.balance && (
+        <ModalShell title="Encash leave balance" onClose={() => setModal(null)}>
+          <form onSubmit={saveEncashment} className="space-y-3 text-xs">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
+              <div className="font-semibold text-slate-700 dark:text-slate-200">
+                {encashForm.balance.employeeName} · {encashForm.balance.leaveTypeName}
+              </div>
+              <div className="font-mono text-[10px] text-slate-500">
+                {encashForm.balance.employeeCode} · {encashForm.balance.balanceYear} ·{' '}
+                {Number(encashForm.balance.remainingDays).toFixed(1)} day(s) remaining
+              </div>
+            </div>
+            <label className="block">
+              <span className={labelClass}>Days to encash *</span>
+              <input
+                type="number"
+                required
+                min="0.5"
+                step="0.5"
+                max={Math.max(0, Number(encashForm.balance.remainingDays))}
+                value={encashForm.days}
+                onChange={(event) => setEncashForm({ ...encashForm, days: event.target.value })}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Notes</span>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={encashForm.notes}
+                onChange={(event) => setEncashForm({ ...encashForm, notes: event.target.value })}
+                className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-xs dark:border-slate-700"
+              />
+            </label>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Encashing deducts the days from this year&apos;s remaining balance.
+            </p>
+            <ModalActions saving={saving} onCancel={() => setModal(null)} label="Encash days" />
           </form>
         </ModalShell>
       )}

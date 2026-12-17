@@ -3770,6 +3770,15 @@ CREATE TABLE IF NOT EXISTS hr_leave_types (
     name VARCHAR(120) NOT NULL,
     annual_quota_days NUMERIC(5, 1) NOT NULL DEFAULT 0 CHECK (annual_quota_days >= 0 AND annual_quota_days <= 366),
     is_paid BOOLEAN NOT NULL DEFAULT TRUE,
+    accrual_method VARCHAR(10) NOT NULL DEFAULT 'ANNUAL' CHECK (accrual_method IN ('ANNUAL', 'MONTHLY')),
+    accrual_days_per_month NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (accrual_days_per_month >= 0 AND accrual_days_per_month <= 31),
+    carry_forward_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    max_carry_forward_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (max_carry_forward_days >= 0 AND max_carry_forward_days <= 366),
+    carry_forward_expiry_month INTEGER CHECK (carry_forward_expiry_month IS NULL OR (carry_forward_expiry_month BETWEEN 1 AND 12)),
+    half_day_allowed BOOLEAN NOT NULL DEFAULT FALSE,
+    working_days_only BOOLEAN NOT NULL DEFAULT FALSE,
+    is_comp_off BOOLEAN NOT NULL DEFAULT FALSE,
+    encashable BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_by VARCHAR(150),
@@ -3835,6 +3844,9 @@ CREATE TABLE IF NOT EXISTS hr_leave_balances (
     balance_year INTEGER NOT NULL CHECK (balance_year BETWEEN 2000 AND 2100),
     entitlement_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (entitlement_days >= 0 AND entitlement_days <= 366),
     adjustment_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (adjustment_days >= -366 AND adjustment_days <= 366),
+    accrued_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (accrued_days >= 0 AND accrued_days <= 366),
+    carried_forward_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (carried_forward_days >= 0 AND carried_forward_days <= 366),
+    carry_forward_expiry_date DATE,
     notes VARCHAR(500),
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_by VARCHAR(150),
@@ -3859,6 +3871,8 @@ CREATE TABLE IF NOT EXISTS hr_leave_requests (
     start_date_bs VARCHAR(20),
     end_date_bs VARCHAR(20),
     days_count NUMERIC(6, 2) NOT NULL CHECK (days_count > 0 AND days_count <= 366),
+    start_half_day BOOLEAN NOT NULL DEFAULT FALSE,
+    end_half_day BOOLEAN NOT NULL DEFAULT FALSE,
     reason VARCHAR(500),
     status VARCHAR(12) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
     decided_by VARCHAR(150),
@@ -3875,6 +3889,44 @@ CREATE INDEX IF NOT EXISTS idx_hr_leave_requests_branch_status
   ON hr_leave_requests(branch_id, status, start_date_ad DESC);
 CREATE INDEX IF NOT EXISTS idx_hr_leave_requests_employee_dates
   ON hr_leave_requests(employee_id, start_date_ad DESC, end_date_ad DESC);
+
+CREATE TABLE IF NOT EXISTS hr_leave_encashments (
+    id VARCHAR(50) PRIMARY KEY,
+    employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+    leave_type_id VARCHAR(50) NOT NULL REFERENCES hr_leave_types(id) ON DELETE RESTRICT,
+    encash_year INTEGER NOT NULL CHECK (encash_year BETWEEN 2000 AND 2100),
+    days NUMERIC(6, 2) NOT NULL CHECK (days > 0 AND days <= 366),
+    notes VARCHAR(500),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_hr_leave_encashments_branch_year
+  ON hr_leave_encashments(branch_id, encash_year DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_leave_encashments_employee_year
+  ON hr_leave_encashments(employee_id, encash_year DESC);
+
+CREATE TABLE IF NOT EXISTS hr_leave_delegations (
+    id VARCHAR(50) PRIMARY KEY,
+    branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+    delegator_employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    delegate_employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    start_date_ad DATE NOT NULL,
+    end_date_ad DATE NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    notes VARCHAR(500),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by VARCHAR(150),
+    updated_by VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CHECK (end_date_ad >= start_date_ad),
+    CHECK (delegator_employee_id <> delegate_employee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_hr_leave_delegations_branch_delegate
+  ON hr_leave_delegations(branch_id, delegate_employee_id, is_active);
 
 -- Phase 2 payroll structure. A structure is effective-dated: a newer row
 -- supersedes an older one from its effective_from, while history is retained so

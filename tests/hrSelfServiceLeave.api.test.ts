@@ -72,9 +72,15 @@ const USER_OTHER = employeeUser('ess-leave-user-other', OTHER_BRANCH);
 const USER_CROSS = employeeUser('ess-leave-user-cross', BRANCH);
 
 const BALANCE_KEYS = [
+  'accruedDays',
   'adjustmentDays',
   'balanceYear',
+  'carriedForwardDays',
+  'carryForwardExpiryDate',
+  'compOffEarnedDays',
+  'encashedDays',
   'entitlementDays',
+  'expiredCarriedForwardDays',
   'id',
   'leaveTypeCode',
   'leaveTypeId',
@@ -102,6 +108,8 @@ const REQUEST_KEYS = [
   'requestNo',
   'startDateAD',
   'startDateBS',
+  'startHalfDay',
+  'endHalfDay',
   'status',
   'updatedAt',
 ].sort();

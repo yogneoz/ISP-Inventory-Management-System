@@ -1,9 +1,9 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
-Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-7 and
-P2-8 complete)**. Phase 1 items passed code review, focused tests, the full
-test suite and the repo gates. Phase 2 slices record their own checks in the
-verification notes below.
+Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
+P2-7 and P2-8 complete)**. Phase 1 items passed code review, focused tests, the
+full test suite and the repo gates. Phase 2 slices record their own checks in
+the verification notes below.
 
 Source: static audit of the HR module done on 2026-12-16 (13 findings plus the
 ERP feature suggestions). Work in WSL clone `~/isp-live`.
@@ -41,7 +41,8 @@ Notes:
 
 Must-have / high-value items, to be split into separate delivery slices:
 
-- P2-1 Leave policy engine: accrual, carry-forward, expiry, half-day, working-day count, comp-off, encashment, delegation.
+- [x] P2-1a Leave policy engine API: leave type policy fields (accrual method and monthly rate, carry-forward cap and expiry month, half-day, working-days-only, comp-off, encashable), new balance grant columns (`accrued_days`, `carried_forward_days`, `carry_forward_expiry_date`), half-day request flags, day counting with branch holidays, monthly accrual and year-end carry-forward runs, encashment records, and approval delegation (migration 0091).
+- [x] P2-1b Leave policy engine UI and tests: Attendance & Leave policy fields on the leave type form, half-day controls on the request form, new balance columns with expiry display and the Encash action, the Leave Policy tab for accrual, carry-forward and delegations, plus API and screen tests.
 - P2-2 Payroll rules engine: proration policy, overtime policy, bonus/arrears scheduling, off-cycle runs, partial payments.
 - P2-3 Employee loan/advance ledger with installments and balance tracking.
 - P2-4 Exit and final settlement: notice pay, leave encashment, gratuity, full-and-final statement.
@@ -57,6 +58,26 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-12 Expense claims in the HR web module.
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-1)
+
+- Focused tests passed: `tests/hrLeavePolicy.api.test.ts` (leave type policy
+  fields and validation, half-day and working-day day counting with a branch
+  holiday, idempotent branch-scoped monthly accrual, capped carry-forward with
+  expiry, comp-off earned from weekend and holiday attendance, encashment
+  balance deduction and scope checks, and delegation approval),
+  `tests/hrLeavePolicy.ui.test.ts` (leave type policy form payload, half-day
+  request controls, Leave Policy tab actions, balance columns and the
+  encashment modal), `tests/hrSelfServiceLeave.api.test.ts` (updated key
+  surfaces), `tests/financeMicroPermissions.test.ts` (updated approval route
+  gates), `tests/registerRefreshDomains.test.ts` (updated screen API pins) and
+  `tests/hrSelfServiceLeaveWrite.api.test.ts`.
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:audit-await`,
+  `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`,
+  `check:branch-predicates`, `check:shard-plan`.
+- Test count docs synced to 3496.
+- Full test suite not rerun for P2-1; run it before push/PR.
 
 ## Verification (2026-12-17 — P2-8b)
 
