@@ -1,7 +1,7 @@
 {
   "shardCount": 6,
-  "fileCount": 444,
-  "totalMs": 5456414,
+  "fileCount": 445,
+  "totalMs": 5456434,
   "shards": [
     {
       "shard": 1,
@@ -208,6 +208,7 @@
         "tests/misc.repo.test.ts",
         "tests/ops4Config.test.ts",
         "tests/partyReconciliation.api.test.ts",
+        "tests/payrollDraftComponents.test.ts",
         "tests/performanceMetrics.test.ts",
         "tests/permissions.repo.test.ts",
         "tests/productGroupBehaviour.test.ts",
@@ -241,7 +242,7 @@
         "tests/walletSettlement.api.test.ts",
         "tests/warrantyCapture.test.ts"
       ],
-      "totalMs": 909281
+      "totalMs": 909301
     },
     {
       "shard": 4,

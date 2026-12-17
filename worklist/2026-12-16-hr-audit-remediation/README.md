@@ -1,8 +1,9 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
-Status: **Phase 1 complete (H1–M11, L12)**; L13 deferred to Phase 3. Phase 2 is
-the ERP feature roadmap from the 2026-12-16 HR audit and stays as backlog. Each
-item is checked off only after code + focused test pass.
+Status: **Phase 1 complete (H1–M11, L12–L13)**. The only open section is the
+Phase 2 closed-period ERP feature roadmap backlog from the 2026-12-16 HR audit.
+Each checked item passed code review, focused tests, the full test suite and the
+repo gates.
 
 Source: static audit of the HR module done on 2026-12-16 (13 findings plus the
 ERP feature suggestions). Work in WSL clone `~/isp-live`.
@@ -23,18 +24,20 @@ ERP feature suggestions). Work in WSL clone `~/isp-live`.
 | M10 | Medium | Org master update is not one transaction | Wrap master + profile + audit in one transaction | [x] |
 | M11 | Medium | Self-service profile and shift roster writes are not atomic with audit | Wrap write + audit in one transaction | [x] |
 | L12 | Low | Shift roster accepts a missing branch for global accounts | Verify branch exists before write | [x] |
-| L13 | Low | Payroll run hard limit of 190 employees per branch/month | Keep documented ledger line limit; see note below | [ ] |
+| L13 | Low | Payroll run hard limit of 190 employees per branch/month | Split the run into balanced journal batches; keep each journal under the line cap | [x] |
 
 Notes:
 
-- L13: the 190-employee cap comes from the 1,500-line journal cap
-  (`1 + 7 × 190 = 1331` after the fixed-deduction credit). A higher cap needs
-  journal splitting, not a bigger constant. Tracked as Phase 3 item P3-2.
+- L13: a run over 190 employees now posts multiple balanced journals under the
+  same source id. Each batch holds up to 190 employees and respects the
+  1,500-line journal cap (`1 + 7 × 190 = 1331`), and the run's output summaries
+  total all batches. A batch also closes early when many cost centres would push
+  it over the line cap.
 - M7 second half ("unrecorded days do not reduce pay") is a policy choice. The
   existing payroll tests define no attendance as full pay; it stays documented,
   not changed silently.
 
-## Phase 2 — ERP HR feature roadmap (suggested)
+## Phase 2 — Closed-period ERP HR feature roadmap backlog (only open section)
 
 Must-have / high-value items, to be split into separate delivery slices:
 
@@ -53,19 +56,19 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
 
-## Phase 3 — Follow-ups (not started)
-
-- P3-1 M7 policy: unrecorded attendance days do not reduce pay today. Confirm
-  the policy before changing it.
-- P3-2 L13: journal splitting so a payroll run can exceed 190 employees.
-
 ## Verification (2026-12-16)
 
-- Focused suites passed: `payrollDraftComponents` (2), `hrShiftRoster`,
-  `hrSelfService`, `hrLifecycle`, `hrSelfServiceLeaveWrite`, `hrReports`,
-  `payrollAccounting`, `schemaMigrations`, `journalLineCap`.
-- `npx tsc --noEmit`, `npm run check:no-inline-sql`, `check:audit-await`,
+- Full test suite passed: `node scripts/run_tests.mjs` exited 0 with 3,478 tests
+  (161 exclusive + 3,317 parallel), 0 failures; the docs-count gate matched 3478.
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:audit-await`,
   `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`,
-  `check:branch-predicates` passed.
-- Test count synced with `scripts/syncTestCounts.ts` (3476).
-- Full CI on the PR pending.
+  `check:branch-predicates`, `check:shard-plan`.
+- L13 tests: `journalLineCap.test.ts` proves the batch cap and line-cap
+  splitting; `payrollAccounting.api.test.ts` posts a 195-employee run as two
+  balanced journals, checks both journals stay under 1,500 lines, total
+  195,000 debit/credit, 195 salary-payable credits, and that payslips and the
+  Finance postings register sum both batches.
+- Test count docs synced to 3478; shard plan rebuilt for the new test file
+  (445 files).
+- Changes committed on `feat/hr-audit-remediation`; no push or PR opened.

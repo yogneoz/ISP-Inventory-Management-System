@@ -37,7 +37,6 @@ import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
 import {
   BRANCH_EXISTS_SQL,
-  JOURNAL_BY_ID_SQL,
   JOURNAL_FIND_BY_SOURCE_SQL,
 } from '../models/accounting.repo';
 import {
@@ -64,6 +63,7 @@ import {
   PAYROLL_LINES_BY_RUN_SQL,
   PAYROLL_LINES_FOR_OUTPUT_SQL,
   PAYROLL_LINE_INSERT_SQL,
+  PAYROLL_JOURNALS_BY_SOURCE_SQL,
   PAYROLL_RUN_BY_BRANCH_PERIOD_SQL,
   PAYROLL_RUN_BY_ID_SQL,
   PAYROLL_RUN_DELETE_DRAFT_SQL,
@@ -149,13 +149,6 @@ export interface PayrollScope {
   /** A branch account with no assigned branch may act on nothing. */
   empty?: boolean;
 }
-
-/**
- * A payroll journal is one balanced document; 1 + 6×190 = 1141 stays under the
- * 1500-line cap (`MAX_JOURNAL_LINES`). Exported so a test can keep the two
- * limits in step: adding a posted line per employee must not outgrow the ledger.
- */
-export const PAYROLL_EMPLOYEES_PER_RUN_MAX = 190;
 
 function holdsPermission(req: any, operation: string): boolean {
   const user = req.user || getUserFromReq(req);
@@ -1303,18 +1296,24 @@ interface LoadedPayrollOutput {
 }
 
 async function payrollJournalSummary(
-  journalId: string | null | undefined
+  sourceType: 'PAYROLL_RUN' | 'PAYROLL_PAYMENT',
+  sourceId: string
 ): Promise<PayrollJournalSummary | null> {
-  if (!journalId) return null;
-  const row = (await pgPool.query(JOURNAL_BY_ID_SQL, [journalId])).rows[0];
-  if (!row) return null;
+  const rows = (await pgPool.query(PAYROLL_JOURNALS_BY_SOURCE_SQL, [sourceType, sourceId])).rows;
+  if (rows.length === 0) return null;
+  const first = rows[0];
   return {
-    id: String(row.id),
-    journalNo: String(row.journalNo),
-    status: String(row.status),
-    journalDateAD: row.journalDateAD ? String(row.journalDateAD).slice(0, 10) : null,
-    totalDebit: roundMoney(Number(row.totalDebit)),
-    totalCredit: roundMoney(Number(row.totalCredit)),
+    id: String(first.id),
+    journalNo: String(first.journalNo),
+    status: String(first.status),
+    journalDateAD: first.journalDateAD ? String(first.journalDateAD).slice(0, 10) : null,
+    totalDebit: roundMoney(
+      rows.reduce((sum: number, row: any) => sum + Number(row.totalDebit), 0)
+    ),
+    totalCredit: roundMoney(
+      rows.reduce((sum: number, row: any) => sum + Number(row.totalCredit), 0)
+    ),
+    journalCount: rows.length,
   };
 }
 
@@ -1365,8 +1364,8 @@ export async function loadPayrollOutput(
     run,
     lines,
     output: buildPayrollOutput(run, lines, employees, seesFullEmployeePii(req)),
-    journal: await payrollJournalSummary(run.journalId),
-    paymentJournal: await payrollJournalSummary(run.paidJournalId),
+    journal: await payrollJournalSummary('PAYROLL_RUN', String(run.id)),
+    paymentJournal: await payrollJournalSummary('PAYROLL_PAYMENT', String(run.id)),
   };
 }
 
@@ -1466,12 +1465,6 @@ export async function post_payrollRun(req: any, res: Response): Promise<any> {
 
   const rawLines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   if (rawLines.length === 0) throw new ApiError(400, 'A payroll run needs at least one employee line.');
-  if (rawLines.length > PAYROLL_EMPLOYEES_PER_RUN_MAX) {
-    throw new ApiError(
-      400,
-      `A payroll run holds at most ${PAYROLL_EMPLOYEES_PER_RUN_MAX} employees. Split larger payrolls by branch or period.`
-    );
-  }
   const employeeIds = rawLines.map((line: any) => text(line?.employeeId, 50));
   if (employeeIds.some((id: string) => !id)) throw new ApiError(400, 'Every payroll line needs an employeeId.');
   if (new Set(employeeIds).size !== employeeIds.length) {
@@ -1795,7 +1788,6 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           ratePercent: Number(slab.ratePercent),
         })),
       },
-      maxEmployees: PAYROLL_EMPLOYEES_PER_RUN_MAX,
     });
 
     const runId = `payrun-${crypto.randomUUID()}`;

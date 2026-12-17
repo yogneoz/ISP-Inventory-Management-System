@@ -349,7 +349,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
   before(async () => {
     const reference = await ensureReferenceData(pool!, RUN_DATE);
     runDateBS = `${reference.bsDate} BS`;
-    await ensureBsDayRecords(pool!, ['2027-06-01', CLOSED_RUN_DATE]);
+    await ensureBsDayRecords(pool!, ['2026-08-31', '2027-06-01', CLOSED_RUN_DATE]);
     await cleanup();
     await pool!.query(
       `INSERT INTO branches (id, code, name, location)
@@ -2609,5 +2609,99 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       auditsBeforeReads,
       'a read-only projection never writes an audit row'
     );
+  });
+
+  test('a payroll run over 190 employees posts balanced journals in batches', async () => {
+    const SPLIT_PERIOD = '2026-08';
+    const SPLIT_DATE = '2026-08-31';
+    const SPLIT_COUNT = 195;
+    await ensureBsDayRecords(pool!, [SPLIT_DATE]);
+    await pool!.query(
+      `INSERT INTO employees
+         (id, employee_code, name, branch_id, joining_date_ad, date_of_birth_ad,
+          employment_type, designation_code, work_station, monthly_salary, ssf_eligible, is_active)
+       SELECT 'payt-spl-' || g,
+              'PAYT-SPL-' || lpad(g::text, 3, '0'),
+              'Split Employee ' || g,
+              $1, '2026-01-01', '1995-01-15',
+              'Non-PB', 'TECH', 'Test Station', 1000, FALSE, TRUE
+         FROM generate_series(1, $2::int) g`,
+      [BR, SPLIT_COUNT]
+    );
+    const splitEmployees = (
+      await pool!.query(
+        `SELECT id FROM employees
+          WHERE branch_id = $1 AND employee_code LIKE 'PAYT-SPL-%'
+          ORDER BY employee_code ASC`,
+        [BR]
+      )
+    ).rows;
+    assert.equal(splitEmployees.length, SPLIT_COUNT);
+
+    const created = await post('/api/payroll-runs', {
+      branchId: BR,
+      periodKey: SPLIT_PERIOD,
+      runDateAD: SPLIT_DATE,
+      lines: splitEmployees.map((employee: any) => ({
+        employeeId: employee.id,
+        gross: 1000,
+        tds: 0,
+        ssf: 0,
+        advance: 0,
+        loan: 0,
+      })),
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.equal(created.json.journal.batchCount, 2);
+    assert.equal(created.json.journal.journals.length, 2);
+
+    const journals = await journalFor('PAYROLL_RUN', created.json.id);
+    assert.equal(journals.length, 2, 'one 195-employee run writes two batch journals');
+    let debitTotal = 0;
+    let creditTotal = 0;
+    for (const journal of journals) {
+      const lines = await journalLines(journal.id);
+      assert.ok(lines.length <= 1500, `journal ${journal.journalNo} must stay inside the line cap`);
+      const debit = lines.reduce((sum, line) => sum + Number(line.debit), 0);
+      const credit = lines.reduce((sum, line) => sum + Number(line.credit), 0);
+      assert.equal(debit, credit, `journal ${journal.journalNo} must be balanced`);
+      debitTotal += debit;
+      creditTotal += credit;
+    }
+    assert.equal(debitTotal, 195000);
+    assert.equal(creditTotal, 195000);
+    assert.equal(created.json.journalId, journals[0].id);
+
+    const salaryPayable = (
+      await pool!.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(l.credit), 0)::numeric AS total
+           FROM gl_journal_lines l
+           JOIN gl_journals j ON j.id = l.journal_id
+           JOIN gl_accounts a ON a.id = l.account_id
+          WHERE j.source_type = 'PAYROLL_RUN' AND j.source_id = $1
+            AND a.posting_role = 'SALARY_PAYABLE'`,
+        [created.json.id]
+      )
+    ).rows[0];
+    assert.equal(salaryPayable.count, 195, 'every employee has one net-payable credit');
+    assert.equal(Number(salaryPayable.total), 195000);
+
+    const payslips = await get(`/api/payroll-runs/${created.json.id}/payslips`);
+    assert.equal(payslips.status, 200, JSON.stringify(payslips.json));
+    assert.equal(payslips.json.payslips.length, 195);
+    assert.equal(payslips.json.journal.journalCount, 2);
+    assert.equal(payslips.json.reconciliation.matchesJournal, true);
+    assert.equal(Number(payslips.json.reconciliation.journalDebit), 195000);
+    assert.equal(Number(payslips.json.reconciliation.journalCredit), 195000);
+
+    const postings = await get(
+      `/api/payroll-runs/postings?branchId=${BR}&from=${SPLIT_DATE}&to=${SPLIT_DATE}`
+    );
+    assert.equal(postings.status, 200, JSON.stringify(postings.json));
+    const posting = postings.json.rows.find((row: any) => row.id === created.json.id);
+    assert.ok(posting, 'the split run appears in the Finance postings register');
+    assert.equal(Number(posting.journalDebit), 195000);
+    assert.equal(Number(posting.journalCredit), 195000);
+    assert.equal(posting.journalCount, 2);
   });
 });

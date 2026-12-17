@@ -1,24 +1,32 @@
 /**
  * Ledger postings for payroll.
  *
- * A payroll run is one balanced journal: the run's salary cost (gross wages plus
- * the employer's SSF share) is debited to the salary-expense default and the
- * credits go to salary payable (net), TDS, SSF payable (employee and employer
- * shares), employee advances and employee loans. Paying the run debits salary payable
- * and credits the till or bank. Every control-account line carries the
- * EMPLOYEE subledger party, so the generic reconciliation and the employee
- * ledger read the same rows the journal wrote — nothing here keeps a second
- * payroll balance.
+ * A payroll run is posted as one or more balanced journals. Each journal batch
+ * debits the batch's salary cost (gross wages plus the employer's SSF share) to
+ * the salary-expense default and credits salary payable (net), TDS, SSF payable
+ * (employee and employer shares), employee advances, employee loans and fixed
+ * deductions. Paying the run debits salary payable and credits the till or bank.
+ * Every control-account line carries the EMPLOYEE subledger party, so the
+ * generic reconciliation and the employee ledger read the same rows the journal
+ * wrote — nothing here keeps a second payroll balance.
  *
- * The caller owns the transaction: the run row, its lines, the journal and its
- * subledger rows commit or roll back together, exactly like invoice and payment
- * postings. Accounts come from the chart's posting roles; a role a run actually
- * uses must be mapped or the run is refused, never posted with a guessed code.
+ * A run larger than one journal batch (190 employees, or the leg cap) posts
+ * several journals under the same source id. Each batch is balanced on its own
+ * and stays inside the ledger line cap. The caller owns the transaction: the
+ * run row, its lines, every batch journal and its subledger rows commit or roll
+ * back together, exactly like invoice and payment postings. Accounts come from
+ * the chart's posting roles; a role a run actually uses must be mapped or the
+ * run is refused, never posted with a guessed code.
  */
 import { ApiError } from '../errors/ApiError';
 import { roundMoney } from '../utils/money';
 import { ACCOUNTS_BY_POSTING_ROLES_SQL, type PostingRole } from '../models/accounting.repo';
-import { postJournalLegs, type AccountingClient, type JournalLeg } from './accounting.service';
+import {
+  MAX_JOURNAL_LINES,
+  postJournalLegs,
+  type AccountingClient,
+  type JournalLeg,
+} from './accounting.service';
 
 interface PostingAccount {
   id: string;
@@ -85,6 +93,26 @@ export interface PayrollPaymentPostingInput {
   actor?: string | null;
 }
 
+export interface PayrollJournalPosting {
+  id: string;
+  journalNo: string;
+  periodId: string;
+  fiscalYearId: string;
+}
+
+export interface PayrollJournalPostingResult extends PayrollJournalPosting {
+  batchCount: number;
+  journals: PayrollJournalPosting[];
+}
+
+/**
+ * The most employee lines one payroll-run journal batch carries. Batch size
+ * keeps each journal under `MAX_JOURNAL_LINES` even when every employee carries
+ * all seven credits; the builder also checks the real leg count so many cost
+ * centres can shrink a batch below this cap.
+ */
+export const PAYROLL_JOURNAL_BATCH_MAX_EMPLOYEES = 190;
+
 function money(value: unknown): number {
   return roundMoney(Number(value) || 0);
 }
@@ -148,36 +176,77 @@ function employeeLeg(
   };
 }
 
+function payrollCreditLegCount(line: PayrollPostingLine): number {
+  return [
+    line.tds,
+    line.ssf,
+    line.employerSsf,
+    line.advance,
+    line.loan,
+    line.otherDeduction,
+    line.net,
+  ].filter((value) => money(value) > 0).length;
+}
+
 /**
- * Debit the run's salary cost (gross wages plus the employer's SSF share),
- * credit every deduction and the net payable. Returns the posted journal; the
- * caller links it to the run row in the same transaction.
+ * Split one run's employee lines into balanced journal batches. A batch closes
+ * when it reaches the employee cap or when one more employee would push its
+ * real leg count (credits plus one salary-cost debit per cost centre) above
+ * `MAX_JOURNAL_LINES`. Lines with no gross wage produce no journal legs and are
+ * skipped, matching the posting loop.
  */
-export async function postPayrollRunJournal(
-  client: AccountingClient,
-  input: PayrollRunPostingInput
-) {
-  const accounts = await loadPayrollAccounts(client, [
-    'SALARY_EXPENSE',
-    'SALARY_PAYABLE',
-    'TDS_PAYABLE',
-    'SSF_PAYABLE',
-    'EMPLOYEE_ADVANCE',
-    'EMPLOYEE_LOAN',
-    'PAYROLL_DEDUCTION_PAYABLE',
-  ]);
+export function splitPayrollRunLines(
+  lines: readonly PayrollPostingLine[]
+): PayrollPostingLine[][] {
+  const batches: PayrollPostingLine[][] = [];
+  let current: PayrollPostingLine[] = [];
+  let currentLegs = 0;
+  const centers = new Set<string | null>();
+  const flush = () => {
+    if (current.length === 0) return;
+    batches.push(current);
+    current = [];
+    currentLegs = 0;
+    centers.clear();
+  };
+  for (const line of lines) {
+    if (money(line.gross) <= 0) continue;
+    const center = line.costCenterId || null;
+    const addsCenter = !centers.has(center);
+    const nextLegs = payrollCreditLegCount(line) + (addsCenter ? 1 : 0);
+    if (
+      current.length > 0 &&
+      (current.length >= PAYROLL_JOURNAL_BATCH_MAX_EMPLOYEES ||
+        currentLegs + nextLegs > MAX_JOURNAL_LINES)
+    ) {
+      flush();
+    }
+    current.push(line);
+    currentLegs += nextLegs;
+    centers.add(center);
+  }
+  flush();
+  return batches;
+}
+
+function buildPayrollRunBatchLegs(
+  input: PayrollRunPostingInput,
+  lines: readonly PayrollPostingLine[],
+  accounts: Record<string, PostingAccount>,
+  memo: string
+): JournalLeg[] {
   const salaryExpense = needAccount(accounts, 'SALARY_EXPENSE', 'payroll runs');
   const salaryPayable = needAccount(accounts, 'SALARY_PAYABLE', 'payroll runs');
 
-  const memo = `Payroll run ${input.runNo} for ${input.periodKey}`;
   const legs: JournalLeg[] = [];
   let totalGross = 0;
   let totalEmployerSsf = 0;
   let totalCredits = 0;
   const salaryCostByCenter = new Map<string | null, { gross: number; employerSsf: number }>();
 
-  for (const line of input.lines) {
+  for (const line of lines) {
     const gross = money(line.gross);
+    if (gross <= 0) continue;
     const tds = money(line.tds);
     const ssf = money(line.ssf);
     const employerSsf = money(line.employerSsf);
@@ -185,7 +254,6 @@ export async function postPayrollRunJournal(
     const loan = money(line.loan);
     const otherDeduction = money(line.otherDeduction);
     const net = money(line.net);
-    if (gross <= 0) continue;
     // Net is the employee's side of the equation; employer SSF is additional
     // company cost, so it is deliberately NOT part of this identity.
     if (
@@ -231,14 +299,14 @@ export async function postPayrollRunJournal(
     throw new ApiError(400, 'A payroll run needs at least one employee with a positive gross wage.');
   }
 
-  // The run's total salary cost: gross wages plus the employer's SSF share,
+  // The batch's total salary cost: gross wages plus the employer's SSF share,
   // which the company owes the fund on the employee's behalf. Crediting only
   // the employee share (the old behaviour) understated salary expense and left
   // SSF payable short of the contribution actually due.
   const totalSalaryCost = roundMoney(totalGross + totalEmployerSsf);
   // Salary cost is split by the employee/branch default cost centre so the
   // analytical ledger follows the master data. One centre keeps one debit; a
-  // run with several centres posts one debit per centre, in stable order.
+  // batch with several centres posts one debit per centre, in stable order.
   const salaryCostLegs: JournalLeg[] = [...salaryCostByCenter.entries()].map(
     ([costCenterId, cost]) => {
       const centerCost = roundMoney(cost.gross + cost.employerSsf);
@@ -262,52 +330,116 @@ export async function postPayrollRunJournal(
       `Payroll journal is not balanced: salary cost ${totalSalaryCost.toFixed(2)} ≠ deductions and net ${totalCredits.toFixed(2)}.`
     );
   }
-
-  return postJournalLegs(client, {
-    journalDateAD: input.dateAD,
-    branchId: input.branchId,
-    memo,
-    sourceType: 'PAYROLL_RUN',
-    sourceId: input.runId,
-    actor: input.actor || null,
-    legs,
-  });
+  if (legs.length > MAX_JOURNAL_LINES) {
+    throw new ApiError(
+      400,
+      `A payroll journal batch needs ${legs.length} lines but a journal can hold at most ${MAX_JOURNAL_LINES} lines.`
+    );
+  }
+  return legs;
 }
 
 /**
- * Debit each employee's net salary payable, credit the till/bank once for the
- * run total. Returns null when there is nothing to pay (a fully deducted run).
+ * Post one payroll run, splitting it into balanced batch journals when the run
+ * has more than one batch's worth of employee lines. Returns the first journal
+ * (used as the run's primary link), the batch count, and every posted journal.
+ */
+export async function postPayrollRunJournal(
+  client: AccountingClient,
+  input: PayrollRunPostingInput
+): Promise<PayrollJournalPostingResult> {
+  const accounts = await loadPayrollAccounts(client, [
+    'SALARY_EXPENSE',
+    'SALARY_PAYABLE',
+    'TDS_PAYABLE',
+    'SSF_PAYABLE',
+    'EMPLOYEE_ADVANCE',
+    'EMPLOYEE_LOAN',
+    'PAYROLL_DEDUCTION_PAYABLE',
+  ]);
+  const batches = splitPayrollRunLines(input.lines);
+  if (batches.length === 0) {
+    throw new ApiError(400, 'A payroll run needs at least one employee with a positive gross wage.');
+  }
+
+  const posted: PayrollJournalPosting[] = [];
+  for (let index = 0; index < batches.length; index += 1) {
+    const batchNo = index + 1;
+    const memo =
+      batches.length > 1
+        ? `Payroll run ${input.runNo} for ${input.periodKey} (batch ${batchNo} of ${batches.length})`
+        : `Payroll run ${input.runNo} for ${input.periodKey}`;
+    const legs = buildPayrollRunBatchLegs(input, batches[index], accounts, memo);
+    const journal = await postJournalLegs(client, {
+      journalDateAD: input.dateAD,
+      branchId: input.branchId,
+      memo,
+      sourceType: 'PAYROLL_RUN',
+      sourceId: input.runId,
+      actor: input.actor || null,
+      legs,
+    });
+    posted.push(journal);
+  }
+
+  return { ...posted[0], batchCount: posted.length, journals: posted };
+}
+
+/**
+ * Debit each employee's net salary payable, credit the till/bank once per batch
+ * for the batch total. Returns null when there is nothing to pay (a fully
+ * deducted run). A very large run splits into batches so no payment journal
+ * exceeds the ledger line cap; every batch shares the run's source id.
  */
 export async function postPayrollPaymentJournal(
   client: AccountingClient,
   input: PayrollPaymentPostingInput
-) {
+): Promise<PayrollJournalPostingResult | null> {
   const role = settlementRole(input.paymentMethod);
   const accounts = await loadPayrollAccounts(client, ['SALARY_PAYABLE', role]);
   const salaryPayable = needAccount(accounts, 'SALARY_PAYABLE', 'payroll payments');
   const settlement = needAccount(accounts, role, 'payroll payments');
 
-  const memo = `Salary payment for ${input.runNo} (${input.periodKey})`;
-  const legs: JournalLeg[] = [];
-  let totalNet = 0;
-  for (const line of input.lines) {
-    const net = money(line.net);
-    if (net <= 0) continue;
-    legs.push(
-      employeeLeg(salaryPayable, false, line, net, `${memo} — ${line.employeeCode} net salary`)
-    );
-    totalNet = roundMoney(totalNet + net);
-  }
-  if (totalNet <= 0) return null;
+  const memoBase = `Salary payment for ${input.runNo} (${input.periodKey})`;
+  const payableLines = input.lines.filter((line) => money(line.net) > 0);
+  if (payableLines.length === 0) return null;
 
-  legs.push(ordinaryLeg(settlement, false, totalNet, memo));
-  return postJournalLegs(client, {
-    journalDateAD: input.dateAD,
-    branchId: input.branchId,
-    memo,
-    sourceType: 'PAYROLL_PAYMENT',
-    sourceId: input.runId,
-    actor: input.actor || null,
-    legs,
-  });
+  // One debit leg per employee plus one settlement credit: a batch holds at
+  // most MAX_JOURNAL_LINES - 1 employee lines.
+  const batchSize = MAX_JOURNAL_LINES - 1;
+  const batches: PayrollPostingLine[][] = [];
+  for (let index = 0; index < payableLines.length; index += batchSize) {
+    batches.push(payableLines.slice(index, index + batchSize));
+  }
+
+  const posted: PayrollJournalPosting[] = [];
+  for (let index = 0; index < batches.length; index += 1) {
+    const batchNo = index + 1;
+    const memo =
+      batches.length > 1 ? `${memoBase} (batch ${batchNo} of ${batches.length})` : memoBase;
+    const legs: JournalLeg[] = [];
+    let totalNet = 0;
+    for (const line of batches[index]) {
+      const net = money(line.net);
+      legs.push(
+        employeeLeg(salaryPayable, false, line, net, `${memo} — ${line.employeeCode} net salary`)
+      );
+      totalNet = roundMoney(totalNet + net);
+    }
+    if (totalNet <= 0) continue;
+    legs.push(ordinaryLeg(settlement, false, totalNet, memo));
+    const journal = await postJournalLegs(client, {
+      journalDateAD: input.dateAD,
+      branchId: input.branchId,
+      memo,
+      sourceType: 'PAYROLL_PAYMENT',
+      sourceId: input.runId,
+      actor: input.actor || null,
+      legs,
+    });
+    posted.push(journal);
+  }
+
+  if (posted.length === 0) return null;
+  return { ...posted[0], batchCount: posted.length, journals: posted };
 }

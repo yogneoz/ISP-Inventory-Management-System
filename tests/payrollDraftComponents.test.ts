@@ -48,7 +48,6 @@ function build(components: any[], ssfEligible: boolean) {
       employerSsfPercent: 20,
       slabs: SLABS,
     },
-    maxEmployees: 190,
   });
 }
 

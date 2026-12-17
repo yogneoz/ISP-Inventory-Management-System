@@ -121,6 +121,8 @@ export interface PayrollJournalSummary {
   journalDateAD: string | null;
   totalDebit: number;
   totalCredit: number;
+  /** Number of batch journals summed into this run summary. */
+  journalCount?: number;
 }
 
 export interface PayrollReconciliation {

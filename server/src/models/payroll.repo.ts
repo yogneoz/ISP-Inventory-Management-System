@@ -551,6 +551,21 @@ export const PAYROLL_RUN_COLUMNS = `id,
   created_at AS "createdAt",
   updated_at AS "updatedAt"`;
 
+/** Every posted journal for one payroll source (run or payment), oldest first. */
+export const PAYROLL_JOURNALS_BY_SOURCE_SQL = `SELECT j.id,
+  j.journal_no AS "journalNo",
+  j.status,
+  j.journal_date_ad::text AS "journalDateAD",
+  COALESCE(t.total_debit, 0)::numeric AS "totalDebit",
+  COALESCE(t.total_credit, 0)::numeric AS "totalCredit"
+FROM gl_journals j
+LEFT JOIN (
+  SELECT journal_id, SUM(debit) AS total_debit, SUM(credit) AS total_credit
+  FROM gl_journal_lines GROUP BY journal_id
+) t ON t.journal_id = j.id
+WHERE j.source_type = $1 AND j.source_id = $2
+ORDER BY j.journal_no ASC`;
+
 export const PAYROLL_LINE_COLUMNS = `id,
   run_id AS "runId",
   employee_id AS "employeeId",
@@ -707,6 +722,7 @@ export function buildPayrollPostingsQuery(opts: PayrollPostingsListOptions = {})
       j.status AS "journalStatus",
       COALESCE(jt.total_debit, 0)::numeric AS "journalDebit",
       COALESCE(jt.total_credit, 0)::numeric AS "journalCredit",
+      COALESCE(jt.journal_count, 0)::int AS "journalCount",
       r.paid_journal_id AS "paidJournalId",
       pj.journal_no AS "paymentJournalNo",
       pj.journal_date_ad::text AS "paymentJournalDateAD",
@@ -725,13 +741,22 @@ export function buildPayrollPostingsQuery(opts: PayrollPostingsListOptions = {})
     LEFT JOIN gl_journals j ON j.id = r.journal_id
     LEFT JOIN gl_journals pj ON pj.id = r.paid_journal_id
     LEFT JOIN (
-      SELECT journal_id, SUM(debit) AS total_debit, SUM(credit) AS total_credit
-      FROM gl_journal_lines GROUP BY journal_id
-    ) jt ON jt.journal_id = r.journal_id
+      SELECT j2.source_id,
+        COUNT(DISTINCT j2.id)::int AS journal_count,
+        SUM(l.debit) AS total_debit,
+        SUM(l.credit) AS total_credit
+      FROM gl_journals j2
+      JOIN gl_journal_lines l ON l.journal_id = j2.id AND l.journal_date_ad = j2.journal_date_ad
+      WHERE j2.source_type = 'PAYROLL_RUN'
+      GROUP BY j2.source_id
+    ) jt ON jt.source_id = r.id
     LEFT JOIN (
-      SELECT journal_id, SUM(debit) AS total_debit, SUM(credit) AS total_credit
-      FROM gl_journal_lines GROUP BY journal_id
-    ) pt ON pt.journal_id = r.paid_journal_id
+      SELECT j2.source_id, SUM(l.debit) AS total_debit, SUM(l.credit) AS total_credit
+      FROM gl_journals j2
+      JOIN gl_journal_lines l ON l.journal_id = j2.id AND l.journal_date_ad = j2.journal_date_ad
+      WHERE j2.source_type = 'PAYROLL_PAYMENT'
+      GROUP BY j2.source_id
+    ) pt ON pt.source_id = r.id
     WHERE ${conditions.join(' AND ')}
     ORDER BY r.run_date_ad DESC, r.run_no DESC
     LIMIT ${PAYROLL_POSTINGS_MAX}`,

@@ -1098,6 +1098,10 @@
       "durationMs": 40073
     },
     {
+      "file": "tests/payrollDraftComponents.test.ts",
+      "durationMs": 20
+    },
+    {
       "file": "tests/payrollOutputs.ui.test.ts",
       "durationMs": 4068
     },

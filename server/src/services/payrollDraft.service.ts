@@ -129,16 +129,9 @@ export function buildPayrollDraft(input: {
   inputs: PayrollDraftInput[];
   structures: Map<string, PayrollDraftStructure>;
   config: PayrollDraftConfig;
-  maxEmployees: number;
 }): PayrollDraft {
   if (input.inputs.length === 0) {
     throw new ApiError(422, 'Payroll cannot be generated: there are no active employees in this branch.');
-  }
-  if (input.inputs.length > input.maxEmployees) {
-    throw new ApiError(
-      422,
-      `Payroll holds at most ${input.maxEmployees} employees. Split the branch or contact an administrator.`
-    );
   }
 
   const missing = input.inputs
