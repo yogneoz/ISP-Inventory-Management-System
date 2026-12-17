@@ -3014,6 +3014,7 @@ CREATE TABLE IF NOT EXISTS employees (
     date_of_birth_ad DATE,
     contract_expiry_ad DATE,
     probation_end_ad DATE,
+    reporting_manager_id VARCHAR(50) REFERENCES employees(id) ON DELETE SET NULL,
     separation_date_ad DATE,
     designation_code VARCHAR(30),
     work_station VARCHAR(150),
@@ -3059,6 +3060,10 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS joining_date_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS date_of_birth_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS contract_expiry_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS probation_end_ad DATE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS reporting_manager_id VARCHAR(50)
+  REFERENCES employees(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_employees_reporting_manager
+  ON employees(reporting_manager_id) WHERE reporting_manager_id IS NOT NULL;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS separation_date_ad DATE;
 CREATE INDEX IF NOT EXISTS idx_employees_probation_end
   ON employees(probation_end_ad) WHERE probation_end_ad IS NOT NULL;

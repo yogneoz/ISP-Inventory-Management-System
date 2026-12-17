@@ -48,6 +48,8 @@ import {
   EMPLOYEE_LEDGER_ENTRIES_SQL,
   EMPLOYEE_LEDGER_UNLINKED_COUNT_SQL,
   EMPLOYEE_LOCK_BY_ID_SQL,
+  EMPLOYEE_MANAGER_BY_ID_SQL,
+  EMPLOYEE_MANAGER_CHAIN_SQL,
   EMPLOYEE_SET_BRANCH_SQL,
   EMPLOYEE_SET_USER_SQL,
   EMPLOYEE_PROFILE_PHOTO_SQL,
@@ -418,6 +420,30 @@ async function assertEmployeeUserLinkable(
   }
 }
 
+/** Reporting managers must be active, in the same branch, and free of cycles. */
+async function assertReportingManager(
+  client: any,
+  managerId: string | null,
+  employee: { id?: string; branchId: string }
+): Promise<void> {
+  if (!managerId) return;
+  if (employee.id && managerId === employee.id) {
+    throw new ApiError(400, 'An employee cannot report to themselves.');
+  }
+  const manager = (await client.query(EMPLOYEE_MANAGER_BY_ID_SQL, [managerId])).rows[0];
+  if (!manager) throw new ApiError(400, 'Reporting manager does not exist.');
+  if (!manager.isActive) throw new ApiError(400, 'Reporting manager must be an active employee.');
+  if (String(manager.branchId) !== String(employee.branchId)) {
+    throw new ApiError(400, 'Reporting manager must be in the same branch as the employee.');
+  }
+  if (employee.id) {
+    const cycle = (
+      await client.query(EMPLOYEE_MANAGER_CHAIN_SQL, [managerId, employee.id])
+    ).rows[0];
+    if (cycle) throw new ApiError(400, 'Reporting manager would create a reporting cycle.');
+  }
+}
+
 /**
  * Today's AD date in Nepal, compared lexically with the stored YYYY-MM-DD
  * values. A separation date only closes employment once it has arrived: a
@@ -617,6 +643,7 @@ export async function post_employee(req: any, res: Response): Promise<any> {
   if (!assertInScope(scope, branchId, res)) return;
   const joiningDateAD = optionalDate(req.body?.joiningDateAD, 'Joining date');
   const probationEndAD = optionalDate(req.body?.probationEndAD, 'Probation end');
+  const reportingManagerId = optionalText(req.body?.reportingManagerId, 50);
   const separationDateAD = optionalDate(req.body?.separationDateAD, 'Separation date');
   if (joiningDateAD && probationEndAD && probationEndAD < joiningDateAD) {
     throw new ApiError(400, 'Probation end date must be on or after the joining date.');
@@ -630,6 +657,7 @@ export async function post_employee(req: any, res: Response): Promise<any> {
     if (!(await client.query(BRANCH_EXISTS_SQL, [branchId])).rows[0]) {
       throw new ApiError(400, `Branch ${branchId} does not exist.`);
     }
+    await assertReportingManager(client, reportingManagerId, { branchId });
     const defaultCostCenterId = await employeeDefaultCostCenter(
       client,
       branchId,
@@ -660,6 +688,7 @@ export async function post_employee(req: any, res: Response): Promise<any> {
           dateOfBirthAD: optionalDate(req.body?.dateOfBirthAD, 'Date of birth'),
           contractExpiryAD: optionalDate(req.body?.contractExpiryAD, 'Contract expiry'),
           probationEndAD,
+          reportingManagerId,
           separationDateAD,
           designationCode: optionalText(req.body?.designationCode, 30),
           workStation: optionalText(req.body?.workStation, 150),
@@ -781,6 +810,15 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
     if (nextJoiningDateAD && nextProbationEndAD && nextProbationEndAD < nextJoiningDateAD) {
       throw new ApiError(400, 'Probation end date must be on or after the joining date.');
     }
+    const nextReportingManagerId = has('reportingManagerId')
+      ? optionalText(req.body.reportingManagerId, 50)
+      : existing.reportingManagerId;
+    if (has('reportingManagerId') && nextReportingManagerId !== existing.reportingManagerId) {
+      await assertReportingManager(client, nextReportingManagerId, {
+        id,
+        branchId: String(existing.branchId),
+      });
+    }
     const nextSeparationDateAD = has('separationDateAD')
       ? optionalDate(req.body.separationDateAD, 'Separation date')
       : existing.separationDateAD;
@@ -843,6 +881,8 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
         nextSeparationDateAD,
         has('probationEndAD'),
         nextProbationEndAD,
+        has('reportingManagerId'),
+        nextReportingManagerId,
       ])
     ).rows[0];
     if (has('defaultCostCenterId')) {

@@ -1,9 +1,9 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-7
-complete)**. Phase 1 items passed code review, focused tests, the full test
-suite and the repo gates. Phase 2 slices record their own checks in the
-verification notes below.
+complete, P2-8a API delivered)**. Phase 1 items passed code review, focused
+tests, the full test suite and the repo gates. Phase 2 slices record their own
+checks in the verification notes below.
 
 Source: static audit of the HR module done on 2026-12-16 (13 findings plus the
 ERP feature suggestions). Work in WSL clone `~/isp-live`.
@@ -49,13 +49,25 @@ Must-have / high-value items, to be split into separate delivery slices:
 - P2-6 Statutory reports: SSF export, TDS challan/certificate, bank disbursement files.
 - [x] P2-7a HR alerts and compliance reminders API: document expiry, contract expiry, probation end, missing bank/PAN/SSF through `GET /api/hr/alerts`, with session branch scope, strict filters and `probationEndAD` on employee records (migration 0089).
 - [x] P2-7b HR alerts UI: HR Reports shows the alert summary, severity badges and reminder list, and refetches with the period controls and Refresh button.
-- P2-8 Reporting manager hierarchy on employee records.
+- [x] P2-8a Reporting manager hierarchy API: employee records store `reportingManagerId` with active same-branch manager validation and cycle refusal (migration 0090).
+- [ ] P2-8b Reporting manager UI: employee form and directory/org chart show and edit the reporting manager.
 - P2-9 Benefits and insurance records.
 - P2-10 Performance linked to pay (increment/promotion from appraisal).
 - P2-11 Recruitment-to-onboarding handoff.
 - P2-12 Expense claims in the HR web module.
 - P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-8a)
+
+- Focused tests passed: `tests/payrollAccounting.api.test.ts` (reporting
+  manager create, self/cycle/missing manager refusal and clear) and
+  `tests/schemaMigrations.test.ts` (replay with migration 0090).
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:audit-await`,
+  `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`,
+  `check:branch-predicates`, `check:shard-plan`.
+- Full test suite not rerun for P2-8a; run it before push/PR.
 
 ## Verification (2026-12-17 — P2-7)
 

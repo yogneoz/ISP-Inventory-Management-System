@@ -409,9 +409,13 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(Number(emp1.monthlySalary), 25000);
     assert.equal(emp1.ssfEligible, false);
 
-    const second = await post('/api/employees', employeeBody('PAYT-002', 'Pay Test Two'));
+    const second = await post('/api/employees', {
+      ...employeeBody('PAYT-002', 'Pay Test Two'),
+      reportingManagerId: emp1.id,
+    });
     assert.equal(second.status, 201, JSON.stringify(second.json));
     emp2 = second.json;
+    assert.equal(emp2.reportingManagerId, emp1.id);
 
     const duplicate = await post('/api/employees', employeeBody('PAYT-001', 'Duplicate Code'));
     assert.equal(duplicate.status, 409, JSON.stringify(duplicate.json));
@@ -625,6 +629,24 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       ]
     );
 
+    const selfManager = await patch(`/api/employees/${emp2.id}`, {
+      reportingManagerId: emp2.id,
+    });
+    assert.equal(selfManager.status, 400, JSON.stringify(selfManager.json));
+    assert.match(selfManager.json.message, /report to themselves/i);
+
+    const cycleManager = await patch(`/api/employees/${emp1.id}`, {
+      reportingManagerId: emp2.id,
+    });
+    assert.equal(cycleManager.status, 400, JSON.stringify(cycleManager.json));
+    assert.match(cycleManager.json.message, /reporting cycle/i);
+
+    const missingManager = await patch(`/api/employees/${emp2.id}`, {
+      reportingManagerId: 'no-such-manager',
+    });
+    assert.equal(missingManager.status, 400, JSON.stringify(missingManager.json));
+    assert.match(missingManager.json.message, /does not exist/i);
+
     const invalidSeparation = await patch(`/api/employees/${emp2.id}`, {
       separationDateAD: '2026-08-31',
     });
@@ -639,10 +661,12 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
 
     const clearedSeparation = await patch(`/api/employees/${emp2.id}`, {
       probationEndAD: null,
+      reportingManagerId: null,
       separationDateAD: null,
     });
     assert.equal(clearedSeparation.status, 200, JSON.stringify(clearedSeparation.json));
     assert.equal(clearedSeparation.json.probationEndAD, null);
+    assert.equal(clearedSeparation.json.reportingManagerId, null);
     assert.equal(clearedSeparation.json.separationDateAD, null);
 
     const search = await get(`/api/employees?branchId=${BR}&query=PAYT-002`);

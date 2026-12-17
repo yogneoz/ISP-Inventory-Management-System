@@ -29,6 +29,7 @@ export const EMPLOYEE_COLUMNS = `id,
   date_of_birth_ad::text AS "dateOfBirthAD",
   contract_expiry_ad::text AS "contractExpiryAD",
   probation_end_ad::text AS "probationEndAD",
+  reporting_manager_id AS "reportingManagerId",
   separation_date_ad::text AS "separationDateAD",
   designation_code AS "designationCode",
   work_station AS "workStation",
@@ -246,7 +247,8 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
   work_station, address, personal_contact, emergency_contact_person,
   emergency_contact_number, internal_email, personal_email, monthly_salary,
   ssf_eligible, is_active, user_id, is_demo, created_by, default_cost_center_id,
-  department_id, designation_id, workstation_id, probation_end_ad
+  department_id, designation_id, workstation_id, probation_end_ad,
+  reporting_manager_id
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, FALSE, $28, $29,
   (SELECT id FROM hr_org_masters WHERE kind = 'DEPARTMENT'
@@ -257,7 +259,7 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
     ORDER BY (lower(name) = lower($6::varchar)) DESC LIMIT 1),
   (SELECT id FROM hr_org_masters WHERE kind = 'WORK_STATION'
     AND lower(name) = lower($17::varchar) LIMIT 1),
-  $30
+  $30, $31
 )
 RETURNING ${EMPLOYEE_COLUMNS}`;
 
@@ -278,6 +280,7 @@ export interface EmployeeInsertInput {
   dateOfBirthAD: string | null;
   contractExpiryAD: string | null;
   probationEndAD: string | null;
+  reportingManagerId: string | null;
   separationDateAD: string | null;
   designationCode: string | null;
   workStation: string | null;
@@ -326,6 +329,7 @@ export function employeeInsertParams(input: EmployeeInsertInput): unknown[] {
     input.createdBy,
     input.defaultCostCenterId,
     input.probationEndAD,
+    input.reportingManagerId,
   ];
 }
 
@@ -375,9 +379,32 @@ export const EMPLOYEE_UPDATE_SQL = `UPDATE employees SET
   updated_by = COALESCE($24, updated_by),
   separation_date_ad = CASE WHEN $25::boolean THEN $26::date ELSE separation_date_ad END,
   probation_end_ad = CASE WHEN $27::boolean THEN $28::date ELSE probation_end_ad END,
+  reporting_manager_id = CASE WHEN $29::boolean THEN $30::varchar ELSE reporting_manager_id END,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING ${EMPLOYEE_COLUMNS}`;
+
+/** Active same-branch reporting manager candidates are validated by the controller. */
+export const EMPLOYEE_MANAGER_BY_ID_SQL = `SELECT
+  id,
+  branch_id AS "branchId",
+  is_active AS "isActive",
+  reporting_manager_id AS "reportingManagerId"
+FROM employees
+WHERE id = $1`;
+
+/** Returns a row when $1's manager chain already contains $2 (a cycle). */
+export const EMPLOYEE_MANAGER_CHAIN_SQL = `WITH RECURSIVE chain AS (
+  SELECT id, reporting_manager_id, 0 AS depth
+  FROM employees
+  WHERE id = $1
+  UNION ALL
+  SELECT e.id, e.reporting_manager_id, c.depth + 1
+  FROM employees e
+  JOIN chain c ON e.id = c.reporting_manager_id
+  WHERE c.depth < 50
+)
+SELECT id FROM chain WHERE id = $2 LIMIT 1`;
 
 /** The employee default can be cleared, so it has its own nullable write. */
 export const EMPLOYEE_SET_DEFAULT_COST_CENTER_SQL = `UPDATE employees SET
