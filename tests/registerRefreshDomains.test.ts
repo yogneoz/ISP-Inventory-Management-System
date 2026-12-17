@@ -1487,13 +1487,14 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'createHrOrgMaster',
       'getCostCenters',
       'getEmployeeProfile',
+      'getEmployees',
       'saveEmployeeProfile',
       'updateEmployee',
     ],
     'hr/EmployeeImportDialog.tsx': ['importEmployees'],
     // The chart reads the graded catalogue and the branch-scoped directory;
     // it writes nothing, because the hierarchy lives in Org Masters.
-    'hr/OrgChart.tsx': ['getHrOrgCatalogue', 'getHrOrgChart'],
+    'hr/OrgChart.tsx': ['getEmployees', 'getHrOrgCatalogue', 'getHrOrgChart'],
     // The Miro-style board renders the catalogue the chart hands it and reads
     // / writes only the caller's saved card arrangement in user preferences.
     'hr/OrgChartBoard.tsx': ['getSettings', 'savePreferences'],

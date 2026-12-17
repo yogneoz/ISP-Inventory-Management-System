@@ -47,6 +47,8 @@ export interface EmployeeRecord {
   joiningDateAD: string | null;
   dateOfBirthAD: string | null;
   contractExpiryAD: string | null;
+  probationEndAD: string | null;
+  reportingManagerId: string | null;
   separationDateAD: string | null;
   workStation: string | null;
   workstationId: string | null;
@@ -122,6 +124,8 @@ export interface EmployeeInput {
   joiningDateAD?: string | null;
   dateOfBirthAD?: string | null;
   contractExpiryAD?: string | null;
+  probationEndAD?: string | null;
+  reportingManagerId?: string | null;
   separationDateAD?: string | null;
   workStation?: string | null;
   address?: string | null;

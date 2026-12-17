@@ -31,12 +31,18 @@ import { useActivationKey } from '../../components/common/KeepMounted';
 import { PageHeader } from '../../components/common/PageHeader';
 import { api } from '../../services/api';
 import type {
+  EmployeeRecord,
   HrOrgCatalogue,
   HrOrgChartEmployee,
   HrOrgDesignationCatalogueRow,
 } from '../../services/api';
 import { isOperationAllowed } from '../../utils/permissions';
 import { buildBranchHierarchy } from '../../utils/hrOrgBranchView';
+import {
+  directReportsOf,
+  managerOf,
+  reportingChain,
+} from '../../utils/hrReportingHierarchy';
 import OrgChartBoard from './OrgChartBoard';
 import type { User } from '../../types';
 
@@ -92,6 +98,8 @@ export const OrgChart: React.FC<OrgChartProps> = ({ currentUser }) => {
 
   const [catalogue, setCatalogue] = useState<HrOrgCatalogue | null>(null);
   const [employees, setEmployees] = useState<HrOrgChartEmployee[]>([]);
+  const [reportingEmployees, setReportingEmployees] = useState<EmployeeRecord[]>([]);
+  const [hierarchyFor, setHierarchyFor] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -109,16 +117,18 @@ export const OrgChart: React.FC<OrgChartProps> = ({ currentUser }) => {
     let cancelled = false;
     setLoading(true);
     setLoadError('');
-    Promise.all([api.getHrOrgCatalogue(), api.getHrOrgChart()])
-      .then(([catalogueRows, employeeRows]) => {
+    Promise.all([api.getHrOrgCatalogue(), api.getHrOrgChart(), api.getEmployees()])
+      .then(([catalogueRows, employeeRows, directoryRows]) => {
         if (cancelled) return;
         setCatalogue(catalogueRows);
         setEmployees(Array.isArray(employeeRows) ? employeeRows : []);
+        setReportingEmployees(Array.isArray(directoryRows) ? directoryRows : []);
       })
       .catch((err: any) => {
         if (cancelled) return;
         setCatalogue(null);
         setEmployees([]);
+        setReportingEmployees([]);
         setLoadError(err?.message || 'The organisation chart could not be read.');
       })
       .finally(() => {
@@ -211,6 +221,25 @@ export const OrgChart: React.FC<OrgChartProps> = ({ currentUser }) => {
       totalEmployees: employees.length,
     };
   }, [catalogue, employees]);
+
+  const reportingById = useMemo(
+    () => new Map(reportingEmployees.map((employee) => [employee.id, employee])),
+    [reportingEmployees]
+  );
+  const hierarchyEmployee = hierarchyFor
+    ? reportingById.get(hierarchyFor) || null
+    : reportingEmployees[0] || null;
+  const hierarchyManager = managerOf(hierarchyEmployee, reportingById);
+  const hierarchyReports = hierarchyEmployee
+    ? directReportsOf(hierarchyEmployee.id, reportingEmployees)
+    : [];
+  const hierarchyChain = hierarchyEmployee
+    ? reportingChain(hierarchyEmployee.id, reportingById)
+    : [];
+  const managerNameFor = (employeeId: string): string | null => {
+    const employee = reportingById.get(employeeId);
+    return managerOf(employee, reportingById)?.name ?? null;
+  };
 
   const branches = useMemo(() => {
     const seen = new Map<string, string>();
@@ -447,6 +476,9 @@ export const OrgChart: React.FC<OrgChartProps> = ({ currentUser }) => {
                 <span className="text-slate-500 dark:text-slate-400">
                   {employee.branchName || employee.branchId}
                 </span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  · Manager: {managerNameFor(employee.id) || '—'}
+                </span>
               </span>
             ))}
           </div>
@@ -621,6 +653,82 @@ export const OrgChart: React.FC<OrgChartProps> = ({ currentUser }) => {
           </div>
         ) : null}
       </div>
+
+      {reportingEmployees.length > 0 ? (
+        <section
+          aria-label="Reporting hierarchy"
+          className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs dark:border-indigo-900 dark:bg-indigo-950/30"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Network className="h-4 w-4 text-indigo-500" />
+            <h3 className="font-bold text-slate-800 dark:text-slate-100">Reporting hierarchy</h3>
+            <select
+              aria-label="Reporting hierarchy employee"
+              value={hierarchyEmployee?.id || ''}
+              onChange={(event) => setHierarchyFor(event.target.value)}
+              className="h-7 rounded-lg border border-slate-300 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              {reportingEmployees.map((employee) => (
+                <option key={employee.id} value={employee.id}>
+                  {employee.name} ({employee.employeeCode})
+                </option>
+              ))}
+            </select>
+          </div>
+          {hierarchyEmployee ? (
+            <>
+              <p className="mt-2 font-semibold text-slate-700 dark:text-slate-200">
+                {hierarchyEmployee.name} ({hierarchyEmployee.employeeCode})
+                {hierarchyEmployee.designation ? ` · ${hierarchyEmployee.designation}` : ''}
+              </p>
+              <p className="mt-1 text-slate-600 dark:text-slate-300">
+                Reports to:{' '}
+                {hierarchyManager ? (
+                  <button
+                    type="button"
+                    onClick={() => setHierarchyFor(hierarchyManager.id)}
+                    className="cursor-pointer font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                  >
+                    Up to manager: {hierarchyManager.name} ({hierarchyManager.employeeCode})
+                  </button>
+                ) : (
+                  'No reporting manager'
+                )}
+              </p>
+              {hierarchyChain.length > 1 ? (
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  Chain:{' '}
+                  {[...hierarchyChain]
+                    .reverse()
+                    .map((employee) => `${employee.name} (${employee.employeeCode})`)
+                    .join(' → ')}
+                </p>
+              ) : null}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Direct reports
+                </span>
+                {hierarchyReports.length === 0 ? (
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    No direct reports.
+                  </span>
+                ) : (
+                  hierarchyReports.map((report) => (
+                    <button
+                      key={report.id}
+                      type="button"
+                      onClick={() => setHierarchyFor(report.id)}
+                      className="cursor-pointer rounded-full border border-indigo-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+                    >
+                      Direct report: {report.name} ({report.employeeCode})
+                    </button>
+                  ))
+                )}
+              </div>
+            </>
+          ) : null}
+        </section>
+      ) : null}
 
       {loading && !catalogue ? (
         <div className="rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-800">
