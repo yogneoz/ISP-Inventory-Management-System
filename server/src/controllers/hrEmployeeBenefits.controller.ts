@@ -22,6 +22,7 @@ import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
 import { businessDateAD } from '../../../shared/businessDate';
+import { resolveBsDateForLedger } from '../utils/bsDate';
 import { EMPLOYEE_BY_ID_SQL } from '../models/payroll.repo';
 import {
   buildEmployeeBenefitListQuery,
@@ -240,6 +241,8 @@ export async function post_hrEmployeeBenefit(req: any, res: Response): Promise<a
       throw new ApiError(403, 'Forbidden: this employee belongs to another branch.');
     }
     const id = `emp-benefit-${crypto.randomUUID()}`;
+    const startDateBS = await resolveBsDateForLedger(startDateAD, client);
+    const endDateBS = endDateAD ? await resolveBsDateForLedger(endDateAD, client) : null;
     await client.query(HR_EMPLOYEE_BENEFIT_INSERT_SQL, [
       id,
       employeeId,
@@ -252,7 +255,9 @@ export async function post_hrEmployeeBenefit(req: any, res: Response): Promise<a
       employeeContribution,
       employerContribution,
       startDateAD,
+      startDateBS,
       endDateAD,
+      endDateBS,
       notes,
       actorOf(req),
     ]);
@@ -298,7 +303,8 @@ export async function post_hrEmployeeBenefitEnd(req: any, res: Response): Promis
     if (endDate < String(benefit.startDateAD)) {
       throw new ApiError(400, 'End date cannot be before the start date.');
     }
-    await client.query(HR_EMPLOYEE_BENEFIT_END_SQL, [id, endDate, actorOf(req)]);
+    const endDateBS = await resolveBsDateForLedger(endDate, client);
+    await client.query(HR_EMPLOYEE_BENEFIT_END_SQL, [id, endDate, endDateBS, actorOf(req)]);
     await logAuditEvent(
       req,
       'END_HR_EMPLOYEE_BENEFIT',

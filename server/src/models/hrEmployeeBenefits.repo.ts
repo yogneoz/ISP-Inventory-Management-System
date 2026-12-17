@@ -19,7 +19,9 @@ export const HR_EMPLOYEE_BENEFIT_COLUMNS = `be.id,
   be.employee_contribution::numeric AS "employeeContribution",
   be.employer_contribution::numeric AS "employerContribution",
   be.start_date_ad::text AS "startDateAD",
+  be.start_date_bs AS "startDateBS",
   be.end_date_ad::text AS "endDateAD",
+  be.end_date_bs AS "endDateBS",
   be.status,
   be.notes,
   be.created_by AS "createdBy",
@@ -95,14 +97,15 @@ FOR UPDATE OF be`;
 export const HR_EMPLOYEE_BENEFIT_INSERT_SQL = `INSERT INTO hr_employee_benefits (
   id, employee_id, branch_id, benefit_type, plan_name, provider, policy_number,
   coverage_amount, employee_contribution, employer_contribution,
-  start_date_ad, end_date_ad, status, notes, is_demo, created_by, updated_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'ACTIVE', $13, FALSE, $14, $14)
+  start_date_ad, start_date_bs, end_date_ad, end_date_bs, status, notes, is_demo, created_by, updated_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'ACTIVE', $15, FALSE, $16, $16)
 RETURNING id`;
 
 export const HR_EMPLOYEE_BENEFIT_END_SQL = `UPDATE hr_employee_benefits SET
   status = 'ENDED',
   end_date_ad = $2,
-  updated_by = $3,
+  end_date_bs = $3,
+  updated_by = $4,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING id`;

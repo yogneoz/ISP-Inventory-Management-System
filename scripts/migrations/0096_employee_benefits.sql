@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS hr_employee_benefits (
   employer_contribution NUMERIC(14, 2) NOT NULL DEFAULT 0
     CHECK (employer_contribution >= 0 AND employer_contribution <= 100000000),
   start_date_ad DATE NOT NULL,
+  start_date_bs VARCHAR(20) NOT NULL,
   end_date_ad DATE,
+  end_date_bs VARCHAR(20),
   status VARCHAR(10) NOT NULL DEFAULT 'ACTIVE'
     CHECK (status IN ('ACTIVE', 'ENDED')),
   notes VARCHAR(500),
