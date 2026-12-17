@@ -31,6 +31,12 @@ import {
   post_hrEmployeeBenefitEnd,
 } from '../controllers/hrEmployeeBenefits.controller';
 import {
+  get_hrExpenseClaims,
+  post_hrExpenseClaim,
+  post_hrExpenseClaimApprove,
+  post_hrExpenseClaimReject,
+} from '../controllers/hrExpenseClaims.controller';
+import {
   get_hrEmployeeProfile,
   put_hrEmployeeProfile,
 } from '../controllers/hrEmployeeProfile.controller';
@@ -589,6 +595,22 @@ export function registerHrRoutes(app: Express) {
   });
   app.post('/api/hr/employee-benefits/:id/end', requirePermissionAny(...HR_SALARY_WRITE), async (req, res, next) => {
     post_hrEmployeeBenefitEnd(req as any, res as any).catch(next);
+  });
+
+  // P2-12 expense claims in the HR web module. Reads follow the employee
+  // view grant; submission accepts manage or the account's own self-service
+  // record; decisions accept manage or an active approve.expense delegation.
+  app.get('/api/hr/expense-claims', requirePermissionAny(...HR_SALARY_READ), async (req, res, next) => {
+    get_hrExpenseClaims(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/expense-claims', requirePermissionAny(...HR_SALARY_WRITE, 'hr-self-service'), async (req, res, next) => {
+    post_hrExpenseClaim(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/expense-claims/:id/approve', requirePermissionAny(...HR_SALARY_WRITE, 'hr-self-service'), async (req, res, next) => {
+    post_hrExpenseClaimApprove(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/expense-claims/:id/reject', requirePermissionAny(...HR_SALARY_WRITE, 'hr-self-service'), async (req, res, next) => {
+    post_hrExpenseClaimReject(req as any, res as any).catch(next);
   });
 
   // Employee document vault. Metadata needs only the view grant; mutations

@@ -90,6 +90,9 @@ export const TAB_PERMISSIONS: Record<string, string | string[]> = {
   // Lifecycle reads share the HR view grant; asset/account actions are
   // rechecked server-side against the manage grant.
   'hr-lifecycle': HR_VIEW,
+  // Expense claims share the HR read grant; writes and decisions are
+  // rechecked server-side against employee-manage or an active delegation.
+  'hr-expense-claims': HR_VIEW,
   'hr-org-masters': ['hr-employee-manage', 'gl-payroll-manage'],
   'workflow-approval': [
     'workflow-approval',

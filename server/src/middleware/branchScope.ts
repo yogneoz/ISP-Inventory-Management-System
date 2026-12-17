@@ -114,6 +114,10 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   // Salary structures are filed under the employee's branch; a by-id edit must
   // not reach another branch's structure. Lists are filtered by the controller.
   { prefix: '/hr/employee-salaries', table: 'hr_employee_salary', columns: ['branch_id'] },
+  // Expense claims are filed under the employee's branch; the controller
+  // filters lists and refuses out-of-scope employees, and this by-id entry
+  // closes a decision on another branch's claim.
+  { prefix: '/hr/expense-claims', table: 'hr_expense_claims', columns: ['branch_id'] },
   // Recruitment is branch custody from the requisition down: candidates inherit
   // the requisition branch and interviews/offers inherit the candidate branch.
   // The controllers also intersect every list with allowedBranchScope; these
@@ -347,11 +351,6 @@ export const BRANCH_SCOPE_EXEMPTIONS: readonly BranchScopeExemption[] = [
     table: 'hr_employee_benefits',
     reason:
       'Employee benefits are read and written only through /api/hr/employee-benefits: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before ending a record. There is no cross-branch by-id path.',
-  },
-  {
-    table: 'hr_expense_claims',
-    reason:
-      'A claim always belongs to the signed-in employee: submitClaim writes employee.branch_id from the session, and the only by-id read (MOBILE_CLAIM_BY_ID_SQL) filters on employee_id as well. A cross-branch by-id refusal is already impossible.',
   },
   {
     table: 'company_announcements',

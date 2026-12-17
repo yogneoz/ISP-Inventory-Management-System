@@ -2180,6 +2180,57 @@ export interface HrEmployeeBenefitInput {
   notes?: string | null;
 }
 
+export type HrExpenseClaimStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'PAID';
+
+export interface HrExpenseClaimRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  category: string;
+  amount: number;
+  currency: string;
+  ticketCode: string | null;
+  description: string;
+  receiptAttached: boolean;
+  status: HrExpenseClaimStatus;
+  submittedAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  accountingOutboxStatus: string | null;
+  journalNo: string | null;
+}
+
+export interface HrExpenseClaimQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrExpenseClaimStatus | '';
+  category?: string;
+}
+
+export interface HrExpenseClaimInput {
+  employeeId: string;
+  category?: string;
+  amount: number;
+  currency?: string;
+  ticketCode?: string | null;
+  description?: string;
+  receiptAttached?: boolean;
+}
+
+export interface HrExpenseClaimDecisionResult {
+  id: string;
+  status: HrExpenseClaimStatus;
+  accountingOutboxStatus: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  delegated: boolean;
+}
+
 export type HrFinalSettlementStatus = 'DRAFT' | 'FINALIZED' | 'CANCELLED';
 
 export interface HrFinalSettlementRecord {
@@ -2775,6 +2826,47 @@ export async function endHrEmployeeBenefit(
   return fetchJson(`/api/hr/employee-benefits/${encodeURIComponent(id)}/end`, {
     method: 'POST',
     body: JSON.stringify(endDateAD ? { endDateAD } : {}),
+  });
+}
+
+export async function getHrExpenseClaims(
+  query: HrExpenseClaimQuery = {}
+): Promise<HrExpenseClaimRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  if (query.category) params.set('category', query.category);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/expense-claims${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function createHrExpenseClaim(
+  input: HrExpenseClaimInput
+): Promise<HrExpenseClaimRecord> {
+  return fetchJson('/api/hr/expense-claims', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function approveHrExpenseClaim(
+  id: string,
+  note?: string | null
+): Promise<HrExpenseClaimDecisionResult> {
+  return fetchJson(`/api/hr/expense-claims/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify(note ? { note } : {}),
+  });
+}
+
+export async function rejectHrExpenseClaim(
+  id: string,
+  note?: string | null
+): Promise<HrExpenseClaimDecisionResult> {
+  return fetchJson(`/api/hr/expense-claims/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify(note ? { note } : {}),
   });
 }
 

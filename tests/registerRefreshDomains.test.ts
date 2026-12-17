@@ -1466,6 +1466,15 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getHrLifecycleChecklists',
       'updateHrLifecycleChecklist',
     ],
+    // The expense-claim register lists claims and the employee picker; the
+    // submit, approve and reject actions are its only writes.
+    'hr/ExpenseClaims.tsx': [
+      'approveHrExpenseClaim',
+      'createHrExpenseClaim',
+      'getEmployees',
+      'getHrExpenseClaims',
+      'rejectHrExpenseClaim',
+    ],
     'hr/EmployeeDirectory.tsx': [
       'getEmployeeUserOptions',
       'getEmployees',
@@ -1812,6 +1821,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'hr/Recruitment.tsx',
     'hr/Performance.tsx',
     'hr/Lifecycle.tsx',
+    'hr/ExpenseClaims.tsx',
     'hr/OrgMasters.tsx',
     'hr/Payroll.tsx',
   ];
@@ -1994,6 +2004,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'hr/Recruitment.tsx': 'hr-recruitment',
     'hr/Performance.tsx': 'hr-performance',
     'hr/Lifecycle.tsx': 'hr-lifecycle',
+    'hr/ExpenseClaims.tsx': 'hr-expense-claims',
     'hr/OrgMasters.tsx': 'hr-org-masters',
     'hr/Payroll.tsx': 'hr-payroll',
   };

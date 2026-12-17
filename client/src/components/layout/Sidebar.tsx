@@ -133,6 +133,7 @@ export type NavTab =
   | 'hr-recruitment'
   | 'hr-performance'
   | 'hr-lifecycle'
+  | 'hr-expense-claims'
   | 'hr-payroll'
   | 'hr-reports'
   | 'hr-org-masters'
@@ -258,6 +259,7 @@ export const NAV_TABS: NavTab[] = [
   'hr-recruitment',
   'hr-performance',
   'hr-lifecycle',
+  'hr-expense-claims',
   'hr-payroll',
   'hr-reports',
   'hr-org-masters',
@@ -977,6 +979,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'hr-lifecycle' as NavTab,
       label: 'Onboarding',
       icon: ClipboardCheck,
+      section: 'People',
+    }, {
+      id: 'hr-expense-claims' as NavTab,
+      label: 'Expense Claims',
+      icon: Receipt,
       section: 'People',
     }, {
       id: 'hr-payroll' as NavTab,

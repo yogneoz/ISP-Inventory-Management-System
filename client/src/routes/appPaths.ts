@@ -143,6 +143,7 @@ export const APP_PATHS: Record<NavTab, string> = {
   'hr-recruitment': '/people/recruitment',
   'hr-performance': '/people/performance',
   'hr-lifecycle': '/people/lifecycle',
+  'hr-expense-claims': '/people/expense-claims',
   'hr-org-masters': '/people/org-masters',
   'fiscal-year-management': '/fiscal/document-numbering',
   'fiscal-year-closing': '/fiscal/closing',

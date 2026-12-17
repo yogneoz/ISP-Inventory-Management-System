@@ -33,7 +33,7 @@ import {
   PostingRulesRegister, JournalEntry, CashBankEntry, PayrollPostingsRegister,
   SubledgersManagement, LendersManagement, BillTermsManagement, CostCentersManagement, EmployeeDirectory,
   EmployeeSelfService, MyStock, EmployeePayslips, EmployeeLeave, EmployeeAttendance, EmployeeDocuments, Recruitment,
-  Performance, Lifecycle, HrReports, AttendanceLeave, OrgMasters, OrgChart, Payroll,
+  Performance, Lifecycle, HrReports, ExpenseClaims, AttendanceLeave, OrgMasters, OrgChart, Payroll,
   NarrationTemplatesManagement, DailyCashClose, FinanceDashboard, CompanyOverview, VatRegister,
   VatReturn, DepreciationRegister, AuditTrailReports, DocumentNumbering, InvoiceAnalysisRegister, ProductAnalysisRegister, DayBookRegister, ChequeRegister, PartyReconciliationRegister, OpeningStockManager, VendorOpeningBalances,
   VendorLedger, CustomerLedger, EmployeeLedger, FiscalYearClosingWizard, LocationsManagement,
@@ -1239,6 +1239,12 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
     )),
     screenRoute('hr-lifecycle', (
         <Lifecycle user={currentUser} branchId={selectedBranchId} />
+    )),
+    screenRoute('hr-expense-claims', (
+        <ExpenseClaims
+          currentUser={currentUser}
+          selectedBranchId={selectedBranchId}
+        />
     )),
     screenRoute('hr-org-masters', (
         <OrgMasters currentUser={currentUser} />

@@ -786,6 +786,14 @@
       "durationMs": 3790
     },
     {
+      "file": "tests/hrExpenseClaims.api.test.ts",
+      "durationMs": 5000
+    },
+    {
+      "file": "tests/hrExpenseClaims.ui.test.ts",
+      "durationMs": 3000
+    },
+    {
       "file": "tests/hrFinalSettlements.api.test.ts",
       "durationMs": 35000
     },

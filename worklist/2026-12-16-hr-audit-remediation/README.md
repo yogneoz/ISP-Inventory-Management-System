@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-9, P2-10, P2-11 and P2-13 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-9, P2-10, P2-11, P2-12 and P2-13 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -58,9 +58,17 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-9 Benefits and insurance records. HR can add per-employee benefit and insurance records (`hr_employee_benefits`, migration 0096) with type, plan, provider, policy number, coverage, employee and employer contributions, start/end dates and notes. A branch-scoped API lists, creates and ends records; ending keeps the history as ENDED. The Employee Directory has a Benefits dialog for listing, adding and ending records, with a view-only mode for roles without the HR manage grant.
 - [x] P2-10 Performance linked to pay (increment/promotion from appraisal). A signed-off appraisal cycle can produce one pay outcome per employee (`hr_appraisal_pay_actions`, migration 0097) from the weighted final goal rating: an increment creates an effective-dated salary structure with scaled earning components, a new designation promotes the employee, or both happen together. The Performance screen has an Apply pay action on signed-off goal rows with increment percent, new designation, effective date and notes.
 - [x] P2-11 Recruitment-to-onboarding handoff. Hiring an accepted candidate now creates the employee and a DRAFT ONBOARDING lifecycle checklist with the signed offer/document and workspace/access items in the same transaction. The hire response returns the checklist id and number, and the Recruitment screen confirms it.
-- P2-12 Expense claims in the HR web module.
+- [x] P2-12 Expense claims in the HR web module. HR can create and submit expense claims from the People & HR Expense Claims screen (`/people/expense-claims`, existing `hr_expense_claims` table) with employee, category, amount, currency, optional ticket code, description and receipt flag. The branch-scoped `/api/hr/expense-claims` API lists claims with filters and decides submitted claims: approve queues an accounting outbox posting, reject cancels it, self-approval is refused, and approval accepts an active `approve.expense` delegation. The screen also shows claim status, decision note and posting state, with a view-only mode for roles without the HR manage grant.
 - [x] P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards. HR Reports now shows an Attendance card with present, absent and leave days plus recorded attendance overtime hours, aggregated from `hr_attendance` in the selected period and branch scope.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-12)
+
+- Focused tests passed: `tests/hrExpenseClaims.api.test.ts` (submit validation, permission and branch scope, list filters with outbox state, approve/reject decisions, no self-approval, `approve.expense` delegation, outbox queue/cancel and audit rows), `tests/hrExpenseClaims.ui.test.ts` (route/nav/path/permission/preload wiring, submitting a claim, approving a pending claim with confirmation, rejecting a claim with a required reason).
+- Guard tests passed: `tests/registerRefreshDomains.test.ts` (new screen pin, activation tab and screen counts), `tests/branchScopeRegistry.test.ts` (`hr_expense_claims` moved from exemption to branch-scoped resources), `tests/appPaths.test.ts`, `tests/appRouteRegistry.test.ts`, `tests/screenElementMemo.test.ts`, `tests/docsCounts.guard.test.ts`, `tests/docsTruth.guard.test.ts`.
+- `npx tsc --noEmit` and `npm run lint` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:no-raw-dialogs`, `check:branch-predicates`, `check:audit-await`, `check:contract-parity`, `check:shard-plan`, `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`, `check:overrides`.
+- Screen counts synced to 132 feature screens and 120 routes; docs test counts synced to 3529; shard plan rebuilt for the two new test files.
 
 ## Verification (2026-12-17 — P2-10)
 
