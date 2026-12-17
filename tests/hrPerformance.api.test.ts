@@ -76,6 +76,9 @@ describe('HR performance API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () =
   let goalAId = '';
 
   async function cleanup() {
+    await pool!.query('DELETE FROM hr_appraisal_pay_actions WHERE branch_id = ANY($1::varchar[])', [
+      [BRANCH_A, BRANCH_B],
+    ]);
     await pool!.query('DELETE FROM hr_review_feedback WHERE branch_id = ANY($1::varchar[])', [
       [BRANCH_A, BRANCH_B],
     ]);
@@ -448,5 +451,178 @@ describe('HR performance API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () =
     });
     assert.equal(selfMismatch.status, 400);
     assert.match(selfMismatch.json.message, /self feedback/i);
+  });
+
+  test('applies a signed-off appraisal increment and promotion to salary and designation', async () => {
+    const beforeSalary = await request('POST', '/api/hr/performance/pay-actions', managerAToken, {
+      cycleId: cycleAId,
+      employeeId: employeeA1.id,
+      effectiveFrom: '2026-07-01',
+      incrementPercent: 10,
+    });
+    assert.equal(beforeSalary.status, 400, JSON.stringify(beforeSalary.json));
+    assert.match(beforeSalary.json.message, /salary structure/i);
+
+    const salary = await request('POST', '/api/hr/employee-salaries', managerAToken, {
+      employeeId: employeeA1.id,
+      effectiveFrom: '2026-04-01',
+      monthlyGross: 50000,
+      ssfEligible: true,
+      overtimeRate: 100,
+    });
+    assert.equal(salary.status, 201, JSON.stringify(salary.json));
+
+    const invalid = [
+      { cycleId: '', employeeId: employeeA1.id, effectiveFrom: '2026-07-01', incrementPercent: 10 },
+      { cycleId: cycleAId, employeeId: 'missing-employee', effectiveFrom: '2026-07-01', incrementPercent: 10 },
+      { cycleId: cycleAId, employeeId: employeeA1.id, effectiveFrom: '2026-07-01', incrementPercent: 101 },
+      { cycleId: cycleAId, employeeId: employeeA1.id, effectiveFrom: '2026-07-01', incrementPercent: -1 },
+      { cycleId: cycleAId, employeeId: employeeA1.id, effectiveFrom: '2026-02-30', incrementPercent: 10 },
+      { cycleId: cycleAId, employeeId: employeeA1.id, effectiveFrom: '2026-07-01', incrementPercent: 0 },
+      { cycleId: cycleAId, employeeId: employeeA1.id, effectiveFrom: '2026-07-01', incrementPercent: 0, newDesignation: 'Analyst' },
+    ];
+    for (const body of invalid) {
+      const refused = await request('POST', '/api/hr/performance/pay-actions', managerAToken, body);
+      assert.equal(refused.status, 400, JSON.stringify(body) + ' -> ' + JSON.stringify(refused.json));
+    }
+
+    const foreign = await request('POST', '/api/hr/performance/pay-actions', managerBToken, {
+      cycleId: cycleAId,
+      employeeId: employeeA1.id,
+      effectiveFrom: '2026-07-01',
+      incrementPercent: 10,
+    });
+    assert.equal(foreign.status, 403);
+
+    const applied = await request('POST', '/api/hr/performance/pay-actions', managerAToken, {
+      cycleId: cycleAId,
+      employeeId: employeeA1.id,
+      effectiveFrom: '2026-07-01',
+      incrementPercent: 10,
+      newDesignation: 'Senior Analyst',
+      notes: 'Annual review',
+    });
+    assert.equal(applied.status, 201, JSON.stringify(applied.json));
+    assert.equal(applied.json.actionType, 'INCREMENT_AND_PROMOTION');
+    assert.equal(applied.json.appraisalRating, 4.5);
+    assert.equal(applied.json.incrementPercent, 10);
+    assert.equal(applied.json.previousMonthlyGross, 50000);
+    assert.equal(applied.json.newMonthlyGross, 55000);
+    assert.equal(applied.json.previousDesignation, 'Analyst');
+    assert.equal(applied.json.newDesignation, 'Senior Analyst');
+    assert.equal(applied.json.effectiveFrom, '2026-07-01');
+    assert.ok(applied.json.previousSalaryId);
+    assert.ok(applied.json.newSalaryId);
+    assert.notEqual(applied.json.previousSalaryId, applied.json.newSalaryId);
+    assert.equal(applied.json.employeeCode, 'PERF-001');
+
+    const duplicate = await request('POST', '/api/hr/performance/pay-actions', managerAToken, {
+      cycleId: cycleAId,
+      employeeId: employeeA1.id,
+      effectiveFrom: '2026-08-01',
+      incrementPercent: 5,
+    });
+    assert.equal(duplicate.status, 409, JSON.stringify(duplicate.json));
+
+    const salaryList = await request(
+      'GET',
+      `/api/hr/employee-salaries?employeeId=${employeeA1.id}&asOf=2026-07-01`,
+      managerAToken
+    );
+    assert.equal(salaryList.status, 200, JSON.stringify(salaryList.json));
+    assert.equal(salaryList.json.length, 1);
+    assert.equal(salaryList.json[0].monthlyGross, 55000);
+    assert.equal(salaryList.json[0].basicAmount, 33000);
+    assert.equal(salaryList.json[0].hraAmount, 22000);
+
+    const employeeRow = (
+      await pool!.query('SELECT designation, designation_id FROM employees WHERE id = $1', [
+        employeeA1.id,
+      ])
+    ).rows[0];
+    assert.equal(employeeRow.designation, 'Senior Analyst');
+    assert.equal(employeeRow.designation_id, null);
+
+    const listed = await request(
+      'GET',
+      `/api/hr/performance/pay-actions?cycleId=${cycleAId}`,
+      managerAToken
+    );
+    assert.equal(listed.status, 200, JSON.stringify(listed.json));
+    assert.equal(listed.headers.get('cache-control'), 'private, no-store');
+    assert.equal(listed.json.length, 1);
+    assert.equal(listed.json[0].id, applied.json.id);
+
+    const crossBranchList = await request(
+      'GET',
+      `/api/hr/performance/pay-actions?branchId=${BRANCH_A}`,
+      managerBToken
+    );
+    assert.equal(crossBranchList.status, 403);
+    const ownList = await request('GET', '/api/hr/performance/pay-actions', managerBToken);
+    assert.equal(ownList.status, 200);
+    assert.deepEqual(ownList.json, []);
+    const badFilter = await request(
+      'GET',
+      '/api/hr/performance/pay-actions?owner=me',
+      managerAToken
+    );
+    assert.equal(badFilter.status, 403);
+
+    const audit = await pool!.query(
+      `SELECT COUNT(*)::int AS count FROM audit_logs
+        WHERE branch_id = $1 AND action = 'APPLY_HR_APPRAISAL_PAY_ACTION'`,
+      [BRANCH_A]
+    );
+    assert.equal(Number(audit.rows[0].count), 1);
+  });
+
+  test('refuses an open cycle and supports promotion without a pay change', async () => {
+    const openCycle = await request('POST', '/api/hr/performance/cycles', managerBToken, {
+      branchId: BRANCH_B,
+      name: 'Branch B pay review',
+      periodStartAD: '2026-04-01',
+      periodEndAD: '2027-03-31',
+      status: 'OPEN',
+    });
+    assert.equal(openCycle.status, 201, JSON.stringify(openCycle.json));
+    const goal = await request('POST', '/api/hr/performance/goals', managerBToken, {
+      cycleId: openCycle.json.id,
+      employeeId: employeeB.id,
+      title: 'Lead dispatch',
+      weight: 100,
+      finalRating: 4,
+      status: 'COMPLETED',
+    });
+    assert.equal(goal.status, 201, JSON.stringify(goal.json));
+    const early = await request('POST', '/api/hr/performance/pay-actions', managerBToken, {
+      cycleId: openCycle.json.id,
+      employeeId: employeeB.id,
+      effectiveFrom: '2026-08-01',
+      incrementPercent: 5,
+    });
+    assert.equal(early.status, 409, JSON.stringify(early.json));
+    assert.match(early.json.message, /sign off/i);
+    const signed = await request(
+      'POST',
+      `/api/hr/performance/cycles/${openCycle.json.id}/sign-off`,
+      managerBToken,
+      {}
+    );
+    assert.equal(signed.status, 200, JSON.stringify(signed.json));
+    const promoted = await request('POST', '/api/hr/performance/pay-actions', managerBToken, {
+      cycleId: openCycle.json.id,
+      employeeId: employeeB.id,
+      effectiveFrom: '2026-08-01',
+      incrementPercent: 0,
+      newDesignation: 'Team Lead',
+    });
+    assert.equal(promoted.status, 201, JSON.stringify(promoted.json));
+    assert.equal(promoted.json.actionType, 'PROMOTION');
+    assert.equal(promoted.json.appraisalRating, 4);
+    assert.equal(promoted.json.newSalaryId, null);
+    assert.equal(promoted.json.newMonthlyGross, null);
+    assert.equal(promoted.json.previousDesignation, 'Analyst');
+    assert.equal(promoted.json.newDesignation, 'Team Lead');
   });
 });

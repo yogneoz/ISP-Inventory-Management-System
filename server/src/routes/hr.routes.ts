@@ -70,6 +70,10 @@ import {
   post_hrReviewCycleSignOff,
 } from '../controllers/hrPerformance.controller';
 import {
+  get_hrPerformancePayActions,
+  post_hrPerformancePayAction,
+} from '../controllers/hrPerformancePay.controller';
+import {
   get_hrLifecycleChecklist,
   get_hrLifecycleChecklists,
   patch_hrLifecycleChecklist,
@@ -824,6 +828,20 @@ export function registerHrRoutes(app: Express) {
     requirePermissionAny(...HR_SALARY_WRITE),
     async (req, res, next) => {
       post_hrPerformanceFeedback(req as any, res as any).catch(next);
+    }
+  );
+  app.get(
+    '/api/hr/performance/pay-actions',
+    requirePermissionAny(...HR_VIEW),
+    async (req, res, next) => {
+      get_hrPerformancePayActions(req as any, res as any).catch(next);
+    }
+  );
+  app.post(
+    '/api/hr/performance/pay-actions',
+    requirePermissionAny(...HR_SALARY_WRITE),
+    async (req, res, next) => {
+      post_hrPerformancePayAction(req as any, res as any).catch(next);
     }
   );
 

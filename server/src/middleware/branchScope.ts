@@ -128,6 +128,7 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   { prefix: '/hr/performance/cycles', table: 'hr_review_cycles', columns: ['branch_id'] },
   { prefix: '/hr/performance/goals', table: 'hr_goals', columns: ['branch_id'] },
   { prefix: '/hr/performance/feedback', table: 'hr_review_feedback', columns: ['branch_id'] },
+  { prefix: '/hr/performance/pay-actions', table: 'hr_appraisal_pay_actions', columns: ['branch_id'] },
   // Lifecycle checklists are branch custody derived from the employee. Items
   // live under this header and carry no branch column of their own.
   { prefix: '/hr/lifecycle-checklists', table: 'hr_lifecycle_checklists', columns: ['branch_id'] },

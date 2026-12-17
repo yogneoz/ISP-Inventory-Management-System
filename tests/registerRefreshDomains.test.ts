@@ -1440,10 +1440,12 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // employee picker is the only auxiliary read. Sign-off is its one
     // irreversible write.
     'hr/Performance.tsx': [
+      'createHrAppraisalPayAction',
       'createHrGoal',
       'createHrPerformanceFeedback',
       'createHrReviewCycle',
       'getEmployees',
+      'getHrAppraisalPayActions',
       'getHrGoals',
       'getHrPerformanceFeedback',
       'getHrReviewCycles',

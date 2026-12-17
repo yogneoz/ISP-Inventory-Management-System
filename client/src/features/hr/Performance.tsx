@@ -27,6 +27,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { api } from '../../services/api';
 import type {
   EmployeeRecord,
+  HrAppraisalPayActionRecord,
   HrFeedbackRelationship,
   HrGoalRecord,
   HrGoalStatus,
@@ -211,6 +212,16 @@ export const Performance: React.FC<PerformanceProps> = ({
     managerRating: '',
     finalRating: '',
   }));
+
+  const [payModalOpen, setPayModalOpen] = useState(false);
+  const [payTarget, setPayTarget] = useState<HrGoalRecord | null>(null);
+  const [payActions, setPayActions] = useState<HrAppraisalPayActionRecord[]>([]);
+  const [payForm, setPayForm] = useState({
+    incrementPercent: '',
+    newDesignation: '',
+    effectiveFrom: today(),
+    notes: '',
+  });
 
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [feedbackForm, setFeedbackForm] = useState<FeedbackForm>(() => ({
@@ -436,6 +447,69 @@ export const Performance: React.FC<PerformanceProps> = ({
       await loadAll();
     } catch (err: any) {
       await alertDialog(`Could not save the feedback: ${err?.message || 'request failed'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const payTargetRating = useMemo(() => {
+    if (!payTarget) return null;
+    const rated = cycleGoals.filter(
+      (goal) => goal.employeeId === payTarget.employeeId && goal.finalRating !== null
+    );
+    const weight = rated.reduce((sum, goal) => sum + goal.weight, 0);
+    if (!weight) return null;
+    return (
+      rated.reduce((sum, goal) => sum + Number(goal.finalRating) * goal.weight, 0) / weight
+    ).toFixed(2);
+  }, [cycleGoals, payTarget]);
+
+  const openPayModal = async (goal: HrGoalRecord) => {
+    if (!selectedCycle) return;
+    setPayTarget(goal);
+    setPayActions([]);
+    setPayForm({ incrementPercent: '', newDesignation: '', effectiveFrom: today(), notes: '' });
+    setPayModalOpen(true);
+    try {
+      const rows = await api.getHrAppraisalPayActions({
+        branchId: branchScope,
+        cycleId: selectedCycle.id,
+        employeeId: goal.employeeId,
+      });
+      setPayActions(Array.isArray(rows) ? rows : []);
+    } catch (err: any) {
+      await alertDialog(`Could not read existing pay outcomes: ${err?.message || 'request failed'}`);
+    }
+  };
+
+  const savePayAction = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedCycle || !payTarget) return;
+    const incrementPercent = payForm.incrementPercent === '' ? 0 : Number(payForm.incrementPercent);
+    if (!Number.isFinite(incrementPercent) || incrementPercent < 0 || incrementPercent > 100) {
+      await alertDialog('Increment percent must be between 0 and 100.');
+      return;
+    }
+    const newDesignation = payForm.newDesignation.trim();
+    if (incrementPercent === 0 && !newDesignation) {
+      await alertDialog('Enter an increment percent or a new designation.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createHrAppraisalPayAction({
+        cycleId: selectedCycle.id,
+        employeeId: payTarget.employeeId,
+        effectiveFrom: payForm.effectiveFrom,
+        incrementPercent,
+        newDesignation: newDesignation || null,
+        notes: payForm.notes.trim() || null,
+      });
+      setPayModalOpen(false);
+      setPayTarget(null);
+      await loadAll();
+    } catch (err: any) {
+      await alertDialog(`Could not apply the pay outcome: ${err?.message || 'request failed'}`);
     } finally {
       setSaving(false);
     }
@@ -710,15 +784,27 @@ export const Performance: React.FC<PerformanceProps> = ({
                         {goal.finalRating ?? goal.managerRating ?? '—'}
                       </td>
                       <td className="px-1 py-2 text-right">
-                        {canManage && cycleWritable && (
-                          <button
-                            type="button"
-                            onClick={() => openGoalModal(goal)}
-                            className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
-                          >
-                            Edit
-                          </button>
-                        )}
+                        <div className="flex justify-end gap-1">
+                          {canManage && cycleWritable && (
+                            <button
+                              type="button"
+                              onClick={() => openGoalModal(goal)}
+                              className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {canManage && selectedCycle?.status === 'SIGNED_OFF' && (
+                            <button
+                              type="button"
+                              onClick={() => void openPayModal(goal)}
+                              data-testid={`performance-pay-${goal.id}`}
+                              className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-semibold text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                            >
+                              Apply pay
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -1191,6 +1277,101 @@ export const Performance: React.FC<PerformanceProps> = ({
                 </button>
                 <button type="submit" disabled={saving} className={primaryButton}>
                   {saving ? 'Saving…' : 'Submit feedback'}
+                </button>
+              </div>
+            </form>
+          </ModalPanel>
+        </div>
+      )}
+
+      {payModalOpen && selectedCycle && payTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <ModalPanel
+            label="Apply appraisal pay outcome"
+            onClose={() => setPayModalOpen(false)}
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#0f1218] dark:text-white"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold">Apply appraisal pay outcome</h3>
+                <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                  {payTarget.employeeName} · {payTarget.employeeCode} · {selectedCycle.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayModalOpen(false)}
+                className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {payActions.length > 0 ? (
+              <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                Already applied: {label(payActions[0].actionType)} effective {payActions[0].effectiveFrom}
+              </div>
+            ) : null}
+            <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
+              Weighted final rating: {payTargetRating ?? '—'} / 5. An increment creates a new salary
+              structure from the effective date; a new designation promotes the employee.
+            </p>
+            <form onSubmit={savePayAction} className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className={labelClass}>Increment percent</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={payForm.incrementPercent}
+                    onChange={(event) =>
+                      setPayForm({ ...payForm, incrementPercent: event.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>New designation (promotion)</label>
+                  <input
+                    type="text"
+                    value={payForm.newDesignation}
+                    onChange={(event) =>
+                      setPayForm({ ...payForm, newDesignation: event.target.value })
+                    }
+                    placeholder="Leave blank for an increment only"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Effective from (AD)</label>
+                  <input
+                    type="date"
+                    value={payForm.effectiveFrom}
+                    onChange={(event) =>
+                      setPayForm({ ...payForm, effectiveFrom: event.target.value })
+                    }
+                    className={inputClass}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Notes (optional)</label>
+                  <input
+                    type="text"
+                    value={payForm.notes}
+                    onChange={(event) => setPayForm({ ...payForm, notes: event.target.value })}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setPayModalOpen(false)} className={secondaryButton}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving} className={primaryButton}>
+                  {saving ? 'Applying…' : 'Apply pay outcome'}
                 </button>
               </div>
             </form>

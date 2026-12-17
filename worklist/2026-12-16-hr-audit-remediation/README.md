@@ -1,7 +1,7 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
 Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-9, P2-11 and P2-13 complete)**. Phase 1 items passed code review, focused tests, the
+P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-9, P2-10, P2-11 and P2-13 complete)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 
@@ -56,11 +56,20 @@ Must-have / high-value items, to be split into separate delivery slices:
 - [x] P2-8a Reporting manager hierarchy API: employee records store `reportingManagerId` with active same-branch manager validation and cycle refusal (migration 0090).
 - [x] P2-8b Reporting manager UI: the employee form picks an eligible manager (excluding self), shows the assigned manager while editing, saves `reportingManagerId` and shows API rejection reasons as a field error; Employee Directory and Org Chart show managers and let the user walk one level up or down.
 - [x] P2-9 Benefits and insurance records. HR can add per-employee benefit and insurance records (`hr_employee_benefits`, migration 0096) with type, plan, provider, policy number, coverage, employee and employer contributions, start/end dates and notes. A branch-scoped API lists, creates and ends records; ending keeps the history as ENDED. The Employee Directory has a Benefits dialog for listing, adding and ending records, with a view-only mode for roles without the HR manage grant.
-- P2-10 Performance linked to pay (increment/promotion from appraisal).
+- [x] P2-10 Performance linked to pay (increment/promotion from appraisal). A signed-off appraisal cycle can produce one pay outcome per employee (`hr_appraisal_pay_actions`, migration 0097) from the weighted final goal rating: an increment creates an effective-dated salary structure with scaled earning components, a new designation promotes the employee, or both happen together. The Performance screen has an Apply pay action on signed-off goal rows with increment percent, new designation, effective date and notes.
 - [x] P2-11 Recruitment-to-onboarding handoff. Hiring an accepted candidate now creates the employee and a DRAFT ONBOARDING lifecycle checklist with the signed offer/document and workspace/access items in the same transaction. The hire response returns the checklist id and number, and the Recruitment screen confirms it.
 - P2-12 Expense claims in the HR web module.
 - [x] P2-13 HR dashboard with headcount, attendance, leave, payroll and compliance cards. HR Reports now shows an Attendance card with present, absent and leave days plus recorded attendance overtime hours, aggregated from `hr_attendance` in the selected period and branch scope.
 - P2-14 Privacy controls: sensitive-field access log, self-service export.
+
+## Verification (2026-12-17 — P2-10)
+
+- Focused tests passed: `tests/hrPerformance.api.test.ts` (signed-off cycle increment and promotion update salary and designation, validation, duplicate and cross-branch refusal, open-cycle refusal, promotion without a pay change and audit rows), `tests/hrPerformance.ui.test.ts` (signed-off goal row opens the pay outcome modal and submits the payload).
+- Guard tests passed: `tests/registerRefreshDomains.test.ts` (Performance API pin), `tests/branchScopeRegistry.test.ts`, `tests/schemaSource.parity.test.ts`, `tests/schema.drift.guard.test.ts`, `tests/docsTruth.guard.test.ts`.
+- `npx tsc --noEmit` passed.
+- Repo gates passed: `check:no-inline-sql`, `check:no-raw-dialogs`, `check:branch-predicates`, `check:audit-await`, `check:contract-parity`, `check:shard-plan`, `check:imports-declared`, `check:test-fixtures`, `check:shard-drift`, `check:overrides`.
+- Schema counts synced to 172 top-level tables and 180 CREATE TABLE blocks.
+- Docs test counts synced to 3524.
 
 ## Verification (2026-12-17 — P2-9)
 

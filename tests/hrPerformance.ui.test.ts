@@ -315,3 +315,120 @@ test('a role without the HR read grant is refused without calling any endpoint',
     applyEffectivePermissions(null);
   }
 });
+
+
+test('a signed-off cycle applies an appraisal pay outcome from the goal row', async () => {
+  const signedOffCycle = {
+    ...cycle,
+    status: 'SIGNED_OFF' as const,
+    signedOffBy: 'hr@example.com',
+    signedOffAt: '2026-11-03T00:00:00Z',
+    feedbackCount: 0,
+  };
+  const signedOffGoal = { ...goal, cycleStatus: 'SIGNED_OFF' as const };
+  const created: any[] = [];
+  const restore = installApiStubs({
+    getHrReviewCycles: async () => [signedOffCycle],
+    getHrGoals: async () => [signedOffGoal],
+    getHrPerformanceFeedback: async () => [],
+    getEmployees: async () => employees,
+    getHrAppraisalPayActions: async () => [],
+    createHrAppraisalPayAction: async (input: any) => {
+      created.push(input);
+      return {
+        id: 'hr-pay-ui-1',
+        cycleId: cycle.id,
+        cycleNo: cycle.cycleNo,
+        cycleName: cycle.name,
+        employeeId: goal.employeeId,
+        employeeCode: goal.employeeCode,
+        employeeName: goal.employeeName,
+        branchId: 'WH001',
+        branchName: 'Warehouse',
+        actionType: 'INCREMENT_AND_PROMOTION',
+        appraisalRating: 4.5,
+        incrementPercent: 10,
+        effectiveFrom: '2026-07-01',
+        previousSalaryId: 'salary-old',
+        newSalaryId: 'salary-new',
+        previousMonthlyGross: 50000,
+        newMonthlyGross: 55000,
+        previousDesignation: 'Analyst',
+        newDesignation: 'Senior Analyst',
+        notes: 'Annual review',
+        createdBy: 'hr@example.com',
+        createdAt: '2026-12-17T00:00:00Z',
+      };
+    },
+  });
+  const tree = mountTree(
+    createElement(
+      DialogProvider,
+      null,
+      createElement(BootstrapDataProvider, { initial: { branches } }, createElement(Performance, {
+        currentUser: smokeUser,
+        selectedBranchId: 'WH001',
+      }))
+    )
+  );
+  const bodyText = () => document.body.textContent || '';
+  const fieldInput = (labelText: string): HTMLInputElement => {
+    const labelNode = Array.from(document.querySelectorAll('label')).find(
+      (node) => (node.textContent || '').trim() === labelText
+    );
+    assert.ok(labelNode, `field label not found: ${labelText}`);
+    const input = labelNode!.parentElement?.querySelector(
+      'input, select, textarea'
+    ) as HTMLInputElement | null;
+    assert.ok(input, `input not found near label: ${labelText}`);
+    return input!;
+  };
+  const typeInto = (labelText: string, value: string) => {
+    const input = fieldInput(labelText);
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set;
+    inAct(() => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  try {
+    assert.ok(
+      await settleUntil(() => (tree.container.textContent || '').includes('Annual Performance Review')),
+      'the signed-off cycle must render'
+    );
+    const payButton = tree.container.querySelector(
+      'button[data-testid="performance-pay-hr-perf-goal-ui-1"]'
+    ) as HTMLButtonElement | null;
+    assert.ok(payButton, 'a signed-off goal row must expose Apply pay');
+    inAct(() => payButton!.click());
+    assert.ok(
+      await settleUntil(() => bodyText().includes('Apply appraisal pay outcome')),
+      'the pay outcome modal must open'
+    );
+    assert.match(bodyText(), /Weighted final rating: 4\.50/);
+
+    typeInto('Increment percent', '10');
+    typeInto('New designation (promotion)', 'Senior Analyst');
+    typeInto('Effective from (AD)', '2026-07-01');
+    typeInto('Notes (optional)', 'Annual review');
+    const submit = Array.from(document.querySelectorAll('button')).find(
+      (button) => (button.textContent || '').trim() === 'Apply pay outcome'
+    ) as HTMLButtonElement | undefined;
+    assert.ok(submit, 'the modal must expose Apply pay outcome');
+    inAct(() => submit!.click());
+    assert.ok(
+      await settleUntil(() => created.length === 1),
+      'submitting must call the pay outcome endpoint'
+    );
+    assert.equal(created[0].cycleId, cycle.id);
+    assert.equal(created[0].employeeId, goal.employeeId);
+    assert.equal(created[0].incrementPercent, 10);
+    assert.equal(created[0].newDesignation, 'Senior Analyst');
+    assert.equal(created[0].effectiveFrom, '2026-07-01');
+    assert.equal(created[0].notes, 'Annual review');
+  } finally {
+    tree.unmount();
+    restore();
+  }
+});

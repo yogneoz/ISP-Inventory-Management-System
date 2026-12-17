@@ -3564,6 +3564,51 @@ export interface HrPerformanceFeedbackQuery {
   reviewerEmployeeId?: string;
 }
 
+export type HrAppraisalPayActionType =
+  | 'INCREMENT'
+  | 'PROMOTION'
+  | 'INCREMENT_AND_PROMOTION';
+
+export interface HrAppraisalPayActionRecord {
+  id: string;
+  cycleId: string;
+  cycleNo: string;
+  cycleName: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  actionType: HrAppraisalPayActionType;
+  appraisalRating: number | null;
+  incrementPercent: number;
+  effectiveFrom: string;
+  previousSalaryId: string | null;
+  newSalaryId: string | null;
+  previousMonthlyGross: number | null;
+  newMonthlyGross: number | null;
+  previousDesignation: string | null;
+  newDesignation: string | null;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface HrAppraisalPayActionInput {
+  cycleId: string;
+  employeeId: string;
+  effectiveFrom: string;
+  incrementPercent?: number;
+  newDesignation?: string | null;
+  notes?: string | null;
+}
+
+export interface HrAppraisalPayActionQuery {
+  branchId?: string;
+  cycleId?: string;
+  employeeId?: string;
+}
+
 function performanceQuery(options: Record<string, string | undefined>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(options)) {
@@ -3652,6 +3697,27 @@ export async function createHrPerformanceFeedback(
   input: HrPerformanceFeedbackInput
 ): Promise<HrPerformanceFeedbackRecord> {
   return fetchJson('/api/hr/performance/feedback', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getHrAppraisalPayActions(
+  options: HrAppraisalPayActionQuery = {}
+): Promise<HrAppraisalPayActionRecord[]> {
+  return fetchJson(
+    `/api/hr/performance/pay-actions${performanceQuery({
+      branchId: options.branchId,
+      cycleId: options.cycleId,
+      employeeId: options.employeeId,
+    })}`
+  );
+}
+
+export async function createHrAppraisalPayAction(
+  input: HrAppraisalPayActionInput
+): Promise<HrAppraisalPayActionRecord> {
+  return fetchJson('/api/hr/performance/pay-actions', {
     method: 'POST',
     body: JSON.stringify(input),
   });
