@@ -114,6 +114,11 @@ jobs:
       # scripts/check_test_fixtures.ts.
       - name: Enforce that no two suites insert the same business key
         run: npm run check:test-fixtures
+      # Parallel files in one shard share a test database. An unscoped DELETE or
+      # UPDATE would wipe a neighbour's rows; suites that own global state use
+      # createThrowawayDatabase or the serial DB_EXCLUSIVE_FILES phase.
+      - name: Enforce test isolation (scoped mutations, dedicated test DB)
+        run: npm run check:test-isolation
       # An override is the one dependency decision with no version to review: the
       # same block pins a patched release, a version its parents already allow, or
       # a package nothing resolves. handoff.md §15.11 records why each exists; this
@@ -170,6 +175,7 @@ jobs:
       - run: npm run check:shard-plan
       - run: npm run check:imports-declared
       - run: npm run check:test-fixtures
+      - run: npm run check:test-isolation
       - run: npm run check:overrides
       - run: npm run check:toolchain
       - run: npm run check:ci-parity

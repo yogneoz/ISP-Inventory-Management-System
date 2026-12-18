@@ -135,6 +135,12 @@ import {
 import { get_hrPayrollReport, get_hrWorkforceReport } from '../controllers/hrReports.controller';
 import { get_hrAlerts } from '../controllers/hrAlerts.controller';
 import { get_hrSensitiveAccessLog } from '../controllers/hrPrivacy.controller';
+import { get_hrJobs, post_hrJobRun } from '../controllers/hrJobs.controller';
+import {
+  get_hrEmployeeRetention,
+  post_hrEmployeeRetentionAnonymise,
+  post_hrEmployeeRetentionPurge,
+} from '../controllers/hrRetention.controller';
 import { get_hrEmployeeBranchTransfers } from '../controllers/hrEmployeeBranchTransfers.controller';
 import {
   get_hrSelfServiceAttendance,
@@ -289,6 +295,47 @@ export function registerHrRoutes(app: Express) {
     requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
     async (req, res, next) => {
       get_hrSensitiveAccessLog(req as any, res as any).catch(next);
+    }
+  );
+
+  // Scheduled HR jobs: the run log is append-only and a completed
+  // job/scope/period is a no-op on re-run. Failure rows surface as a warning.
+  app.get(
+    '/api/hr/jobs',
+    requirePermissionAny(...HR_VIEW),
+    async (req, res, next) => {
+      get_hrJobs(req as any, res as any).catch(next);
+    }
+  );
+  app.post(
+    '/api/hr/jobs/:jobKey/run',
+    requirePermissionAny(...HR_ATTENDANCE_WRITE),
+    async (req, res, next) => {
+      post_hrJobRun(req as any, res as any).catch(next);
+    }
+  );
+
+  // Post-exit employee retention: list, anonymise after 7 years and purge the
+  // remaining personal rows after 10 years. Active staff are always refused.
+  app.get(
+    '/api/hr/employee-retention',
+    requirePermissionAny(...HR_VIEW),
+    async (req, res, next) => {
+      get_hrEmployeeRetention(req as any, res as any).catch(next);
+    }
+  );
+  app.post(
+    '/api/hr/employee-retention/:id/anonymise',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      post_hrEmployeeRetentionAnonymise(req as any, res as any).catch(next);
+    }
+  );
+  app.post(
+    '/api/hr/employee-retention/:id/purge',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      post_hrEmployeeRetentionPurge(req as any, res as any).catch(next);
     }
   );
 

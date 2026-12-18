@@ -41,6 +41,10 @@ export interface PayrollDraftInput {
   arrearsAmount?: number | string;
   advanceAmount?: number | string;
   loanAmount?: number | string;
+  /** Taxable pay already earned earlier in this fiscal year. */
+  ytdTaxable?: number | string;
+  /** TDS already withheld earlier in this fiscal year. */
+  ytdTds?: number | string;
 }
 
 export interface PayrollDraftComponent {
@@ -70,6 +74,10 @@ export interface PayrollDraftConfig {
   employeeSsfPercent: number | string;
   employerSsfPercent: number | string;
   slabs: StatutorySlabInput[];
+  /** This period's position in the fiscal year, 1-based. */
+  periodIndex?: number;
+  /** Number of payroll months in the fiscal year. */
+  periodsInYear?: number;
 }
 
 export interface PayrollDraftLine {
@@ -88,6 +96,8 @@ export interface PayrollDraftLine {
   incentive: number;
   arrears: number;
   gross: number;
+  /** Gross pay less non-taxable earnings and employee SSF: the TDS base. */
+  taxableAmount: number;
   tds: number;
   ssf: number;
   employerSsf: number;
@@ -140,6 +150,8 @@ export interface PayrollOffCycleInput {
   tdsApplicable?: boolean;
   bonus: number | string;
   arrears: number | string;
+  ytdTaxable?: number | string;
+  ytdTds?: number | string;
 }
 
 function daysInPeriod(periodKey: string): number {
@@ -272,6 +284,10 @@ export function buildPayrollDraft(input: {
       employeeSsfPercent: Number(input.config.employeeSsfPercent),
       employerSsfPercent: Number(input.config.employerSsfPercent),
       slabs: input.config.slabs,
+      ytdTaxable: Number(employee.ytdTaxable) || 0,
+      ytdTds: Number(employee.ytdTds) || 0,
+      periodIndex: input.config.periodIndex,
+      periodsInYear: input.config.periodsInYear,
     });
     const net = round2(
       gross - statutory.employeeSsf - statutory.monthlyTds - advance - loan - otherDeduction
@@ -299,6 +315,7 @@ export function buildPayrollDraft(input: {
       incentive,
       arrears,
       gross,
+      taxableAmount: statutory.taxableGross,
       tds: statutory.monthlyTds,
       ssf: statutory.employeeSsf,
       employerSsf: statutory.employerSsf,
@@ -382,6 +399,10 @@ export function buildOffCycleDraft(input: {
       employeeSsfPercent: Number(input.config.employeeSsfPercent),
       employerSsfPercent: Number(input.config.employerSsfPercent),
       slabs: input.config.slabs,
+      ytdTaxable: Number(entry.ytdTaxable) || 0,
+      ytdTds: Number(entry.ytdTds) || 0,
+      periodIndex: input.config.periodIndex,
+      periodsInYear: input.config.periodsInYear,
     });
     const net = round2(gross - statutory.employeeSsf - statutory.monthlyTds);
     if (net < 0) {
@@ -403,6 +424,7 @@ export function buildOffCycleDraft(input: {
       incentive: bonus,
       arrears,
       gross,
+      taxableAmount: statutory.taxableGross,
       tds: statutory.monthlyTds,
       ssf: statutory.employeeSsf,
       employerSsf: statutory.employerSsf,

@@ -30,6 +30,12 @@ import {
   findUnclassifiedGlobalScopeFiles,
   partitionDbExclusive,
 } from '../scripts/testDbExclusive.mjs';
+import {
+  findIsolationViolations,
+  queryLiterals,
+  runnerIsolationProblems,
+  unscopedMutations,
+} from '../scripts/check_test_isolation';
 
 const root = process.cwd();
 
@@ -77,6 +83,29 @@ describe('database-exclusive suites', () => {
       allFiles.length,
       'a file runs in both phases, so it would execute twice'
     );
+  });
+
+  test('the isolation guard flags unscoped mutations but not scoped, upsert or throwaway queries', () => {
+    assert.equal(unscopedMutations("DELETE FROM products").length, 1);
+    assert.equal(unscopedMutations("UPDATE employees SET name = 'x'").length, 1);
+    assert.equal(unscopedMutations('DELETE FROM products WHERE id = $1').length, 0);
+    assert.equal(
+      unscopedMutations('INSERT INTO t (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET name = $2').length,
+      0,
+      'an upsert is not an unscoped UPDATE'
+    );
+    assert.equal(queryLiterals("describe('Update Branch', () => {});").length, 0);
+
+    const baseFile = { path: 'tests/fake.api.test.ts', source: "import pg from 'pg'; await pool.query('DELETE FROM products');" };
+    const violations = findIsolationViolations([baseFile], [], 'scripts/check_test_isolation.ts');
+    assert.equal(violations.length, 1);
+    assert.equal(violations[0].file, 'tests/fake.api.test.ts');
+    const throwaway = {
+      path: 'tests/throwaway.api.test.ts',
+      source: "import pg from 'pg'; const db = await createThrowawayDatabase(base, 'x'); await pool.query('DELETE FROM products');",
+    };
+    assert.deepEqual(findIsolationViolations([throwaway], []), [], 'throwaway databases are exempt');
+    assert.deepEqual(runnerIsolationProblems(root), []);
   });
 
   test('the scanners still match the operations they guard', () => {
