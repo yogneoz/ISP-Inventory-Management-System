@@ -842,6 +842,10 @@
       "durationMs": 32558
     },
     {
+      "file": "tests/hrPayrollBreakdownPanel.ui.test.ts",
+      "durationMs": 4769
+    },
+    {
       "file": "tests/hrPayrollRun.api.test.ts",
       "durationMs": 34279
     },
