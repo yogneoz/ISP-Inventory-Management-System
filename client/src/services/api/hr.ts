@@ -1,5 +1,10 @@
 import { API_BASE, apiHeaders, fetchJson } from './http';
 import type { ReportingWindowPayload } from '../../../../shared/bsReporting';
+export {
+  HR_BLOOD_GROUPS,
+  HR_DOCUMENT_MAX_BYTES,
+  HR_PROFILE_MAX_ROWS,
+} from './hrConstants';
 
 /** Canonical dual-date period query accepted by the HR registers. */
 export interface HrPeriodQuery {
@@ -245,7 +250,6 @@ export interface HrEmployeeDocumentInput {
 }
 
 /** Mirrors the server's 5 MiB ceiling; the input is checked before upload. */
-export const HR_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
 
 export async function getEmployees(options: EmployeeQuery = {}): Promise<EmployeeRecord[]> {
   const params = new URLSearchParams();
@@ -740,6 +744,14 @@ export interface HrAlert {
   detail: string;
 }
 
+export interface HrJobFailureNotice {
+  key: string;
+  name: string;
+  periodKey: string | null;
+  errorMessage: string | null;
+  failedAt: string | null;
+}
+
 export interface HrAlertsResponse {
   asOfAD: string;
   withinDays: number;
@@ -751,6 +763,12 @@ export interface HrAlertsResponse {
     due: number;
     missing: number;
     byCategory: Record<string, number>;
+  };
+  /** Present when a scheduled HR job's latest attempt failed. */
+  jobFailureWarning?: {
+    warning: boolean;
+    failureCount: number;
+    jobs: HrJobFailureNotice[];
   };
   alerts: HrAlert[];
 }
@@ -789,6 +807,136 @@ export async function getHrAlerts(): Promise<HrAlertsResponse> {
 /** Session-scoped sensitive-field access log; no client branch widening. */
 export async function getHrSensitiveAccessLog(): Promise<HrSensitiveAccessLogResponse> {
   return fetchJson('/api/hr/privacy/sensitive-access');
+}
+
+export interface HrJobRun {
+  id: string;
+  jobKey: string;
+  scopeKey: string;
+  periodKey: string;
+  status: 'SUCCESS' | 'FAILED';
+  summary: string | null;
+  errorMessage: string | null;
+  durationMs: number;
+  triggeredBy: string | null;
+  createdAt: string;
+}
+
+export interface HrJobSummary {
+  key: 'LEAVE_ACCRUAL' | 'LEAVE_CARRY_FORWARD';
+  name: string;
+  description: string;
+  periodFormat: 'YYYY-MM' | 'YYYY';
+  schedule: string;
+  suggestedPeriodKey: string;
+  lastRun: HrJobRun | null;
+  recentRuns: HrJobRun[];
+  warning: boolean;
+}
+
+export interface HrJobsResponse {
+  asOfAD: string;
+  scope: { branchId: string | null };
+  jobs: HrJobSummary[];
+  warning: boolean;
+  failureCount: number;
+}
+
+export interface HrJobRunResponse {
+  jobKey: string;
+  periodKey: string;
+  branchId: string | null;
+  skipped: boolean;
+  run: HrJobRun;
+}
+
+export interface HrEmployeeRetentionRow {
+  id: string;
+  employeeCode: string;
+  name: string;
+  branchId: string;
+  branchName: string;
+  separationDateAD: string;
+  retentionUntilAD: string | null;
+  purgeEligibleOnAD: string | null;
+  anonymised: boolean;
+  purged: boolean;
+  eligibleForAnonymisation: boolean;
+  eligibleForPurge: boolean;
+  status:
+    | 'ACTIVE'
+    | 'RETAINED'
+    | 'ELIGIBLE_FOR_ANONYMISATION'
+    | 'ANONYMISED'
+    | 'ELIGIBLE_FOR_PURGE'
+    | 'PURGED';
+  anonymisedAt: string | null;
+  anonymisedBy: string | null;
+  purgedAt: string | null;
+  purgedBy: string | null;
+  isActive: boolean;
+}
+
+export interface HrEmployeeRetentionResponse {
+  asOfAD: string;
+  policy: { anonymiseAfterYears: number; purgeAfterYears: number };
+  scope: { branchId: string | null };
+  summary: {
+    total: number;
+    retained: number;
+    eligibleForAnonymisation: number;
+    anonymised: number;
+    eligibleForPurge: number;
+    purged: number;
+  };
+  rows: HrEmployeeRetentionRow[];
+}
+
+export interface HrEmployeeRetentionActionResponse {
+  employee: HrEmployeeRetentionRow;
+}
+
+/** Session-scoped scheduled HR job definitions, recent runs and warnings. */
+export async function getHrJobs(): Promise<HrJobsResponse> {
+  return fetchJson('/api/hr/jobs');
+}
+
+/** Run or safely re-run one scheduled HR job in the session branch scope. */
+export async function runHrJob(
+  jobKey: string,
+  input: { periodKey?: string; branchId?: string } = {}
+): Promise<HrJobRunResponse> {
+  return fetchJson(`/api/hr/jobs/${encodeURIComponent(jobKey)}/run`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** Session-scoped post-exit employee retention list. */
+export async function getHrEmployeeRetention(): Promise<HrEmployeeRetentionResponse> {
+  return fetchJson('/api/hr/employee-retention');
+}
+
+/** Anonymise an eligible exited employee after typing the employee code. */
+export async function anonymiseHrEmployee(
+  id: string,
+  confirmEmployeeCode: string
+): Promise<HrEmployeeRetentionActionResponse> {
+  return fetchJson(`/api/hr/employee-retention/${encodeURIComponent(id)}/anonymise`, {
+    method: 'POST',
+    body: JSON.stringify({ confirmEmployeeCode }),
+  });
+}
+
+/** Purge the remaining personal data after anonymisation and the longer window. */
+export async function purgeHrEmployee(
+  id: string,
+  confirmEmployeeCode: string
+): Promise<HrEmployeeRetentionActionResponse> {
+  return fetchJson(`/api/hr/employee-retention/${encodeURIComponent(id)}/purge`, {
+    method: 'POST',
+    body: JSON.stringify({ confirmEmployeeCode }),
+  });
 }
 
 export async function getHrPayrollReport(
@@ -1070,17 +1218,6 @@ export interface HrEmployeeReferenceRow {
   contact: string | null;
   relation: string | null;
 }
-
-/** Mirrors the server ceilings checked before the request is sent. */
-export const HR_PROFILE_MAX_ROWS = {
-  familyMembers: 20,
-  experience: 20,
-  qualifications: 20,
-  references: 10,
-} as const;
-
-/** Mirrors the server's accepted blood groups. */
-export const HR_BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
 export interface HrEmployeeProfileFields {
   fatherName: string | null;

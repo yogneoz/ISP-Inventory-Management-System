@@ -40,7 +40,22 @@ import * as search from './search';
 import * as settings from './settings';
 import * as warranty from './warranty';
 import * as warrantyClaims from './warrantyClaims';
-import * as hr from './hr';
+
+/**
+ * The HR API module is large (payroll, leave, recruitment, performance and
+ * self-service entry points). It is loaded on demand the first time any HR
+ * method is called instead of riding the eagerly imported `api` barrel into
+ * the startup chunk graph: every caller already awaits these methods, and the
+ * lazy HR screens are where their data is used. The `api` surface is
+ * unchanged, so screens and tests keep calling `api.<method>` as before.
+ */
+const hr = new Proxy({} as typeof import('./hr'), {
+  get(_target, property: string | symbol) {
+    if (typeof property !== 'string') return undefined;
+    return (...args: unknown[]) =>
+      import('./hr').then((module) => (module as any)[property](...args));
+  },
+});
 
 export { API_BASE, fetchJson, setAuthToken, getAuthToken, setUserContext, setFiscalYearContext, setActiveBranchContext, getActiveBranchId } from './http';
 export { subscribeToSyncStream, getSyncVersion, broadcastLogoutToOtherTabs } from './sync';
@@ -157,6 +172,13 @@ export type {
   HrPayrollReport,
   HrAlert,
   HrAlertsResponse,
+  HrJobRun,
+  HrJobRunResponse,
+  HrJobSummary,
+  HrJobsResponse,
+  HrEmployeeRetentionRow,
+  HrEmployeeRetentionResponse,
+  HrEmployeeRetentionActionResponse,
   HrRecruitmentCandidateInput,
   HrRecruitmentCandidatePatch,
   HrRecruitmentCandidateRecord,
@@ -313,7 +335,7 @@ export type {
   HrShiftInput,
   HrShiftRecord,
 } from './hr';
-export { HR_BLOOD_GROUPS, HR_DOCUMENT_MAX_BYTES, HR_PROFILE_MAX_ROWS } from './hr';
+export { HR_BLOOD_GROUPS, HR_DOCUMENT_MAX_BYTES, HR_PROFILE_MAX_ROWS } from './hrConstants';
 export type {
   AccountingAccount,
   AccountingAccountInput,
@@ -622,6 +644,11 @@ export const api = {
   getHrPayrollReport: hr.getHrPayrollReport,
   getHrAlerts: hr.getHrAlerts,
   getHrSensitiveAccessLog: hr.getHrSensitiveAccessLog,
+  getHrJobs: hr.getHrJobs,
+  runHrJob: hr.runHrJob,
+  getHrEmployeeRetention: hr.getHrEmployeeRetention,
+  anonymiseHrEmployee: hr.anonymiseHrEmployee,
+  purgeHrEmployee: hr.purgeHrEmployee,
   getHrBranchTransfers: hr.getHrBranchTransfers,
   createEmployee: hr.createEmployee,
   updateEmployee: hr.updateEmployee,

@@ -18,8 +18,11 @@ import {
   Clock,
   FileBarChart,
   Landmark,
+  Play,
   RefreshCw,
   Scale,
+  ShieldCheck,
+  Trash2,
   UserMinus,
   Users,
   Wallet,
@@ -33,6 +36,10 @@ import { periodSelectionParams, periodSelectionWindow } from '../../utils/period
 import { api } from '../../services/api';
 import type {
   HrAlertsResponse,
+  HrEmployeeRetentionResponse,
+  HrEmployeeRetentionRow,
+  HrJobSummary,
+  HrJobsResponse,
   HrPayrollReport,
   HrReportDepartmentRow,
   HrReportHeadcountRow,
@@ -67,6 +74,30 @@ const mutedText = 'text-[10px] text-slate-400';
 const formatDays = (value: number | null | undefined): string => {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
   return Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
+};
+
+const formatRunTime = (value: string | null | undefined): string =>
+  value ? value.slice(0, 19).replace('T', ' ') : '—';
+
+const retentionStatusLabel = (status: HrEmployeeRetentionRow['status']): string => {
+  switch (status) {
+    case 'ELIGIBLE_FOR_ANONYMISATION':
+      return 'Eligible for anonymisation';
+    case 'ELIGIBLE_FOR_PURGE':
+      return 'Eligible for purge';
+    default:
+      return status.charAt(0) + status.slice(1).toLowerCase();
+  }
+};
+
+const retentionStatusClass = (status: HrEmployeeRetentionRow['status']): string => {
+  if (status === 'ELIGIBLE_FOR_ANONYMISATION' || status === 'ELIGIBLE_FOR_PURGE') {
+    return 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300';
+  }
+  if (status === 'ANONYMISED' || status === 'PURGED') {
+    return 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300';
+  }
+  return 'border-slate-300 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300';
 };
 
 const SummaryCard: React.FC<{
@@ -429,6 +460,12 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
   const allowed =
     isOperationAllowed('hr-employee-view', currentUser?.role) ||
     isOperationAllowed('gl-payroll-manage', currentUser?.role);
+  const canManageJobs =
+    isOperationAllowed('hr-attendance-manage', currentUser?.role) ||
+    isOperationAllowed('gl-payroll-manage', currentUser?.role);
+  const canManageRetention =
+    isOperationAllowed('hr-employee-manage', currentUser?.role) ||
+    isOperationAllowed('gl-payroll-manage', currentUser?.role);
   const activationKey = useActivationKey('hr-reports');
   const period = useRegisterPeriodFilter();
   const periodParams = periodSelectionParams(
@@ -438,6 +475,16 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
   const [payroll, setPayroll] = useState<HrPayrollReport | null>(null);
   const [alerts, setAlerts] = useState<HrAlertsResponse | null>(null);
   const [accessLog, setAccessLog] = useState<HrSensitiveAccessLogResponse | null>(null);
+  const [jobs, setJobs] = useState<HrJobsResponse | null>(null);
+  const [retention, setRetention] = useState<HrEmployeeRetentionResponse | null>(null);
+  const [jobPeriods, setJobPeriods] = useState<Record<string, string>>({});
+  const [jobBusyKey, setJobBusyKey] = useState('');
+  const [jobError, setJobError] = useState('');
+  const [jobNotice, setJobNotice] = useState('');
+  const [retentionCodes, setRetentionCodes] = useState<Record<string, string>>({});
+  const [retentionBusy, setRetentionBusy] = useState('');
+  const [retentionError, setRetentionError] = useState('');
+  const [retentionNotice, setRetentionNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -449,26 +496,83 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
     setLoading(true);
     setError('');
     try {
-      const [nextReport, nextPayroll, nextAlerts, nextAccessLog] = await Promise.all([
-        api.getHrWorkforceReport({ ...periodParams }),
-        api.getHrPayrollReport({ ...periodParams }),
-        api.getHrAlerts(),
-        api.getHrSensitiveAccessLog(),
-      ]);
+      const [nextReport, nextPayroll, nextAlerts, nextAccessLog, nextJobs, nextRetention] =
+        await Promise.all([
+          api.getHrWorkforceReport({ ...periodParams }),
+          api.getHrPayrollReport({ ...periodParams }),
+          api.getHrAlerts(),
+          api.getHrSensitiveAccessLog(),
+          api.getHrJobs(),
+          api.getHrEmployeeRetention(),
+        ]);
       setReport(nextReport);
       setPayroll(nextPayroll);
       setAlerts(nextAlerts);
       setAccessLog(nextAccessLog);
+      setJobs(nextJobs);
+      setRetention(nextRetention);
     } catch (err: any) {
       setError(err?.message || 'The HR reports could not be loaded.');
       setReport(null);
       setPayroll(null);
       setAlerts(null);
       setAccessLog(null);
+      setJobs(null);
+      setRetention(null);
     } finally {
       setLoading(false);
     }
   }, [allowed, period.from, period.to, period.selection]);
+
+  const runScheduledJob = async (job: HrJobSummary) => {
+    const periodKey = (jobPeriods[job.key] ?? job.suggestedPeriodKey ?? '').trim();
+    setJobError('');
+    setJobNotice('');
+    setJobBusyKey(job.key);
+    try {
+      const result = await api.runHrJob(job.key, { periodKey });
+      setJobNotice(
+        result.skipped
+          ? `${job.name} already completed for ${result.periodKey}; no duplicate run was made.`
+          : `${job.name} completed for ${result.periodKey}.`
+      );
+      await load();
+    } catch (err: any) {
+      setJobError(err?.message || `${job.name} could not be run.`);
+    } finally {
+      setJobBusyKey('');
+    }
+  };
+
+  const actOnRetention = async (
+    row: HrEmployeeRetentionRow,
+    action: 'anonymise' | 'purge'
+  ) => {
+    const confirmEmployeeCode = (retentionCodes[row.id] || '').trim();
+    const actionLabel = action === 'anonymise' ? 'anonymisation' : 'the purge';
+    setRetentionError('');
+    setRetentionNotice('');
+    if (!confirmEmployeeCode) {
+      setRetentionError(`Type the employee code to confirm ${actionLabel}.`);
+      return;
+    }
+    setRetentionBusy(`${row.id}:${action}`);
+    try {
+      if (action === 'anonymise') {
+        await api.anonymiseHrEmployee(row.id, confirmEmployeeCode);
+        setRetentionNotice(`${row.employeeCode} was anonymised. Payroll history is kept.`);
+      } else {
+        await api.purgeHrEmployee(row.id, confirmEmployeeCode);
+        setRetentionNotice(`${row.employeeCode} was purged. Payroll and ledger history is kept.`);
+      }
+      setRetentionCodes((prev) => ({ ...prev, [row.id]: '' }));
+      await load();
+    } catch (err: any) {
+      setRetentionError(err?.message || `The ${action} could not be completed.`);
+    } finally {
+      setRetentionBusy('');
+    }
+  };
 
   useEffect(() => {
     if (!allowed) return;
@@ -568,6 +672,28 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
         <div className={errorBox} role="alert">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {alerts?.jobFailureWarning?.warning && (
+        <div className={errorBox} role="alert" aria-label="Scheduled HR job failure">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Scheduled HR job failure:{' '}
+            {alerts.jobFailureWarning.jobs
+              .map(
+                (job) =>
+                  `${job.name}${job.periodKey ? ` (${job.periodKey})` : ''}${
+                    job.errorMessage ? ` — ${job.errorMessage}` : ''
+                  }`
+              )
+              .join('; ')}
+            . Ask an HR manager to re-run the scheduled job after fixing the cause.{' '}
+            <a href="#hr-jobs" className="font-semibold underline">
+              Open scheduled HR jobs
+            </a>
+            .
+          </span>
         </div>
       )}
 
@@ -728,6 +854,317 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
                   </p>
                 )}
               </>
+            )}
+          </section>
+
+          <section id="hr-jobs" className={panel} aria-label="Scheduled HR jobs">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Scheduled HR jobs
+                </h3>
+                <p className={`mt-0.5 ${mutedText}`}>
+                  Monthly leave accrual and year-end leave carry-forward. Re-running a completed
+                  period is a safe no-op; failed attempts stay in the run log.
+                </p>
+              </div>
+              <span className="text-[10px] text-slate-400">
+                {jobs?.failureCount ?? 0} failed job{(jobs?.failureCount ?? 0) === 1 ? '' : 's'}
+              </span>
+            </div>
+            {jobError && (
+              <div className={`${errorBox} mt-3`} role="alert">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{jobError}</span>
+              </div>
+            )}
+            {jobNotice && (
+              <p
+                role="status"
+                className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+              >
+                {jobNotice}
+              </p>
+            )}
+            {!jobs || jobs.jobs.length === 0 ? (
+              <p className="px-1 py-6 text-center text-xs text-slate-400">
+                No scheduled HR jobs are available.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {jobs.jobs.map((job) => (
+                  <div
+                    key={job.key}
+                    className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-900/40"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          {job.name}
+                        </p>
+                        <p className={`mt-0.5 ${mutedText}`}>
+                          {job.description} · {job.schedule}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                          job.warning
+                            ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                            : job.lastRun
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                              : 'border-slate-300 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300'
+                        }`}
+                      >
+                        {job.warning
+                          ? 'Last run failed'
+                          : job.lastRun
+                            ? 'Last run succeeded'
+                            : 'Not run yet'}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <label className="flex flex-col gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Period ({job.periodFormat})
+                        <input
+                          type="text"
+                          aria-label={`${job.name} period`}
+                          value={jobPeriods[job.key] ?? job.suggestedPeriodKey}
+                          onChange={(event) =>
+                            setJobPeriods((prev) => ({ ...prev, [job.key]: event.target.value }))
+                          }
+                          className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-normal normal-case tracking-normal text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        aria-label={`Run ${job.name}`}
+                        onClick={() => void runScheduledJob(job)}
+                        disabled={!canManageJobs || jobBusyKey === job.key}
+                        className="flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-700 disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        {jobBusyKey === job.key
+                          ? 'Running…'
+                          : job.lastRun
+                            ? 'Re-run job'
+                            : 'Run job'}
+                      </button>
+                      {!canManageJobs && (
+                        <span className={mutedText}>
+                          HR attendance manage or payroll manage rights are needed to run jobs.
+                        </span>
+                      )}
+                    </div>
+                    {job.recentRuns.length > 0 ? (
+                      <div className="mt-3 overflow-x-auto bg-white dark:bg-[#0f1218]">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
+                              <th className="px-1 py-2 font-semibold">Status</th>
+                              <th className="px-1 py-2 font-semibold">Period</th>
+                              <th className="px-1 py-2 font-semibold">Run time</th>
+                              <th className="px-1 py-2 text-right font-semibold">Duration</th>
+                              <th className="px-1 py-2 font-semibold">Summary / failure</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {job.recentRuns.map((run) => (
+                              <tr
+                                key={run.id}
+                                className="border-b border-slate-100 last:border-0 dark:border-slate-800"
+                              >
+                                <td className="px-1 py-2">
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                      run.status === 'FAILED'
+                                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {run.status}
+                                  </span>
+                                </td>
+                                <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                                  {run.periodKey}
+                                </td>
+                                <td className="px-1 py-2 text-slate-500 dark:text-slate-400">
+                                  {formatRunTime(run.createdAt)}
+                                </td>
+                                <td className="px-1 py-2 text-right text-slate-500 dark:text-slate-400">
+                                  {run.durationMs} ms
+                                </td>
+                                <td
+                                  className={`px-1 py-2 ${
+                                    run.status === 'FAILED'
+                                      ? 'text-rose-700 dark:text-rose-300'
+                                      : 'text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {run.status === 'FAILED'
+                                    ? run.errorMessage || 'The job failed without a message.'
+                                    : run.summary || '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className={`mt-2 ${mutedText}`}>No runs recorded yet.</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className={`mt-3 ${mutedText}`}>
+              Runs use the session branch scope. The run log is append-only, and only one successful
+              run is accepted for each job, scope and period.
+            </p>
+          </section>
+
+          <section id="hr-retention" className={panel} aria-label="Employee data retention">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Employee data retention
+                </h3>
+                <p className={`mt-0.5 ${mutedText}`}>
+                  Anonymise {retention?.policy.anonymiseAfterYears ?? 7} years after separation;
+                  purge {retention?.policy.purgeAfterYears ?? 10} years after separation, and only
+                  after anonymisation. Active staff are refused.
+                </p>
+              </div>
+              <span className="text-[10px] text-slate-400">
+                {retention?.rows.length ?? 0} exited employee
+                {(retention?.rows.length ?? 0) === 1 ? '' : 's'}
+              </span>
+            </div>
+            {retentionError && (
+              <div className={`${errorBox} mt-3`} role="alert">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{retentionError}</span>
+              </div>
+            )}
+            {retentionNotice && (
+              <p
+                role="status"
+                className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+              >
+                {retentionNotice}
+              </p>
+            )}
+            {!retention || retention.rows.length === 0 ? (
+              <p className="px-1 py-6 text-center text-xs text-slate-400">
+                No exited employees are in the retention flow for this scope.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
+                      <th className="px-1 py-2 font-semibold">Employee</th>
+                      <th className="px-1 py-2 font-semibold">Branch</th>
+                      <th className="px-1 py-2 font-semibold">Separation</th>
+                      <th className="px-1 py-2 font-semibold">Retain until</th>
+                      <th className="px-1 py-2 font-semibold">Purge eligible from</th>
+                      <th className="px-1 py-2 font-semibold">Status</th>
+                      <th className="px-1 py-2 font-semibold">Confirm and act</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {retention.rows.map((row) => (
+                      <tr
+                        key={row.id}
+                        className="border-b border-slate-100 align-top last:border-0 dark:border-slate-800"
+                      >
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          <span className="font-medium">{row.name}</span>
+                          <span className={`block font-mono ${mutedText}`}>{row.employeeCode}</span>
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          {row.branchName}
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          {row.separationDateAD || '—'}
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          {row.retentionUntilAD || '—'}
+                        </td>
+                        <td className="px-1 py-2 text-slate-600 dark:text-slate-300">
+                          {row.purgeEligibleOnAD || '—'}
+                        </td>
+                        <td className="px-1 py-2">
+                          <span
+                            className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${retentionStatusClass(row.status)}`}
+                          >
+                            {retentionStatusLabel(row.status)}
+                          </span>
+                        </td>
+                        <td className="px-1 py-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="text"
+                              aria-label={`Confirm employee code for ${row.employeeCode}`}
+                              value={retentionCodes[row.id] ?? ''}
+                              onChange={(event) =>
+                                setRetentionCodes((prev) => ({
+                                  ...prev,
+                                  [row.id]: event.target.value,
+                                }))
+                              }
+                              placeholder={`Type ${row.employeeCode}`}
+                              className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Anonymise ${row.employeeCode}`}
+                              onClick={() => void actOnRetention(row, 'anonymise')}
+                              disabled={
+                                !canManageRetention ||
+                                retentionBusy === `${row.id}:anonymise` ||
+                                row.anonymised ||
+                                row.purged
+                              }
+                              className="flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              {retentionBusy === `${row.id}:anonymise`
+                                ? 'Anonymising…'
+                                : 'Anonymise'}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Purge ${row.employeeCode}`}
+                              onClick={() => void actOnRetention(row, 'purge')}
+                              disabled={
+                                !canManageRetention ||
+                                retentionBusy === `${row.id}:purge` ||
+                                !row.anonymised ||
+                                row.purged
+                              }
+                              className="flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              {retentionBusy === `${row.id}:purge` ? 'Purging…' : 'Purge'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className={`mt-3 ${mutedText}`}>
+              Type the employee code to confirm each action. Anonymisation clears direct identifiers
+              and personal files; purge removes remaining personal text and files. Payroll, leave
+              and ledger history stay linked to the employee id. Actions use the session branch
+              scope.
+            </p>
+            {!canManageRetention && (
+              <p className={`mt-1 ${mutedText}`}>
+                HR employee manage or payroll manage rights are needed to anonymise or purge records.
+              </p>
             )}
           </section>
 
