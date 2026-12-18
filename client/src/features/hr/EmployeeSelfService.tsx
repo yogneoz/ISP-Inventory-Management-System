@@ -29,6 +29,7 @@ import type { User } from '../../types';
 import { formatMoneyPrecise } from '../../utils/nprFormat';
 import { isOperationAllowed } from '../../utils/permissions';
 import { broadcastSelfPhotoChanged } from '../../utils/selfPhoto';
+import { SELF_SERVICE_UNLINKED_MESSAGE } from '../../utils/selfServiceAccess';
 import { patchStoredUser } from '../../utils/sessionCache';
 import { EmployeeSelfServicePhotoDialog } from './EmployeeSelfServicePhotoDialog';
 import { EmployeeStockPanel } from '../inventory/EmployeeStockPanel';
@@ -303,7 +304,7 @@ export const EmployeeSelfService: React.FC<EmployeeSelfServiceProps> = ({ curren
       ) : !profile ? (
         <section className={panel}>
           <p className="px-1 py-6 text-center text-xs text-slate-400">
-            No employee record is linked to this account. Ask HR to link your login.
+            {SELF_SERVICE_UNLINKED_MESSAGE}
           </p>
         </section>
       ) : (

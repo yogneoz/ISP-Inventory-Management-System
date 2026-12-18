@@ -65,6 +65,7 @@ import {
 import { User, CompanyProfile, Branch, FiscalYear } from '../../types';
 import { getCompanyLocation } from '../../utils/companyProfile';
 import { isOperationAllowed } from '../../utils/permissions';
+import { hasLinkedEmployeeRecord } from '../../utils/selfServiceAccess';
 import { useLoginLockCount } from '../../utils/loginLockBadge';
 import { ViewScopeControls } from '../common/ViewScopeControls';
 
@@ -565,7 +566,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   //     my leave, my payslips, my documents", and the HR registers an HR role
   //     reads stay in People & HR. One tab, one home.
   const workplaceChildren: NavChildDef[] = [];
-  if (isOperationAllowed('hr-self-service', currentUser?.role)) {
+  if (isOperationAllowed('hr-self-service', currentUser?.role) && hasLinkedEmployeeRecord(currentUser)) {
     workplaceChildren.push(
       { id: 'hr-self-service' as NavTab, label: 'My Profile', icon: UserCheck, section: 'Me' },
       ...(isOperationAllowed('employee-stock-view', currentUser?.role)

@@ -52,6 +52,10 @@ describe('fresh install accounts', () => {
     const script = read('scripts/seed_fresh_demo.ts');
     assert.match(script, /wipeOperationalData/, 'fresh demo seed wipes all operational tables and logs');
     assert.match(script, /replaceUsersWithOnboardingEmployees/);
+    const workplace = read('scripts/seed/freshDemoWorkplace.ts');
+    assert.match(workplace, /applyOnboardingRoleWorkplaceFixtures/);
+    assert.match(workplace, /employee_stock_holdings/);
+    assert.match(workplace, /payroll_run_lines/);
     const accounts = read('scripts/seed/freshDemoAccounts.ts');
     for (const role of [
       'Manager',
@@ -152,6 +156,34 @@ describe('fresh install accounts', () => {
           true,
           `${row.email} must verify the demo password`
         );
+      }
+
+      const workplaceCounts = (
+        await db.pool.query(
+          `SELECT e.employee_code,
+                  (SELECT count(*)::int FROM hr_attendance a WHERE a.employee_id = e.id) AS attendance,
+                  (SELECT count(*)::int FROM hr_leave_balances b WHERE b.employee_id = e.id) AS leave_balances,
+                  (SELECT count(*)::int FROM hr_leave_requests r WHERE r.employee_id = e.id) AS leave_requests,
+                  (SELECT count(*)::int FROM hr_employee_documents d WHERE d.employee_id = e.id) AS documents,
+                  (SELECT count(*)::int FROM employee_stock_holdings h WHERE h.employee_id = e.id) AS holdings,
+                  (SELECT count(*)::int FROM employee_stock_movements m WHERE m.employee_id = e.id) AS movements,
+                  (SELECT count(*)::int FROM payroll_run_lines l
+                    JOIN payroll_runs pr ON pr.id = l.run_id
+                   WHERE l.employee_id = e.id AND pr.status = 'POSTED') AS payslips
+             FROM employees e
+            WHERE e.employee_code LIKE 'EMP-R%'
+            ORDER BY e.employee_code`
+        )
+      ).rows as Array<Record<string, any>>;
+      assert.equal(workplaceCounts.length, 11, 'every linked role employee has workplace rows');
+      for (const counts of workplaceCounts) {
+        assert.ok(counts.attendance > 0, `${counts.employee_code} has attendance`);
+        assert.equal(counts.leave_balances, 3, `${counts.employee_code} has three leave balances`);
+        assert.ok(counts.leave_requests > 0, `${counts.employee_code} has leave requests`);
+        assert.ok(counts.documents > 0, `${counts.employee_code} has documents`);
+        assert.ok(counts.holdings > 0, `${counts.employee_code} has custody holdings`);
+        assert.ok(counts.movements > 0, `${counts.employee_code} has custody movements`);
+        assert.ok(counts.payslips > 0, `${counts.employee_code} has posted payslips`);
       }
     } finally {
       await db.pool.end().catch(() => undefined);

@@ -360,7 +360,7 @@ All pre-seeded example accounts share the demo password:
 
 ### 🧪 Fresh Demo Seed Accounts
 
-Run `npm run seed:fresh-demo -- --yes` to wipe all operational data and logs and seed a clean HR / User & Staff workflow dataset. The seed refuses to run without `--yes` or with `NODE_ENV=production`. Add `--backup` to take a custom-format `pg_dump` copy first (default under `./backups/`, or pass `--backup=<file>`). The seed keeps `superadmin@example.com` as the only unlinked system account and creates one active employee with a linked login for each staff role. All logins use password `Demo@123`.
+Run `npm run seed:fresh-demo -- --yes` to wipe all operational data and logs and seed a clean HR / User & Staff workflow dataset. The seed refuses to run without `--yes` or with `NODE_ENV=production`. Add `--backup` to take a custom-format `pg_dump` copy first (default under `./backups/`, or pass `--backup=<file>`). The seed keeps `superadmin@example.com` as the only unlinked system account and creates one active employee with a linked login for each staff role. All logins use password `Demo@123`. Each linked role employee has demo attendance, leave, documents, custody and posted payslip rows, so My Workplace shows data for every role login. Super Admin stays unlinked and does not see the My Workplace menu.
 
 | Email | Role | Employee |
 | :--- | :--- | :--- |

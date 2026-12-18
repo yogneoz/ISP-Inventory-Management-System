@@ -159,6 +159,7 @@ async function main() {
     console.log('Replacing demo logins with the HR onboarding role employees...');
     const fresh = await replaceUsersWithOnboardingEmployees(client);
     summary.freshDemoEmployees = fresh.seededEmployees;
+    Object.assign(summary, fresh.workplace);
 
     // Make sure the new permission matrix row exists immediately (the server
     // also seeds missing operations on boot).

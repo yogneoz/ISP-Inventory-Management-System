@@ -255,6 +255,24 @@ describe('sidebar grouping', () => {
     }
   });
 
+  test('My Workplace is hidden for an unlinked system account', () => {
+    const unlinked = {
+      ...admin,
+      employeeId: null,
+      employeeCode: null,
+    };
+    const tree = render(unlinked, 'dashboard');
+    try {
+      assert.equal(
+        tree.container.querySelector('[data-nav-group="workplace"]'),
+        null,
+        'an account with no linked employee must not see My Workplace'
+      );
+    } finally {
+      tree.unmount();
+    }
+  });
+
   test('permission filtering never leaves an empty section heading', () => {
     const tree = render(auditor, 'audit');
     try {

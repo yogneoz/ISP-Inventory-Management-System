@@ -107,7 +107,9 @@ async function resolveOwnEmployee(req: any, user: any): Promise<any> {
   }
 
   const employee = (await pgPool.query(HR_SELF_PROFILE_SQL, [user.id])).rows[0];
-  if (!employee) throw new ApiError(404, 'No employee record is linked to this account.');
+  if (!employee) {
+    throw new ApiError(404, 'No employee record is linked to this account. Ask HR to link your login.');
+  }
 
   const branchId = String(employee.branchId);
   if (requestedBranch && requestedBranch !== branchId) {
