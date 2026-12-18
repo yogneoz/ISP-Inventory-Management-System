@@ -175,15 +175,19 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
 
   async function employeeCount(): Promise<number> {
     const { rows } = await pool!.query(
-      "SELECT COUNT(*)::int AS count FROM employees WHERE employee_code LIKE 'ESS-%'"
+      "SELECT COUNT(*)::int AS count FROM employees WHERE employee_code IN ('ESS-001', 'ESS-002', 'ESS-003', 'ESS-004')"
     );
     return Number(rows[0].count);
   }
 
   async function cleanup() {
-    await pool!.query("DELETE FROM employees WHERE employee_code LIKE 'ESS-%'");
+    // Exact codes only: sibling HR test files run in parallel in the same shard
+    // and own employees such as ESS-DOC-001, which MUST NOT be deleted here.
+    await pool!.query(
+      "DELETE FROM employees WHERE employee_code IN ('ESS-001', 'ESS-002', 'ESS-003', 'ESS-004')"
+    );
     await purgeAuditLogs(pool!, 
-      "DELETE FROM audit_logs WHERE action = 'CREATE_EMPLOYEE' AND details LIKE '%ESS %'"
+      "DELETE FROM audit_logs WHERE action = 'CREATE_EMPLOYEE' AND details LIKE '%ESS ESS-%'"
     );
     await pool!.query("DELETE FROM users WHERE id LIKE 'ess-user-%' OR id = 'ess-admin'");
     await pool!.query('DELETE FROM branches WHERE id = ANY($1::varchar[])', [[BRANCH, OTHER_BRANCH]]);
