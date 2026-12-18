@@ -2316,11 +2316,25 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
           <ModalPanel
             label="Employee loans and advances"
             onClose={() => setLoansOpen(false)}
+            className="max-w-4xl max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#0f1218] dark:text-white"
           >
-            <div className="max-h-[85vh] overflow-y-auto p-4">
-              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-                Active loans recover their monthly installment automatically in the regular payroll draft. Repay here to record an ad-hoc recovery.
-              </p>
+            <div>
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold">Employee loans and advances</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Active loans recover their monthly installment automatically in the regular payroll draft. Repay here to record an ad-hoc recovery.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLoansOpen(false)}
+                  className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
               {canManage && (
                 <form onSubmit={handleCreateLoan} className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-3 md:grid-cols-3 dark:border-slate-800">
                   <label className="flex flex-col gap-1">
@@ -2483,11 +2497,25 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
           <ModalPanel
             label="Final settlement statements"
             onClose={() => setFinalsOpen(false)}
+            className="max-w-5xl max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#0f1218] dark:text-white"
           >
-            <div className="max-h-[85vh] overflow-y-auto p-4">
-              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-                Notice recovery is basic / 30 × shortfall days; leave encashment is basic / 30 × days; gratuity is one month basic per completed service year.
-              </p>
+            <div>
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold">Final settlement statements</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Notice recovery is basic / 30 × shortfall days; leave encashment is basic / 30 × days; gratuity is one month basic per completed service year.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFinalsOpen(false)}
+                  className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
               {canManage && (
                 <form onSubmit={handleCreateFinal} className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-3 md:grid-cols-3 dark:border-slate-800">
                   <label className="flex flex-col gap-1">
