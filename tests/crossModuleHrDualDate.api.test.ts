@@ -340,10 +340,19 @@ describe('HR dual-date periods (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
 
   test('HR reports resolve BS months, inclusive separation dates and window metadata', async () => {
     for (const path of ['/api/hr/reports/workforce', '/api/hr/reports/payroll']) {
-      const bs = await get(`${path}?calendar=BS&bsMonth=${monthLabel}`);
-      const ad = await get(`${path}?from=${monthStart}&to=${monthEnd}`);
+      // Scope every report read to this file's own branch. An unscoped global
+      // admin read would include fixtures created or moved by other test files
+      // running in parallel in the same shard.
+      const bs = await get(
+        `${path}?branchId=${BRANCH}&calendar=BS&bsMonth=${monthLabel}`
+      );
+      const ad = await get(
+        `${path}?branchId=${BRANCH}&from=${monthStart}&to=${monthEnd}`
+      );
       assert.equal(bs.status, 200, `${path} BS: ${JSON.stringify(bs.json)}`);
       assert.equal(ad.status, 200, `${path} AD: ${JSON.stringify(ad.json)}`);
+      assert.equal(bs.json.scope.branchId, BRANCH, `${path} BS scope must stay on this fixture`);
+      assert.equal(ad.json.scope.branchId, BRANCH, `${path} AD scope must stay on this fixture`);
       const { window: bsWindow, ...bsFigures } = bs.json;
       const { window: adWindow, ...adFigures } = ad.json;
       assert.deepEqual(bsFigures, adFigures, `${path}: BS month must equal its AD twin`);
@@ -354,12 +363,35 @@ describe('HR dual-date periods (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
       assert.equal(bsWindow.bsMonth, Number(monthLabel.split('-')[1]));
 
       if (path.endsWith('/workforce')) {
-        const exact = await get(`${path}?from=${DAY}&to=${DAY}`);
+        assert.deepEqual(
+          bs.json.headcount.byBranch,
+          [{ branchId: BRANCH, branchName: 'HR Dual Branch', count: 1 }],
+          'the report must return only this fixture branch, in branch order'
+        );
+        assert.deepEqual(
+          bs.json.attrition.byBranch,
+          [
+            {
+              branchId: BRANCH,
+              branchName: 'HR Dual Branch',
+              separations: 1,
+              headcountAtStart: 2,
+              unknownJoiningCount: 0,
+              ratePercent: 50,
+            },
+          ],
+          'the report must return only this fixture branch attrition, in branch order'
+        );
+        const exact = await get(`${path}?branchId=${BRANCH}&from=${DAY}&to=${DAY}`);
         assert.equal(exact.json.attrition.separations, 1, 'separation date is inclusive');
-        const before = await get(`${path}?from=2026-08-01&to=2026-08-14`);
+        const before = await get(
+          `${path}?branchId=${BRANCH}&from=2026-08-01&to=2026-08-14`
+        );
         assert.equal(before.json.attrition.separations, 0);
       }
-      const unseeded = await get(`${path}?calendar=BS&bsMonth=2050-01`);
+      const unseeded = await get(
+        `${path}?branchId=${BRANCH}&calendar=BS&bsMonth=2050-01`
+      );
       assert.equal(unseeded.status, 400, `${path} unseeded: ${JSON.stringify(unseeded.json)}`);
       assert.equal(unseeded.json.code, 'BS_PERIOD_NOT_SEEDED');
     }
