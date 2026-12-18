@@ -1,7 +1,6 @@
 # HR audit remediation and ERP feature roadmap (2026-12-16)
 
-Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 in progress (P2-1,
-P2-2, P2-3, P2-4, P2-5, P2-6, P2-7, P2-8, P2-9, P2-10, P2-11, P2-12, P2-13 and P2-14 complete)**. Phase 1 items passed code review, focused tests, the
+Status: **Phase 1 complete (H1–M11, L12–L13); Phase 2 complete (P2-1a through P2-14)**. Phase 1 items passed code review, focused tests, the
 full test suite and the repo gates. Phase 2 slices record their own checks in
 the verification notes below.
 

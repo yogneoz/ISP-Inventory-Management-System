@@ -102,6 +102,25 @@ describe('log table partitions (A7)', () => {
   test('audit writes route to their month across two months', { skip: skipNoDb }, async () => {
     await ensureLogMonthPartition(db!.pool, 'audit_logs', '2026-08-05T10:00:00Z');
     await ensureLogMonthPartition(db!.pool, 'audit_logs', '2026-09-11T10:00:00Z');
+    // Re-provisioning an existing audit month must take no table lock: replacing
+    // its append-only trigger would hold ShareRowExclusiveLock on the child and
+    // block concurrent audit inserts.
+    const probe = await db!.pool.connect();
+    try {
+      await probe.query('BEGIN');
+      await probe.query("SELECT ensure_log_month_partition('audit_logs', '2026-08-05T10:00:00Z')");
+      const locks = await probe.query(
+        `SELECT l.mode
+           FROM pg_locks l
+          WHERE l.pid = pg_backend_pid()
+            AND l.relation = $1::regclass`,
+        ['audit_logs_202608']
+      );
+      assert.deepEqual(locks.rows, [], 'an existing audit month must not take a table lock');
+    } finally {
+      await probe.query('ROLLBACK').catch(() => undefined);
+      probe.release();
+    }
     await insertAudit(db!.pool, 'a7-route-aug', '2026-08-05T10:00:00Z');
     await insertAudit(db!.pool, 'a7-route-sep', '2026-09-11T10:00:00Z');
 
