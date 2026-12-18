@@ -30,6 +30,10 @@ export const HR_SHIFT_ROSTER_LIST_SQL = `
      AND r.shift_date_ad BETWEEN $2::date AND $3::date
    ORDER BY r.shift_date_ad, s.start_time, e.name`;
 
+/** A global account must name a branch that exists before it writes a roster row. */
+export const HR_SHIFT_ROSTER_BRANCH_EXISTS_SQL = `
+  SELECT id FROM branches WHERE id = $1 LIMIT 1`;
+
 /** The employee must belong to the branch the roster row is written into. */
 export const HR_SHIFT_ROSTER_EMPLOYEE_SQL = `
   SELECT id, name, branch_id AS "branchId"

@@ -73,6 +73,7 @@ export const SCREEN_PRELOADERS: Readonly<Record<string, ScreenModuleLoader>> = {
   'hr-recruitment': () => import('./features/hr/Recruitment'),
   'hr-performance': () => import('./features/hr/Performance'),
   'hr-lifecycle': () => import('./features/hr/Lifecycle'),
+  'hr-expense-claims': () => import('./features/hr/ExpenseClaims'),
   'hr-org-masters': () => import('./features/hr/OrgMasters'),
   'org-chart': () => import('./features/hr/OrgChart'),
   customers: () => import('./features/sales/CustomerMasterDirectory'),

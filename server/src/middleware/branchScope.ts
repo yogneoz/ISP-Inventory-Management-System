@@ -104,6 +104,7 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   // filter lists by the caller's allowedBranchScope; this by-id entry closes
   // the direct-delete path as well.
   { prefix: '/hr/attendance', table: 'hr_attendance', columns: ['branch_id'] },
+  { prefix: '/hr/attendance-regularizations', table: 'hr_attendance_regularizations', columns: ['branch_id'] },
   { prefix: '/hr/holidays', table: 'hr_holidays', columns: ['branch_id'] },
   // Leave balances and requests carry the employee's branch. The controllers
   // filter lists and refuse out-of-scope employees; these by-id entries close
@@ -113,6 +114,10 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   // Salary structures are filed under the employee's branch; a by-id edit must
   // not reach another branch's structure. Lists are filtered by the controller.
   { prefix: '/hr/employee-salaries', table: 'hr_employee_salary', columns: ['branch_id'] },
+  // Expense claims are filed under the employee's branch; the controller
+  // filters lists and refuses out-of-scope employees, and this by-id entry
+  // closes a decision on another branch's claim.
+  { prefix: '/hr/expense-claims', table: 'hr_expense_claims', columns: ['branch_id'] },
   // Recruitment is branch custody from the requisition down: candidates inherit
   // the requisition branch and interviews/offers inherit the candidate branch.
   // The controllers also intersect every list with allowedBranchScope; these
@@ -127,6 +132,7 @@ export const BRANCH_SCOPED_RESOURCES: readonly BranchScopedResource[] = [
   { prefix: '/hr/performance/cycles', table: 'hr_review_cycles', columns: ['branch_id'] },
   { prefix: '/hr/performance/goals', table: 'hr_goals', columns: ['branch_id'] },
   { prefix: '/hr/performance/feedback', table: 'hr_review_feedback', columns: ['branch_id'] },
+  { prefix: '/hr/performance/pay-actions', table: 'hr_appraisal_pay_actions', columns: ['branch_id'] },
   // Lifecycle checklists are branch custody derived from the employee. Items
   // live under this header and carry no branch column of their own.
   { prefix: '/hr/lifecycle-checklists', table: 'hr_lifecycle_checklists', columns: ['branch_id'] },
@@ -307,9 +313,49 @@ export const BRANCH_SCOPE_EXEMPTIONS: readonly BranchScopeExemption[] = [
       'Roster rows are read by employee, never by row id: the bootstrap and sync queries pin employee_id from the token and compare branch_id to the employee\'s own branch in SQL. There is no /shift-roster/:id route.',
   },
   {
-    table: 'hr_expense_claims',
+    table: 'hr_leave_encashments',
     reason:
-      'A claim always belongs to the signed-in employee: submitClaim writes employee.branch_id from the session, and the only by-id read (MOBILE_CLAIM_BY_ID_SQL) filters on employee_id as well. A cross-branch by-id refusal is already impossible.',
+      'Leave encashment rows are read and written only through /api/hr/leave-encashments: the controller resolves the session branch scope, verifies the employee branch before insert, and checks the row branch before delete. There is no standalone by-id read route.',
+  },
+  {
+    table: 'hr_leave_delegations',
+    reason:
+      'Approval delegations are read and written only through /api/hr/leave-delegations: the controller resolves the session branch scope, verifies both employees belong to the same branch, and checks the row branch before update. There is no standalone by-id read route.',
+  },
+  {
+    table: 'hr_payroll_policies',
+    reason:
+      'One payroll policy row per branch, addressed by branchId rather than a row id: the payroll rules controller resolves the session branch scope and refuses another branch before reading or upserting the policy.',
+  },
+  {
+    table: 'hr_payroll_schedule_items',
+    reason:
+      'Bonus and arrears schedules are read and written only through /api/hr/payroll-schedules: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before cancel. There is no standalone by-id read route.',
+  },
+  {
+    table: 'hr_employee_loans',
+    reason:
+      'Employee loans are read and written only through /api/hr/employee-loans: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before detail read or repayment. There is no cross-branch by-id path.',
+  },
+  {
+    table: 'hr_employee_loan_entries',
+    reason:
+      'Loan ledger entries are child rows of hr_employee_loans: they are written in the same transaction as the loan or payroll posting and read only through the branch-checked loan detail route. No standalone entry route exists.',
+  },
+  {
+    table: 'hr_final_settlements',
+    reason:
+      'Final settlements are read and written only through /api/hr/final-settlements: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before detail read or finalize. There is no cross-branch by-id path.',
+  },
+  {
+    table: 'hr_employee_benefits',
+    reason:
+      'Employee benefits are read and written only through /api/hr/employee-benefits: the controller resolves the session branch scope, copies the branch from the employee, and checks the row branch before ending a record. There is no cross-branch by-id path.',
+  },
+  {
+    table: 'hr_sensitive_access_logs',
+    reason:
+      'The sensitive-field access log is append-only and written only by the server when a read discloses personal data. Its one read endpoint filters branch_id by the session allowed scope and accepts no by-id or mutation path, so there is no cross-branch record route to guard.',
   },
   {
     table: 'company_announcements',

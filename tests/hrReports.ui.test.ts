@@ -15,7 +15,12 @@ import { createElement } from 'react';
 import { HrReports } from '../client/src/features/hr/HrReports';
 import { BootstrapDataProvider } from '../client/src/contexts/AppProviders';
 import type { BsMonthRow } from '../shared/bsReporting';
-import type { HrPayrollReport, HrWorkforceReport } from '../client/src/services/api/hr';
+import type {
+  HrAlertsResponse,
+  HrPayrollReport,
+  HrSensitiveAccessLogResponse,
+  HrWorkforceReport,
+} from '../client/src/services/api/hr';
 import { applyEffectivePermissions } from '../client/src/utils/permissions';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
 import { inAct, mountTree } from './harness/mount';
@@ -45,6 +50,17 @@ const report: HrWorkforceReport = {
       { department: 'Support', count: 1 },
       { department: 'Unassigned', count: 1 },
     ],
+  },
+  attendance: {
+    available: true,
+    presentDays: 1,
+    absentDays: 1,
+    leaveDays: 1,
+    halfDays: 0,
+    holidayDays: 0,
+    weekendDays: 0,
+    employeeCount: 6,
+    overtimeHours: 3.5,
   },
   attrition: {
     available: true,
@@ -104,6 +120,88 @@ const report: HrWorkforceReport = {
       },
     ],
   },
+};
+
+const alertsReport: HrAlertsResponse = {
+  asOfAD: '2026-11-09',
+  withinDays: 30,
+  category: null,
+  scope: { branchId: null },
+  summary: {
+    total: 2,
+    overdue: 1,
+    due: 1,
+    missing: 0,
+    byCategory: { DOCUMENT_EXPIRY: 1, CONTRACT_EXPIRY: 1 },
+  },
+  alerts: [
+    {
+      id: 'DOCUMENT_EXPIRY:doc-1',
+      category: 'DOCUMENT_EXPIRY',
+      severity: 'OVERDUE',
+      employeeId: 'hr-rpt-emp-a1',
+      employeeCode: 'RPT-A1',
+      employeeName: 'Report Alice',
+      branchId: 'hr-rpt-br-a',
+      branchName: 'Report Branch A',
+      dueDateAD: '2026-11-07',
+      daysRemaining: -2,
+      referenceType: 'PASSPORT',
+      referenceId: 'doc-1',
+      title: 'PASSPORT expires',
+      detail: 'Alice passport.pdf expires on 2026-11-07.',
+    },
+    {
+      id: 'CONTRACT_EXPIRY:hr-rpt-emp-a1',
+      category: 'CONTRACT_EXPIRY',
+      severity: 'DUE',
+      employeeId: 'hr-rpt-emp-a1',
+      employeeCode: 'RPT-A1',
+      employeeName: 'Report Alice',
+      branchId: 'hr-rpt-br-a',
+      branchName: 'Report Branch A',
+      dueDateAD: '2026-11-19',
+      daysRemaining: 10,
+      referenceType: null,
+      referenceId: null,
+      title: 'Contract expires',
+      detail: 'The employment contract expires on 2026-11-19.',
+    },
+  ],
+};
+
+const emptyAlerts: HrAlertsResponse = {
+  ...alertsReport,
+  summary: { total: 0, overdue: 0, due: 0, missing: 0, byCategory: {} },
+  alerts: [],
+};
+
+const accessLogReport: HrSensitiveAccessLogResponse = {
+  scope: { branchId: null },
+  limit: 100,
+  rows: [
+    {
+      id: 'priv-row-1',
+      userId: 'u-priv-1',
+      userEmail: 'privacy-admin@example.com',
+      userName: 'Privacy Admin',
+      userRole: 'HR_MANAGER',
+      employeeId: 'hr-rpt-emp-a1',
+      employeeCode: 'RPT-A1',
+      employeeName: 'Report Alice',
+      branchId: 'hr-rpt-br-a',
+      accessScope: 'HR',
+      fields: ['panNumber', 'bankAccount', 'monthlySalary'],
+      source: 'GET /api/employees/:id',
+      accessedAt: '2026-11-09T10:15:00.000Z',
+    },
+  ],
+};
+
+const emptyAccessLog: HrSensitiveAccessLogResponse = {
+  scope: { branchId: null },
+  limit: 100,
+  rows: [],
 };
 
 const payrollReport: HrPayrollReport = {
@@ -413,6 +511,17 @@ const emptyReport: HrWorkforceReport = {
     reason: 'No employees with a recorded joining date were employed at the start of the period.',
     byBranch: [],
   },
+  attendance: {
+    available: true,
+    presentDays: 0,
+    absentDays: 0,
+    leaveDays: 0,
+    halfDays: 0,
+    holidayDays: 0,
+    weekendDays: 0,
+    employeeCount: 0,
+    overtimeHours: 0,
+  },
   leaveLiability: {
     balanceYear: 2026,
     totalEntitlementDays: 0,
@@ -427,11 +536,16 @@ test('HR Reports is route/nav/preload wired and renders payroll and statutory re
   const screen = readFileSync('client/src/features/hr/HrReports.tsx', 'utf8');
   assert.match(screen, /getHrWorkforceReport/);
   assert.match(screen, /getHrPayrollReport/);
+  assert.match(screen, /getHrAlerts/);
+  assert.match(screen, /getHrSensitiveAccessLog/);
+  assert.match(screen, /Sensitive access log/);
   assert.match(screen, /isOperationAllowed\('hr-employee-view'/);
   assert.match(screen, /useActivationKey\('hr-reports'\)/);
   assert.match(screen, /Payroll cost/);
   assert.match(screen, /Overtime/);
   assert.match(screen, /SSF & TDS filing/);
+  assert.match(screen, /report\.attendance\.presentDays/);
+  assert.match(screen, /Attendance/);
   assert.doesNotMatch(screen, /useDialog|text-\[9px\]/, 'no raw dialog or micro-label scale');
 
   const app = readScreenRoutes();
@@ -458,6 +572,8 @@ test('the real /people/reports route renders all report families and refetches b
   };
   const workforceCalls: any[] = [];
   const payrollCalls: any[] = [];
+  const alertCalls: any[] = [];
+  const accessCalls: any[] = [];
   clearRecentBootstrapCache();
   window.history.replaceState({}, '', '/');
   seedSession('hr-reports');
@@ -472,6 +588,14 @@ test('the real /people/reports route renders all report families and refetches b
     getHrPayrollReport: async (options: unknown) => {
       payrollCalls.push(options);
       return payrollReport;
+    },
+    getHrAlerts: async () => {
+      alertCalls.push(true);
+      return alertsReport;
+    },
+    getHrSensitiveAccessLog: async () => {
+      accessCalls.push(true);
+      return accessLogReport;
     },
   });
   const tree = mountAppRouteTree();
@@ -489,6 +613,8 @@ test('the real /people/reports route renders all report families and refetches b
     const text = tree.container.textContent || '';
     assert.match(text, /HR Reports/);
     assert.match(text, /Active headcount/);
+    assert.match(text, /1 present/);
+    assert.match(text, /1 absent/);
     assert.match(text, /Report Branch A/);
     assert.match(text, /Report Branch B/);
     assert.match(text, /Operations/);
@@ -519,6 +645,23 @@ test('the real /people/reports route renders all report families and refetches b
     assert.match(text, /Reconciled/);
     assert.match(text, /TDS withheld/);
     assert.match(text, /4,080/);
+    assert.match(text, /HR compliance alerts/);
+    assert.match(text, /PASSPORT expires/);
+    assert.match(text, /Contract expires/);
+    assert.match(text, /Overdue 1/);
+    assert.match(text, /Due 1/);
+    assert.match(text, /2 days overdue/);
+    assert.equal(alertCalls.length, 1, 'the screen must read the alerts exactly once on mount');
+    assert.match(text, /Sensitive access log/);
+    assert.match(text, /Privacy Admin/);
+    assert.match(text, /Report Alice/);
+    assert.match(text, /panNumber/);
+    assert.match(text, /GET \/api\/employees\/:id/);
+    assert.equal(
+      accessCalls.length,
+      1,
+      'the screen must read the sensitive access log exactly once on mount'
+    );
     assert.equal(
       workforceCalls.length,
       1,
@@ -557,8 +700,13 @@ test('the real /people/reports route renders all report families and refetches b
       monthSelect!.dispatchEvent(new Event('change', { bubbles: true }));
     });
     assert.ok(
-      await settleUntil(() => workforceCalls.length === 2 && payrollCalls.length === 2),
-      'selecting a BS month must refetch both reports'
+      await settleUntil(() =>
+        workforceCalls.length === 2 &&
+        payrollCalls.length === 2 &&
+        alertCalls.length === 2 &&
+        accessCalls.length === 2
+      ),
+      'selecting a BS month must refetch both reports, alerts and the access log'
     );
     assert.equal(workforceCalls[1].calendar, 'BS');
     assert.equal(workforceCalls[1].bsMonth, '2083-04');
@@ -568,8 +716,13 @@ test('the real /people/reports route renders all report families and refetches b
     assert.ok(refresh, 'the screen needs its refresh control');
     inAct(() => (refresh as HTMLButtonElement).click());
     assert.ok(
-      await settleUntil(() => workforceCalls.length === 3 && payrollCalls.length === 3),
-      'Refresh must re-read both aggregates'
+      await settleUntil(() =>
+        workforceCalls.length === 3 &&
+        payrollCalls.length === 3 &&
+        alertCalls.length === 3 &&
+        accessCalls.length === 3
+      ),
+      'Refresh must re-read both aggregates, alerts and the access log'
     );
   } finally {
     tree.unmount();
@@ -583,6 +736,8 @@ test('an empty scope renders explicit empty states for every report family', asy
   const restoreApi = installApiStubs({
     getHrWorkforceReport: async () => emptyReport,
     getHrPayrollReport: async () => emptyPayrollReport,
+    getHrAlerts: async () => emptyAlerts,
+    getHrSensitiveAccessLog: async () => emptyAccessLog,
   });
   const tree = mountTree(
     createElement(
@@ -600,6 +755,8 @@ test('an empty scope renders explicit empty states for every report family', asy
     );
     const text = tree.container.textContent || '';
     assert.match(text, /No active employees in this reporting scope/);
+    assert.match(text, /No compliance alerts in this scope/);
+    assert.match(text, /No sensitive-field access is recorded in this scope/);
     assert.match(text, /No leave balances are configured for the current year/);
     assert.match(text, /No posted payroll runs in this reporting period/);
     assert.match(text, /No overtime was recorded on posted payroll runs/);
@@ -632,6 +789,8 @@ test('an empty scope renders explicit empty states for every report family', asy
   const restoreNoSeparations = installApiStubs({
     getHrWorkforceReport: async () => noSeparations,
     getHrPayrollReport: async () => payrollReport,
+    getHrAlerts: async () => emptyAlerts,
+    getHrSensitiveAccessLog: async () => emptyAccessLog,
   });
   const noSeparationsTree = mountTree(
     createElement(
@@ -660,6 +819,8 @@ test('a role without the HR read grant gets the refusal without calling the endp
   applyEffectivePermissions([], 'FRONT_DESK');
   let reads = 0;
   let payrollReads = 0;
+  let alertReads = 0;
+  let accessReads = 0;
   const restoreApi = installApiStubs({
     getHrWorkforceReport: async () => {
       reads += 1;
@@ -668,6 +829,14 @@ test('a role without the HR read grant gets the refusal without calling the endp
     getHrPayrollReport: async () => {
       payrollReads += 1;
       return payrollReport;
+    },
+    getHrAlerts: async () => {
+      alertReads += 1;
+      return alertsReport;
+    },
+    getHrSensitiveAccessLog: async () => {
+      accessReads += 1;
+      return accessLogReport;
     },
   });
   const frontDesk = {
@@ -687,6 +856,8 @@ test('a role without the HR read grant gets the refusal without calling the endp
     assert.match(tree.container.textContent || '', /do not have permission to view HR reports/i);
     assert.equal(reads, 0, 'the refusal must not call the workforce report endpoint');
     assert.equal(payrollReads, 0, 'the refusal must not call the payroll report endpoint');
+    assert.equal(alertReads, 0, 'the refusal must not call the alerts endpoint');
+    assert.equal(accessReads, 0, 'the refusal must not call the access-log endpoint');
   } finally {
     tree.unmount();
     restoreApi();

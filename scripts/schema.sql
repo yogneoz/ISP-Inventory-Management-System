@@ -794,6 +794,32 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     PRIMARY KEY (id, timestamp_ad)
 ) PARTITION BY RANGE (timestamp_ad);
 
+-- P2-14 privacy controls: sensitive-field access log. Append-only, no foreign keys so
+-- the log survives deletion of the employee or branch it names.
+CREATE TABLE IF NOT EXISTS hr_sensitive_access_logs (
+  id VARCHAR(60) PRIMARY KEY,
+  user_id VARCHAR(50),
+  user_email VARCHAR(150) NOT NULL,
+  user_name VARCHAR(150) NOT NULL,
+  user_role VARCHAR(50),
+  employee_id VARCHAR(50),
+  employee_code VARCHAR(50),
+  employee_name VARCHAR(200),
+  branch_id VARCHAR(50),
+  access_scope VARCHAR(10) NOT NULL DEFAULT 'HR'
+    CHECK (access_scope IN ('HR', 'SELF')),
+  fields_accessed TEXT[] NOT NULL,
+  source VARCHAR(120) NOT NULL,
+  accessed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_branch
+  ON hr_sensitive_access_logs(branch_id, accessed_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_employee
+  ON hr_sensitive_access_logs(employee_id, accessed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_time
+  ON hr_sensitive_access_logs(accessed_at DESC, id DESC);
+
 -- ==========================================
 -- 14a. Accounting deletion archive
 -- ==========================================
@@ -1957,7 +1983,7 @@ CREATE TABLE IF NOT EXISTS gl_accounts (
         'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
         'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
         'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
-        'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS'
+        'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'PAYROLL_DEDUCTION_PAYABLE'
     )),
     -- The account's own permanent balance side: D (debit-normal) or C
     -- (credit-normal). The posting engine turns an `increase` leg into a debit
@@ -2007,7 +2033,7 @@ ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (pos
     'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
     'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
     'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
-    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE'
+    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE', 'PAYROLL_DEDUCTION_PAYABLE'
 ));
 
 -- Existing installs need the permanent balance side. It is added nullable so
@@ -3013,6 +3039,8 @@ CREATE TABLE IF NOT EXISTS employees (
     joining_date_ad DATE,
     date_of_birth_ad DATE,
     contract_expiry_ad DATE,
+    probation_end_ad DATE,
+    reporting_manager_id VARCHAR(50) REFERENCES employees(id) ON DELETE SET NULL,
     separation_date_ad DATE,
     designation_code VARCHAR(30),
     work_station VARCHAR(150),
@@ -3038,6 +3066,7 @@ CREATE TABLE IF NOT EXISTS employees (
     profile_photo TEXT,
     monthly_salary NUMERIC(12, 2),
     ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+    tds_applicable BOOLEAN NOT NULL DEFAULT TRUE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_by VARCHAR(150),
@@ -3057,7 +3086,14 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS employment_type VARCHAR(30);
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS joining_date_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS date_of_birth_ad DATE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS contract_expiry_ad DATE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS probation_end_ad DATE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS reporting_manager_id VARCHAR(50)
+  REFERENCES employees(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_employees_reporting_manager
+  ON employees(reporting_manager_id) WHERE reporting_manager_id IS NOT NULL;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS separation_date_ad DATE;
+CREATE INDEX IF NOT EXISTS idx_employees_probation_end
+  ON employees(probation_end_ad) WHERE probation_end_ad IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_employees_branch_separation ON employees(branch_id, separation_date_ad);
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS designation_code VARCHAR(30);
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS work_station VARCHAR(150);
@@ -3072,6 +3108,7 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS monthly_salary NUMERIC(12, 2);
 -- written only by the employee's own PUT and never by the HR master forms.
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS profile_photo TEXT;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS tds_applicable BOOLEAN NOT NULL DEFAULT TRUE;
 -- F1 Employee Profile scalar answers (the repeating blocks are the four
 -- hr_employee_* tables below). Master dates stay AD-only, like the other
 -- employee dates; the declaration date is the form's own signature date.
@@ -3761,6 +3798,15 @@ CREATE TABLE IF NOT EXISTS hr_leave_types (
     name VARCHAR(120) NOT NULL,
     annual_quota_days NUMERIC(5, 1) NOT NULL DEFAULT 0 CHECK (annual_quota_days >= 0 AND annual_quota_days <= 366),
     is_paid BOOLEAN NOT NULL DEFAULT TRUE,
+    accrual_method VARCHAR(10) NOT NULL DEFAULT 'ANNUAL' CHECK (accrual_method IN ('ANNUAL', 'MONTHLY')),
+    accrual_days_per_month NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (accrual_days_per_month >= 0 AND accrual_days_per_month <= 31),
+    carry_forward_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    max_carry_forward_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (max_carry_forward_days >= 0 AND max_carry_forward_days <= 366),
+    carry_forward_expiry_month INTEGER CHECK (carry_forward_expiry_month IS NULL OR (carry_forward_expiry_month BETWEEN 1 AND 12)),
+    half_day_allowed BOOLEAN NOT NULL DEFAULT FALSE,
+    working_days_only BOOLEAN NOT NULL DEFAULT FALSE,
+    is_comp_off BOOLEAN NOT NULL DEFAULT FALSE,
+    encashable BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_by VARCHAR(150),
@@ -3814,6 +3860,37 @@ CREATE INDEX IF NOT EXISTS idx_hr_attendance_branch_date
 CREATE INDEX IF NOT EXISTS idx_hr_attendance_employee_date
   ON hr_attendance(employee_id, attendance_date_ad DESC);
 
+CREATE TABLE IF NOT EXISTS hr_attendance_regularizations (
+    id VARCHAR(60) PRIMARY KEY,
+    branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+    employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    attendance_date_ad DATE NOT NULL,
+    attendance_date_bs VARCHAR(20),
+    requested_status VARCHAR(20) NOT NULL CHECK (requested_status IN ('PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY', 'HOLIDAY', 'WEEKEND')),
+    requested_shift_id VARCHAR(50) REFERENCES hr_shifts(id) ON DELETE SET NULL,
+    requested_check_in_time TIME,
+    requested_check_out_time TIME,
+    requested_overtime_hours NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (requested_overtime_hours >= 0 AND requested_overtime_hours <= 24),
+    reason VARCHAR(500) NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    reviewed_by VARCHAR(150),
+    reviewed_at TIMESTAMP WITH TIME ZONE,
+    review_notes VARCHAR(500),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by VARCHAR(150),
+    updated_by VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT hr_attendance_regularizations_review_shape
+      CHECK ((status = 'PENDING' AND reviewed_by IS NULL AND reviewed_at IS NULL)
+        OR (status <> 'PENDING' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hr_attendance_regularizations_branch
+  ON hr_attendance_regularizations(branch_id, status, attendance_date_ad DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_hr_attendance_regularizations_pending
+  ON hr_attendance_regularizations(employee_id, attendance_date_ad)
+  WHERE status = 'PENDING';
+
 -- Leave ledger. A balance row is one employee + leave type + calendar year.
 -- Usage is DERIVED from APPROVED requests, so rejecting or cancelling a request
 -- returns the days without a second write that could drift out of step.
@@ -3826,6 +3903,10 @@ CREATE TABLE IF NOT EXISTS hr_leave_balances (
     balance_year INTEGER NOT NULL CHECK (balance_year BETWEEN 2000 AND 2100),
     entitlement_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (entitlement_days >= 0 AND entitlement_days <= 366),
     adjustment_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (adjustment_days >= -366 AND adjustment_days <= 366),
+    accrued_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (accrued_days >= 0 AND accrued_days <= 366),
+    carried_forward_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (carried_forward_days >= 0 AND carried_forward_days <= 366),
+    carry_forward_expiry_date DATE,
+    carry_forward_expiry_date_bs VARCHAR(20),
     notes VARCHAR(500),
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_by VARCHAR(150),
@@ -3850,6 +3931,8 @@ CREATE TABLE IF NOT EXISTS hr_leave_requests (
     start_date_bs VARCHAR(20),
     end_date_bs VARCHAR(20),
     days_count NUMERIC(6, 2) NOT NULL CHECK (days_count > 0 AND days_count <= 366),
+    start_half_day BOOLEAN NOT NULL DEFAULT FALSE,
+    end_half_day BOOLEAN NOT NULL DEFAULT FALSE,
     reason VARCHAR(500),
     status VARCHAR(12) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
     decided_by VARCHAR(150),
@@ -3867,6 +3950,46 @@ CREATE INDEX IF NOT EXISTS idx_hr_leave_requests_branch_status
 CREATE INDEX IF NOT EXISTS idx_hr_leave_requests_employee_dates
   ON hr_leave_requests(employee_id, start_date_ad DESC, end_date_ad DESC);
 
+CREATE TABLE IF NOT EXISTS hr_leave_encashments (
+    id VARCHAR(50) PRIMARY KEY,
+    employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+    leave_type_id VARCHAR(50) NOT NULL REFERENCES hr_leave_types(id) ON DELETE RESTRICT,
+    encash_year INTEGER NOT NULL CHECK (encash_year BETWEEN 2000 AND 2100),
+    days NUMERIC(6, 2) NOT NULL CHECK (days > 0 AND days <= 366),
+    notes VARCHAR(500),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_hr_leave_encashments_branch_year
+  ON hr_leave_encashments(branch_id, encash_year DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_leave_encashments_employee_year
+  ON hr_leave_encashments(employee_id, encash_year DESC);
+
+CREATE TABLE IF NOT EXISTS hr_leave_delegations (
+    id VARCHAR(50) PRIMARY KEY,
+    branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+    delegator_employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    delegate_employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    start_date_ad DATE NOT NULL,
+    start_date_bs VARCHAR(20),
+    end_date_ad DATE NOT NULL,
+    end_date_bs VARCHAR(20),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    notes VARCHAR(500),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by VARCHAR(150),
+    updated_by VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CHECK (end_date_ad >= start_date_ad),
+    CHECK (delegator_employee_id <> delegate_employee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_hr_leave_delegations_branch_delegate
+  ON hr_leave_delegations(branch_id, delegate_employee_id, is_active);
+
 -- Phase 2 payroll structure. A structure is effective-dated: a newer row
 -- supersedes an older one from its effective_from, while history is retained so
 -- payroll for an earlier period can resolve the structure in force then. The
@@ -3878,6 +4001,7 @@ CREATE TABLE IF NOT EXISTS hr_employee_salary (
     branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
     effective_from DATE NOT NULL,
     ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+    tds_applicable BOOLEAN NOT NULL DEFAULT TRUE,
     overtime_rate NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (overtime_rate >= 0 AND overtime_rate <= 100000),
     tds_monthly NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (tds_monthly >= 0 AND tds_monthly <= 10000000),
     notes VARCHAR(500),
@@ -3888,6 +4012,8 @@ CREATE TABLE IF NOT EXISTS hr_employee_salary (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (employee_id, effective_from)
 );
+ALTER TABLE hr_employee_salary
+  ADD COLUMN IF NOT EXISTS tds_applicable BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS idx_hr_employee_salary_branch_effective
   ON hr_employee_salary(branch_id, effective_from DESC);
 CREATE INDEX IF NOT EXISTS idx_hr_employee_salary_employee_effective
@@ -4010,9 +4136,15 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
     ssf_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     advance_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     loan_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    other_deduction_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     incentive_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     arrears_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     net_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    run_type VARCHAR(20) NOT NULL DEFAULT 'REGULAR' CHECK (run_type IN ('REGULAR', 'OFF_CYCLE')),
+    proration_basis VARCHAR(20),
+    overtime_multiplier NUMERIC(6, 3),
+    overtime_cap_hours NUMERIC(8, 2),
+    paid_amount_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
     status VARCHAR(10) NOT NULL DEFAULT 'POSTED' CHECK (status IN ('DRAFT', 'APPROVED', 'POSTED', 'PAID')),
     journal_id VARCHAR(50) REFERENCES gl_journals_registry(id) ON DELETE SET NULL,
     paid_journal_id VARCHAR(50) REFERENCES gl_journals_registry(id) ON DELETE SET NULL,
@@ -4029,11 +4161,13 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT payroll_runs_period_shape CHECK (period_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
-    UNIQUE (branch_id, period_key)
+    CONSTRAINT payroll_runs_period_shape CHECK (period_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
 );
 
 CREATE INDEX IF NOT EXISTS idx_payroll_runs_branch_period ON payroll_runs(branch_id, period_key, run_date_ad);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_runs_regular_branch_period
+  ON payroll_runs(branch_id, period_key)
+  WHERE run_type = 'REGULAR';
 ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS run_date_bs VARCHAR(20);
 ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS paid_date_bs VARCHAR(20);
 ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS prepared_by VARCHAR(150);
@@ -4046,6 +4180,204 @@ ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS arrears_total NUMERIC(14, 2) N
 ALTER TABLE payroll_runs DROP CONSTRAINT IF EXISTS payroll_runs_status_check;
 ALTER TABLE payroll_runs ADD CONSTRAINT payroll_runs_status_check
   CHECK (status IN ('DRAFT', 'APPROVED', 'POSTED', 'PAID'));
+
+CREATE TABLE IF NOT EXISTS hr_payroll_policies (
+  branch_id VARCHAR(50) PRIMARY KEY REFERENCES branches(id) ON DELETE CASCADE,
+  proration_basis VARCHAR(20) NOT NULL DEFAULT 'CALENDAR_DAYS'
+    CHECK (proration_basis IN ('CALENDAR_DAYS', 'WORKING_DAYS', 'FIXED_30')),
+  overtime_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  overtime_multiplier NUMERIC(6, 3) NOT NULL DEFAULT 1
+    CHECK (overtime_multiplier >= 0 AND overtime_multiplier <= 10),
+  overtime_cap_hours_month NUMERIC(8, 2)
+    CHECK (overtime_cap_hours_month IS NULL
+      OR (overtime_cap_hours_month >= 0 AND overtime_cap_hours_month <= 744)),
+  updated_by VARCHAR(150),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hr_payroll_schedule_items (
+  id VARCHAR(60) PRIMARY KEY,
+  employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+  kind VARCHAR(10) NOT NULL CHECK (kind IN ('BONUS', 'ARREARS')),
+  amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0 AND amount <= 100000000),
+  target_period_key VARCHAR(7) NOT NULL,
+  notes VARCHAR(500),
+  status VARCHAR(10) NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING', 'APPLIED', 'CANCELLED')),
+  applied_run_id VARCHAR(50) REFERENCES payroll_runs(id) ON DELETE SET NULL,
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by VARCHAR(150),
+  updated_by VARCHAR(150),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT hr_payroll_schedule_items_period_shape
+    CHECK (target_period_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  CONSTRAINT hr_payroll_schedule_items_applied_shape
+    CHECK ((status = 'APPLIED' AND applied_run_id IS NOT NULL)
+      OR (status <> 'APPLIED' AND applied_run_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hr_payroll_schedule_items_period
+  ON hr_payroll_schedule_items(branch_id, target_period_key, status);
+CREATE INDEX IF NOT EXISTS idx_hr_payroll_schedule_items_employee
+  ON hr_payroll_schedule_items(employee_id, target_period_key);
+
+CREATE TABLE IF NOT EXISTS hr_employee_loans (
+  id VARCHAR(60) PRIMARY KEY,
+  loan_no VARCHAR(60) NOT NULL UNIQUE,
+  employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+  kind VARCHAR(10) NOT NULL DEFAULT 'LOAN' CHECK (kind IN ('LOAN', 'ADVANCE')),
+  principal_amount NUMERIC(14, 2) NOT NULL CHECK (principal_amount > 0 AND principal_amount <= 100000000),
+  installment_amount NUMERIC(14, 2) NOT NULL CHECK (installment_amount > 0 AND installment_amount <= 100000000),
+  start_period_key VARCHAR(7) NOT NULL
+    CHECK (start_period_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  remaining_balance NUMERIC(14, 2) NOT NULL
+    CHECK (remaining_balance >= 0 AND remaining_balance <= principal_amount),
+  status VARCHAR(10) NOT NULL DEFAULT 'ACTIVE'
+    CHECK (status IN ('ACTIVE', 'CLOSED', 'CANCELLED')),
+  notes VARCHAR(500),
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by VARCHAR(150),
+  updated_by VARCHAR(150),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT hr_employee_loans_closed_shape
+    CHECK ((status = 'CLOSED' AND remaining_balance = 0) OR status <> 'CLOSED')
+);
+CREATE INDEX IF NOT EXISTS idx_hr_employee_loans_branch_status
+  ON hr_employee_loans(branch_id, status, start_period_key);
+CREATE INDEX IF NOT EXISTS idx_hr_employee_loans_employee
+  ON hr_employee_loans(employee_id, status);
+
+CREATE TABLE IF NOT EXISTS hr_employee_loan_entries (
+  id VARCHAR(60) PRIMARY KEY,
+  loan_id VARCHAR(60) NOT NULL REFERENCES hr_employee_loans(id) ON DELETE CASCADE,
+  branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+  entry_type VARCHAR(15) NOT NULL
+    CHECK (entry_type IN ('DISBURSEMENT', 'REPAYMENT', 'ADJUSTMENT')),
+  amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0 AND amount <= 100000000),
+  period_key VARCHAR(7)
+    CHECK (period_key IS NULL OR period_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  payroll_run_id VARCHAR(50) REFERENCES payroll_runs(id) ON DELETE SET NULL,
+  notes VARCHAR(500),
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by VARCHAR(150),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_hr_employee_loan_entries_loan
+  ON hr_employee_loan_entries(loan_id, created_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_hr_employee_loan_entries_run
+  ON hr_employee_loan_entries(loan_id, payroll_run_id)
+  WHERE entry_type = 'REPAYMENT' AND payroll_run_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS hr_final_settlements (
+  id VARCHAR(60) PRIMARY KEY,
+  settlement_no VARCHAR(60) NOT NULL UNIQUE,
+  employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+  separation_date_ad DATE NOT NULL,
+  separation_date_bs VARCHAR(20) NOT NULL,
+  joining_date_ad DATE,
+  joining_date_bs VARCHAR(20),
+  service_years NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (service_years >= 0),
+  basic_monthly NUMERIC(14, 2) NOT NULL CHECK (basic_monthly > 0 AND basic_monthly <= 100000000),
+  notice_days_required INTEGER NOT NULL DEFAULT 30 CHECK (notice_days_required BETWEEN 0 AND 180),
+  notice_days_served INTEGER NOT NULL DEFAULT 0 CHECK (notice_days_served BETWEEN 0 AND 365),
+  notice_shortfall_days INTEGER NOT NULL DEFAULT 0 CHECK (notice_shortfall_days >= 0),
+  notice_pay_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (notice_pay_amount >= 0),
+  leave_encash_days NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (leave_encash_days >= 0 AND leave_encash_days <= 366),
+  leave_encash_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (leave_encash_amount >= 0),
+  gratuity_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (gratuity_amount >= 0),
+  other_earnings NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (other_earnings >= 0),
+  other_deductions NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (other_deductions >= 0),
+  net_settlement NUMERIC(14, 2) NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'FINALIZED', 'CANCELLED')),
+  notes VARCHAR(500),
+  finalized_by VARCHAR(150),
+  finalized_at TIMESTAMP WITH TIME ZONE,
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by VARCHAR(150),
+  updated_by VARCHAR(150),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT hr_final_settlements_finalized_shape
+    CHECK ((status = 'FINALIZED' AND finalized_by IS NOT NULL AND finalized_at IS NOT NULL)
+      OR (status <> 'FINALIZED' AND finalized_by IS NULL AND finalized_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hr_final_settlements_branch
+  ON hr_final_settlements(branch_id, status, separation_date_ad DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_hr_final_settlements_employee_live
+  ON hr_final_settlements(employee_id)
+  WHERE status <> 'CANCELLED';
+
+CREATE TABLE IF NOT EXISTS hr_employee_benefits (
+  id VARCHAR(60) PRIMARY KEY,
+  employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+  benefit_type VARCHAR(30) NOT NULL
+    CHECK (benefit_type IN ('HEALTH_INSURANCE', 'LIFE_INSURANCE', 'ACCIDENT_INSURANCE', 'PROVIDENT_FUND', 'GRATUITY', 'WELFARE', 'OTHER')),
+  plan_name VARCHAR(120) NOT NULL,
+  provider VARCHAR(120),
+  policy_number VARCHAR(80),
+  coverage_amount NUMERIC(14, 2) NOT NULL DEFAULT 0
+    CHECK (coverage_amount >= 0 AND coverage_amount <= 100000000),
+  employee_contribution NUMERIC(14, 2) NOT NULL DEFAULT 0
+    CHECK (employee_contribution >= 0 AND employee_contribution <= 100000000),
+  employer_contribution NUMERIC(14, 2) NOT NULL DEFAULT 0
+    CHECK (employer_contribution >= 0 AND employer_contribution <= 100000000),
+  start_date_ad DATE NOT NULL,
+  start_date_bs VARCHAR(20) NOT NULL,
+  end_date_ad DATE,
+  end_date_bs VARCHAR(20),
+  status VARCHAR(10) NOT NULL DEFAULT 'ACTIVE'
+    CHECK (status IN ('ACTIVE', 'ENDED')),
+  notes VARCHAR(500),
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by VARCHAR(150),
+  updated_by VARCHAR(150),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT hr_employee_benefits_dates
+    CHECK (end_date_ad IS NULL OR end_date_ad >= start_date_ad),
+  CONSTRAINT hr_employee_benefits_ended_shape
+    CHECK (status = 'ACTIVE' OR end_date_ad IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_hr_employee_benefits_branch
+  ON hr_employee_benefits(branch_id, status, start_date_ad DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_employee_benefits_employee
+  ON hr_employee_benefits(employee_id, status, start_date_ad DESC);
+
+CREATE TABLE IF NOT EXISTS hr_appraisal_pay_actions (
+  id VARCHAR(60) PRIMARY KEY,
+  cycle_id VARCHAR(60) NOT NULL REFERENCES hr_review_cycles(id) ON DELETE CASCADE,
+  employee_id VARCHAR(50) NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+  action_type VARCHAR(30) NOT NULL
+    CHECK (action_type IN ('INCREMENT', 'PROMOTION', 'INCREMENT_AND_PROMOTION')),
+  appraisal_rating NUMERIC(4, 2)
+    CHECK (appraisal_rating IS NULL OR (appraisal_rating >= 1 AND appraisal_rating <= 5)),
+  increment_percent NUMERIC(6, 2) NOT NULL DEFAULT 0
+    CHECK (increment_percent >= 0 AND increment_percent <= 100),
+  effective_from DATE NOT NULL,
+  previous_salary_id VARCHAR(50) REFERENCES hr_employee_salary(id) ON DELETE SET NULL,
+  new_salary_id VARCHAR(50) REFERENCES hr_employee_salary(id) ON DELETE SET NULL,
+  previous_monthly_gross NUMERIC(14, 2)
+    CHECK (previous_monthly_gross IS NULL OR (previous_monthly_gross >= 0 AND previous_monthly_gross <= 100000000)),
+  new_monthly_gross NUMERIC(14, 2)
+    CHECK (new_monthly_gross IS NULL OR (new_monthly_gross >= 0 AND new_monthly_gross <= 100000000)),
+  previous_designation VARCHAR(120),
+  new_designation VARCHAR(120),
+  notes VARCHAR(500),
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by VARCHAR(150),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (cycle_id, employee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_hr_appraisal_pay_actions_branch
+  ON hr_appraisal_pay_actions(branch_id, effective_from DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_appraisal_pay_actions_employee
+  ON hr_appraisal_pay_actions(employee_id, effective_from DESC);
 
 CREATE TABLE IF NOT EXISTS payroll_run_lines (
     id VARCHAR(60) PRIMARY KEY,
@@ -4077,16 +4409,18 @@ CREATE TABLE IF NOT EXISTS payroll_run_lines (
     employer_ssf_percent NUMERIC(5, 2),
     advance_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0,
     loan_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    other_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     net_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT payroll_run_lines_amounts_non_negative CHECK (
         gross_amount >= 0 AND tds_amount >= 0 AND ssf_amount >= 0 AND
-        advance_deduction >= 0 AND loan_deduction >= 0 AND net_amount >= 0
+        advance_deduction >= 0 AND loan_deduction >= 0 AND other_deduction >= 0 AND net_amount >= 0
     ),
     CONSTRAINT payroll_run_lines_net_check CHECK (
-        net_amount = gross_amount - tds_amount - ssf_amount - advance_deduction - loan_deduction
-    ),
-    UNIQUE (employee_id, period_key)
+        net_amount = gross_amount - tds_amount - ssf_amount - advance_deduction
+          - loan_deduction - other_deduction
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_payroll_run_lines_run ON payroll_run_lines(run_id);
@@ -4106,6 +4440,8 @@ ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employer_ssf_amount NUMER
 -- for them, while a new run keeps the rates it was prepared at.
 ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employee_ssf_percent NUMERIC(5, 2);
 ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employer_ssf_percent NUMERIC(5, 2);
+ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS other_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS other_deduction_total NUMERIC(14, 2) NOT NULL DEFAULT 0;
 
 -- Bank details are part of the run-line snapshot, not a live employee read:
 -- changing an employee's bank account after preparation must not change a
@@ -4676,11 +5012,17 @@ BEGIN
   IF p_table NOT IN ('audit_logs', 'transaction_logs') THEN
     RAISE EXCEPTION 'ensure_log_month_partition: % is not a log table this function owns', p_table;
   END IF;
-  EXECUTE format(
-    'CREATE TABLE IF NOT EXISTS %I PARTITION OF %I FOR VALUES FROM (%L) TO (%L)',
-    v_name, p_table, v_start, v_end
-  );
-  IF p_table = 'audit_logs' THEN
+  IF to_regclass(v_name) IS NULL THEN
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF %I FOR VALUES FROM (%L) TO (%L)',
+      v_name, p_table, v_start, v_end
+    );
+  END IF;
+  IF p_table = 'audit_logs' AND NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+     WHERE tgrelid = to_regclass(v_name)
+       AND tgname = v_name || '_append_only'
+  ) THEN
     EXECUTE format(
       'CREATE OR REPLACE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation()',
       v_name || '_append_only', v_name
@@ -4720,6 +5062,8 @@ CREATE TABLE IF NOT EXISTS transaction_logs_default PARTITION OF transaction_log
 
 CREATE OR REPLACE TRIGGER trg_audit_logs_append_only
   BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation();
+CREATE OR REPLACE TRIGGER trg_hr_sensitive_access_logs_append_only
+  BEFORE UPDATE OR DELETE ON hr_sensitive_access_logs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation();
 
 -- A child-level trigger does not fire from the parent and vice versa, so every
 -- audit child carries the guard too.
@@ -5403,11 +5747,14 @@ RETURNS void AS $$
 DECLARE
   v_start DATE := date_trunc('month', p_date)::date;
   v_end DATE := (date_trunc('month', p_date) + INTERVAL '1 month')::date;
+  v_name TEXT := 'sales_invoices_' || to_char(p_date, 'YYYYMM');
 BEGIN
-  EXECUTE format(
-    'CREATE TABLE IF NOT EXISTS %I PARTITION OF sales_invoices FOR VALUES FROM (%L) TO (%L)',
-    'sales_invoices_' || to_char(p_date, 'YYYYMM'), v_start, v_end
-  );
+  IF to_regclass(v_name) IS NULL THEN
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF sales_invoices FOR VALUES FROM (%L) TO (%L)',
+      v_name, v_start, v_end
+    );
+  END IF;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -5418,6 +5765,9 @@ DECLARE
   v_end TIMESTAMPTZ := ((date_trunc('month', p_date) + INTERVAL '1 month')::timestamp) AT TIME ZONE 'UTC';
   v_name TEXT := 'serial_log_' || to_char(p_date, 'YYYYMM');
 BEGIN
+  IF to_regclass(v_name) IS NOT NULL THEN
+    RETURN;
+  END IF;
   -- A row written before its month had a child sits in the DEFAULT catch-all,
   -- and PostgreSQL refuses to create the child while it is there: the new bound
   -- would contradict the DEFAULT partition's own constraint
@@ -5447,11 +5797,14 @@ RETURNS void AS $$
 DECLARE
   v_start DATE := date_trunc('month', p_date)::date;
   v_end DATE := (date_trunc('month', p_date) + INTERVAL '1 month')::date;
+  v_name TEXT := 'stock_operations_' || to_char(p_date, 'YYYYMM');
 BEGIN
-  EXECUTE format(
-    'CREATE TABLE IF NOT EXISTS %I PARTITION OF stock_operations FOR VALUES FROM (%L) TO (%L)',
-    'stock_operations_' || to_char(p_date, 'YYYYMM'), v_start, v_end
-  );
+  IF to_regclass(v_name) IS NULL THEN
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF stock_operations FOR VALUES FROM (%L) TO (%L)',
+      v_name, v_start, v_end
+    );
+  END IF;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -5462,17 +5815,27 @@ DECLARE
   v_end DATE := (date_trunc('month', p_date) + INTERVAL '1 month')::date;
   v_name TEXT := 'gl_subledger_entries_' || to_char(p_date, 'YYYYMM');
 BEGIN
-  EXECUTE format(
-    'CREATE TABLE IF NOT EXISTS %I PARTITION OF gl_subledger_entries FOR VALUES FROM (%L) TO (%L)',
-    v_name, v_start, v_end
-  );
+  IF to_regclass(v_name) IS NULL THEN
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF gl_subledger_entries FOR VALUES FROM (%L) TO (%L)',
+      v_name, v_start, v_end
+    );
+  END IF;
   -- A row-level trigger on a partitioned parent does not fire for DML aimed
   -- directly at a child, so the append-only guard is attached to each month as
   -- well; otherwise DELETE FROM gl_subledger_entries_202608 would bypass it.
-  EXECUTE format(
-    'CREATE OR REPLACE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION reject_posted_ledger_mutation()',
-    v_name || '_append_only', v_name
-  );
+  -- Only create it when missing: replacing an existing trigger takes
+  -- ShareRowExclusiveLock on the child even though the definition is unchanged.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+     WHERE tgrelid = to_regclass(v_name)
+       AND tgname = v_name || '_append_only'
+  ) THEN
+    EXECUTE format(
+      'CREATE OR REPLACE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION reject_posted_ledger_mutation()',
+      v_name || '_append_only', v_name
+    );
+  END IF;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -5481,16 +5844,21 @@ RETURNS void AS $$
 DECLARE
   v_start DATE := date_trunc('month', p_date)::date;
   v_end DATE := (date_trunc('month', p_date) + INTERVAL '1 month')::date;
-  v_suffix TEXT := to_char(p_date, 'YYYYMM');
+  v_journal_name TEXT := 'gl_journals_' || to_char(p_date, 'YYYYMM');
+  v_lines_name TEXT := 'gl_journal_lines_' || to_char(p_date, 'YYYYMM');
 BEGIN
-  EXECUTE format(
-    'CREATE TABLE IF NOT EXISTS %I PARTITION OF gl_journals FOR VALUES FROM (%L) TO (%L)',
-    'gl_journals_' || v_suffix, v_start, v_end
-  );
-  EXECUTE format(
-    'CREATE TABLE IF NOT EXISTS %I PARTITION OF gl_journal_lines FOR VALUES FROM (%L) TO (%L)',
-    'gl_journal_lines_' || v_suffix, v_start, v_end
-  );
+  IF to_regclass(v_journal_name) IS NULL THEN
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF gl_journals FOR VALUES FROM (%L) TO (%L)',
+      v_journal_name, v_start, v_end
+    );
+  END IF;
+  IF to_regclass(v_lines_name) IS NULL THEN
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF gl_journal_lines FOR VALUES FROM (%L) TO (%L)',
+      v_lines_name, v_start, v_end
+    );
+  END IF;
   -- One posting date writes all three ledger tables; provisioning them
   -- together from the one function the posting path already calls keeps a
   -- subledger row from landing in DEFAULT while its journal child exists.
@@ -7402,7 +7770,7 @@ ALTER TABLE gl_accounts ADD CONSTRAINT gl_accounts_posting_role_check CHECK (pos
     'FIXED_ASSET', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE',
     'GAIN_ON_DISPOSAL', 'LOSS_ON_DISPOSAL',
     'SALARY_EXPENSE', 'TDS_PAYABLE', 'SSF_PAYABLE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_LOAN', 'LOAN_PAYABLE',
-    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE'
+    'PAYMENT_FEE_EXPENSE', 'SALES_RETURNS', 'TSC_PAYABLE', 'PAYROLL_DEDUCTION_PAYABLE'
 ));
 CREATE INDEX IF NOT EXISTS idx_sales_invoices_tsc
   ON sales_invoices (invoice_date_ad) WHERE tsc_amount > 0;

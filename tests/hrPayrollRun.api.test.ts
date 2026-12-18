@@ -491,6 +491,37 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
   });
 
   test('generates a DRAFT from structures, inputs and the fiscal-year config', async () => {
+    // The employee profile switch must update the existing salary structure so
+    // the generated draft follows the profile control.
+    const profileTdsOff = await patch(`/api/employees/${empB.id}`, { tdsApplicable: false });
+    assert.equal(profileTdsOff.status, 200, JSON.stringify(profileTdsOff.json));
+    const structureAfterOff = await get(`/api/hr/employee-salaries/${salaryB.id}`);
+    assert.equal(structureAfterOff.status, 200, JSON.stringify(structureAfterOff.json));
+    assert.equal(structureAfterOff.json.tdsApplicable, false);
+    const profileTdsOn = await patch(`/api/employees/${empB.id}`, { tdsApplicable: true });
+    assert.equal(profileTdsOn.status, 200, JSON.stringify(profileTdsOn.json));
+    const structureAfterOn = await get(`/api/hr/employee-salaries/${salaryB.id}`);
+    assert.equal(structureAfterOn.status, 200, JSON.stringify(structureAfterOn.json));
+    assert.equal(structureAfterOn.json.tdsApplicable, true);
+    const profileSsfOn = await patch(`/api/employees/${empB.id}`, {
+      ssfEligible: true,
+      tdsApplicable: true,
+    });
+    assert.equal(profileSsfOn.status, 200, JSON.stringify(profileSsfOn.json));
+    const structureAfterSsf = await get(`/api/hr/employee-salaries/${salaryB.id}`);
+    assert.equal(structureAfterSsf.status, 200, JSON.stringify(structureAfterSsf.json));
+    assert.equal(structureAfterSsf.json.ssfEligible, true);
+    assert.equal(structureAfterSsf.json.tdsApplicable, false);
+    const profileSsfOff = await patch(`/api/employees/${empB.id}`, {
+      ssfEligible: false,
+      tdsApplicable: true,
+    });
+    assert.equal(profileSsfOff.status, 200, JSON.stringify(profileSsfOff.json));
+    const structureAfterSsfOff = await get(`/api/hr/employee-salaries/${salaryB.id}`);
+    assert.equal(structureAfterSsfOff.status, 200, JSON.stringify(structureAfterSsfOff.json));
+    assert.equal(structureAfterSsfOff.json.ssfEligible, false);
+    assert.equal(structureAfterSsfOff.json.tdsApplicable, true);
+
     const missingStructure = await post(
       '/api/payroll-runs/draft',
       { branchId: BRANCH, periodKey: PERIOD },
@@ -674,6 +705,38 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
         WHERE run_id = $1 AND employee_code = 'PRD-01'`,
       [draftRun.id]
     );
+
+    // A non-SSF employee can also be marked not TDS-applicable; approval must
+    // stop an older draft that carries TDS for that employee.
+    const tdsOff = await patch(`/api/hr/employee-salaries/${salaryB.id}`, {
+      tdsApplicable: false,
+    });
+    assert.equal(tdsOff.status, 200, JSON.stringify(tdsOff.json));
+    assert.equal(tdsOff.json.tdsApplicable, false);
+    const tamperedOff = await pool!.query(
+      `UPDATE payroll_run_lines
+          SET tds_amount = 2900, net_amount = net_amount - 100
+        WHERE run_id = $1 AND employee_code = 'PRD-02'`,
+      [draftRun.id]
+    );
+    assert.equal(tamperedOff.rowCount, 1);
+    const refusedOff = await post(
+      `/api/payroll-runs/${draftRun.id}/approve`,
+      {},
+      financeToken
+    );
+    assert.equal(refusedOff.status, 422, JSON.stringify(refusedOff.json));
+    assert.match(refusedOff.json.message, /TDS is not applicable/);
+    await pool!.query(
+      `UPDATE payroll_run_lines
+          SET tds_amount = 2800, net_amount = net_amount + 100
+        WHERE run_id = $1 AND employee_code = 'PRD-02'`,
+      [draftRun.id]
+    );
+    const tdsOn = await patch(`/api/hr/employee-salaries/${salaryB.id}`, {
+      tdsApplicable: true,
+    });
+    assert.equal(tdsOn.status, 200, JSON.stringify(tdsOn.json));
 
     // The draft is a snapshot: editing the rule after preparation must not
     // rewrite the approved/posted lines.

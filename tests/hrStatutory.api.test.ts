@@ -325,6 +325,8 @@ describe('fiscal-year TDS slabs and SSF rates (real HTTP + PostgreSQL)', { skip:
     assert.equal(mid.json.employeeSsf, 4620);
     assert.equal(mid.json.employerSsf, 8400);
     assert.equal(mid.json.taxableGross, 65380);
+    assert.equal(mid.json.ssfEligible, true);
+    assert.equal(mid.json.tdsApplicable, false);
     assert.equal(mid.json.monthlyTds, 0);
     assert.equal(mid.json.annualTds, 0);
     assert.equal(mid.json.netAfterStatutory, 65380);
@@ -339,8 +341,56 @@ describe('fiscal-year TDS slabs and SSF rates (real HTTP + PostgreSQL)', { skip:
     assert.equal(noSsf.json.employeeSsf, 0);
     assert.equal(noSsf.json.employerSsf, 0);
     assert.equal(noSsf.json.taxableGross, 70000);
+    assert.equal(noSsf.json.tdsApplicable, true);
     assert.equal(noSsf.json.monthlyTds, 5500);
     assert.equal(noSsf.json.annualTds, 66000);
+
+    // A non-SSF employee can opt out of TDS; no separate withholding or bands.
+    const tdsOffStructure = await patch(`/api/hr/employee-salaries/${nonSsfStructure.id}`, {
+      tdsApplicable: false,
+    });
+    assert.equal(tdsOffStructure.status, 200, JSON.stringify(tdsOffStructure.json));
+    assert.equal(tdsOffStructure.json.tdsApplicable, false);
+    const employeeAfterOff = (
+      await pool!.query(
+        `SELECT tds_applicable AS "tdsApplicable" FROM employees WHERE id = $1`,
+        [nonSsfStructure.employeeId]
+      )
+    ).rows[0];
+    assert.equal(employeeAfterOff.tdsApplicable, false, 'a structure edit updates the employee master');
+    const noTds = await get(
+      `/api/hr/employee-salaries/${nonSsfStructure.id}/statutory?asOf=2090-09-15`
+    );
+    assert.equal(noTds.status, 200, JSON.stringify(noTds.json));
+    assert.equal(noTds.json.tdsApplicable, false);
+    assert.equal(noTds.json.monthlyTds, 0);
+    assert.equal(noTds.json.annualTds, 0);
+    assert.deepEqual(noTds.json.slabs, [], 'TDS not applicable has no bands');
+    const tdsBackOn = await patch(`/api/hr/employee-salaries/${nonSsfStructure.id}`, {
+      tdsApplicable: true,
+    });
+    assert.equal(tdsBackOn.status, 200, JSON.stringify(tdsBackOn.json));
+    assert.equal(tdsBackOn.json.tdsApplicable, true);
+
+    // The employee profile switch updates the existing structure too.
+    const profileOff = await patch(`/api/employees/${nonSsfStructure.employeeId}`, {
+      tdsApplicable: false,
+    });
+    assert.equal(profileOff.status, 200, JSON.stringify(profileOff.json));
+    const structureAfterProfileOff = await get(
+      `/api/hr/employee-salaries/${nonSsfStructure.id}`
+    );
+    assert.equal(structureAfterProfileOff.status, 200, JSON.stringify(structureAfterProfileOff.json));
+    assert.equal(structureAfterProfileOff.json.tdsApplicable, false);
+    const profileOn = await patch(`/api/employees/${nonSsfStructure.employeeId}`, {
+      tdsApplicable: true,
+    });
+    assert.equal(profileOn.status, 200, JSON.stringify(profileOn.json));
+    const structureAfterProfileOn = await get(
+      `/api/hr/employee-salaries/${nonSsfStructure.id}`
+    );
+    assert.equal(structureAfterProfileOn.status, 200, JSON.stringify(structureAfterProfileOn.json));
+    assert.equal(structureAfterProfileOn.json.tdsApplicable, true);
 
     // Above the top band: taxable 300,000 − 19,800 = 280,200, still no TDS
     // because the employee contributes to SSF.

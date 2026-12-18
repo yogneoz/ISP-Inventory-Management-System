@@ -255,7 +255,7 @@ describe('employee self-service leave writes (real HTTP + PostgreSQL)', { skip: 
     assert.equal((await requestRows(EMP_B)).length, 0, 'nothing was filed for B');
   });
 
-  test('keeps the register validation: window, year, type and overlap', async () => {
+  test('keeps the register validation: window, type and overlap', async () => {
     const reversed = await createLeave(
       { leaveTypeId: ANNUAL, startDateAD: '2026-06-05', endDateAD: '2026-06-01' },
       userAToken
@@ -266,7 +266,8 @@ describe('employee self-service leave writes (real HTTP + PostgreSQL)', { skip: 
       { leaveTypeId: ANNUAL, startDateAD: '2026-12-30', endDateAD: '2027-01-02' },
       userAToken
     );
-    assert.equal(crossYear.status, 400, JSON.stringify(crossYear.json));
+    assert.equal(crossYear.status, 201, JSON.stringify(crossYear.json));
+    assert.equal(crossYear.json.daysCount, 4, 'a cross-year window is four inclusive days');
 
     const noType = await createLeave(
       { startDateAD: '2026-06-01', endDateAD: '2026-06-02' },
@@ -349,5 +350,37 @@ describe('employee self-service leave writes (real HTTP + PostgreSQL)', { skip: 
 
     const row = (await requestRows(EMP_A)).find((r: any) => r.id === mine.json.id);
     assert.equal(row.status, 'PENDING', 'the request stayed pending');
+  });
+
+  test('refuses an inactive employee and an inactive leave type', async () => {
+    await pool!.query('UPDATE employees SET is_active = FALSE WHERE id = $1', [EMP_A]);
+    try {
+      const inactiveEmployee = await createLeave(
+        { leaveTypeId: ANNUAL, startDateAD: '2026-10-01', endDateAD: '2026-10-02' },
+        userAToken
+      );
+      assert.equal(inactiveEmployee.status, 409, JSON.stringify(inactiveEmployee.json));
+
+      const inactiveAttendance = await request(
+        'POST',
+        '/api/hr/attendance',
+        { employeeId: EMP_A, attendanceDateAD: '2026-10-01', status: 'PRESENT' },
+        adminToken
+      );
+      assert.equal(inactiveAttendance.status, 409, JSON.stringify(inactiveAttendance.json));
+    } finally {
+      await pool!.query('UPDATE employees SET is_active = TRUE WHERE id = $1', [EMP_A]);
+    }
+
+    await pool!.query('UPDATE hr_leave_types SET is_active = FALSE WHERE id = $1', [ANNUAL]);
+    try {
+      const inactiveType = await createLeave(
+        { leaveTypeId: ANNUAL, startDateAD: '2026-10-05', endDateAD: '2026-10-06' },
+        userAToken
+      );
+      assert.equal(inactiveType.status, 400, JSON.stringify(inactiveType.json));
+    } finally {
+      await pool!.query('UPDATE hr_leave_types SET is_active = TRUE WHERE id = $1', [ANNUAL]);
+    }
   });
 });

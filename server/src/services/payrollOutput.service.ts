@@ -49,6 +49,7 @@ export interface PayrollPayslip {
   employerSsf: number;
   advance: number;
   loan: number;
+  otherDeduction: number;
   totalDeductions: number;
   employerCost: number;
   net: number;
@@ -73,6 +74,7 @@ export interface PayrollRegisterRow {
   employerSsf: number;
   advance: number;
   loan: number;
+  otherDeduction: number;
   totalDeductions: number;
   net: number;
 }
@@ -91,6 +93,7 @@ export interface PayrollOutputTotals {
   employerSsf: number;
   advance: number;
   loan: number;
+  otherDeduction: number;
   deductions: number;
   employerCost: number;
   net: number;
@@ -118,6 +121,8 @@ export interface PayrollJournalSummary {
   journalDateAD: string | null;
   totalDebit: number;
   totalCredit: number;
+  /** Number of batch journals summed into this run summary. */
+  journalCount?: number;
 }
 
 export interface PayrollReconciliation {
@@ -127,12 +132,14 @@ export interface PayrollReconciliation {
   runGross: number;
   runTds: number;
   runSsf: number;
+  runOtherDeduction: number;
   runIncentive: number;
   runArrears: number;
   runNet: number;
   registerGross: number;
   registerTds: number;
   registerSsf: number;
+  registerOtherDeduction: number;
   registerIncentive: number;
   registerArrears: number;
   registerNet: number;
@@ -182,6 +189,7 @@ function payslipFor(
   const employerSsf = amount(line.employerSsf);
   const advance = amount(line.advance);
   const loan = amount(line.loan);
+  const otherDeduction = amount(line.otherDeduction);
   const net = amount(line.net);
   return {
     employeeId: String(line.employeeId),
@@ -215,7 +223,8 @@ function payslipFor(
     employerSsf,
     advance,
     loan,
-    totalDeductions: roundMoney(tds + ssf + advance + loan),
+    otherDeduction,
+    totalDeductions: roundMoney(tds + ssf + advance + loan + otherDeduction),
     employerCost: roundMoney(gross + employerSsf),
     net,
   };
@@ -246,6 +255,7 @@ export function buildPayrollOutput(
       employerSsf: roundMoney(sum.employerSsf + payslip.employerSsf),
       advance: roundMoney(sum.advance + payslip.advance),
       loan: roundMoney(sum.loan + payslip.loan),
+      otherDeduction: roundMoney(sum.otherDeduction + payslip.otherDeduction),
       deductions: roundMoney(sum.deductions + payslip.totalDeductions),
       employerCost: roundMoney(sum.employerCost + payslip.employerCost),
       net: roundMoney(sum.net + payslip.net),
@@ -264,6 +274,7 @@ export function buildPayrollOutput(
       employerSsf: 0,
       advance: 0,
       loan: 0,
+      otherDeduction: 0,
       deductions: 0,
       employerCost: 0,
       net: 0,
@@ -290,6 +301,7 @@ export function buildPayrollOutput(
       employerSsf: payslip.employerSsf,
       advance: payslip.advance,
       loan: payslip.loan,
+      otherDeduction: payslip.otherDeduction,
       totalDeductions: payslip.totalDeductions,
       net: payslip.net,
     })),
@@ -348,6 +360,91 @@ export function buildPayrollBankFile(run: any, output: PayrollOutput): PayrollBa
   };
 }
 
+export interface PayrollStatutoryExport {
+  filename: string;
+  csv: string;
+}
+
+function safeRunFilePart(run: any): string {
+  return String(run.runNo || run.id || 'run').replace(/[^A-Za-z0-9._-]+/g, '-');
+}
+
+/** SSF fund contribution schedule for the posted run (SSF-eligible lines only). */
+export function buildPayrollSsfExport(run: any, output: PayrollOutput): PayrollStatutoryExport {
+  const rows = [...output.payslips]
+    .filter((row) => row.ssf > 0 || row.employerSsf > 0)
+    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+  const lines = [
+    'Employee Code,Employee Name,SSF Number,Period,Basic (NPR),Employee SSF (NPR),Employer SSF (NPR),Total SSF (NPR)',
+    ...rows.map((row) =>
+      [
+        quoted(row.employeeCode),
+        quoted(row.employeeName),
+        quoted(row.ssfNumber || ''),
+        quoted(row.periodKey),
+        row.basicAmount.toFixed(2),
+        row.ssf.toFixed(2),
+        row.employerSsf.toFixed(2),
+        (row.ssf + row.employerSsf).toFixed(2),
+      ].join(',')
+    ),
+  ];
+  return {
+    filename: `payroll-ssf-export-${safeRunFilePart(run)}.csv`,
+    csv: `${lines.join('\r\n')}\r\n`,
+  };
+}
+
+/** TDS challan summary for the posted run. */
+export function buildPayrollTdsChallan(run: any, output: PayrollOutput): PayrollStatutoryExport {
+  const taxed = output.payslips.filter((row) => row.tds > 0);
+  const gross = taxed.reduce((sum, row) => sum + row.gross, 0);
+  const tds = taxed.reduce((sum, row) => sum + row.tds, 0);
+  const net = taxed.reduce((sum, row) => sum + row.net, 0);
+  const lines = [
+    'Run No,Period,Branch,Employees with TDS,Gross (NPR),Total TDS (NPR),Net Paid (NPR)',
+    [
+      quoted(run.runNo),
+      quoted(run.periodKey),
+      quoted(run.branchName || run.branchId),
+      String(taxed.length),
+      gross.toFixed(2),
+      tds.toFixed(2),
+      net.toFixed(2),
+    ].join(','),
+  ];
+  return {
+    filename: `payroll-tds-challan-${safeRunFilePart(run)}.csv`,
+    csv: `${lines.join('\r\n')}\r\n`,
+  };
+}
+
+/** Per-employee TDS certificate schedule for the posted run. */
+export function buildPayrollTdsCertificates(run: any, output: PayrollOutput): PayrollStatutoryExport {
+  const rows = [...output.payslips]
+    .filter((row) => row.tds > 0)
+    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+  const lines = [
+    'Certificate No,Employee Code,Employee Name,PAN,Period,Gross (NPR),TDS (NPR),Net Paid (NPR)',
+    ...rows.map((row) =>
+      [
+        quoted(`${run.runNo}-${row.employeeCode}`),
+        quoted(row.employeeCode),
+        quoted(row.employeeName),
+        quoted(row.panNumber || ''),
+        quoted(row.periodKey),
+        row.gross.toFixed(2),
+        row.tds.toFixed(2),
+        row.net.toFixed(2),
+      ].join(',')
+    ),
+  ];
+  return {
+    filename: `payroll-tds-certificates-${safeRunFilePart(run)}.csv`,
+    csv: `${lines.join('\r\n')}\r\n`,
+  };
+}
+
 export function buildPayrollReconciliation(
   run: any,
   output: PayrollOutput,
@@ -359,6 +456,7 @@ export function buildPayrollReconciliation(
   const runSsf = amount(run.ssfTotal);
   const runAdvance = amount(run.advanceTotal);
   const runLoan = amount(run.loanTotal);
+  const runOtherDeduction = amount(run.otherDeductionTotal);
   const runIncentive = amount(run.incentiveTotal);
   const runArrears = amount(run.arrearsTotal);
   const runNet = amount(run.netTotal);
@@ -368,6 +466,7 @@ export function buildPayrollReconciliation(
     output.totals.ssf === runSsf &&
     output.totals.advance === runAdvance &&
     output.totals.loan === runLoan &&
+    output.totals.otherDeduction === runOtherDeduction &&
     output.totals.incentive === runIncentive &&
     output.totals.arrears === runArrears &&
     output.totals.net === runNet;
@@ -390,12 +489,14 @@ export function buildPayrollReconciliation(
     runGross,
     runTds,
     runSsf,
+    runOtherDeduction,
     runIncentive,
     runArrears,
     runNet,
     registerGross: output.totals.gross,
     registerTds: output.totals.tds,
     registerSsf: output.totals.ssf,
+    registerOtherDeduction: output.totals.otherDeduction,
     registerIncentive: output.totals.incentive,
     registerArrears: output.totals.arrears,
     registerNet: output.totals.net,

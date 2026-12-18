@@ -93,6 +93,8 @@ export function issueAuthToken(user: User, sessionRoot?: Partial<User> | null): 
     branchId: user.branchId || '',
     allowedBranchIds: user.allowedBranchIds || [],
     canSwitchUser: Boolean(user.canSwitchUser),
+    employeeId: user.employeeId ?? null,
+    employeeCode: user.employeeCode ?? null,
     // A login issued from the employee record starts on a one-time password;
     // the flag rides the token so the gate needs no extra read per request.
     mustChangePassword: Boolean((user as any).mustChangePassword),
@@ -200,6 +202,18 @@ export function verifyAuthToken(token: string): SessionUser | null {
       branchId: parsed.branchId || '',
       allowedBranchIds: Array.isArray(parsed.allowedBranchIds) ? parsed.allowedBranchIds : [],
       canSwitchUser: Boolean(parsed.canSwitchUser),
+      employeeId:
+        parsed.employeeId === undefined
+          ? undefined
+          : typeof parsed.employeeId === 'string'
+            ? parsed.employeeId
+            : null,
+      employeeCode:
+        parsed.employeeCode === undefined
+          ? undefined
+          : typeof parsed.employeeCode === 'string'
+            ? parsed.employeeCode
+            : null,
       mustChangePassword: Boolean(parsed.mustChangePassword),
       rootId: parsed.rootId || '',
       rootEmail: parsed.rootEmail || '',

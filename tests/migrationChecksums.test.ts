@@ -24,8 +24,10 @@
 import { testDatabaseConnectionString, withDatabase } from '../scripts/dbTarget.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import pg from 'pg';
 import dotenv from 'dotenv';
@@ -294,5 +296,108 @@ describe('migration runner — checksum compatibility (A4)', { skip: skipNoDb },
     } finally {
       fs.rmSync(probeFile, { force: true });
     }
+  });
+});
+
+const RECONCILE_DB = 'inventory_reconcile_checksum_test';
+const ARCHIVE_0087_VERSION = '0087_accounting_deletion_archives';
+/** The checksum the old 0087 file recorded before f08e215 trimmed its repair. */
+const STALE_0087_CHECKSUM =
+  '5be5ead9477f3a0e3024655714d2f7c4090ca1c3459c242442d2d45cfbe5d57b';
+const tsxCli = (() => {
+  try {
+    return createRequire(import.meta.url).resolve('tsx/cli');
+  } catch {
+    return path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  }
+})();
+
+describe('reconcile migration checksums — 0087 verifier', { skip: skipNoDb }, () => {
+  let reconcileAdmin: pg.Client | null = null;
+  let reconcileClient: pg.Client | null = null;
+  let currentChecksum = '';
+
+  before(async () => {
+    assert.ok(BASE_URL);
+    reconcileAdmin = new pg.Client({ connectionString: withDbName(BASE_URL, 'postgres') });
+    await reconcileAdmin.connect();
+    await reconcileAdmin.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+       WHERE datname = $1 AND pid <> pg_backend_pid()`,
+      [RECONCILE_DB]
+    );
+    await reconcileAdmin.query(`DROP DATABASE IF EXISTS ${RECONCILE_DB}`);
+    await reconcileAdmin.query(`CREATE DATABASE ${RECONCILE_DB}`);
+    reconcileClient = new pg.Client({ connectionString: withDbName(BASE_URL, RECONCILE_DB) });
+    await reconcileClient.connect();
+    await reconcileClient.query(SCHEMA_SQL);
+    const migrationSql = fs.readFileSync(
+      path.join(ROOT, 'scripts', 'migrations', `${ARCHIVE_0087_VERSION}.sql`),
+      'utf8'
+    );
+    currentChecksum = migrationChecksum(migrationSql);
+    assert.notEqual(currentChecksum, STALE_0087_CHECKSUM, 'the current file differs from the old one');
+    await reconcileClient.query(
+      `INSERT INTO schema_migrations (version, name, checksum, duration_ms, source)
+       VALUES ($1, $2, $3, 0, 'MIGRATION')`,
+      [ARCHIVE_0087_VERSION, `${ARCHIVE_0087_VERSION}.sql`, STALE_0087_CHECKSUM]
+    );
+  });
+
+  after(async () => {
+    if (reconcileClient) await reconcileClient.end().catch(() => undefined);
+    if (reconcileAdmin) {
+      await reconcileAdmin
+        .query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+           WHERE datname = $1 AND pid <> pg_backend_pid()`,
+          [RECONCILE_DB]
+        )
+        .catch(() => undefined);
+      await reconcileAdmin.query(`DROP DATABASE IF EXISTS ${RECONCILE_DB}`).catch(() => undefined);
+      await reconcileAdmin.end().catch(() => undefined);
+    }
+  });
+
+  function runReconcile() {
+    assert.ok(BASE_URL);
+    return spawnSync(process.execPath, [tsxCli, path.join('scripts', 'reconcile_migration_checksums.ts')], {
+      cwd: ROOT,
+      env: { ...process.env, DATABASE_URL: withDbName(BASE_URL, RECONCILE_DB), NODE_ENV: 'test' },
+      encoding: 'utf8',
+    });
+  }
+
+  async function recordedChecksum(): Promise<string> {
+    assert.ok(reconcileClient);
+    const result = await reconcileClient.query(
+      'SELECT checksum FROM schema_migrations WHERE version = $1',
+      [ARCHIVE_0087_VERSION]
+    );
+    return String(result.rows[0].checksum);
+  }
+
+  test('refuses to repair when the archived journal BS-date column is missing', async () => {
+    assert.ok(reconcileClient);
+    await reconcileClient.query(
+      'ALTER TABLE accounting_deletion_archives DROP COLUMN journal_date_bs'
+    );
+    const run = runReconcile();
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(
+      run.stderr,
+      /0087 cannot be reconciled: accounting_deletion_archives\.journal_date_bs/
+    );
+    assert.equal(await recordedChecksum(), STALE_0087_CHECKSUM, 'the checksum must stay unchanged');
+    await reconcileClient.query(
+      'ALTER TABLE accounting_deletion_archives ADD COLUMN journal_date_bs VARCHAR(30) NOT NULL'
+    );
+  });
+
+  test('repairs the stale 0087 checksum once the schema effects are present', async () => {
+    const run = runReconcile();
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /migration checksum reconciled: 0087_accounting_deletion_archives/);
+    assert.equal(await recordedChecksum(), currentChecksum);
   });
 });

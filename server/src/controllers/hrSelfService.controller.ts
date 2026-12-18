@@ -24,6 +24,7 @@ import {
   userPermissionSetGrants,
 } from '../app';
 import { effectivePermission } from '../services/permissionOverrides.service';
+import { withTransaction } from '../db/transactions';
 import { buildPayrollOutput } from '../services/payrollOutput.service';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
@@ -40,6 +41,12 @@ import {
   HR_SELF_PROFILE_SQL,
   HR_SELF_PROFILE_UPDATE_SQL,
 } from '../models/hrSelfService.repo';
+import {
+  HR_SELF_EXPORT_BENEFITS_SQL,
+  HR_SELF_EXPORT_CLAIMS_SQL,
+  HR_SELF_EXPORT_LOANS_SQL,
+} from '../models/hrPrivacy.repo';
+import { HR_EMPLOYEE_PII_FIELDS, logSensitiveAccess } from '../services/hrPrivacy.service';
 import { logAuditEvent } from '../services/audit.service';
 import {
   cancelOwnLeaveRequest,
@@ -100,7 +107,9 @@ async function resolveOwnEmployee(req: any, user: any): Promise<any> {
   }
 
   const employee = (await pgPool.query(HR_SELF_PROFILE_SQL, [user.id])).rows[0];
-  if (!employee) throw new ApiError(404, 'No employee record is linked to this account.');
+  if (!employee) {
+    throw new ApiError(404, 'No employee record is linked to this account. Ask HR to link your login.');
+  }
 
   const branchId = String(employee.branchId);
   if (requestedBranch && requestedBranch !== branchId) {
@@ -130,10 +139,64 @@ function payslipFromLine(row: any, employee: any) {
   return buildPayrollOutput(run, [row], [employee], true).payslips[0];
 }
 
+/** Shared attendance projection for the own-attendance read and data export. */
+function selfAttendancePayload(window: any, rows: any[]) {
+  const records = rows.map((row: any) => ({
+    ...row,
+    overtimeHours: Number(row.overtimeHours ?? 0),
+  }));
+  const summary: Record<string, number> = {
+    totalDays: records.length,
+    presentDays: 0,
+    absentDays: 0,
+    leaveDays: 0,
+    halfDays: 0,
+    holidayDays: 0,
+    weekendDays: 0,
+    overtimeHours: 0,
+  };
+  for (const record of records) {
+    const key =
+      record.status === 'PRESENT'
+        ? 'presentDays'
+        : record.status === 'ABSENT'
+          ? 'absentDays'
+          : record.status === 'LEAVE'
+            ? 'leaveDays'
+            : record.status === 'HALF_DAY'
+              ? 'halfDays'
+              : record.status === 'HOLIDAY'
+                ? 'holidayDays'
+                : record.status === 'WEEKEND'
+                  ? 'weekendDays'
+                  : null;
+    if (key) summary[key] += 1;
+    summary.overtimeHours += Number(record.overtimeHours ?? 0);
+  }
+  summary.overtimeHours = Math.round(summary.overtimeHours * 100) / 100;
+  return {
+    windowStartAD: window.windowStartAD,
+    windowEndAD: window.windowEndAD,
+    windowDays: HR_SELF_ATTENDANCE_WINDOW_DAYS,
+    summary,
+    records,
+  };
+}
+
 /** GET /api/hr/self-service/profile — the caller's own employee record. */
 export async function get_hrSelfServiceProfile(req: any, res: Response): Promise<any> {
   const user = requireSelfService(req);
   const employee = await resolveOwnEmployee(req, user);
+
+  await logSensitiveAccess(req, {
+    employeeId: employee.id,
+    employeeCode: employee.employeeCode,
+    employeeName: employee.name,
+    branchId: String(employee.branchId),
+    accessScope: 'SELF',
+    fields: [...HR_EMPLOYEE_PII_FIELDS],
+    source: 'GET /api/hr/self-service/profile',
+  });
 
   res.setHeader('Cache-Control', 'private, no-store');
   return res.json(employee);
@@ -245,49 +308,123 @@ export async function get_hrSelfServiceAttendance(req: any, res: Response): Prom
     pgPool.query(HR_SELF_ATTENDANCE_WINDOW_SQL, [HR_SELF_ATTENDANCE_WINDOW_DAYS]),
     pgPool.query(HR_SELF_ATTENDANCE_SQL, [user.id, HR_SELF_ATTENDANCE_WINDOW_DAYS]),
   ]);
-  const records = recordResult.rows.map((row: any) => ({
-    ...row,
-    overtimeHours: Number(row.overtimeHours ?? 0),
-  }));
-  const summary: Record<string, number> = {
-    totalDays: records.length,
-    presentDays: 0,
-    absentDays: 0,
-    leaveDays: 0,
-    halfDays: 0,
-    holidayDays: 0,
-    weekendDays: 0,
-    overtimeHours: 0,
-  };
-  for (const record of records) {
-    const key =
-      record.status === 'PRESENT'
-        ? 'presentDays'
-        : record.status === 'ABSENT'
-          ? 'absentDays'
-          : record.status === 'LEAVE'
-            ? 'leaveDays'
-            : record.status === 'HALF_DAY'
-              ? 'halfDays'
-              : record.status === 'HOLIDAY'
-                ? 'holidayDays'
-                : record.status === 'WEEKEND'
-                  ? 'weekendDays'
-                  : null;
-    if (key) summary[key] += 1;
-    summary.overtimeHours += Number(record.overtimeHours ?? 0);
-  }
-  summary.overtimeHours = Math.round(summary.overtimeHours * 100) / 100;
-
-  const window = windowResult.rows[0];
+  const payload = selfAttendancePayload(windowResult.rows[0], recordResult.rows);
   res.setHeader('Cache-Control', 'private, no-store');
-  return res.json({
-    windowStartAD: window.windowStartAD,
-    windowEndAD: window.windowEndAD,
-    windowDays: HR_SELF_ATTENDANCE_WINDOW_DAYS,
-    summary,
-    records,
+  return res.json(payload);
+}
+
+/**
+ * GET /api/hr/self-service/export — the caller's own HR data as a JSON
+ * download. The identity and branch are resolved from the signed-in account
+ * (selectors are refused by resolveOwnEmployee); the export includes profile,
+ * payslips, leave, attendance, document metadata, benefits, expense claims
+ * and loans. The read writes an audit row and a sensitive-access log row.
+ */
+export async function get_hrSelfServiceExport(req: any, res: Response): Promise<any> {
+  const user = requireSelfService(req);
+  const employee = await resolveOwnEmployee(req, user);
+
+  const [
+    payslipRows,
+    balanceRows,
+    requestRows,
+    windowRows,
+    attendanceRows,
+    documentRows,
+    benefitRows,
+    claimRows,
+    loanRows,
+  ] = await Promise.all([
+    pgPool.query(HR_SELF_PAYSLIPS_SQL, [user.id]),
+    pgPool.query(HR_SELF_LEAVE_BALANCES_SQL, [user.id]),
+    pgPool.query(HR_SELF_LEAVE_REQUESTS_SQL, [user.id]),
+    pgPool.query(HR_SELF_ATTENDANCE_WINDOW_SQL, [HR_SELF_ATTENDANCE_WINDOW_DAYS]),
+    pgPool.query(HR_SELF_ATTENDANCE_SQL, [user.id, HR_SELF_ATTENDANCE_WINDOW_DAYS]),
+    pgPool.query(HR_SELF_DOCUMENTS_SQL, [user.id]),
+    pgPool.query(HR_SELF_EXPORT_BENEFITS_SQL, [user.id]),
+    pgPool.query(HR_SELF_EXPORT_CLAIMS_SQL, [user.id]),
+    pgPool.query(HR_SELF_EXPORT_LOANS_SQL, [user.id]),
+  ]);
+
+  const payslips = payslipRows.rows.map((row: any) => payslipFromLine(row, employee));
+  const balances = balanceRows.rows.map((row: any) => ({
+    ...row,
+    entitlementDays: Number(row.entitlementDays ?? 0),
+    adjustmentDays: Number(row.adjustmentDays ?? 0),
+    usedDays: Number(row.usedDays ?? 0),
+    remainingDays: Number(row.remainingDays ?? 0),
+  }));
+  const requests = requestRows.rows.map((row: any) => ({
+    ...row,
+    daysCount: Number(row.daysCount ?? 0),
+  }));
+  const documents = documentRows.rows.map((row: any) => ({
+    ...row,
+    byteSize: Number(row.byteSize ?? 0),
+    issuedOnAD: null,
+  }));
+  const documentSummary = {
+    totalDocuments: documents.length,
+    expiringSoon: documents.filter((row: any) => row.expiryStatus === 'EXPIRING').length,
+    expiredDocuments: documents.filter((row: any) => row.expiryStatus === 'EXPIRED').length,
+  };
+  const benefits = benefitRows.rows.map((row: any) => ({
+    ...row,
+    coverageAmount: Number(row.coverageAmount ?? 0),
+    employeeContribution: Number(row.employeeContribution ?? 0),
+    employerContribution: Number(row.employerContribution ?? 0),
+  }));
+  const expenseClaims = claimRows.rows.map((row: any) => ({
+    ...row,
+    amount: Number(row.amount ?? 0),
+    receiptAttached: Boolean(row.receiptAttached),
+  }));
+  const loans = loanRows.rows.map((row: any) => ({
+    ...row,
+    principalAmount: Number(row.principalAmount ?? 0),
+    installmentAmount: Number(row.installmentAmount ?? 0),
+    remainingBalance: Number(row.remainingBalance ?? 0),
+  }));
+
+  const payload = {
+    exportVersion: 1,
+    generatedAt: new Date().toISOString(),
+    profile: employee,
+    payslips,
+    leave: { balances, requests },
+    attendance: selfAttendancePayload(windowRows.rows[0], attendanceRows.rows),
+    documents: {
+      expirySoonDays: HR_SELF_DOCUMENT_EXPIRY_SOON_DAYS,
+      summary: documentSummary,
+      documents,
+    },
+    benefits,
+    expenseClaims,
+    loans,
+  };
+
+  await logAuditEvent(
+    req,
+    'EXPORT_SELF_SERVICE_DATA',
+    'AUTH',
+    `Exported own self-service data for employee ${employee.employeeCode}`,
+    String(employee.branchId)
+  );
+  await logSensitiveAccess(req, {
+    employeeId: employee.id,
+    employeeCode: employee.employeeCode,
+    employeeName: employee.name,
+    branchId: String(employee.branchId),
+    accessScope: 'SELF',
+    fields: ['profile', 'payslips', 'leave', 'attendance', 'documents', 'benefits', 'expenseClaims', 'loans'],
+    source: 'GET /api/hr/self-service/export',
   });
+
+  const safeCode = String(employee.employeeCode).replace(/[^A-Za-z0-9._-]/g, '_');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="my-data-export-${safeCode}.json"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json(payload);
 }
 
 /**
@@ -328,6 +465,7 @@ const HR_SELF_HR_ONLY_FIELDS = [
   'panNumber',
   'ssfNumber',
   'ssfEligible',
+  'tdsApplicable',
   'bankName',
   'bankAccount',
   'monthlySalary',
@@ -390,55 +528,73 @@ export async function put_hrSelfServiceProfile(req: any, res: Response): Promise
     );
   }
 
-  const personalContact = editableText(body.personalContact, 30, 'Personal contact', PHONE_PATTERN);
-  const personalEmail = editableText(body.personalEmail, 150, 'Personal e-mail', EMAIL_PATTERN);
-  const address = editableText(body.address, 500, 'Address');
-  const emergencyContactPerson = editableText(
-    body.emergencyContactPerson,
-    150,
-    'Emergency contact person'
-  );
-  const emergencyContactNumber = editableText(
-    body.emergencyContactNumber,
-    30,
-    'Emergency contact number',
-    PHONE_PATTERN
-  );
+  // A partial save updates only the fields it names. An omitted field keeps the
+  // stored value; an explicit null or blank field clears it.
+  const has = (field: string) => Object.prototype.hasOwnProperty.call(body, field);
+  const personalContact = has('personalContact')
+    ? editableText(body.personalContact, 30, 'Personal contact', PHONE_PATTERN)
+    : employee.personalContact;
+  const personalEmail = has('personalEmail')
+    ? editableText(body.personalEmail, 150, 'Personal e-mail', EMAIL_PATTERN)
+    : employee.personalEmail;
+  const address = has('address') ? editableText(body.address, 500, 'Address') : employee.address;
+  const emergencyContactPerson = has('emergencyContactPerson')
+    ? editableText(body.emergencyContactPerson, 150, 'Emergency contact person')
+    : employee.emergencyContactPerson;
+  const emergencyContactNumber = has('emergencyContactNumber')
+    ? editableText(
+        body.emergencyContactNumber,
+        30,
+        'Emergency contact number',
+        PHONE_PATTERN
+      )
+    : employee.emergencyContactNumber;
 
-  let profilePhoto: string | null = null;
-  if (body.profilePhoto !== null && body.profilePhoto !== undefined) {
-    if (typeof body.profilePhoto !== 'string' || !PHOTO_DATA_URL.test(body.profilePhoto)) {
-      throw new ApiError(400, 'The profile photo must be a JPEG, PNG or WebP data URL.');
+  let profilePhoto: string | null = employee.profilePhoto;
+  let photoChanged = false;
+  if (has('profilePhoto')) {
+    if (body.profilePhoto === null || body.profilePhoto === undefined) {
+      profilePhoto = null;
+      photoChanged = true;
+    } else {
+      if (typeof body.profilePhoto !== 'string' || !PHOTO_DATA_URL.test(body.profilePhoto)) {
+        throw new ApiError(400, 'The profile photo must be a JPEG, PNG or WebP data URL.');
+      }
+      const base64 = body.profilePhoto.slice(body.profilePhoto.indexOf(',') + 1);
+      const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+      const bytes = Math.floor((base64.length * 3) / 4) - padding;
+      if (bytes > HR_SELF_PHOTO_MAX_BYTES) {
+        throw new ApiError(413, 'The profile photo is larger than 150 KB after resizing.');
+      }
+      profilePhoto = body.profilePhoto;
+      photoChanged = true;
     }
-    const base64 = body.profilePhoto.slice(body.profilePhoto.indexOf(',') + 1);
-    const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
-    const bytes = Math.floor((base64.length * 3) / 4) - padding;
-    if (bytes > HR_SELF_PHOTO_MAX_BYTES) {
-      throw new ApiError(413, 'The profile photo is larger than 150 KB after resizing.');
-    }
-    profilePhoto = body.profilePhoto;
   }
 
-  await pgPool.query(HR_SELF_PROFILE_UPDATE_SQL, [
-    employee.id,
-    personalContact,
-    personalEmail,
-    address,
-    emergencyContactPerson,
-    emergencyContactNumber,
-    profilePhoto,
-    user.id,
-  ]);
+  const refreshed = await withTransaction(async (client) => {
+    await client.query(HR_SELF_PROFILE_UPDATE_SQL, [
+      employee.id,
+      personalContact,
+      personalEmail,
+      address,
+      emergencyContactPerson,
+      emergencyContactNumber,
+      profilePhoto,
+      user.id,
+    ]);
 
-  await logAuditEvent(
-    req,
-    'UPDATE_SELF_SERVICE_PROFILE',
-    'AUTH',
-    `Updated own self-service contact details${profilePhoto ? ' and profile photo' : ''}`,
-    String(employee.branchId)
-  );
+    await logAuditEvent(
+      req,
+      'UPDATE_SELF_SERVICE_PROFILE',
+      'AUTH',
+      `Updated own self-service contact details${photoChanged && profilePhoto ? ' and profile photo' : ''}`,
+      String(employee.branchId),
+      client
+    );
 
-  const refreshed = (await pgPool.query(HR_SELF_PROFILE_SQL, [user.id])).rows[0];
+    return (await client.query(HR_SELF_PROFILE_SQL, [user.id])).rows[0];
+  });
+
   res.setHeader('Cache-Control', 'private, no-store');
   return res.json(refreshed);
 }

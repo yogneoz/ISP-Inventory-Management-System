@@ -20,6 +20,9 @@ import {
   get_payrollRunPayslip,
   get_payrollRunPayslips,
   get_payrollRunRegister,
+  get_payrollRunSsfExport,
+  get_payrollRunTdsCertificate,
+  get_payrollRunTdsChallan,
   get_payrollPostings,
   get_payrollRuns,
   patch_employee,
@@ -33,6 +36,26 @@ import {
   search_employees,
 } from '../controllers/payroll.controller';
 import { get_payslipPrint } from '../controllers/pdf.controller';
+import {
+  get_hrFinalSettlement,
+  get_hrFinalSettlements,
+  post_hrFinalSettlement,
+  post_hrFinalSettlementFinalize,
+  post_hrFinalSettlementPreview,
+} from '../controllers/hrFinalSettlements.controller';
+import {
+  get_hrEmployeeLoan,
+  get_hrEmployeeLoans,
+  post_hrEmployeeLoan,
+  post_hrEmployeeLoanRepayment,
+} from '../controllers/hrEmployeeLoans.controller';
+import {
+  delete_hrPayrollSchedule,
+  get_hrPayrollPolicy,
+  get_hrPayrollSchedules,
+  post_hrPayrollSchedule,
+  put_hrPayrollPolicy,
+} from '../controllers/payrollRules.controller';
 
 export function registerPayrollRoutes(app: Express) {
   // Bounded employee picker for the voucher form. A manual poster may search
@@ -68,6 +91,62 @@ export function registerPayrollRoutes(app: Express) {
   });
   app.get('/api/employees/:id/ledger', requirePermission('gl-view'), async (req, res, next) => {
     get_employeeLedger(req as any, res as any).catch(next);
+  });
+
+  // P2-2 payroll rules: branch policy and scheduled bonus/arrears items.
+  const payrollRulesRead = requirePermissionAny(
+    'gl-view',
+    'hr-employee-view',
+    'hr-attendance-manage',
+    'hr-employee-manage',
+    'gl-payroll-manage'
+  );
+  const payrollRulesWrite = requirePermissionAny('hr-employee-manage', 'gl-payroll-manage');
+  app.get('/api/hr/payroll-policy', payrollRulesRead, async (req, res, next) => {
+    get_hrPayrollPolicy(req as any, res as any).catch(next);
+  });
+  app.put('/api/hr/payroll-policy', payrollRulesWrite, async (req, res, next) => {
+    put_hrPayrollPolicy(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/payroll-schedules', payrollRulesRead, async (req, res, next) => {
+    get_hrPayrollSchedules(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/payroll-schedules', payrollRulesWrite, async (req, res, next) => {
+    post_hrPayrollSchedule(req as any, res as any).catch(next);
+  });
+  app.delete('/api/hr/payroll-schedules/:id', payrollRulesWrite, async (req, res, next) => {
+    delete_hrPayrollSchedule(req as any, res as any).catch(next);
+  });
+
+  // P2-3 employee loan/advance ledger.
+  app.get('/api/hr/employee-loans', payrollRulesRead, async (req, res, next) => {
+    get_hrEmployeeLoans(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-loans', payrollRulesWrite, async (req, res, next) => {
+    post_hrEmployeeLoan(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/employee-loans/:id', payrollRulesRead, async (req, res, next) => {
+    get_hrEmployeeLoan(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-loans/:id/repayments', payrollRulesWrite, async (req, res, next) => {
+    post_hrEmployeeLoanRepayment(req as any, res as any).catch(next);
+  });
+
+  // P2-4 exit and final settlement statements.
+  app.post('/api/hr/final-settlements/preview', payrollRulesRead, async (req, res, next) => {
+    post_hrFinalSettlementPreview(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/final-settlements', payrollRulesRead, async (req, res, next) => {
+    get_hrFinalSettlements(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/final-settlements', payrollRulesWrite, async (req, res, next) => {
+    post_hrFinalSettlement(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/final-settlements/:id', payrollRulesRead, async (req, res, next) => {
+    get_hrFinalSettlement(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/final-settlements/:id/finalize', payrollRulesWrite, async (req, res, next) => {
+    post_hrFinalSettlementFinalize(req as any, res as any).catch(next);
   });
 
   // Payroll runs: one journal per posted run, one payment journal when paid.
@@ -121,6 +200,29 @@ export function registerPayrollRoutes(app: Express) {
     requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
     async (req, res, next) => {
       get_payrollRunBankFile(req as any, res as any).catch(next);
+    }
+  );
+  // P2-6 statutory exports carry SSF numbers or PAN, so they use the same
+  // manage-only gate as the bank file.
+  app.get(
+    '/api/payroll-runs/:id/ssf-export',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_payrollRunSsfExport(req as any, res as any).catch(next);
+    }
+  );
+  app.get(
+    '/api/payroll-runs/:id/tds-challan',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_payrollRunTdsChallan(req as any, res as any).catch(next);
+    }
+  );
+  app.get(
+    '/api/payroll-runs/:id/tds-certificate',
+    requirePermissionAny('hr-employee-manage', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_payrollRunTdsCertificate(req as any, res as any).catch(next);
     }
   );
   app.post('/api/payroll-runs', requirePermission('gl-payroll-post'), async (req, res, next) => {

@@ -101,6 +101,7 @@ const PROFILE_KEYS = [
   'profilePhoto',
   'ssfEligible',
   'ssfNumber',
+  'tdsApplicable',
   'updatedAt',
   'workStation',
 ].sort();
@@ -175,15 +176,19 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
 
   async function employeeCount(): Promise<number> {
     const { rows } = await pool!.query(
-      "SELECT COUNT(*)::int AS count FROM employees WHERE employee_code LIKE 'ESS-%'"
+      "SELECT COUNT(*)::int AS count FROM employees WHERE employee_code IN ('ESS-001', 'ESS-002', 'ESS-003', 'ESS-004')"
     );
     return Number(rows[0].count);
   }
 
   async function cleanup() {
-    await pool!.query("DELETE FROM employees WHERE employee_code LIKE 'ESS-%'");
+    // Exact codes only: sibling HR test files run in parallel in the same shard
+    // and own employees such as ESS-DOC-001, which MUST NOT be deleted here.
+    await pool!.query(
+      "DELETE FROM employees WHERE employee_code IN ('ESS-001', 'ESS-002', 'ESS-003', 'ESS-004')"
+    );
     await purgeAuditLogs(pool!, 
-      "DELETE FROM audit_logs WHERE action = 'CREATE_EMPLOYEE' AND details LIKE '%ESS %'"
+      "DELETE FROM audit_logs WHERE action = 'CREATE_EMPLOYEE' AND details LIKE '%ESS ESS-%'"
     );
     await pool!.query("DELETE FROM users WHERE id LIKE 'ess-user-%' OR id = 'ess-admin'");
     await pool!.query('DELETE FROM branches WHERE id = ANY($1::varchar[])', [[BRANCH, OTHER_BRANCH]]);
@@ -284,6 +289,7 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
     assert.equal(own.json.panNumber, '900000001');
     assert.equal(own.json.ssfNumber, 'SSF-ESS-1');
     assert.equal(own.json.ssfEligible, true);
+    assert.equal(own.json.tdsApplicable, false, 'SSF eligibility includes salary tax');
     assert.equal(own.json.bankName, 'ESS Test Bank');
     assert.equal(own.json.bankAccount, 'ACC-ESS-1');
     assert.equal(own.json.monthlySalary, '123456.78', 'numeric salary keeps two decimals');
@@ -445,6 +451,7 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
 
     const cases: Array<[string, unknown, number]> = [
       ['salary', { monthlySalary: 999999 }, 400],
+      ['tds applicable', { tdsApplicable: false }, 400],
       ['bank account', { bankAccount: 'ACC-HACK' }, 400],
       ['designation', { designation: 'CEO' }, 400],
       ['employee code', { employeeCode: 'HACK-1' }, 400],
@@ -550,5 +557,37 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
     )).rows[0];
     assert.equal(row.module, 'AUTH');
     assert.equal(row.branch_id, BRANCH);
+  });
+
+  test('a partial save keeps every omitted field and an omitted photo', async () => {
+    const photo = `data:image/png;base64,${Buffer.from('partial-save-photo').toString('base64')}`;
+    const full = await request(
+      'PUT',
+      '/api/hr/self-service/profile',
+      {
+        personalContact: '9812345678',
+        personalEmail: 'partial@example.com',
+        address: 'Lalitpur, Nepal',
+        emergencyContactPerson: 'Partial Contact',
+        emergencyContactNumber: '9800000009',
+        profilePhoto: photo,
+      },
+      userAToken
+    );
+    assert.equal(full.status, 200, JSON.stringify(full.json));
+
+    const partial = await request(
+      'PUT',
+      '/api/hr/self-service/profile',
+      { personalContact: '9899999999' },
+      userAToken
+    );
+    assert.equal(partial.status, 200, JSON.stringify(partial.json));
+    assert.equal(partial.json.personalContact, '9899999999');
+    assert.equal(partial.json.personalEmail, 'partial@example.com');
+    assert.equal(partial.json.address, 'Lalitpur, Nepal');
+    assert.equal(partial.json.emergencyContactPerson, 'Partial Contact');
+    assert.equal(partial.json.emergencyContactNumber, '9800000009');
+    assert.equal(partial.json.profilePhoto, photo, 'an omitted photo must not be cleared');
   });
 });

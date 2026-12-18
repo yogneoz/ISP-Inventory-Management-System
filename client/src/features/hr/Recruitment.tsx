@@ -603,7 +603,7 @@ export const Recruitment: React.FC<RecruitmentProps> = ({
     try {
       const result = await api.hireHrRecruitmentCandidate(selectedCandidate.id, employeeCode.trim());
       await alertDialog(
-        `${result.name} was hired as ${result.employeeCode}. Review the Employee Directory for the remaining master data.`
+        `${result.name} was hired as ${result.employeeCode}. Onboarding checklist ${result.onboardingChecklistNo} was created. Review the Employee Directory for the remaining master data.`
       );
       setEmployeeCode('');
       await loadAll();

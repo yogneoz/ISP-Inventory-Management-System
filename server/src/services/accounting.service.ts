@@ -100,11 +100,12 @@ const STATEMENT_GROUPS_BY_TYPE: Record<AccountType, readonly StatementGroup[]> =
 /**
  * The most lines one journal may carry.
  *
- * Payroll is the widest document: one salary-cost line plus up to six credits
- * per employee (TDS, employee SSF, employer SSF, advance, loan, net), and a run
- * is capped at `PAYROLL_EMPLOYEES_PER_RUN_MAX` (190) employees. That is
- * 1 + 6×190 = 1141, so the cap must stay above it: employer SSF is a posted
- * line now, and the previous 1000 would have refused a full run's journal.
+ * Payroll is the widest document: one salary-cost line plus up to seven credits
+ * per employee (TDS, employee SSF, employer SSF, advance, loan, fixed deduction,
+ * net). A payroll run splits into batches of up to 190 employees, so one batch
+ * journal needs at most 1 + 7×190 = 1331 lines; the cap must stay above that.
+ * Employer SSF and fixed deductions are posted lines now, and the previous 1000
+ * would refuse a full batch.
  */
 export const MAX_JOURNAL_LINES = 1500;
 
@@ -910,11 +911,11 @@ export async function postJournal(
   }
   const rawLines = Array.isArray(input.lines) ? input.lines : [];
   if (rawLines.length < 2) throw new ApiError(400, 'A journal needs at least two lines.');
-  // Payroll is the widest document: one salary-cost line plus up to six credits
-  // per employee (TDS, employee SSF, employer SSF, advance, loan, net), with the
-  // run itself capped at 190 employees: 1 + 6×190 = 1141. The cap was 1000 when
-  // payroll issued five credits per employee and the employer SSF share was not
-  // posted, which a full run already nearly reached.
+  // Payroll is the widest document: one salary-cost line plus up to seven credits
+  // per employee (TDS, employee SSF, employer SSF, advance, loan, fixed deduction,
+  // net), with batches of up to 190 employees: 1 + 7×190 = 1331. The cap was
+  // 1000 when payroll issued five credits per employee and the employer SSF share
+  // was not posted, which a full run already nearly reached.
   if (rawLines.length > MAX_JOURNAL_LINES) {
     throw new ApiError(400, `A journal can hold at most ${MAX_JOURNAL_LINES} lines.`);
   }

@@ -582,7 +582,7 @@ describe('subledger master + chart health', () => {
     assert.equal(seededRow.status, 201, JSON.stringify(seededRow.json));
     assert.equal(seededRow.json.subledgerEntries?.[0]?.subledgerId ?? general.json.id, general.json.id);
 
-    const generated = await call('POST', '/api/accounting/subledgers/generate', {
+    const generated = await call('POST', `/api/accounting/subledgers/generate?branchId=${encodeURIComponent(branchId)}`, {
       mainAccountId: account.json.id,
     });
     assert.equal(generated.status, 200, JSON.stringify(generated.json));
@@ -641,7 +641,7 @@ describe('subledger master + chart health', () => {
     assert.equal(unknownEmployee.status, 400);
     assert.match(unknownEmployee.json.message, /No active EMPLOYEE master record/i);
 
-    const again = await call('POST', '/api/accounting/subledgers/generate', {
+    const again = await call('POST', `/api/accounting/subledgers/generate?branchId=${encodeURIComponent(branchId)}`, {
       mainAccountId: account.json.id,
     });
     assert.equal(again.status, 200, JSON.stringify(again.json));

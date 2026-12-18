@@ -130,6 +130,8 @@ describe('staff onboarding login (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
     });
     assert.equal(login.status, 200, JSON.stringify(login.json));
     assert.equal(login.json.user?.mustChangePassword, true);
+    assert.ok(login.json.user?.employeeId, 'the login carries its linked employee id');
+    assert.equal(login.json.user?.employeeCode, 'SOB-001', 'the login carries its linked employee code');
 
     const gated = await get(`/api/employees?branchId=${BRANCH_ID}`, login.json.token);
     assert.equal(gated.status, 403, JSON.stringify(gated.json));

@@ -1371,30 +1371,40 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     //   the two dialogs are opened by EmployeeDirectory and only mutate/read
     //   the selected employee's documents or import file.
     'hr/AttendanceLeave.tsx': [
+      'approveHrAttendanceRegularization',
       'approveHrLeaveRequest',
       'cancelHrLeaveRequest',
+      'createHrAttendanceRegularization',
       'createHrHoliday',
       'createHrLeaveBalance',
+      'createHrLeaveDelegation',
+      'createHrLeaveEncashment',
       'createHrLeaveRequest',
       'createHrLeaveType',
       'createHrShift',
       'getEmployees',
       'getHrAttendance',
+      'getHrAttendanceRegularizations',
       'getHrHolidays',
       'getHrLeaveBalances',
+      'getHrLeaveDelegations',
       'getHrLeaveRequests',
       'getHrLeaveTypes',
       'getHrPayrollInputs',
       'getHrShifts',
       'importHrAttendance',
+      'rejectHrAttendanceRegularization',
       'rejectHrLeaveRequest',
+      'runHrLeaveAccrual',
+      'runHrLeaveCarryForward',
       'saveHrAttendance',
       'saveHrPayrollInput',
       'updateHrLeaveBalance',
+      'updateHrLeaveDelegation',
       'updateHrLeaveType',
       'updateHrShift',
     ],
-    'hr/EmployeeSelfService.tsx': ['getMyHrProfile', 'saveMyHrProfile'],
+    'hr/EmployeeSelfService.tsx': ['downloadMyHrDataExport', 'getMyHrProfile', 'saveMyHrProfile'],
     // My Workplace → My Stock resolves the account's employee id, then mounts
     // the custody panel (whose own calls are pinned with the panel).
     'hr/MyStock.tsx': ['getMyHrProfile'],
@@ -1406,7 +1416,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'hr/EmployeeAttendance.tsx': ['getMyHrAttendance'],
     'hr/EmployeeDocuments.tsx': ['downloadMyHrDocument', 'getMyHrDocuments'],
     // Two read-only aggregates; the session, not the screen, owns branch scope.
-    'hr/HrReports.tsx': ['getHrPayrollReport', 'getHrWorkforceReport'],
+    'hr/HrReports.tsx': ['getHrAlerts', 'getHrPayrollReport', 'getHrSensitiveAccessLog', 'getHrWorkforceReport'],
     // The pipeline reads and writes every recruitment family; the resume
     // download is the one binary read and the hire action is the only
     // candidate-to-employee conversion.
@@ -1430,10 +1440,12 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // employee picker is the only auxiliary read. Sign-off is its one
     // irreversible write.
     'hr/Performance.tsx': [
+      'createHrAppraisalPayAction',
       'createHrGoal',
       'createHrPerformanceFeedback',
       'createHrReviewCycle',
       'getEmployees',
+      'getHrAppraisalPayActions',
       'getHrGoals',
       'getHrPerformanceFeedback',
       'getHrReviewCycles',
@@ -1454,6 +1466,15 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getHrLifecycleChecklists',
       'updateHrLifecycleChecklist',
     ],
+    // The expense-claim register lists claims and the employee picker; the
+    // submit, approve and reject actions are its only writes.
+    'hr/ExpenseClaims.tsx': [
+      'approveHrExpenseClaim',
+      'createHrExpenseClaim',
+      'getEmployees',
+      'getHrExpenseClaims',
+      'rejectHrExpenseClaim',
+    ],
     'hr/EmployeeDirectory.tsx': [
       'getEmployeeUserOptions',
       'getEmployees',
@@ -1467,6 +1488,11 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'rejectHrBranchTransfer',
     ],
     'hr/EmployeeTransferDialog.tsx': ['transferEmployee'],
+    'hr/EmployeeBenefitsDialog.tsx': [
+      'createHrEmployeeBenefit',
+      'endHrEmployeeBenefit',
+      'getHrEmployeeBenefits',
+    ],
     'hr/EmployeeDocumentsDialog.tsx': [
       'HR_DOCUMENT_MAX_BYTES',
       'deleteEmployeeDocument',
@@ -1487,13 +1513,14 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'createHrOrgMaster',
       'getCostCenters',
       'getEmployeeProfile',
+      'getEmployees',
       'saveEmployeeProfile',
       'updateEmployee',
     ],
     'hr/EmployeeImportDialog.tsx': ['importEmployees'],
     // The chart reads the graded catalogue and the branch-scoped directory;
     // it writes nothing, because the hierarchy lives in Org Masters.
-    'hr/OrgChart.tsx': ['getHrOrgCatalogue', 'getHrOrgChart'],
+    'hr/OrgChart.tsx': ['getEmployees', 'getHrOrgCatalogue', 'getHrOrgChart'],
     // The Miro-style board renders the catalogue the chart hands it and reads
     // / writes only the caller's saved card arrangement in user preferences.
     'hr/OrgChartBoard.tsx': ['getSettings', 'savePreferences'],
@@ -1509,21 +1536,35 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     'hr/Payroll.tsx': [
       'approveHrPayrollRun',
+      'cancelHrPayrollSchedule',
+      'createHrEmployeeLoan',
+      'createHrFinalSettlement',
       'createHrPayrollRunDraft',
+      'createHrPayrollSchedule',
       'createHrSalaryStructure',
       'createHrStatutoryConfig',
       'discardHrPayrollRunDraft',
+      'finalizeHrFinalSettlement',
+      'getHrEmployeeLoans',
+      'getHrFinalSettlements',
+      'getHrPayrollPolicy',
       'getHrPayrollRun',
       'getHrPayrollRuns',
+      'getHrPayrollSchedules',
       'getHrSalaryStructures',
       'getHrStatutoryConfigs',
       'payHrPayrollRun',
       'postHrPayrollRun',
+      'repayHrEmployeeLoan',
+      'saveHrPayrollPolicy',
       'updateHrSalaryStructure',
       'updateHrStatutoryConfig',
     ],
     'hr/PayrollOutputsModal.tsx': [
       'downloadHrPayrollBankFile',
+      'downloadHrPayrollSsfExport',
+      'downloadHrPayrollTdsCertificate',
+      'downloadHrPayrollTdsChallan',
       'getHrPayrollPayslips',
       'getHrPayrollRegister',
     ],
@@ -1780,6 +1821,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'hr/Recruitment.tsx',
     'hr/Performance.tsx',
     'hr/Lifecycle.tsx',
+    'hr/ExpenseClaims.tsx',
     'hr/OrgMasters.tsx',
     'hr/Payroll.tsx',
   ];
@@ -1962,6 +2004,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'hr/Recruitment.tsx': 'hr-recruitment',
     'hr/Performance.tsx': 'hr-performance',
     'hr/Lifecycle.tsx': 'hr-lifecycle',
+    'hr/ExpenseClaims.tsx': 'hr-expense-claims',
     'hr/OrgMasters.tsx': 'hr-org-masters',
     'hr/Payroll.tsx': 'hr-payroll',
   };

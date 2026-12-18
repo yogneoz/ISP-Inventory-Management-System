@@ -28,6 +28,8 @@ export const EMPLOYEE_COLUMNS = `id,
   joining_date_ad::text AS "joiningDateAD",
   date_of_birth_ad::text AS "dateOfBirthAD",
   contract_expiry_ad::text AS "contractExpiryAD",
+  probation_end_ad::text AS "probationEndAD",
+  reporting_manager_id AS "reportingManagerId",
   separation_date_ad::text AS "separationDateAD",
   designation_code AS "designationCode",
   work_station AS "workStation",
@@ -40,6 +42,7 @@ export const EMPLOYEE_COLUMNS = `id,
   personal_email AS "personalEmail",
   monthly_salary AS "monthlySalary",
   ssf_eligible AS "ssfEligible",
+  CASE WHEN ssf_eligible THEN FALSE ELSE tds_applicable END AS "tdsApplicable",
   profile_photo AS "profilePhoto",
   is_active AS "isActive",
   is_demo AS "isDemo",
@@ -245,7 +248,8 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
   work_station, address, personal_contact, emergency_contact_person,
   emergency_contact_number, internal_email, personal_email, monthly_salary,
   ssf_eligible, is_active, user_id, is_demo, created_by, default_cost_center_id,
-  department_id, designation_id, workstation_id
+  department_id, designation_id, workstation_id, probation_end_ad,
+  reporting_manager_id, tds_applicable
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, FALSE, $28, $29,
   (SELECT id FROM hr_org_masters WHERE kind = 'DEPARTMENT'
@@ -255,7 +259,8 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
       OR ($16::varchar IS NOT NULL AND lower(code) = lower($16::varchar)))
     ORDER BY (lower(name) = lower($6::varchar)) DESC LIMIT 1),
   (SELECT id FROM hr_org_masters WHERE kind = 'WORK_STATION'
-    AND lower(name) = lower($17::varchar) LIMIT 1)
+    AND lower(name) = lower($17::varchar) LIMIT 1),
+  $30, $31, $32
 )
 RETURNING ${EMPLOYEE_COLUMNS}`;
 
@@ -275,6 +280,8 @@ export interface EmployeeInsertInput {
   joiningDateAD: string | null;
   dateOfBirthAD: string | null;
   contractExpiryAD: string | null;
+  probationEndAD: string | null;
+  reportingManagerId: string | null;
   separationDateAD: string | null;
   designationCode: string | null;
   workStation: string | null;
@@ -286,6 +293,7 @@ export interface EmployeeInsertInput {
   personalEmail: string | null;
   monthlySalary: number | null;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   isActive: boolean;
   createdBy: string | null;
   defaultCostCenterId: string | null;
@@ -322,6 +330,9 @@ export function employeeInsertParams(input: EmployeeInsertInput): unknown[] {
     input.userId,
     input.createdBy,
     input.defaultCostCenterId,
+    input.probationEndAD,
+    input.reportingManagerId,
+    input.tdsApplicable,
   ];
 }
 
@@ -370,9 +381,34 @@ export const EMPLOYEE_UPDATE_SQL = `UPDATE employees SET
   ssf_eligible = COALESCE($23, ssf_eligible),
   updated_by = COALESCE($24, updated_by),
   separation_date_ad = CASE WHEN $25::boolean THEN $26::date ELSE separation_date_ad END,
+  probation_end_ad = CASE WHEN $27::boolean THEN $28::date ELSE probation_end_ad END,
+  reporting_manager_id = CASE WHEN $29::boolean THEN $30::varchar ELSE reporting_manager_id END,
+  tds_applicable = COALESCE($31, tds_applicable),
   updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING ${EMPLOYEE_COLUMNS}`;
+
+/** Active same-branch reporting manager candidates are validated by the controller. */
+export const EMPLOYEE_MANAGER_BY_ID_SQL = `SELECT
+  id,
+  branch_id AS "branchId",
+  is_active AS "isActive",
+  reporting_manager_id AS "reportingManagerId"
+FROM employees
+WHERE id = $1`;
+
+/** Returns a row when $1's manager chain already contains $2 (a cycle). */
+export const EMPLOYEE_MANAGER_CHAIN_SQL = `WITH RECURSIVE chain AS (
+  SELECT id, reporting_manager_id, 0 AS depth
+  FROM employees
+  WHERE id = $1
+  UNION ALL
+  SELECT e.id, e.reporting_manager_id, c.depth + 1
+  FROM employees e
+  JOIN chain c ON e.id = c.reporting_manager_id
+  WHERE c.depth < 50
+)
+SELECT id FROM chain WHERE id = $2 LIMIT 1`;
 
 /** The employee default can be cleared, so it has its own nullable write. */
 export const EMPLOYEE_SET_DEFAULT_COST_CENTER_SQL = `UPDATE employees SET
@@ -531,9 +567,15 @@ export const PAYROLL_RUN_COLUMNS = `id,
   ssf_total::numeric AS "ssfTotal",
   advance_total::numeric AS "advanceTotal",
   loan_total::numeric AS "loanTotal",
+  other_deduction_total::numeric AS "otherDeductionTotal",
   incentive_total::numeric AS "incentiveTotal",
   arrears_total::numeric AS "arrearsTotal",
   net_total::numeric AS "netTotal",
+  run_type AS "runType",
+  proration_basis AS "prorationBasis",
+  overtime_multiplier::numeric AS "overtimeMultiplier",
+  overtime_cap_hours::numeric AS "overtimeCapHours",
+  paid_amount_total::numeric AS "paidAmountTotal",
   status,
   journal_id AS "journalId",
   paid_journal_id AS "paidJournalId",
@@ -549,6 +591,21 @@ export const PAYROLL_RUN_COLUMNS = `id,
   paid_at AS "paidAt",
   created_at AS "createdAt",
   updated_at AS "updatedAt"`;
+
+/** Every posted journal for one payroll source (run or payment), oldest first. */
+export const PAYROLL_JOURNALS_BY_SOURCE_SQL = `SELECT j.id,
+  j.journal_no AS "journalNo",
+  j.status,
+  j.journal_date_ad::text AS "journalDateAD",
+  COALESCE(t.total_debit, 0)::numeric AS "totalDebit",
+  COALESCE(t.total_credit, 0)::numeric AS "totalCredit"
+FROM gl_journals j
+LEFT JOIN (
+  SELECT journal_id, SUM(debit) AS total_debit, SUM(credit) AS total_credit
+  FROM gl_journal_lines GROUP BY journal_id
+) t ON t.journal_id = j.id
+WHERE j.source_type = $1 AND j.source_id = $2
+ORDER BY j.journal_no ASC`;
 
 export const PAYROLL_LINE_COLUMNS = `id,
   run_id AS "runId",
@@ -571,6 +628,8 @@ export const PAYROLL_LINE_COLUMNS = `id,
   employer_ssf_amount::numeric AS "employerSsf",
   advance_deduction::numeric AS "advance",
   loan_deduction::numeric AS "loan",
+  other_deduction::numeric AS "otherDeduction",
+  paid_amount::numeric AS "paidAmount",
   net_amount::numeric AS "net"`;
 
 /** Output-only line projection; bank details stay out of generic run payloads. */
@@ -705,6 +764,7 @@ export function buildPayrollPostingsQuery(opts: PayrollPostingsListOptions = {})
       j.status AS "journalStatus",
       COALESCE(jt.total_debit, 0)::numeric AS "journalDebit",
       COALESCE(jt.total_credit, 0)::numeric AS "journalCredit",
+      COALESCE(jt.journal_count, 0)::int AS "journalCount",
       r.paid_journal_id AS "paidJournalId",
       pj.journal_no AS "paymentJournalNo",
       pj.journal_date_ad::text AS "paymentJournalDateAD",
@@ -723,13 +783,22 @@ export function buildPayrollPostingsQuery(opts: PayrollPostingsListOptions = {})
     LEFT JOIN gl_journals j ON j.id = r.journal_id
     LEFT JOIN gl_journals pj ON pj.id = r.paid_journal_id
     LEFT JOIN (
-      SELECT journal_id, SUM(debit) AS total_debit, SUM(credit) AS total_credit
-      FROM gl_journal_lines GROUP BY journal_id
-    ) jt ON jt.journal_id = r.journal_id
+      SELECT j2.source_id,
+        COUNT(DISTINCT j2.id)::int AS journal_count,
+        SUM(l.debit) AS total_debit,
+        SUM(l.credit) AS total_credit
+      FROM gl_journals j2
+      JOIN gl_journal_lines l ON l.journal_id = j2.id AND l.journal_date_ad = j2.journal_date_ad
+      WHERE j2.source_type = 'PAYROLL_RUN'
+      GROUP BY j2.source_id
+    ) jt ON jt.source_id = r.id
     LEFT JOIN (
-      SELECT journal_id, SUM(debit) AS total_debit, SUM(credit) AS total_credit
-      FROM gl_journal_lines GROUP BY journal_id
-    ) pt ON pt.journal_id = r.paid_journal_id
+      SELECT j2.source_id, SUM(l.debit) AS total_debit, SUM(l.credit) AS total_credit
+      FROM gl_journals j2
+      JOIN gl_journal_lines l ON l.journal_id = j2.id AND l.journal_date_ad = j2.journal_date_ad
+      WHERE j2.source_type = 'PAYROLL_PAYMENT'
+      GROUP BY j2.source_id
+    ) pt ON pt.source_id = r.id
     WHERE ${conditions.join(' AND ')}
     ORDER BY r.run_date_ad DESC, r.run_no DESC
     LIMIT ${PAYROLL_POSTINGS_MAX}`,
@@ -745,7 +814,8 @@ export const PAYROLL_RUN_LOCK_ROW_SQL = `SELECT ${PAYROLL_RUN_COLUMNS}
 FROM payroll_runs WHERE id = $1 FOR UPDATE`;
 
 export const PAYROLL_RUN_BY_BRANCH_PERIOD_SQL = `SELECT ${PAYROLL_RUN_COLUMNS}
-FROM payroll_runs WHERE branch_id = $1 AND period_key = $2`;
+FROM payroll_runs
+WHERE branch_id = $1 AND period_key = $2 AND run_type = 'REGULAR'`;
 
 export const PAYROLL_LINES_BY_RUN_SQL = `SELECT ${PAYROLL_LINE_COLUMNS}
 FROM payroll_run_lines
@@ -775,6 +845,7 @@ FROM payroll_run_lines l
 JOIN payroll_runs r ON r.id = l.run_id
 WHERE l.period_key = $1
   AND l.employee_id = ANY($2::varchar[])
+  AND r.run_type = 'REGULAR'
 ORDER BY l.employee_code ASC`;
 
 /** One branch+period at a time; the duplicate check runs under this lock. */
@@ -789,9 +860,10 @@ export const PAYROLL_RUN_INSERT_SQL = `INSERT INTO payroll_runs (
 export const PAYROLL_RUN_DRAFT_INSERT_SQL = `INSERT INTO payroll_runs (
   id, run_no, branch_id, period_key, run_date_ad, run_date_bs, gross_total, tds_total,
   ssf_total, advance_total, loan_total, incentive_total, arrears_total, net_total,
-  status, prepared_by, prepared_at, statutory_config_id, is_demo
+  status, prepared_by, prepared_at, statutory_config_id, is_demo, other_deduction_total,
+  run_type, proration_basis, overtime_multiplier, overtime_cap_hours
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-  'DRAFT', $15, CURRENT_TIMESTAMP, $16, FALSE)`;
+  'DRAFT', $15, CURRENT_TIMESTAMP, $16, FALSE, $17, $18, $19, $20, $21)`;
 
 export interface PayrollDraftInsertInput {
   id: string;
@@ -805,11 +877,16 @@ export interface PayrollDraftInsertInput {
   ssfTotal: number;
   advanceTotal: number;
   loanTotal: number;
+  otherDeductionTotal?: number;
   incentiveTotal: number;
   arrearsTotal: number;
   netTotal: number;
   preparedBy: string | null;
   statutoryConfigId: string;
+  runType?: 'REGULAR' | 'OFF_CYCLE';
+  prorationBasis?: string | null;
+  overtimeMultiplier?: number | null;
+  overtimeCapHours?: number | null;
 }
 
 export function payrollDraftInsertParams(input: PayrollDraftInsertInput): unknown[] {
@@ -830,6 +907,11 @@ export function payrollDraftInsertParams(input: PayrollDraftInsertInput): unknow
     input.netTotal,
     input.preparedBy,
     input.statutoryConfigId,
+    input.otherDeductionTotal ?? 0,
+    input.runType ?? 'REGULAR',
+    input.prorationBasis ?? null,
+    input.overtimeMultiplier ?? null,
+    input.overtimeCapHours ?? null,
   ];
 }
 
@@ -873,9 +955,9 @@ export const PAYROLL_LINE_INSERT_SQL = `INSERT INTO payroll_run_lines (
   overtime_amount, incentive_amount, arrears_amount, gross_amount, tds_amount,
   ssf_amount, employer_ssf_amount, advance_deduction, loan_deduction, net_amount,
   employee_ssf_percent, employer_ssf_percent,
-  bank_name, bank_account
+  bank_name, bank_account, other_deduction
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-  $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+  $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 RETURNING ${PAYROLL_LINE_COLUMNS}`;
 
 export interface PayrollLineInsertInput {
@@ -903,6 +985,7 @@ export interface PayrollLineInsertInput {
   employerSsfPercent?: number | null;
   advance: number;
   loan: number;
+  otherDeduction?: number;
   net: number;
   bankName?: string | null;
   bankAccount?: string | null;
@@ -936,6 +1019,7 @@ export function payrollLineInsertParams(input: PayrollLineInsertInput): unknown[
     input.employerSsfPercent ?? null,
     input.bankName ?? null,
     input.bankAccount ?? null,
+    input.otherDeduction ?? 0,
   ];
 }
 
@@ -970,6 +1054,20 @@ export const PAYROLL_RUN_SET_PAID_SQL = `UPDATE payroll_runs SET
   paid_date_ad = $3,
   paid_date_bs = $4,
   payment_method = $5,
+  paid_amount_total = net_total,
   paid_at = CURRENT_TIMESTAMP,
   updated_at = CURRENT_TIMESTAMP
-WHERE id = $1`;
+WHERE id = $1
+RETURNING ${PAYROLL_RUN_COLUMNS}`;
+
+/** Partial payment: keep the run POSTED until the last installment clears it. */
+export const PAYROLL_RUN_RECORD_PARTIAL_PAYMENT_SQL = `UPDATE payroll_runs SET
+  paid_amount_total = $2,
+  updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING ${PAYROLL_RUN_COLUMNS}`;
+
+export const PAYROLL_LINE_ADD_PAID_SQL = `UPDATE payroll_run_lines SET
+  paid_amount = paid_amount + $2
+WHERE id = $1
+RETURNING id`;

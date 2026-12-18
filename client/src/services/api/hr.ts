@@ -47,6 +47,8 @@ export interface EmployeeRecord {
   joiningDateAD: string | null;
   dateOfBirthAD: string | null;
   contractExpiryAD: string | null;
+  probationEndAD: string | null;
+  reportingManagerId: string | null;
   separationDateAD: string | null;
   workStation: string | null;
   workstationId: string | null;
@@ -59,6 +61,7 @@ export interface EmployeeRecord {
   panNumber: string | null;
   ssfNumber: string | null;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   bankName: string | null;
   bankAccount: string | null;
   monthlySalary: string | number | null;
@@ -97,6 +100,7 @@ export interface HrSelfProfile {
   panNumber: string | null;
   ssfNumber: string | null;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   bankName: string | null;
   bankAccount: string | null;
   monthlySalary: string | number | null;
@@ -122,6 +126,8 @@ export interface EmployeeInput {
   joiningDateAD?: string | null;
   dateOfBirthAD?: string | null;
   contractExpiryAD?: string | null;
+  probationEndAD?: string | null;
+  reportingManagerId?: string | null;
   separationDateAD?: string | null;
   workStation?: string | null;
   address?: string | null;
@@ -133,6 +139,7 @@ export interface EmployeeInput {
   panNumber?: string | null;
   ssfNumber?: string | null;
   ssfEligible?: boolean;
+  tdsApplicable?: boolean;
   bankName?: string | null;
   bankAccount?: string | null;
   monthlySalary?: number | null;
@@ -418,6 +425,28 @@ export interface HrSelfDocumentsResponse {
   documents: HrSelfDocument[];
 }
 
+export interface HrSensitiveAccessLogRow {
+  id: string;
+  userId: string | null;
+  userEmail: string;
+  userName: string;
+  userRole: string | null;
+  employeeId: string | null;
+  employeeCode: string | null;
+  employeeName: string | null;
+  branchId: string | null;
+  accessScope: 'HR' | 'SELF';
+  fields: string[];
+  source: string;
+  accessedAt: string;
+}
+
+export interface HrSensitiveAccessLogResponse {
+  scope: { branchId: string | null };
+  limit: number;
+  rows: HrSensitiveAccessLogRow[];
+}
+
 /** Own document metadata; no employee/document selector and no write path. */
 export async function getMyHrDocuments(): Promise<HrSelfDocumentsResponse> {
   return fetchJson('/api/hr/self-service/documents');
@@ -431,6 +460,24 @@ export async function downloadMyHrDocument(document: HrSelfDocument): Promise<vo
   const anchor = window.document.createElement('a');
   anchor.href = href;
   anchor.download = document.title;
+  window.document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+export async function downloadMyHrDataExport(): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/hr/self-service/export`, {
+    headers: apiHeaders(),
+  });
+  if (!res.ok) throw await documentError(res);
+  const disposition = res.headers.get('content-disposition') || '';
+  const filenameMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = filenameMatch?.[1] || 'my-data-export.json';
+  const href = URL.createObjectURL(await res.blob());
+  const anchor = window.document.createElement('a');
+  anchor.href = href;
+  anchor.download = filename;
   window.document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -500,6 +547,18 @@ export interface HrReportLeaveLiability {
   byLeaveType: HrReportLeaveTypeRow[];
 }
 
+export interface HrReportAttendance {
+  available: boolean;
+  presentDays: number;
+  absentDays: number;
+  leaveDays: number;
+  halfDays: number;
+  holidayDays: number;
+  weekendDays: number;
+  employeeCount: number;
+  overtimeHours: number;
+}
+
 export interface HrWorkforceReport {
   period: HrWorkforceReportPeriod;
   window?: ReportingWindowPayload;
@@ -507,6 +566,7 @@ export interface HrWorkforceReport {
   scope: { branchId: string | null };
   headcount: HrReportHeadcount;
   attrition: HrReportAttrition;
+  attendance: HrReportAttendance;
   leaveLiability: HrReportLeaveLiability;
 }
 
@@ -663,6 +723,38 @@ export interface HrReportSsfReconciliation {
   rateNote: string | null;
 }
 
+export interface HrAlert {
+  id: string;
+  category: string;
+  severity: 'OVERDUE' | 'DUE' | 'MISSING';
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  dueDateAD: string | null;
+  daysRemaining: number | null;
+  referenceType: string | null;
+  referenceId: string | null;
+  title: string;
+  detail: string;
+}
+
+export interface HrAlertsResponse {
+  asOfAD: string;
+  withinDays: number;
+  category: string | null;
+  scope: { branchId: string | null };
+  summary: {
+    total: number;
+    overdue: number;
+    due: number;
+    missing: number;
+    byCategory: Record<string, number>;
+  };
+  alerts: HrAlert[];
+}
+
 export interface HrPayrollReport {
   period: HrWorkforceReportPeriod;
   window?: ReportingWindowPayload;
@@ -690,6 +782,15 @@ export async function getHrWorkforceReport(
 }
 
 /** Session-scoped payroll cost, overtime and SSF/TDS filing aggregates. */
+export async function getHrAlerts(): Promise<HrAlertsResponse> {
+  return fetchJson('/api/hr/alerts');
+}
+
+/** Session-scoped sensitive-field access log; no client branch widening. */
+export async function getHrSensitiveAccessLog(): Promise<HrSensitiveAccessLogResponse> {
+  return fetchJson('/api/hr/privacy/sensitive-access');
+}
+
 export async function getHrPayrollReport(
   options: HrWorkforceReportQuery = {}
 ): Promise<HrPayrollReport> {
@@ -1234,6 +1335,8 @@ export interface HrShiftInput {
   isActive?: boolean;
 }
 
+export type HrLeaveAccrualMethod = 'ANNUAL' | 'MONTHLY';
+
 export interface HrLeaveTypeRecord {
   id: string;
   code: string;
@@ -1241,6 +1344,15 @@ export interface HrLeaveTypeRecord {
   annualQuotaDays: string | number;
   isPaid: boolean;
   isActive: boolean;
+  accrualMethod?: HrLeaveAccrualMethod;
+  accrualDaysPerMonth?: string | number;
+  carryForwardEnabled?: boolean;
+  maxCarryForwardDays?: string | number;
+  carryForwardExpiryMonth?: number | null;
+  halfDayAllowed?: boolean;
+  workingDaysOnly?: boolean;
+  isCompOff?: boolean;
+  encashable?: boolean;
   isDemo: boolean;
   createdAt: string;
   updatedAt: string;
@@ -1252,6 +1364,15 @@ export interface HrLeaveTypeInput {
   annualQuotaDays?: number;
   isPaid?: boolean;
   isActive?: boolean;
+  accrualMethod?: HrLeaveAccrualMethod;
+  accrualDaysPerMonth?: number;
+  carryForwardEnabled?: boolean;
+  maxCarryForwardDays?: number;
+  carryForwardExpiryMonth?: number | null;
+  halfDayAllowed?: boolean;
+  workingDaysOnly?: boolean;
+  isCompOff?: boolean;
+  encashable?: boolean;
 }
 
 export interface HrHolidayRecord {
@@ -1291,6 +1412,13 @@ export interface HrAttendanceRecord {
   checkInTime: string | null;
   checkOutTime: string | null;
   overtimeHours: string | number;
+  shiftStartTime?: string | null;
+  shiftEndTime?: string | null;
+  shiftGraceMinutes?: number | null;
+  lateMinutes?: number;
+  earlyMinutes?: number;
+  undertimeMinutes?: number;
+  overtimeMinutes?: number;
   notes: string | null;
   source: 'MANUAL' | 'IMPORT';
   recordedBy: string | null;
@@ -1418,6 +1546,93 @@ export async function deleteHrAttendance(id: string): Promise<void> {
   return fetchJson(`/api/hr/attendance/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export type HrAttendanceRegularizationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface HrAttendanceRegularizationRecord {
+  id: string;
+  branchId: string;
+  branchName: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  attendanceDateAD: string;
+  attendanceDateBS: string | null;
+  requestedStatus: HrAttendanceStatus;
+  requestedShiftId: string | null;
+  requestedShiftCode: string | null;
+  requestedShiftName: string | null;
+  requestedCheckInTime: string | null;
+  requestedCheckOutTime: string | null;
+  requestedOvertimeHours: string | number;
+  reason: string;
+  status: HrAttendanceRegularizationStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNotes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrAttendanceRegularizationInput {
+  employeeId: string;
+  attendanceDateAD: string;
+  requestedStatus: HrAttendanceStatus;
+  requestedShiftId?: string | null;
+  requestedCheckInTime?: string | null;
+  requestedCheckOutTime?: string | null;
+  requestedOvertimeHours?: number;
+  reason: string;
+}
+
+export interface HrAttendanceRegularizationQuery extends HrPeriodQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrAttendanceRegularizationStatus;
+}
+
+export async function getHrAttendanceRegularizations(
+  options: HrAttendanceRegularizationQuery = {}
+): Promise<HrAttendanceRegularizationRecord[]> {
+  const params = new URLSearchParams();
+  if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  appendHrPeriodQuery(params, options);
+  if (options.employeeId) params.set('employeeId', options.employeeId);
+  if (options.status) params.set('status', options.status);
+  const query = params.toString();
+  return fetchJson(`/api/hr/attendance-regularizations${query ? `?${query}` : ''}`);
+}
+
+export async function createHrAttendanceRegularization(
+  input: HrAttendanceRegularizationInput
+): Promise<HrAttendanceRegularizationRecord> {
+  return fetchJson('/api/hr/attendance-regularizations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function approveHrAttendanceRegularization(
+  id: string,
+  reviewNotes?: string | null
+): Promise<HrAttendanceRegularizationRecord> {
+  return fetchJson(`/api/hr/attendance-regularizations/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ reviewNotes: reviewNotes ?? null }),
+  });
+}
+
+export async function rejectHrAttendanceRegularization(
+  id: string,
+  reviewNotes?: string | null
+): Promise<HrAttendanceRegularizationRecord> {
+  return fetchJson(`/api/hr/attendance-regularizations/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reviewNotes: reviewNotes ?? null }),
+  });
+}
+
 export type HrLeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 /** Usage is derived server-side from APPROVED requests; only the first four
@@ -1433,9 +1648,19 @@ export interface HrLeaveBalanceRecord {
   leaveTypeCode: string;
   leaveTypeName: string;
   leaveTypePaid: boolean;
+  leaveTypeEncashable?: boolean;
+  leaveTypeCompOff?: boolean;
+  leaveTypeHalfDayAllowed?: boolean;
+  leaveTypeWorkingDaysOnly?: boolean;
   balanceYear: number;
   entitlementDays: string | number;
   adjustmentDays: string | number;
+  accruedDays?: string | number;
+  carriedForwardDays?: string | number;
+  carryForwardExpiryDate?: string | null;
+  expiredCarriedForwardDays?: string | number;
+  compOffEarnedDays?: string | number;
+  encashedDays?: string | number;
   usedDays: string | number;
   remainingDays: string | number;
   notes: string | null;
@@ -1475,6 +1700,8 @@ export interface HrLeaveRequestRecord {
   startDateBS: string | null;
   endDateBS: string | null;
   daysCount: string | number;
+  startHalfDay?: boolean;
+  endHalfDay?: boolean;
   reason: string | null;
   status: HrLeaveRequestStatus;
   decidedBy: string | null;
@@ -1490,6 +1717,8 @@ export interface HrLeaveRequestInput {
   leaveTypeId: string;
   startDateAD: string;
   endDateAD: string;
+  startHalfDay?: boolean;
+  endHalfDay?: boolean;
   reason?: string | null;
 }
 
@@ -1583,6 +1812,170 @@ export async function cancelHrLeaveRequest(
   return decideHrLeaveRequest(id, 'cancel', note);
 }
 
+export interface HrLeaveAccrualRunInput {
+  year: number;
+  month: number;
+  branchId?: string;
+}
+
+export interface HrLeaveAccrualRunResult {
+  year: number;
+  month: number;
+  updated: number;
+}
+
+export async function runHrLeaveAccrual(
+  input: HrLeaveAccrualRunInput
+): Promise<HrLeaveAccrualRunResult> {
+  return fetchJson('/api/hr/leave-policies/run-accrual', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface HrLeaveCarryForwardRunInput {
+  fromYear: number;
+  branchId?: string;
+}
+
+export interface HrLeaveCarryForwardRunResult {
+  fromYear: number;
+  toYear: number;
+  carried: number;
+  totalDays: number;
+}
+
+export async function runHrLeaveCarryForward(
+  input: HrLeaveCarryForwardRunInput
+): Promise<HrLeaveCarryForwardRunResult> {
+  return fetchJson('/api/hr/leave-policies/run-carry-forward', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface HrLeaveEncashmentRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeName: string;
+  encashYear: number;
+  days: string | number;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrLeaveEncashmentInput {
+  employeeId: string;
+  leaveTypeId: string;
+  encashYear: number;
+  days: number;
+  notes?: string | null;
+}
+
+export interface HrLeaveEncashmentQuery {
+  branchId?: string;
+  year?: number;
+  employeeId?: string;
+  leaveTypeId?: string;
+}
+
+export async function getHrLeaveEncashments(
+  options: HrLeaveEncashmentQuery = {}
+): Promise<HrLeaveEncashmentRecord[]> {
+  const params = new URLSearchParams();
+  if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  if (options.year) params.set('year', String(options.year));
+  if (options.employeeId) params.set('employeeId', options.employeeId);
+  if (options.leaveTypeId) params.set('leaveTypeId', options.leaveTypeId);
+  const query = params.toString();
+  return fetchJson(`/api/hr/leave-encashments${query ? `?${query}` : ''}`);
+}
+
+export async function createHrLeaveEncashment(
+  input: HrLeaveEncashmentInput
+): Promise<HrLeaveEncashmentRecord> {
+  return fetchJson('/api/hr/leave-encashments', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteHrLeaveEncashment(id: string): Promise<void> {
+  return fetchJson(`/api/hr/leave-encashments/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export interface HrLeaveDelegationRecord {
+  id: string;
+  branchId: string;
+  branchName: string;
+  delegatorEmployeeId: string;
+  delegatorEmployeeCode: string;
+  delegatorEmployeeName: string;
+  delegateEmployeeId: string;
+  delegateEmployeeCode: string;
+  delegateEmployeeName: string;
+  startDateAD: string;
+  endDateAD: string;
+  isActive: boolean;
+  notes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrLeaveDelegationInput {
+  delegatorEmployeeId: string;
+  delegateEmployeeId: string;
+  startDateAD: string;
+  endDateAD: string;
+  notes?: string | null;
+}
+
+export interface HrLeaveDelegationQuery {
+  branchId?: string;
+  activeOnly?: boolean;
+}
+
+export async function getHrLeaveDelegations(
+  options: HrLeaveDelegationQuery = {}
+): Promise<HrLeaveDelegationRecord[]> {
+  const params = new URLSearchParams();
+  if (options.branchId && options.branchId !== 'ALL') params.set('branchId', options.branchId);
+  if (options.activeOnly) params.set('activeOnly', '1');
+  const query = params.toString();
+  return fetchJson(`/api/hr/leave-delegations${query ? `?${query}` : ''}`);
+}
+
+export async function createHrLeaveDelegation(
+  input: HrLeaveDelegationInput
+): Promise<HrLeaveDelegationRecord> {
+  return fetchJson('/api/hr/leave-delegations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateHrLeaveDelegation(
+  id: string,
+  patch: { isActive?: boolean; notes?: string | null }
+): Promise<HrLeaveDelegationRecord> {
+  return fetchJson(`/api/hr/leave-delegations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
 /** Derived on read from attendance + approved leave; one row per employee. */
 export interface HrPayrollInputRecord {
   employeeId: string;
@@ -1662,6 +2055,297 @@ export interface HrSalaryComponentRecord {
 }
 
 export type HrPayrollRunStatus = 'DRAFT' | 'APPROVED' | 'POSTED' | 'PAID';
+export type HrPayrollRunType = 'REGULAR' | 'OFF_CYCLE';
+export type HrPayrollProrationBasis = 'CALENDAR_DAYS' | 'WORKING_DAYS' | 'FIXED_30';
+export type HrPayrollScheduleKind = 'BONUS' | 'ARREARS';
+export type HrPayrollScheduleStatus = 'PENDING' | 'APPLIED' | 'CANCELLED';
+
+export interface HrPayrollPolicyRecord {
+  branchId: string;
+  prorationBasis: HrPayrollProrationBasis;
+  overtimeEnabled: boolean;
+  overtimeMultiplier: number;
+  overtimeCapHours: number | null;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface HrPayrollPolicyInput {
+  branchId: string;
+  prorationBasis?: HrPayrollProrationBasis;
+  overtimeEnabled?: boolean;
+  overtimeMultiplier?: number;
+  overtimeCapHours?: number | null;
+}
+
+export interface HrPayrollScheduleItemRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  kind: HrPayrollScheduleKind;
+  amount: number;
+  targetPeriodKey: string;
+  notes: string | null;
+  status: HrPayrollScheduleStatus;
+  appliedRunId: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrPayrollScheduleQuery {
+  branchId?: string;
+  periodKey?: string;
+  employeeId?: string;
+  status?: HrPayrollScheduleStatus | '';
+}
+
+export interface HrPayrollScheduleInput {
+  employeeId: string;
+  kind: HrPayrollScheduleKind;
+  amount: number;
+  targetPeriodKey: string;
+  notes?: string | null;
+}
+
+export type HrEmployeeLoanKind = 'LOAN' | 'ADVANCE';
+export type HrEmployeeLoanStatus = 'ACTIVE' | 'CLOSED' | 'CANCELLED';
+export type HrEmployeeLoanEntryType = 'DISBURSEMENT' | 'REPAYMENT' | 'ADJUSTMENT';
+
+export interface HrEmployeeLoanEntryRecord {
+  id: string;
+  loanId: string;
+  branchId: string;
+  entryType: HrEmployeeLoanEntryType;
+  amount: number;
+  periodKey: string | null;
+  payrollRunId: string | null;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface HrEmployeeLoanRecord {
+  id: string;
+  loanNo: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  kind: HrEmployeeLoanKind;
+  principalAmount: number;
+  installmentAmount: number;
+  startPeriodKey: string;
+  remainingBalance: number;
+  status: HrEmployeeLoanStatus;
+  notes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  entries?: HrEmployeeLoanEntryRecord[];
+}
+
+export interface HrEmployeeLoanQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrEmployeeLoanStatus | '';
+  kind?: HrEmployeeLoanKind | '';
+}
+
+export interface HrEmployeeLoanInput {
+  employeeId: string;
+  kind: HrEmployeeLoanKind;
+  principalAmount: number;
+  installmentAmount: number;
+  startPeriodKey: string;
+  notes?: string | null;
+}
+
+export interface HrEmployeeLoanRepaymentInput {
+  amount: number;
+  periodKey?: string | null;
+  notes?: string | null;
+}
+
+export type HrBenefitType =
+  | 'HEALTH_INSURANCE'
+  | 'LIFE_INSURANCE'
+  | 'ACCIDENT_INSURANCE'
+  | 'PROVIDENT_FUND'
+  | 'GRATUITY'
+  | 'WELFARE'
+  | 'OTHER';
+export type HrEmployeeBenefitStatus = 'ACTIVE' | 'ENDED';
+
+export interface HrEmployeeBenefitRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  benefitType: HrBenefitType;
+  planName: string;
+  provider: string | null;
+  policyNumber: string | null;
+  coverageAmount: number;
+  employeeContribution: number;
+  employerContribution: number;
+  startDateAD: string;
+  endDateAD: string | null;
+  status: HrEmployeeBenefitStatus;
+  notes: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrEmployeeBenefitQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrEmployeeBenefitStatus | '';
+  benefitType?: HrBenefitType | '';
+}
+
+export interface HrEmployeeBenefitInput {
+  employeeId: string;
+  benefitType: HrBenefitType;
+  planName: string;
+  provider?: string | null;
+  policyNumber?: string | null;
+  coverageAmount?: number;
+  employeeContribution?: number;
+  employerContribution?: number;
+  startDateAD: string;
+  endDateAD?: string | null;
+  notes?: string | null;
+}
+
+export type HrExpenseClaimStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'PAID';
+
+export interface HrExpenseClaimRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  category: string;
+  amount: number;
+  currency: string;
+  ticketCode: string | null;
+  description: string;
+  receiptAttached: boolean;
+  status: HrExpenseClaimStatus;
+  submittedAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  accountingOutboxStatus: string | null;
+  journalNo: string | null;
+}
+
+export interface HrExpenseClaimQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrExpenseClaimStatus | '';
+  category?: string;
+}
+
+export interface HrExpenseClaimInput {
+  employeeId: string;
+  category?: string;
+  amount: number;
+  currency?: string;
+  ticketCode?: string | null;
+  description?: string;
+  receiptAttached?: boolean;
+}
+
+export interface HrExpenseClaimDecisionResult {
+  id: string;
+  status: HrExpenseClaimStatus;
+  accountingOutboxStatus: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  delegated: boolean;
+}
+
+export type HrFinalSettlementStatus = 'DRAFT' | 'FINALIZED' | 'CANCELLED';
+
+export interface HrFinalSettlementRecord {
+  id: string;
+  settlementNo: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  separationDateAD: string;
+  separationDateBS: string;
+  joiningDateAD: string | null;
+  joiningDateBS: string | null;
+  serviceYears: number;
+  basicMonthly: number;
+  noticeDaysRequired: number;
+  noticeDaysServed: number;
+  noticeShortfallDays: number;
+  noticePayAmount: number;
+  leaveEncashDays: number;
+  leaveEncashAmount: number;
+  gratuityAmount: number;
+  otherEarnings: number;
+  otherDeductions: number;
+  netSettlement: number;
+  status: HrFinalSettlementStatus;
+  notes: string | null;
+  finalizedBy: string | null;
+  finalizedAt: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrFinalSettlementPreviewRecord {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  separationDateAD: string;
+  basicMonthly: number;
+  serviceYears: number;
+  noticeShortfallDays: number;
+  noticePayAmount: number;
+  leaveEncashAmount: number;
+  gratuityAmount: number;
+  netSettlement: number;
+}
+
+export interface HrFinalSettlementInput {
+  employeeId: string;
+  separationDateAD: string;
+  basicMonthly: number;
+  noticeDaysRequired?: number;
+  noticeDaysServed?: number;
+  leaveEncashDays?: number;
+  otherEarnings?: number;
+  otherDeductions?: number;
+  notes?: string | null;
+}
+
+export interface HrFinalSettlementQuery {
+  branchId?: string;
+  employeeId?: string;
+  status?: HrFinalSettlementStatus | '';
+}
 
 export interface HrPayrollRunLine {
   id: string;
@@ -1685,6 +2369,8 @@ export interface HrPayrollRunLine {
   employerSsf: number | string;
   advance: number | string;
   loan: number | string;
+  otherDeduction?: number | string;
+  paidAmount?: number | string;
   net: number | string;
 }
 
@@ -1703,6 +2389,11 @@ export interface HrPayrollRunRecord {
   incentiveTotal: number | string;
   arrearsTotal: number | string;
   netTotal: number | string;
+  runType?: HrPayrollRunType;
+  prorationBasis?: HrPayrollProrationBasis | null;
+  overtimeMultiplier?: number | string | null;
+  overtimeCapHours?: number | string | null;
+  paidAmountTotal?: number | string;
   status: HrPayrollRunStatus;
   journalId: string | null;
   paidJournalId: string | null;
@@ -1942,11 +2633,13 @@ export interface HrPayrollPostingsResponse {
 export interface HrPayrollDraftInput {
   branchId: string;
   periodKey: string;
+  runType?: HrPayrollRunType;
 }
 
 export interface HrPayrollPaymentInput {
   paymentMethod?: string;
   dateAD?: string;
+  amount?: number;
 }
 
 /**
@@ -1962,6 +2655,7 @@ export interface HrSalaryStructureRecord {
   branchName: string;
   effectiveFrom: string;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   overtimeRate: number;
   tdsMonthly: number;
   notes: string | null;
@@ -1991,6 +2685,7 @@ export interface HrSalaryStructureInput {
   hraAmount?: number;
   components?: HrSalaryComponentInput[];
   ssfEligible?: boolean;
+  tdsApplicable?: boolean;
   overtimeRate?: number;
   tdsMonthly?: number;
   notes?: string | null;
@@ -1998,6 +2693,7 @@ export interface HrSalaryStructureInput {
 
 export interface HrSalaryStructurePatch {
   ssfEligible?: boolean;
+  tdsApplicable?: boolean;
   overtimeRate?: number;
   tdsMonthly?: number;
   notes?: string | null;
@@ -2078,6 +2774,193 @@ export async function getHrPayrollRun(id: string): Promise<HrPayrollRunRecord> {
 }
 
 /** Generates a DRAFT from effective structures, payroll inputs and statutory rules. */
+export async function getHrPayrollPolicy(branchId: string): Promise<HrPayrollPolicyRecord> {
+  return fetchJson(`/api/hr/payroll-policy?branchId=${encodeURIComponent(branchId)}`);
+}
+
+export async function saveHrPayrollPolicy(
+  input: HrPayrollPolicyInput
+): Promise<HrPayrollPolicyRecord> {
+  return fetchJson('/api/hr/payroll-policy', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getHrPayrollSchedules(
+  query: HrPayrollScheduleQuery = {}
+): Promise<HrPayrollScheduleItemRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.periodKey) params.set('periodKey', query.periodKey);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/payroll-schedules${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function createHrPayrollSchedule(
+  input: HrPayrollScheduleInput
+): Promise<HrPayrollScheduleItemRecord> {
+  return fetchJson('/api/hr/payroll-schedules', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function cancelHrPayrollSchedule(id: string): Promise<HrPayrollScheduleItemRecord> {
+  return fetchJson(`/api/hr/payroll-schedules/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getHrEmployeeLoans(
+  query: HrEmployeeLoanQuery = {}
+): Promise<HrEmployeeLoanRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  if (query.kind) params.set('kind', query.kind);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/employee-loans${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function getHrEmployeeLoan(id: string): Promise<HrEmployeeLoanRecord> {
+  return fetchJson(`/api/hr/employee-loans/${encodeURIComponent(id)}`);
+}
+
+export async function createHrEmployeeLoan(
+  input: HrEmployeeLoanInput
+): Promise<HrEmployeeLoanRecord> {
+  return fetchJson('/api/hr/employee-loans', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function repayHrEmployeeLoan(
+  id: string,
+  input: HrEmployeeLoanRepaymentInput
+): Promise<HrEmployeeLoanRecord> {
+  return fetchJson(`/api/hr/employee-loans/${encodeURIComponent(id)}/repayments`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getHrEmployeeBenefits(
+  query: HrEmployeeBenefitQuery = {}
+): Promise<HrEmployeeBenefitRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  if (query.benefitType) params.set('benefitType', query.benefitType);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/employee-benefits${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function createHrEmployeeBenefit(
+  input: HrEmployeeBenefitInput
+): Promise<HrEmployeeBenefitRecord> {
+  return fetchJson('/api/hr/employee-benefits', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function endHrEmployeeBenefit(
+  id: string,
+  endDateAD?: string | null
+): Promise<HrEmployeeBenefitRecord> {
+  return fetchJson(`/api/hr/employee-benefits/${encodeURIComponent(id)}/end`, {
+    method: 'POST',
+    body: JSON.stringify(endDateAD ? { endDateAD } : {}),
+  });
+}
+
+export async function getHrExpenseClaims(
+  query: HrExpenseClaimQuery = {}
+): Promise<HrExpenseClaimRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  if (query.category) params.set('category', query.category);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/expense-claims${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function createHrExpenseClaim(
+  input: HrExpenseClaimInput
+): Promise<HrExpenseClaimRecord> {
+  return fetchJson('/api/hr/expense-claims', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function approveHrExpenseClaim(
+  id: string,
+  note?: string | null
+): Promise<HrExpenseClaimDecisionResult> {
+  return fetchJson(`/api/hr/expense-claims/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify(note ? { note } : {}),
+  });
+}
+
+export async function rejectHrExpenseClaim(
+  id: string,
+  note?: string | null
+): Promise<HrExpenseClaimDecisionResult> {
+  return fetchJson(`/api/hr/expense-claims/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify(note ? { note } : {}),
+  });
+}
+
+export async function getHrFinalSettlements(
+  query: HrFinalSettlementQuery = {}
+): Promise<HrFinalSettlementRecord[]> {
+  const params = new URLSearchParams();
+  if (query.branchId && query.branchId !== 'ALL') params.set('branchId', query.branchId);
+  if (query.employeeId) params.set('employeeId', query.employeeId);
+  if (query.status) params.set('status', query.status);
+  const suffix = params.toString();
+  return fetchJson(`/api/hr/final-settlements${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function getHrFinalSettlement(id: string): Promise<HrFinalSettlementRecord> {
+  return fetchJson(`/api/hr/final-settlements/${encodeURIComponent(id)}`);
+}
+
+export async function createHrFinalSettlementPreview(
+  input: HrFinalSettlementInput
+): Promise<HrFinalSettlementPreviewRecord> {
+  return fetchJson('/api/hr/final-settlements/preview', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function createHrFinalSettlement(
+  input: HrFinalSettlementInput
+): Promise<HrFinalSettlementRecord> {
+  return fetchJson('/api/hr/final-settlements', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function finalizeHrFinalSettlement(id: string): Promise<HrFinalSettlementRecord> {
+  return fetchJson(`/api/hr/final-settlements/${encodeURIComponent(id)}/finalize`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
 export async function createHrPayrollRunDraft(
   input: HrPayrollDraftInput
 ): Promise<HrPayrollRunRecord> {
@@ -2158,6 +3041,43 @@ export async function downloadHrPayrollBankFile(id: string): Promise<string> {
   return filename;
 }
 
+async function downloadPayrollCsv(path: string, fallbackName: string): Promise<string> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: apiHeaders() });
+  if (!res.ok) throw await documentError(res);
+  const disposition = res.headers.get('content-disposition') || '';
+  const filename = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || fallbackName;
+  const href = URL.createObjectURL(await res.blob());
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+  return filename;
+}
+
+export async function downloadHrPayrollSsfExport(id: string): Promise<string> {
+  return downloadPayrollCsv(
+    `/api/payroll-runs/${encodeURIComponent(id)}/ssf-export`,
+    `payroll-ssf-export-${id}.csv`
+  );
+}
+
+export async function downloadHrPayrollTdsChallan(id: string): Promise<string> {
+  return downloadPayrollCsv(
+    `/api/payroll-runs/${encodeURIComponent(id)}/tds-challan`,
+    `payroll-tds-challan-${id}.csv`
+  );
+}
+
+export async function downloadHrPayrollTdsCertificate(id: string): Promise<string> {
+  return downloadPayrollCsv(
+    `/api/payroll-runs/${encodeURIComponent(id)}/tds-certificate`,
+    `payroll-tds-certificates-${id}.csv`
+  );
+}
+
 /** One progressive monthly TDS band, versioned by its parent fiscal year. */
 export interface HrTdsSlabRecord {
   id: string;
@@ -2232,6 +3152,7 @@ export interface HrStatutoryBreakdown {
   basicAmount: number;
   monthlyGross: number;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   employeeSsfPercent: number;
   employerSsfPercent: number;
   employeeSsf: number;
@@ -2484,6 +3405,8 @@ export interface HrRecruitmentHireResult {
   branchId: string;
   joiningDateAD: string;
   monthlySalary: number;
+  onboardingChecklistId: string;
+  onboardingChecklistNo: string;
 }
 
 export interface HrRecruitmentQuery {
@@ -2785,6 +3708,51 @@ export interface HrPerformanceFeedbackQuery {
   reviewerEmployeeId?: string;
 }
 
+export type HrAppraisalPayActionType =
+  | 'INCREMENT'
+  | 'PROMOTION'
+  | 'INCREMENT_AND_PROMOTION';
+
+export interface HrAppraisalPayActionRecord {
+  id: string;
+  cycleId: string;
+  cycleNo: string;
+  cycleName: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  branchId: string;
+  branchName: string;
+  actionType: HrAppraisalPayActionType;
+  appraisalRating: number | null;
+  incrementPercent: number;
+  effectiveFrom: string;
+  previousSalaryId: string | null;
+  newSalaryId: string | null;
+  previousMonthlyGross: number | null;
+  newMonthlyGross: number | null;
+  previousDesignation: string | null;
+  newDesignation: string | null;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface HrAppraisalPayActionInput {
+  cycleId: string;
+  employeeId: string;
+  effectiveFrom: string;
+  incrementPercent?: number;
+  newDesignation?: string | null;
+  notes?: string | null;
+}
+
+export interface HrAppraisalPayActionQuery {
+  branchId?: string;
+  cycleId?: string;
+  employeeId?: string;
+}
+
 function performanceQuery(options: Record<string, string | undefined>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(options)) {
@@ -2873,6 +3841,27 @@ export async function createHrPerformanceFeedback(
   input: HrPerformanceFeedbackInput
 ): Promise<HrPerformanceFeedbackRecord> {
   return fetchJson('/api/hr/performance/feedback', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getHrAppraisalPayActions(
+  options: HrAppraisalPayActionQuery = {}
+): Promise<HrAppraisalPayActionRecord[]> {
+  return fetchJson(
+    `/api/hr/performance/pay-actions${performanceQuery({
+      branchId: options.branchId,
+      cycleId: options.cycleId,
+      employeeId: options.employeeId,
+    })}`
+  );
+}
+
+export async function createHrAppraisalPayAction(
+  input: HrAppraisalPayActionInput
+): Promise<HrAppraisalPayActionRecord> {
+  return fetchJson('/api/hr/performance/pay-actions', {
     method: 'POST',
     body: JSON.stringify(input),
   });

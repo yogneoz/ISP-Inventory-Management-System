@@ -41,25 +41,28 @@ import {
 import { resolveBsDateForLedger } from '../utils/bsDate';
 import {
   HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL,
+  HR_BRANCH_HOLIDAY_DATES_SQL,
   HR_LEAVE_TYPE_BY_ID_SQL,
 } from '../models/hrAttendance.repo';
 import {
   HR_LEAVE_BALANCE_BY_ID_SQL,
   HR_LEAVE_BALANCE_BY_KEY_LOCK_SQL,
+  HR_LEAVE_BALANCE_ENCASHED_SQL,
   HR_LEAVE_BALANCE_INSERT_SQL,
   HR_LEAVE_BALANCE_LIST_SQL,
   HR_LEAVE_BALANCE_UPDATE_SQL,
   HR_LEAVE_BALANCE_USED_SQL,
-  HR_LEAVE_REQUEST_ADVISORY_LOCK_SQL,
+  HR_LEAVE_COMP_OFF_EARNED_SQL,
   HR_LEAVE_REQUEST_BY_ID_SQL,
   HR_LEAVE_REQUEST_DECIDE_SQL,
-  HR_LEAVE_REQUEST_INSERT_SQL,
   HR_LEAVE_REQUEST_LIST_SQL,
   HR_LEAVE_REQUEST_LOCK_SQL,
-  HR_LEAVE_REQUEST_OVERLAP_SQL,
   HR_LEAVE_REQUEST_STATUSES,
   type HrLeaveRequestStatus,
 } from '../models/hrLeave.repo';
+import { HR_ACTIVE_LEAVE_DELEGATION_FOR_REQUEST_SQL } from '../models/hrLeavePolicy.repo';
+import { countLeaveDays } from '../services/leavePolicy.service';
+import { createLeaveRequestFor } from '../services/hrLeaveRequestWrite.service';
 
 const MAX_ENTITLEMENT_DAYS = 366;
 const MAX_REQUEST_DAYS = 366;
@@ -85,6 +88,8 @@ interface LeaveTypeLookup {
   code: string;
   name: string;
   isActive: boolean;
+  halfDayAllowed: boolean;
+  workingDaysOnly: boolean;
 }
 
 function requireDb(): void {
@@ -105,10 +110,9 @@ function optionalText(value: unknown, max: number): string | null {
   return parsed || null;
 }
 
-/** The route already gates writes; repeating it closes a bypassed route edit. */
-function requireManage(req: any): void {
+function hasManagePermission(req: any): boolean {
   const user = req.user || getUserFromReq(req);
-  const allowed =
+  return Boolean(
     effectivePermission(
       user,
       'hr-attendance-manage',
@@ -116,14 +120,19 @@ function requireManage(req: any): void {
       userPermissionOverrides,
       userPermissionSetGrants
     ) ||
-    effectivePermission(
-      user,
-      'gl-payroll-manage',
-      permissionMatrix,
-      userPermissionOverrides,
-      userPermissionSetGrants
-    );
-  if (!allowed) {
+      effectivePermission(
+        user,
+        'gl-payroll-manage',
+        permissionMatrix,
+        userPermissionOverrides,
+        userPermissionSetGrants
+      )
+  );
+}
+
+/** The route already gates writes; repeating it closes a bypassed route edit. */
+function requireManage(req: any): void {
+  if (!hasManagePermission(req)) {
     throw new ApiError(403, 'Attendance and leave require the HR manage permission.');
   }
 }
@@ -165,21 +174,6 @@ function parseRequestStatusFilter(value: unknown): HrLeaveRequestStatus | null {
     throw new ApiError(400, `Status must be one of: ${HR_LEAVE_REQUEST_STATUSES.join(', ')}.`);
   }
   return status as HrLeaveRequestStatus;
-}
-
-/** Inclusive calendar-day count; both dates are validated YYYY-MM-DD. */
-function inclusiveDays(startAD: string, endAD: string): number {
-  const start = Date.UTC(
-    Number(startAD.slice(0, 4)),
-    Number(startAD.slice(5, 7)) - 1,
-    Number(startAD.slice(8, 10))
-  );
-  const end = Date.UTC(
-    Number(endAD.slice(0, 4)),
-    Number(endAD.slice(5, 7)) - 1,
-    Number(endAD.slice(8, 10))
-  );
-  return Math.round((end - start) / 86_400_000) + 1;
 }
 
 function readScope(req: any): HrBranchScope {
@@ -237,6 +231,11 @@ function balanceResponse(row: any): any {
     ...row,
     entitlementDays: Number(row.entitlementDays ?? 0),
     adjustmentDays: Number(row.adjustmentDays ?? 0),
+    accruedDays: Number(row.accruedDays ?? 0),
+    carriedForwardDays: Number(row.carriedForwardDays ?? 0),
+    expiredCarriedForwardDays: Number(row.expiredCarriedForwardDays ?? 0),
+    compOffEarnedDays: Number(row.compOffEarnedDays ?? 0),
+    encashedDays: Number(row.encashedDays ?? 0),
     usedDays: Number(row.usedDays ?? 0),
     remainingDays: Number(row.remainingDays ?? 0),
   };
@@ -415,71 +414,24 @@ export async function post_hrLeaveRequest(req: any, res: Response): Promise<any>
   if (!employeeId) throw new ApiError(400, 'An employee is required.');
   const employee = await loadEmployee(employeeId);
   assertWriteBranch(req, String(employee.branchId));
-  const leaveTypeId = text(req.body?.leaveTypeId, 50);
-  if (!leaveTypeId) throw new ApiError(400, 'A leave type is required.');
-  const leaveType = await loadLeaveType(leaveTypeId);
-
-  const startDateAD = parseDate(req.body?.startDateAD, 'Start date');
-  const endDateAD = parseDate(req.body?.endDateAD, 'End date');
-  if (endDateAD < startDateAD) {
-    throw new ApiError(400, 'End date must not be before the start date.');
-  }
-  if (startDateAD.slice(0, 4) !== endDateAD.slice(0, 4)) {
-    throw new ApiError(400, 'A leave request must stay within one calendar year.');
-  }
-  const daysCount = inclusiveDays(startDateAD, endDateAD);
-  if (daysCount > MAX_REQUEST_DAYS) {
-    throw new ApiError(400, `A leave request may cover at most ${MAX_REQUEST_DAYS} days.`);
-  }
-  const reason = optionalText(req.body?.reason, 500);
-  const [startDateBS, endDateBS] = await Promise.all([
-    resolveBsDateForLedger(startDateAD),
-    resolveBsDateForLedger(endDateAD),
-  ]);
-
-  const saved = await withTransaction(async (client) => {
-    // Serialize per employee: an overlapping submit cannot slip between the
-    // overlap check and the insert.
-    await client.query(HR_LEAVE_REQUEST_ADVISORY_LOCK_SQL, [employeeId]);
-    const overlap = (
-      await client.query(HR_LEAVE_REQUEST_OVERLAP_SQL, [employeeId, startDateAD, endDateAD])
-    ).rows[0];
-    if (overlap) {
-      throw new ApiError(
-        409,
-        `Request ${overlap.requestNo} already covers one of these days for ${employee.employeeCode}.`
-      );
-    }
-    const requestNo = `LR-${startDateAD.slice(0, 4)}-${crypto
-      .randomBytes(3)
-      .toString('hex')
-      .toUpperCase()}`;
-    const id = `hr-leave-req-${crypto.randomUUID()}`;
-    await client.query(HR_LEAVE_REQUEST_INSERT_SQL, [
-      id,
-      requestNo,
-      employeeId,
-      String(employee.branchId),
-      leaveTypeId,
-      startDateAD,
-      endDateAD,
-      startDateBS,
-      endDateBS,
-      daysCount,
-      reason,
-      actorOf(req),
-    ]);
-    await logAuditEvent(
-      req,
-      'CREATE_HR_LEAVE_REQUEST',
-      'ACCOUNTING',
-      `Created leave request ${requestNo} for ${employee.employeeCode}: ${leaveType.code} ${startDateAD}–${endDateAD} (${daysCount} days)`,
-      String(employee.branchId),
-      client
-    );
-    return (await client.query(HR_LEAVE_REQUEST_BY_ID_SQL, [id])).rows[0];
-  });
+  const saved = await createLeaveRequestFor(req, employee, req.body);
   return res.status(201).json(requestResponse(saved));
+}
+
+/**
+ * An active delegation lets the linked employee of the signed-in account
+ * approve or reject requests of the delegator's direct reports. The route
+ * admits hr-self-service, so this check is the authorization for a caller
+ * without the HR manage permission.
+ */
+async function isActiveLeaveDelegateForRequest(req: any, requestId: string): Promise<boolean> {
+  const user = req.user || getUserFromReq(req);
+  const userId = String(user?.id || '');
+  if (!userId) return false;
+  const row = (
+    await pgPool.query(HR_ACTIVE_LEAVE_DELEGATION_FOR_REQUEST_SQL, [userId, requestId])
+  ).rows[0];
+  return Boolean(row);
 }
 
 interface DecisionInput {
@@ -492,6 +444,10 @@ interface DecisionInput {
 /**
  * Shared guarded transition. `APPROVED` additionally spends the balance; the
  * other transitions only change the status, which is what returns days.
+ *
+ * A caller without the HR manage permission may approve or reject only when an
+ * active delegation makes them the delegate for the request employee's
+ * reporting manager. Cancellation stays a manage-only action.
  */
 async function decideLeaveRequest(
   req: any,
@@ -499,7 +455,18 @@ async function decideLeaveRequest(
   decision: DecisionInput
 ): Promise<any> {
   requireDb();
-  requireManage(req);
+  let delegatedDecision = false;
+  if (!hasManagePermission(req)) {
+    if (decision.status === 'CANCELLED') {
+      throw new ApiError(403, 'Attendance and leave require the HR manage permission.');
+    }
+    const idForDelegation = text(req.params?.id, 50);
+    delegatedDecision =
+      Boolean(idForDelegation) && (await isActiveLeaveDelegateForRequest(req, idForDelegation));
+    if (!delegatedDecision) {
+      throw new ApiError(403, 'Attendance and leave require the HR manage permission.');
+    }
+  }
   const id = text(req.params?.id, 50);
   if (!id) throw new ApiError(400, 'A leave request id is required.');
   const existing = (await pgPool.query(HR_LEAVE_REQUEST_BY_ID_SQL, [id])).rows[0];
@@ -524,35 +491,84 @@ async function decideLeaveRequest(
       );
     }
     if (decision.status === 'APPROVED') {
-      const year = Number(String(locked.startDateAD).slice(0, 4));
-      const balance = (
-        await client.query(HR_LEAVE_BALANCE_BY_KEY_LOCK_SQL, [
-          locked.employeeId,
-          locked.leaveTypeId,
-          year,
-        ])
-      ).rows[0];
-      if (!balance) {
-        throw new ApiError(
-          409,
-          `No ${year} leave balance is configured for this employee and leave type.`
-        );
-      }
-      const used = (
-        await client.query(HR_LEAVE_BALANCE_USED_SQL, [
-          locked.employeeId,
-          locked.leaveTypeId,
-          year,
-        ])
-      ).rows[0];
-      const remaining =
-        Number(balance.entitlementDays) + Number(balance.adjustmentDays) - Number(used.usedDays);
-      const requested = Number(locked.daysCount);
-      if (remaining < requested) {
-        throw new ApiError(
-          409,
-          `Insufficient leave balance: ${remaining} day(s) remaining, ${requested} requested.`
-        );
+      const startAD = String(locked.startDateAD);
+      const endAD = String(locked.endDateAD);
+      const leaveType = await loadLeaveType(String(locked.leaveTypeId));
+      const holidayDates: Set<string> = leaveType.workingDaysOnly
+        ? new Set<string>(
+            (
+              await client.query(HR_BRANCH_HOLIDAY_DATES_SQL, [
+                String(locked.branchId),
+                startAD,
+                endAD,
+              ])
+            ).rows.map((row: any) => String(row.holidayDateAD))
+          )
+        : new Set<string>();
+      const firstYear = Number(startAD.slice(0, 4));
+      const lastYear = Number(endAD.slice(0, 4));
+      for (let year = firstYear; year <= lastYear; year += 1) {
+        const yearStart = `${year}-01-01`;
+        const yearEnd = `${year}-12-31`;
+        const clippedStart = startAD > yearStart ? startAD : yearStart;
+        const clippedEnd = endAD < yearEnd ? endAD : yearEnd;
+        const requested = countLeaveDays({
+          startAD: clippedStart,
+          endAD: clippedEnd,
+          startHalfDay: Boolean(locked.startHalfDay) && clippedStart === startAD,
+          endHalfDay: Boolean(locked.endHalfDay) && clippedEnd === endAD,
+          workingDaysOnly: Boolean(leaveType.workingDaysOnly),
+          holidayDates,
+        });
+        if (requested <= 0) continue;
+        const balance = (
+          await client.query(HR_LEAVE_BALANCE_BY_KEY_LOCK_SQL, [
+            locked.employeeId,
+            locked.leaveTypeId,
+            year,
+          ])
+        ).rows[0];
+        if (!balance) {
+          throw new ApiError(
+            409,
+            `No ${year} leave balance is configured for this employee and leave type.`
+          );
+        }
+        const used = (
+          await client.query(HR_LEAVE_BALANCE_USED_SQL, [
+            locked.employeeId,
+            locked.leaveTypeId,
+            year,
+          ])
+        ).rows[0];
+        const encashed = (
+          await client.query(HR_LEAVE_BALANCE_ENCASHED_SQL, [
+            locked.employeeId,
+            locked.leaveTypeId,
+            year,
+          ])
+        ).rows[0];
+        let earnedDays = 0;
+        if (balance.isCompOff) {
+          const earned = (
+            await client.query(HR_LEAVE_COMP_OFF_EARNED_SQL, [locked.employeeId, year])
+          ).rows[0];
+          earnedDays = Number(earned?.earnedDays ?? 0);
+        }
+        const remaining =
+          Number(balance.entitlementDays) +
+          Number(balance.adjustmentDays) +
+          Number(balance.accruedDays ?? 0) +
+          Number(balance.usableCarriedForwardDays ?? 0) +
+          earnedDays -
+          Number(used.usedDays) -
+          Number(encashed.encashedDays);
+        if (remaining < requested) {
+          throw new ApiError(
+            409,
+            `Insufficient leave balance for ${year}: ${remaining} day(s) remaining, ${requested} requested.`
+          );
+        }
       }
     }
     const updated = (
@@ -571,7 +587,7 @@ async function decideLeaveRequest(
       req,
       decision.action,
       'ACCOUNTING',
-      decision.detail(existing),
+      `${decision.detail(existing)}${delegatedDecision ? ' (delegated)' : ''}`,
       String(existing.branchId),
       client
     );

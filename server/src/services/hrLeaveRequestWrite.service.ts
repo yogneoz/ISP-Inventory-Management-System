@@ -22,7 +22,12 @@ import { logAuditEvent } from './audit.service';
 import { isAccountingDate } from './accounting.service';
 import { getUserFromReq } from '../middleware/auth';
 import { resolveBsDateForLedger } from '../utils/bsDate';
-import { HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL, HR_LEAVE_TYPE_BY_ID_SQL } from '../models/hrAttendance.repo';
+import {
+  HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL,
+  HR_BRANCH_HOLIDAY_DATES_SQL,
+  HR_LEAVE_TYPE_BY_ID_SQL,
+} from '../models/hrAttendance.repo';
+import { countLeaveDays } from './leavePolicy.service';
 import {
   HR_LEAVE_REQUEST_ADVISORY_LOCK_SQL,
   HR_LEAVE_REQUEST_BY_ID_SQL,
@@ -47,6 +52,8 @@ interface LeaveTypeLookup {
   code: string;
   name: string;
   isActive: boolean;
+  halfDayAllowed: boolean;
+  workingDaysOnly: boolean;
 }
 
 function text(value: unknown, max: number): string {
@@ -56,6 +63,14 @@ function text(value: unknown, max: number): string {
 function optionalText(value: unknown, max: number): string | null {
   const parsed = text(value, max);
   return parsed || null;
+}
+
+function optionalFlag(value: unknown, label: string): boolean {
+  if (value === undefined || value === null || value === '') return false;
+  if (typeof value === 'boolean') return value;
+  if (value === true || value === 1 || value === '1') return true;
+  if (value === false || value === 0 || value === '0') return false;
+  throw new ApiError(400, `${label} must be true or false.`);
 }
 
 function actorOf(req: any): string | null {
@@ -119,18 +134,25 @@ export async function createLeaveRequestFor(
   const leaveTypeId = text(body?.leaveTypeId, 50);
   if (!leaveTypeId) throw new ApiError(400, 'A leave type is required.');
   const leaveType = await loadLeaveType(leaveTypeId);
+  if (!employee.isActive) {
+    throw new ApiError(409, 'Inactive employees cannot file leave requests.');
+  }
+  if (!leaveType.isActive) {
+    throw new ApiError(400, 'The selected leave type is inactive.');
+  }
 
   // Self-service accepts the app's startDate/endDate aliases; the register has
   // always used the AD-suffixed names. One accepted spelling each, not both.
   const startAD = parseDate(body?.startDateAD ?? body?.startDate, 'Start date');
   const endAD = parseDate(body?.endDateAD ?? body?.endDate, 'End date');
   if (endAD < startAD) throw new ApiError(400, 'End date must not be before the start date.');
-  if (startAD.slice(0, 4) !== endAD.slice(0, 4)) {
-    throw new ApiError(400, 'A leave request must stay within one calendar year.');
+  const startHalfDay = optionalFlag(body?.startHalfDay, 'Start half day');
+  const endHalfDay = optionalFlag(body?.endHalfDay, 'End half day');
+  if ((startHalfDay || endHalfDay) && !leaveType.halfDayAllowed) {
+    throw new ApiError(400, 'The selected leave type does not allow half-day requests.');
   }
-  const daysCount = inclusiveDays(startAD, endAD);
-  if (daysCount > MAX_REQUEST_DAYS) {
-    throw new ApiError(400, `A leave request may cover at most ${MAX_REQUEST_DAYS} days.`);
+  if (startAD === endAD && startHalfDay && endHalfDay) {
+    throw new ApiError(400, 'A single-day request cannot be half on both ends; choose one half day.');
   }
   const reason = optionalText(body?.reason, 500);
   const [startDateBS, endDateBS] = await Promise.all([
@@ -142,6 +164,34 @@ export async function createLeaveRequestFor(
     // Serialize per employee: an overlapping submit cannot slip between the
     // overlap check and the insert.
     await client.query(HR_LEAVE_REQUEST_ADVISORY_LOCK_SQL, [employeeId]);
+    let holidayDates = new Set<string>();
+    if (leaveType.workingDaysOnly) {
+      const holidayRows = (
+        await client.query(HR_BRANCH_HOLIDAY_DATES_SQL, [
+          String(employee.branchId),
+          startAD,
+          endAD,
+        ])
+      ).rows;
+      holidayDates = new Set(holidayRows.map((row: any) => String(row.holidayDateAD)));
+    }
+    // A request may cross a calendar year. Balance usage and approval checks
+    // clip the days to each year, so the request spends each year's own
+    // entitlement. Half days and working-day-only counting follow the policy.
+    const daysCount = countLeaveDays({
+      startAD,
+      endAD,
+      startHalfDay,
+      endHalfDay,
+      workingDaysOnly: Boolean(leaveType.workingDaysOnly),
+      holidayDates,
+    });
+    if (daysCount <= 0) {
+      throw new ApiError(400, 'The selected dates contain no working days for this leave type.');
+    }
+    if (daysCount > MAX_REQUEST_DAYS) {
+      throw new ApiError(400, `A leave request may cover at most ${MAX_REQUEST_DAYS} days.`);
+    }
     const overlap = (
       await client.query(HR_LEAVE_REQUEST_OVERLAP_SQL, [employeeId, startAD, endAD])
     ).rows[0];
@@ -167,6 +217,8 @@ export async function createLeaveRequestFor(
       startDateBS,
       endDateBS,
       daysCount,
+      startHalfDay,
+      endHalfDay,
       reason,
       actorOf(req),
     ]);

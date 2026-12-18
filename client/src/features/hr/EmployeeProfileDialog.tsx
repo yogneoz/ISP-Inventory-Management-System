@@ -70,6 +70,7 @@ interface RecordDraft {
   joiningDateAD: string;
   dateOfBirthAD: string;
   contractExpiryAD: string;
+  reportingManagerId: string;
   separationDateAD: string;
   workStation: string;
   address: string;
@@ -81,6 +82,7 @@ interface RecordDraft {
   panNumber: string;
   ssfNumber: string;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   bankName: string;
   bankAccount: string;
   monthlySalary: string;
@@ -105,6 +107,7 @@ const recordFrom = (employee: EmployeeRecord | null, defaultBranchId: string): R
   joiningDateAD: text(employee?.joiningDateAD),
   dateOfBirthAD: text(employee?.dateOfBirthAD),
   contractExpiryAD: text(employee?.contractExpiryAD),
+  reportingManagerId: text(employee?.reportingManagerId),
   separationDateAD: text(employee?.separationDateAD),
   workStation: text(employee?.workStation),
   address: text(employee?.address),
@@ -116,6 +119,7 @@ const recordFrom = (employee: EmployeeRecord | null, defaultBranchId: string): R
   panNumber: text(employee?.panNumber),
   ssfNumber: text(employee?.ssfNumber),
   ssfEligible: employee?.ssfEligible ?? false,
+  tdsApplicable: employee?.ssfEligible ? false : (employee?.tdsApplicable ?? true),
   bankName: text(employee?.bankName),
   bankAccount: text(employee?.bankAccount),
   monthlySalary: salaryText(employee?.monthlySalary),
@@ -131,6 +135,10 @@ const formatTransferDate = (value: string): string => {
 
 const inputClass =
   'h-9 w-full rounded-lg border border-slate-300 bg-transparent px-2.5 text-xs disabled:opacity-60 dark:border-slate-700';
+const isReportingManagerError = (message: string): boolean =>
+  /report to themselves/i.test(message) ||
+  /reporting manager/i.test(message) ||
+  /reporting cycle/i.test(message);
 const areaClass =
   'w-full rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs disabled:opacity-60 dark:border-slate-700';
 const labelClass =
@@ -303,6 +311,8 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedNote, setSavedNote] = useState('');
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
+  const [managerOptions, setManagerOptions] = useState<EmployeeRecord[]>([]);
+  const [managerError, setManagerError] = useState('');
   // The employee-master half of the record. It is saved by the same Save as the
   // F1 sections, so editing a person is one dialog instead of two.
   const [photo, setPhoto] = useState<string | null>(employee?.profilePhoto ?? null);
@@ -349,7 +359,36 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    if (!record.branchId) {
+      setManagerOptions([]);
+      return () => {
+        alive = false;
+      };
+    }
+    api.getEmployees({ branchId: record.branchId })
+      .then((rows) => {
+        if (alive) setManagerOptions(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        // The record can still be saved without the manager list.
+        if (alive) setManagerOptions([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [record.branchId]);
+
   const readOnly = !canManage || masked;
+  const managerCandidates = managerOptions.filter(
+    (candidate) =>
+      candidate.id !== employee?.id &&
+      (candidate.isActive || candidate.id === record.reportingManagerId)
+  );
+  const assignedManagerMissing =
+    Boolean(record.reportingManagerId) &&
+    !managerCandidates.some((candidate) => candidate.id === record.reportingManagerId);
 
   // Inline catalogue creation: an administrator (or HR manager, who holds
   // hr-employee-manage by default) can add a missing entry without leaving the
@@ -572,6 +611,7 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
 
   const handleSave = async () => {
     setSavedNote('');
+    setManagerError('');
     const name = record.name.trim();
     if (!name) {
       alertDialog('An employee name is required.');
@@ -696,6 +736,7 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
         joiningDateAD: record.joiningDateAD || null,
         dateOfBirthAD: record.dateOfBirthAD || null,
         contractExpiryAD: record.contractExpiryAD || null,
+        reportingManagerId: record.reportingManagerId || null,
         separationDateAD: record.separationDateAD || null,
         workStation: nullable(record.workStation),
         address: nullable(record.address),
@@ -707,6 +748,7 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
         panNumber: nullable(record.panNumber),
         ssfNumber: nullable(record.ssfNumber),
         ssfEligible: record.ssfEligible,
+        tdsApplicable: record.ssfEligible ? false : record.tdsApplicable,
         bankName: nullable(record.bankName),
         bankAccount: nullable(record.bankAccount),
         monthlySalary,
@@ -765,7 +807,12 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
         }
       }
     } catch (err: any) {
-      alertDialog(`Failed to save the employee: ${err?.message || 'Database error'}`);
+      const message = err?.message || 'Database error';
+      if (isReportingManagerError(message)) {
+        setManagerError(message);
+        return;
+      }
+      alertDialog(`Failed to save the employee: ${message}`);
     } finally {
       setSaving(false);
     }
@@ -982,11 +1029,32 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
                       disabled={readOnly}
                       checked={record.ssfEligible}
                       onChange={(event) =>
-                        setRecord({ ...record, ssfEligible: event.target.checked })
+                        setRecord({
+                          ...record,
+                          ssfEligible: event.target.checked,
+                          tdsApplicable: event.target.checked ? false : record.tdsApplicable,
+                        })
                       }
                       className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                     />
                     <span className="font-semibold">SSF eligible</span>
+                  </label>
+                  <label
+                    title={record.ssfEligible ? 'TDS is included in SSF' : undefined}
+                    className={`flex items-center gap-2 ${
+                      record.ssfEligible ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={readOnly || record.ssfEligible}
+                      checked={record.ssfEligible ? false : record.tdsApplicable}
+                      onChange={(event) =>
+                        setRecord({ ...record, tdsApplicable: event.target.checked })
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    />
+                    <span className="font-semibold">TDS applicable</span>
                   </label>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
@@ -1190,6 +1258,45 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
                     }
                     className={inputClass}
                   />
+                </div>
+                <div>
+                  <label className={labelClass}>Reporting manager</label>
+                  <select
+                    aria-label="Reporting manager"
+                    disabled={readOnly}
+                    value={record.reportingManagerId}
+                    onChange={(event) => {
+                      setRecord({ ...record, reportingManagerId: event.target.value });
+                      setManagerError('');
+                    }}
+                    className={`${inputClass}${managerError ? ' border-rose-500' : ''}`}
+                  >
+                    <option value="">— No reporting manager —</option>
+                    {assignedManagerMissing ? (
+                      <option value={record.reportingManagerId}>
+                        Current manager ({record.reportingManagerId})
+                      </option>
+                    ) : null}
+                    {managerCandidates.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name} ({candidate.employeeCode})
+                        {candidate.isActive ? '' : ' — inactive'}
+                      </option>
+                    ))}
+                  </select>
+                  {managerError ? (
+                    <p
+                      role="alert"
+                      className="mt-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400"
+                    >
+                      {managerError}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                      The manager must be an active employee in the same branch. Self and cyclic
+                      chains are refused.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className={labelClass}>Separation date (AD)</label>

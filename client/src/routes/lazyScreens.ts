@@ -165,6 +165,7 @@ export const Recruitment = React.lazy(() => import('../features/hr/Recruitment')
 export const Performance = React.lazy(() => import('../features/hr/Performance'));
 export const Lifecycle = React.lazy(() => import('../features/hr/Lifecycle'));
 export const HrReports = React.lazy(() => import('../features/hr/HrReports'));
+export const ExpenseClaims = React.lazy(() => import('../features/hr/ExpenseClaims'));
 export const AttendanceLeave = React.lazy(() =>
   import('../features/hr/AttendanceLeave').then((m) => ({ default: m.AttendanceLeave }))
 );

@@ -7,8 +7,10 @@
  * session, the employee must belong to that branch, and the BS half is derived
  * server-side (`resolveBsDateForLedgerSync`) so the dual-date guard holds.
  */
+import crypto from 'node:crypto';
 import type { Response } from 'express';
 import { pgPool } from '../app';
+import { withTransaction } from '../db/transactions';
 import { ApiError } from '../errors/ApiError';
 import { getUserFromReq } from '../middleware/auth';
 import { logAuditEvent } from '../services/audit.service';
@@ -19,6 +21,7 @@ import {
   statementWindowJson,
 } from '../services/accountingStatements.service';
 import {
+  HR_SHIFT_ROSTER_BRANCH_EXISTS_SQL,
   HR_SHIFT_ROSTER_DELETE_SQL,
   HR_SHIFT_ROSTER_EMPLOYEE_SQL,
   HR_SHIFT_ROSTER_LIST_SQL,
@@ -56,9 +59,15 @@ function branchForWrite(req: any): string {
   return String(user.branchId || '');
 }
 
+async function assertBranchExists(executor: any, branchId: string): Promise<void> {
+  const row = (await executor.query(HR_SHIFT_ROSTER_BRANCH_EXISTS_SQL, [branchId])).rows[0];
+  if (!row) throw new ApiError(400, `Branch ${branchId} does not exist.`);
+}
+
 /** GET /api/hr/shift-roster?from=&to=&branchId= */
 export async function get_hrShiftRoster(req: any, res: Response): Promise<any> {
   const branchId = branchForWrite(req);
+  await assertBranchExists(pgPool, branchId);
   const period = await resolveOptionalStatementWindow(
     pgPool,
     req.query,
@@ -89,42 +98,53 @@ export async function post_hrShiftRoster(req: any, res: Response): Promise<any> 
   if (!shiftId) throw new ApiError(400, 'shiftId is required.');
   if (!shiftDateAD) throw new ApiError(400, 'shiftDateAD must be a real date in YYYY-MM-DD form.');
 
-  const employee = (await pgPool.query(HR_SHIFT_ROSTER_EMPLOYEE_SQL, [employeeId])).rows[0];
-  if (!employee) throw new ApiError(404, 'The employee does not exist.');
-  if (String(employee.branchId) !== String(branchId)) {
-    throw new ApiError(403, 'An employee cannot be rostered into another branch.');
-  }
-  const shift = (await pgPool.query(HR_SHIFT_ROSTER_SHIFT_EXISTS_SQL, [shiftId])).rows[0];
-  if (!shift) throw new ApiError(404, 'The shift does not exist.');
+  const saved = await withTransaction(async (client) => {
+    await assertBranchExists(client, branchId);
+    const employee = (await client.query(HR_SHIFT_ROSTER_EMPLOYEE_SQL, [employeeId])).rows[0];
+    if (!employee) throw new ApiError(404, 'The employee does not exist.');
+    if (String(employee.branchId) !== String(branchId)) {
+      throw new ApiError(403, 'An employee cannot be rostered into another branch.');
+    }
+    const shift = (await client.query(HR_SHIFT_ROSTER_SHIFT_EXISTS_SQL, [shiftId])).rows[0];
+    if (!shift) throw new ApiError(404, 'The shift does not exist.');
 
-  const id = `hr-roster-${employeeId}-${shiftId}-${shiftDateAD}`.slice(0, 60);
-  const row = (
-    await pgPool.query(HR_SHIFT_ROSTER_UPSERT_SQL, [
-      id,
-      employeeId,
-      shiftId,
+    // The seat is unique on (employee, date, shift); the upsert returns the
+    // existing row id, so a collision never needs a derived, truncated id.
+    const id = `hr-roster-${crypto.randomUUID()}`;
+    const row = (
+      await client.query(HR_SHIFT_ROSTER_UPSERT_SQL, [
+        id,
+        employeeId,
+        shiftId,
+        branchId,
+        shiftDateAD,
+        resolveBsDateForLedgerSync(shiftDateAD),
+      ])
+    ).rows[0];
+
+    await logAuditEvent(
+      req,
+      'HR_SHIFT_ROSTER_UPSERT',
+      'OPERATIONS',
+      `Rostered ${employee.name} on ${shiftDateAD} (shift ${shiftId})`,
       branchId,
-      shiftDateAD,
-      resolveBsDateForLedgerSync(shiftDateAD),
-    ])
-  ).rows[0];
+      client
+    );
+    return {
+      row,
+      employeeName: employee.name,
+    };
+  });
 
-  await logAuditEvent(
-    req,
-    'HR_SHIFT_ROSTER_UPSERT',
-    'OPERATIONS',
-    `Rostered ${employee.name} on ${shiftDateAD} (shift ${shiftId})`,
-    branchId
-  );
   res.setHeader('Cache-Control', 'private, no-store');
   return res.status(201).json({
-    id: row.id,
-    employeeId: row.employeeId,
-    employeeName: employee.name,
-    shiftId: row.shiftId,
-    branchId: row.branchId,
-    shiftDateAD: row.shiftDateAD,
-    shiftDateBS: row.shiftDateBS,
+    id: saved.row.id,
+    employeeId: saved.row.employeeId,
+    employeeName: saved.employeeName,
+    shiftId: saved.row.shiftId,
+    branchId: saved.row.branchId,
+    shiftDateAD: saved.row.shiftDateAD,
+    shiftDateBS: saved.row.shiftDateBS,
   });
 }
 
@@ -133,8 +153,19 @@ export async function delete_hrShiftRoster(req: any, res: Response): Promise<any
   const branchId = branchForWrite(req);
   const id = text(req.params?.id, 60);
   if (!id) throw new ApiError(400, 'A roster id is required.');
-  const row = (await pgPool.query(HR_SHIFT_ROSTER_DELETE_SQL, [id, branchId])).rows[0];
-  if (!row) throw new ApiError(404, 'No roster row with that id exists in this branch.');
-  await logAuditEvent(req, 'HR_SHIFT_ROSTER_DELETE', 'OPERATIONS', `Removed roster row ${id}`, branchId);
-  return res.json({ removed: true, id: row.id });
+  const saved = await withTransaction(async (client) => {
+    await assertBranchExists(client, branchId);
+    const row = (await client.query(HR_SHIFT_ROSTER_DELETE_SQL, [id, branchId])).rows[0];
+    if (!row) throw new ApiError(404, 'No roster row with that id exists in this branch.');
+    await logAuditEvent(
+      req,
+      'HR_SHIFT_ROSTER_DELETE',
+      'OPERATIONS',
+      `Removed roster row ${id}`,
+      branchId,
+      client
+    );
+    return row;
+  });
+  return res.json({ removed: true, id: saved.id });
 }

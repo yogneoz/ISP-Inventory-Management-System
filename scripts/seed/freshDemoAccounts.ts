@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { BRANCHES } from './verificationDataset';
 import { HR_DESIGNATIONS } from './hrOrgCatalogue';
 import { insertRows, type Row } from './fixtureUtils';
+import { applyOnboardingRoleWorkplaceFixtures } from './freshDemoWorkplace';
 
 /** Bcrypt-compatible-with-the-server scrypt format: scrypt$<salt>$<hex>. */
 function hashPassword(password: string): string {
@@ -57,6 +58,7 @@ export interface FreshDemoAccountsResult {
   seededUsers: number;
   seededEmployees: number;
   roles: string[];
+  workplace: Record<string, number>;
 }
 
 /**
@@ -162,10 +164,13 @@ export async function replaceUsersWithOnboardingEmployees(client: any): Promise<
     ORDER BY m.id LIMIT 1)
     WHERE e.workstation_id IS NULL AND e.work_station IS NOT NULL`);
 
+  const workplace = await applyOnboardingRoleWorkplaceFixtures(client, ONBOARDING_ROLE_EMPLOYEES);
+
   return {
     removedUsers: deleted.rowCount || 0,
     seededUsers: userRows.length,
     seededEmployees: rows.length,
     roles: ONBOARDING_ROLE_EMPLOYEES.map((employee) => employee.roleLabel),
+    workplace,
   };
 }

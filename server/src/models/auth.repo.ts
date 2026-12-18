@@ -36,6 +36,14 @@ export const USER_RESTORE_SQL =
 export const USER_LINKED_AVATAR_SQL =
   'SELECT profile_photo AS "avatarUrl" FROM employees WHERE user_id = $1 LIMIT 1';
 
+/**
+ * The employee record linked to a login: its id and code plus the self-service
+ * photo. A null row means a system account such as the break-glass Super Admin.
+ * Read separately from USER_SELECT_COLUMNS for the same RETURNING-clause reason.
+ */
+export const USER_LINKED_EMPLOYEE_SQL =
+  'SELECT id AS "employeeId", employee_code AS "employeeCode", profile_photo AS "avatarUrl" FROM employees WHERE user_id = $1 LIMIT 1';
+
 /** Login lookup: case-insensitive match on email. */
 export const USER_FIND_BY_EMAIL_SQL =
   `SELECT ${USER_SELECT_COLUMNS} FROM users WHERE LOWER(email) = LOWER($1)`;

@@ -266,6 +266,25 @@ describe('journal partition provisioning', () => {
     assert.equal(defaults.rows[0].n, 0, 'no converted row may sit in the DEFAULT partition');
 
     await ensureSubledgerFixture();
+    // Re-provisioning an existing month must take no table lock: replacing its
+    // append-only trigger would hold ShareRowExclusiveLock on the child and
+    // block concurrent journal inserts (the root of the whole-suite deadlock).
+    const probe = await pool!.connect();
+    try {
+      await probe.query('BEGIN');
+      await probe.query('SELECT ensure_subledger_month_partition($1::date)', [`${FIXTURE_MONTH}-01`]);
+      const locks = await probe.query(
+        `SELECT l.mode
+           FROM pg_locks l
+          WHERE l.pid = pg_backend_pid()
+            AND l.relation = $1::regclass`,
+        [`gl_subledger_entries_${FIXTURE_MONTH.replace('-', '')}`]
+      );
+      assert.deepEqual(locks.rows, [], 'an existing month must not take a table lock');
+    } finally {
+      await probe.query('ROLLBACK').catch(() => undefined);
+      probe.release();
+    }
     const written = await pool!.query(
       `SELECT to_char(entry_date_ad, 'YYYY-MM') AS ym, count(*)::int AS n
          FROM gl_subledger_entries WHERE id = 'sub-fixture-entry' GROUP BY 1`

@@ -157,7 +157,7 @@ const EXPECTED: Record<string, { sections: string[]; items: string[] }> = {
     sections: ['People'],
     items: [
       'employees', 'org-chart', 'hr-attendance', 'hr-recruitment', 'hr-performance',
-      'hr-lifecycle', 'hr-payroll', 'hr-reports',
+      'hr-lifecycle', 'hr-expense-claims', 'hr-payroll', 'hr-reports',
     ],
   },
   'inventory-setup': {
@@ -249,6 +249,24 @@ describe('sidebar grouping', () => {
         sales.items.some((item) => item.id === 'stock-out'),
         false,
         'the retired Product Sale screen must not keep a menu entry'
+      );
+    } finally {
+      tree.unmount();
+    }
+  });
+
+  test('My Workplace is hidden for an unlinked system account', () => {
+    const unlinked = {
+      ...admin,
+      employeeId: null,
+      employeeCode: null,
+    };
+    const tree = render(unlinked, 'dashboard');
+    try {
+      assert.equal(
+        tree.container.querySelector('[data-nav-group="workplace"]'),
+        null,
+        'an account with no linked employee must not see My Workplace'
       );
     } finally {
       tree.unmount();

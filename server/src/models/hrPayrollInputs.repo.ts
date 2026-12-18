@@ -5,19 +5,24 @@
  * leave requests; nothing is materialised, so there is no counter that can
  * drift when a day is corrected or a leave request is cancelled. The model:
  *
- * - One row per active employee in the caller's branch scope (or one employee).
+ * - One row per employee employed in the period and in the caller's branch
+ *   scope (or one employee). An employee who joined or separated inside the
+ *   period is included; days outside employment count as LOP days.
  * - Attendance rows inside the period are the authoritative daily fact. Their
  *   statuses become present / half / absent / leave / holiday / weekend days,
  *   and their recorded overtime hours are summed.
- * - Approved leave only fills calendar days that have NO attendance row. A day
- *   covered by both therefore counts once, on the attendance side.
+ * - Approved leave only fills working days that have NO attendance row. A day
+ *   covered by both therefore counts once, on the attendance side. Weekend
+ *   days (Saturday) and branch holidays are not leave days, so unpaid leave
+ *   never deducts a non-working day and paid leave never double-counts one.
  * - Approved leave is clipped to the period, so leave that starts before or
  *   ends after the period contributes only its inside days.
  * - A paid leave type adds to payable days; an unpaid type adds to LOP days.
  *   Pending, rejected and cancelled requests contribute nothing.
  * - `payableDays = present + 0.5 × half + attendance leave + holiday + weekend
  *   + paid approved leave`; `lopDays = absent + 0.5 × half + unpaid approved
- *   leave`. Overtime is reported in hours, never folded into days.
+ *   leave + not-employed days in the period`. Overtime is reported in hours,
+ *   never folded into days.
  *
  * The projection is read-only: there is no mutation to audit here. The
  * attendance and leave endpoints already write their audit rows in the same
@@ -27,10 +32,21 @@
 export const HR_PAYROLL_INPUT_LIST_SQL = `WITH period AS (
   SELECT $1::date AS from_date, $2::date AS to_date
 ), emps AS (
-  SELECT e.id, e.employee_code, e.name, e.branch_id, b.name AS branch_name
+  SELECT e.id, e.employee_code, e.name, e.branch_id, b.name AS branch_name,
+    GREATEST(0, LEAST(p.to_date, COALESCE(e.separation_date_ad, p.to_date))
+      - GREATEST(p.from_date, COALESCE(e.joining_date_ad, p.from_date)) + 1) AS employed_days,
+    CASE
+      WHEN e.joining_date_ad IS NOT NULL AND e.joining_date_ad > p.to_date THEN 0
+      WHEN e.separation_date_ad IS NOT NULL AND e.separation_date_ad < p.from_date THEN 0
+      ELSE (p.to_date - p.from_date + 1)
+        - GREATEST(0, LEAST(p.to_date, COALESCE(e.separation_date_ad, p.to_date))
+          - GREATEST(p.from_date, COALESCE(e.joining_date_ad, p.from_date)) + 1)
+    END AS not_employed_days
   FROM employees e
   JOIN branches b ON b.id = e.branch_id
-  WHERE e.is_active = TRUE
+  CROSS JOIN period p
+  WHERE (e.is_active = TRUE
+      OR (e.separation_date_ad IS NOT NULL AND e.separation_date_ad >= p.from_date))
     AND ($3::varchar IS NULL OR e.branch_id = $3)
     AND ($4::varchar[] IS NULL OR e.branch_id = ANY($4::varchar[]))
     AND ($5::varchar IS NULL OR e.id = $5)
@@ -52,23 +68,34 @@ export const HR_PAYROLL_INPUT_LIST_SQL = `WITH period AS (
 ), leave_overlap AS (
   SELECT r.employee_id, t.is_paid,
     GREATEST(r.start_date_ad, p.from_date) AS overlap_start,
-    LEAST(r.end_date_ad, p.to_date) AS overlap_end
+    LEAST(r.end_date_ad, p.to_date) AS overlap_end,
+    e.branch_id
   FROM hr_leave_requests r
   JOIN hr_leave_types t ON t.id = r.leave_type_id
+  JOIN employees e ON e.id = r.employee_id
   CROSS JOIN period p
   WHERE r.status = 'APPROVED'
     AND r.start_date_ad <= p.to_date
     AND r.end_date_ad >= p.from_date
 ), leave_counted AS (
   SELECT l.employee_id, l.is_paid,
-    SUM(
-      (l.overlap_end - l.overlap_start + 1)
-      - (SELECT COUNT(*)
-           FROM att_days d
-          WHERE d.employee_id = l.employee_id
-            AND d.attendance_date_ad BETWEEN l.overlap_start AND l.overlap_end)
-    ) AS days
+    SUM(counted.days) AS days
   FROM leave_overlap l
+  CROSS JOIN LATERAL (
+    SELECT COUNT(*)::numeric AS days
+    FROM generate_series(l.overlap_start, l.overlap_end, INTERVAL '1 day') AS d(day)
+    WHERE EXTRACT(ISODOW FROM d.day) <> 6
+      AND NOT EXISTS (
+        SELECT 1 FROM att_days a
+        WHERE a.employee_id = l.employee_id
+          AND a.attendance_date_ad = d.day::date
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM hr_holidays h
+        WHERE h.branch_id = l.branch_id
+          AND h.holiday_date_ad = d.day::date
+      )
+  ) counted
   GROUP BY l.employee_id, l.is_paid
 ), adj AS (
   SELECT a.id, a.employee_id, a.period_key,
@@ -88,6 +115,7 @@ SELECT e.id AS "employeeId",
   COALESCE(att.holiday_days, 0)::numeric AS "holidayDays",
   COALESCE(att.weekend_days, 0)::numeric AS "weekendDays",
   COALESCE(att.overtime_hours, 0)::numeric AS "overtimeHours",
+  COALESCE(e.not_employed_days, 0)::numeric AS "notEmployedDays",
   adj.id AS "adjustmentId",
   adj.period_key AS "adjustmentPeriodKey",
   COALESCE(adj.incentive_amount, 0)::numeric AS "incentiveAmount",
@@ -105,7 +133,8 @@ SELECT e.id AS "employeeId",
     + COALESCE(paid.days, 0))::numeric AS "payableDays",
   (COALESCE(att.absent_days, 0)
     + COALESCE(att.half_days, 0) * 0.5
-    + COALESCE(unpaid.days, 0))::numeric AS "lopDays"
+    + COALESCE(unpaid.days, 0)
+    + COALESCE(e.not_employed_days, 0))::numeric AS "lopDays"
 FROM emps e
 LEFT JOIN att ON att.employee_id = e.id
 LEFT JOIN leave_counted paid ON paid.employee_id = e.id AND paid.is_paid = TRUE

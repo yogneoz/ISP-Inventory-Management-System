@@ -91,6 +91,42 @@ const VERIFIERS: Record<string, (client: pg.PoolClient) => Promise<void>> = {
       throw new Error('0022 cannot be reconciled: lenders/loans tables are missing.');
     }
   },
+  '0087_accounting_deletion_archives': async (client) => {
+    const result = await client.query(`
+      SELECT
+        to_regclass('public.accounting_deletion_archives') IS NOT NULL AS archives,
+        EXISTS (
+          SELECT 1
+            FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'accounting_deletion_archives'
+             AND column_name = 'journal_date_bs'
+             AND is_nullable = 'NO'
+        ) AS journal_date_bs,
+        (
+          SELECT count(*)
+            FROM pg_indexes
+           WHERE schemaname = 'public'
+             AND tablename = 'accounting_deletion_archives'
+             AND indexname IN (
+               'idx_accounting_deletion_archives_journal',
+               'idx_accounting_deletion_archives_deleted_at'
+             )
+        ) AS indexes
+    `);
+    const row = result.rows[0] || {};
+    if (!row.archives) {
+      throw new Error('0087 cannot be reconciled: accounting_deletion_archives is missing.');
+    }
+    if (!row.journal_date_bs) {
+      throw new Error(
+        '0087 cannot be reconciled: accounting_deletion_archives.journal_date_bs is missing or nullable.'
+      );
+    }
+    if (Number(row.indexes) < 2) {
+      throw new Error('0087 cannot be reconciled: accounting_deletion_archives indexes are missing.');
+    }
+  },
 };
 
 /**

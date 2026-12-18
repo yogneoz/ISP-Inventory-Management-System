@@ -36,6 +36,7 @@ import { setBranches, setInventoryStock, setPermissionMatrix, setProducts } from
 import { DEFAULT_PERMISSIONS_MATRIX } from '../client/src/utils/permissionMatrixData';
 import { ensureReferenceData } from './fixtures/referenceData';
 import { completeWorkOrder } from '../server/src/services/mobile.service';
+import { replayOnContention } from '../server/src/db/transactions';
 
 dotenv.config();
 
@@ -96,6 +97,16 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
   let issuedOpId = '';
   let issuedGroupId = '';
 
+  /**
+   * Fixture SQL sits outside the app's transaction runner, so PostgreSQL can
+   * abort one of these statements as a deadlock victim while a sibling suite
+   * provisions a partition. Each statement is safe to replay: its own
+   * autocommit statement or transaction rolled back cleanly.
+   */
+  async function fixtureQuery(text: string, params: unknown[] = []): Promise<any> {
+    return replayOnContention('Stock custody fixture', () => pool!.query(text, params as any[]));
+  }
+
   async function request(method: 'GET' | 'POST', path: string, body?: unknown) {
     const res = await fetch('http://127.0.0.1:' + port + path, {
       method,
@@ -118,26 +129,28 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
   const post = (path: string, body: unknown) => request('POST', path, body);
 
   async function cleanup() {
-    await pool!.query('DELETE FROM employee_stock_movements WHERE employee_id = ANY($1::text[])', [[EMP, EMP_OTHER]]);
-    await pool!.query('DELETE FROM employee_stock_holdings WHERE employee_id = ANY($1::text[])', [[EMP, EMP_OTHER]]);
-    await pool!.query("DELETE FROM field_work_orders WHERE work_order_no LIKE 'SOC-WO-%'");
-    await pool!.query('DELETE FROM gl_journal_lines WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id = $1)', [BR]);
-    await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BR]);
-    await pool!.query('DELETE FROM stock_operations WHERE branch_id = $1', [BR]);
-    await pool!.query('DELETE FROM transaction_logs WHERE product_id = $1', [PRODUCT]);
-    await pool!.query('DELETE FROM inventory_stock WHERE product_id = $1', [PRODUCT]);
-    await pool!.query("DELETE FROM serial_log WHERE device_serial LIKE 'SOC-CPE-%'");
-    await pool!.query('DELETE FROM inventory_stock WHERE product_id = $1', [CPE]);
-    await pool!.query('DELETE FROM products WHERE id = $1', [CPE]);
-    await pool!.query("DELETE FROM customer_records WHERE id LIKE 'soc-cust-%'");
-    await pool!.query('DELETE FROM employees WHERE id = ANY($1::text[])', [[EMP, EMP_OTHER]]);
-    await purgeAuditLogs(pool!, 'DELETE FROM audit_logs WHERE branch_id = $1'.replace('$1', `'${BR}'`));
-    await pool!.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
-    await pool!.query('DELETE FROM branches WHERE id IN ($1, $2)', [BR, DEST]);
+    await fixtureQuery('DELETE FROM employee_stock_movements WHERE employee_id = ANY($1::text[])', [[EMP, EMP_OTHER]]);
+    await fixtureQuery('DELETE FROM employee_stock_holdings WHERE employee_id = ANY($1::text[])', [[EMP, EMP_OTHER]]);
+    await fixtureQuery("DELETE FROM field_work_orders WHERE work_order_no LIKE 'SOC-WO-%'");
+    await fixtureQuery('DELETE FROM gl_journal_lines WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id = $1)', [BR]);
+    await fixtureQuery('DELETE FROM gl_journals WHERE branch_id = $1', [BR]);
+    await fixtureQuery('DELETE FROM stock_operations WHERE branch_id = $1', [BR]);
+    await fixtureQuery('DELETE FROM transaction_logs WHERE product_id = $1', [PRODUCT]);
+    await fixtureQuery('DELETE FROM inventory_stock WHERE product_id = $1', [PRODUCT]);
+    await fixtureQuery("DELETE FROM serial_log WHERE device_serial LIKE 'SOC-CPE-%'");
+    await fixtureQuery('DELETE FROM inventory_stock WHERE product_id = $1', [CPE]);
+    await fixtureQuery('DELETE FROM products WHERE id = $1', [CPE]);
+    await fixtureQuery("DELETE FROM customer_records WHERE id LIKE 'soc-cust-%'");
+    await fixtureQuery('DELETE FROM employees WHERE id = ANY($1::text[])', [[EMP, EMP_OTHER]]);
+    await replayOnContention('Stock custody fixture (audit purge)', () =>
+      purgeAuditLogs(pool!, 'DELETE FROM audit_logs WHERE branch_id = $1', [BR])
+    );
+    await fixtureQuery('DELETE FROM products WHERE id = $1', [PRODUCT]);
+    await fixtureQuery('DELETE FROM branches WHERE id IN ($1, $2)', [BR, DEST]);
   }
 
   async function stockQty(): Promise<number> {
-    const { rows } = await pool!.query(
+    const { rows } = await fixtureQuery(
       'SELECT quantity_on_hand FROM inventory_stock WHERE product_id = $1 AND branch_id = $2',
       [PRODUCT, BR]
     );
@@ -145,7 +158,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
   }
 
   async function heldQty(): Promise<number> {
-    const { rows } = await pool!.query(
+    const { rows } = await fixtureQuery(
       'SELECT COALESCE(SUM(quantity), 0)::int AS held FROM employee_stock_holdings WHERE employee_id = $1 AND product_id = $2',
       [EMP, PRODUCT]
     );
@@ -153,7 +166,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
   }
 
   async function movements(type?: string) {
-    const { rows } = await pool!.query(
+    const { rows } = await fixtureQuery(
       `SELECT id, movement_type AS "type", quantity, work_order_id AS "workOrderId",
               custody_group_id AS "custodyGroupId", reason
          FROM employee_stock_movements
@@ -201,34 +214,34 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
 
   before(async () => {
     const { ensurePostgresConnection } = await import('../server/db');
-    await ensureReferenceData(pool!, TODAY);
+    await replayOnContention('Stock custody reference data', () => ensureReferenceData(pool!, TODAY));
     assert.equal(await ensurePostgresConnection(), true, 'the dev database must be reachable');
     await cleanup();
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO branches (id, code, name, location) VALUES
          ($1, 'SOCB', 'SOC Custody Branch', 'Test'),
          ($2, 'SOCD', 'SOC Other Branch', 'Test')`,
       [BR, DEST]
     );
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO employees (id, employee_code, name, branch_id) VALUES
          ($1, 'SOC-EMP-1', 'Custody Test Tech', $3),
          ($2, 'SOC-EMP-2', 'Other Branch Tech', $4)`,
       [EMP, EMP_OTHER, BR, DEST]
     );
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO products
         (id, name, sku, category, product_group, unit, cost_price, selling_price,
          requires_serial_tracking, tracking_type)
        VALUES ($1, $2, 'SOC-SKU', 'Consumables', 'Product Item', 'Mtr', 75, 110, FALSE, 'QUANTITY_ONLY')`,
       [PRODUCT, PRODUCT_NAME]
     );
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost, min_reorder_level)
        VALUES ($1, $2, $3, $4, 75, 5)`,
       [`stk-${BR.toLowerCase()}-${PRODUCT}`, PRODUCT, BR, START_QTY]
     );
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO customer_records (id, customer_id, customer_name, contact_number, branch_id)
        VALUES ('soc-cust-1', 'SOC-CUST-1', 'SOC Test Customer', '9800000000', $1)`,
       [BR]
@@ -272,8 +285,11 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     if (close) await close();
     setPermissionMatrix({});
     if (pool) {
-      await cleanup();
-      await pool.end();
+      try {
+        await cleanup();
+      } finally {
+        await pool.end();
+      }
     }
   });
 
@@ -312,7 +328,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(rows[0].quantity, 3);
     assert.equal(rows[0].custodyGroupId, issuedGroupId);
 
-    const doc = await pool!.query(
+    const doc = await fixtureQuery(
       'SELECT employee_id, custody_group_id, status FROM stock_operations WHERE id = $1',
       [issuedOpId]
     );
@@ -322,7 +338,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
 
     // One document, one journal. The operation posts STOCK_OPERATION itself, so
     // the custody writer must not have posted a second one for the same units.
-    const custodyJournals = await pool!.query(
+    const custodyJournals = await fixtureQuery(
       `SELECT count(*)::int AS n FROM gl_journals
         WHERE branch_id = $1 AND source_type IN ('CUSTODY_ISSUE', 'CUSTODY_RETURN', 'CUSTODY_LOSS')`,
       [BR]
@@ -358,7 +374,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(returns[0].quantity, 3);
     assert.equal(returns[0].custodyGroupId, issuedGroupId, 'the reversal is queryable as the same document');
 
-    const doc = await pool!.query('SELECT status FROM stock_operations WHERE id = $1', [issuedOpId]);
+    const doc = await fixtureQuery('SELECT status FROM stock_operations WHERE id = $1', [issuedOpId]);
     assert.equal(doc.rows[0].status, 'CANCELLED');
   });
 
@@ -426,12 +442,12 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.ok(res.status === 400 || res.status === 409, `expected a refusal, got ${res.status}: ${JSON.stringify(res.json)}`);
     assert.equal(await stockQty(), START_QTY - 6, 'the shelf is untouched');
     assert.equal((await movements()).length, before, 'no movement was written');
-    const doc = await pool!.query("SELECT COUNT(*)::int AS n FROM stock_operations WHERE reference_number = 'SOC-OVER-1'");
+    const doc = await fixtureQuery("SELECT COUNT(*)::int AS n FROM stock_operations WHERE reference_number = 'SOC-OVER-1'");
     assert.equal(doc.rows[0].n, 0, 'the refused document rolled back with its transaction');
   });
 
   test("the phone's completion consumes through the ledger and rebuilds the projection", async () => {
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO field_work_orders
          (id, work_order_no, branch_id, customer_id, kind, status, technician_id, technician_name,
           scheduled_date_ad, created_by, row_version)
@@ -465,33 +481,33 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
         }),
       (error: any) => error?.status === 409 && error?.code === 'INSUFFICIENT_HOLDING'
     );
-    const open = await pool!.query('SELECT status, row_version FROM field_work_orders WHERE id = $1', [WO_2]);
+    const open = await fixtureQuery('SELECT status, row_version FROM field_work_orders WHERE id = $1', [WO_2]);
     assert.equal(open.rows[0].status, 'ASSIGNED', 'a refused consumption leaves the visit open');
     assert.equal(open.rows[0].row_version, 1);
   });
 
   /** A received, serial-tracked CPE with two units in this branch. */
   async function seedCpe() {
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO products
         (id, name, sku, category, product_group, unit, cost_price, selling_price,
          requires_serial_tracking, tracking_type)
        VALUES ($1, $2, 'SOC-CPE-SKU', 'CPE', 'Product Item', 'Pcs', 2500, 3200, TRUE, 'SERIAL_MAC_PON')`,
       [CPE, CPE_NAME]
     );
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost, min_reorder_level)
        VALUES ($1, $2, $3, 2, 2500, 1)`,
       [`stk-${BR.toLowerCase()}-${CPE}`, CPE, BR]
     );
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO serial_log
          (id, device_serial, pon_serial, mac_address, product_id, product_name, branch_id, status, source_type, created_at)
        VALUES ('soc-sl-1', $1, 'SOC-PON-1', 'AA:BB:CC:00:01:01', $3, $4, $5, 'IN_STOCK', 'PURCHASE', now()),
               ('soc-sl-2', $2, 'SOC-PON-2', 'AA:BB:CC:00:01:02', $3, $4, $5, 'IN_STOCK', 'PURCHASE', now())`,
       [CPE_SN_1, CPE_SN_2, CPE, CPE_NAME, BR]
     );
-    const stock = await pool!.query(
+    const stock = await fixtureQuery(
       'SELECT product_id, quantity_on_hand FROM inventory_stock WHERE branch_id = $1',
       [BR]
     );
@@ -511,7 +527,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
   }
 
   async function serialRow(deviceSerial: string) {
-    const { rows } = await pool!.query(
+    const { rows } = await fixtureQuery(
       `SELECT status, holder_employee_id AS "holder", customer_id AS "customerId",
               customer_name AS "customerName", source_type AS "sourceType"
          FROM serial_log WHERE device_serial = $1`,
@@ -546,7 +562,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(held.holder, EMP, 'the register names the person holding it');
     assert.equal(held.customerId, null, 'nobody is its customer yet');
 
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO field_work_orders
          (id, work_order_no, branch_id, customer_id, kind, status, technician_id, technician_name,
           scheduled_date_ad, created_by, row_version)
@@ -568,13 +584,13 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(installed.customerName, 'SOC Test Customer');
     assert.equal(installed.sourceType, 'WORK_ORDER', 'the work order is the installing document');
 
-    const cpeHeld = await pool!.query(
+    const cpeHeld = await fixtureQuery(
       'SELECT COALESCE(SUM(quantity), 0)::int AS held FROM employee_stock_holdings WHERE employee_id = $1 AND product_id = $2',
       [EMP, CPE]
     );
     assert.equal(cpeHeld.rows[0].held, 0, 'the van no longer holds the installed unit');
 
-    const linked = await pool!.query(
+    const linked = await fixtureQuery(
       `SELECT s.device_serial
          FROM employee_stock_movement_serials s
          JOIN employee_stock_movements m ON m.id = s.movement_id
@@ -625,7 +641,7 @@ describe('stock operation custody (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(refused.status, 409, JSON.stringify(refused.json));
     assert.equal(refused.json.code, 'SERIAL_NOT_IN_CUSTODY', 'an installed unit is not in anyone\u2019s custody');
 
-    const stillHeld = await pool!.query(
+    const stillHeld = await fixtureQuery(
       'SELECT COALESCE(SUM(quantity), 0)::int AS held FROM employee_stock_holdings WHERE employee_id = $1 AND product_id = $2',
       [EMP, CPE]
     );

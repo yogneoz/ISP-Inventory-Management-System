@@ -11,9 +11,18 @@
 import type { User } from '../types';
 import type { NavTab } from '../components/layout/Sidebar';
 import { isOperationAllowed } from '../utils/permissions';
+import { hasLinkedEmployeeRecord } from '../utils/selfServiceAccess';
 import { COMPANY_OVERVIEW_ACCESS_OPERATIONS } from '../../../shared/companyOverview';
 
 const HR_VIEW = ['hr-employee-view', 'gl-payroll-manage'];
+const SELF_SERVICE_TABS = new Set<NavTab>([
+  'hr-self-service',
+  'hr-self-stock',
+  'hr-self-payslips',
+  'hr-self-leave',
+  'hr-self-attendance',
+  'hr-self-documents',
+]);
 
 /** RBAC operations a tab requires; a missing entry means no operation gate. */
 export const TAB_PERMISSIONS: Record<string, string | string[]> = {
@@ -90,6 +99,9 @@ export const TAB_PERMISSIONS: Record<string, string | string[]> = {
   // Lifecycle reads share the HR view grant; asset/account actions are
   // rechecked server-side against the manage grant.
   'hr-lifecycle': HR_VIEW,
+  // Expense claims share the HR read grant; writes and decisions are
+  // rechecked server-side against employee-manage or an active delegation.
+  'hr-expense-claims': HR_VIEW,
   'hr-org-masters': ['hr-employee-manage', 'gl-payroll-manage'],
   'workflow-approval': [
     'workflow-approval',
@@ -170,6 +182,7 @@ export function isTabAccessible(tab: NavTab, currentUser: User | null): boolean 
   // builds. Without this, a stale localStorage tab could land a user on a
   // blank page; with it, the enforcement effect redirects to dashboard.
   if (tab === 'dev-statcard' && !import.meta.env?.DEV) return false;
+  if (SELF_SERVICE_TABS.has(tab) && !hasLinkedEmployeeRecord(currentUser)) return false;
   if (SUPER_ADMIN_ONLY_TABS.includes(tab)) return currentUser?.role === 'SUPER_ADMIN';
   const perm = TAB_PERMISSIONS[tab];
   if (!perm) return true;

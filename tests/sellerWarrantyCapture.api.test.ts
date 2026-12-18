@@ -25,6 +25,7 @@ import dotenv from 'dotenv';
 import { createApp, registerAllRoutes, products, setProducts } from '../server/src/app';
 import { issueAuthToken } from '../server/src/middleware/auth';
 import { ensureReferenceData } from './fixtures/referenceData';
+import { replayOnContention } from '../server/src/db/transactions';
 import { addCalendarMonths } from '../shared/warrantyTerm';
 import type { Product } from '../client/src/types';
 
@@ -92,33 +93,45 @@ describe('seller warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb },
   const token = issueAuthToken(ADMIN);
   const originalProducts = [...products];
 
+  /**
+   * Fixture SQL sits outside the app's transaction runner, so PostgreSQL can
+   * abort one of these statements as a deadlock victim while a sibling suite
+   * writes shared master rows or provisions a partition. Each statement is safe
+   * to replay: its own autocommit statement or transaction rolled back cleanly.
+   */
+  async function fixtureQuery(text: string, params: unknown[] = []): Promise<pg.QueryResult> {
+    return replayOnContention('Seller warranty fixture', () => pool!.query(text, params as any[]));
+  }
+
   async function cleanup() {
-    await pool!.query("DELETE FROM warranty_coverages WHERE serial_number LIKE 'W5-%'");
-    await pool!.query("DELETE FROM customer_device_records WHERE device_serial LIKE 'W5-%'");
-    await pool!.query("DELETE FROM fixed_assets WHERE id LIKE 'w5-asset-%'");
-    await pool!.query("DELETE FROM sales_invoices WHERE id LIKE 'w5-si-%'");
+    await fixtureQuery("DELETE FROM warranty_coverages WHERE serial_number LIKE 'W5-%'");
+    await fixtureQuery("DELETE FROM customer_device_records WHERE device_serial LIKE 'W5-%'");
+    await fixtureQuery("DELETE FROM fixed_assets WHERE id LIKE 'w5-asset-%'");
+    await fixtureQuery("DELETE FROM sales_invoices WHERE id LIKE 'w5-si-%'");
     // Invoice posting now creates journals keyed to this test branch; the
     // branch FK is RESTRICT, so the ledger rows must leave first.
-    await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
-    await pool!.query('DELETE FROM document_number_retirements WHERE branch_id = $1', [BRANCH]);
-    await pool!.query("DELETE FROM stock_operations WHERE id LIKE 'w5-op-%'");
-    await pool!.query("DELETE FROM serial_log WHERE device_serial LIKE 'W5-%'");
-    await pool!.query('DELETE FROM transaction_logs WHERE product_id IN ($1, $2)', [PRODUCT, ZERO]);
-    await pool!.query('DELETE FROM inventory_stock WHERE product_id IN ($1, $2)', [PRODUCT, ZERO]);
-    await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%W5-%'");
-    await pool!.query('DELETE FROM products WHERE id IN ($1, $2)', [PRODUCT, ZERO]);
-    await pool!.query('DELETE FROM branches WHERE id = $1', [BRANCH]);
+    await fixtureQuery('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
+    await fixtureQuery('DELETE FROM document_number_retirements WHERE branch_id = $1', [BRANCH]);
+    await fixtureQuery("DELETE FROM stock_operations WHERE id LIKE 'w5-op-%'");
+    await fixtureQuery("DELETE FROM serial_log WHERE device_serial LIKE 'W5-%'");
+    await fixtureQuery('DELETE FROM transaction_logs WHERE product_id IN ($1, $2)', [PRODUCT, ZERO]);
+    await fixtureQuery('DELETE FROM inventory_stock WHERE product_id IN ($1, $2)', [PRODUCT, ZERO]);
+    await replayOnContention('Seller warranty fixture (audit purge)', () =>
+      purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%W5-%'")
+    );
+    await fixtureQuery('DELETE FROM products WHERE id IN ($1, $2)', [PRODUCT, ZERO]);
+    await fixtureQuery('DELETE FROM branches WHERE id = $1', [BRANCH]);
   }
 
   before(async () => {
-    await ensureReferenceData(pool!, today);
+    await replayOnContention('Seller warranty reference data', () => ensureReferenceData(pool!, today));
     await cleanup();
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO branches (id, code, name, location) VALUES ($1, 'W5B', 'W5 Seller Branch', 'T')`,
       [BRANCH]
     );
     for (const entry of [product, zeroProduct]) {
-      await pool!.query(
+      await fixtureQuery(
         `INSERT INTO products
           (id, name, sku, category, product_group, unit, cost_price, selling_price,
            requires_serial_tracking, tracking_type, vendor_warranty_months, seller_warranty_months)
@@ -126,7 +139,7 @@ describe('seller warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb },
         [entry.id, entry.name, entry.sku, entry.sellerWarrantyMonths]
       );
     }
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty, reserved_qty, incoming_qty, min_reorder_level)
        VALUES ('w5-stock', $1, $2, 20, 0, 0, 0, 1)`,
       [PRODUCT, BRANCH]
@@ -169,7 +182,7 @@ describe('seller warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb },
 
   /** One IN_STOCK register row, so the gates accept the unit. */
   async function stockUnit(serial: string, pon: string, productId = PRODUCT) {
-    await pool!.query(
+    await fixtureQuery(
       `INSERT INTO serial_log (id, device_serial, pon_serial, mac_address, product_id, product_name, branch_id, status, source_type, history_json)
        VALUES ($1, $2, $3, NULL, $4, 'W5 Router', $5, 'IN_STOCK', 'PURCHASE', '[]')`,
       [`w5-sl-${serial}`, serial, pon, productId, BRANCH]
@@ -177,7 +190,7 @@ describe('seller warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb },
   }
 
   async function coverages(serial: string) {
-    const { rows } = await pool!.query(
+    const { rows } = await fixtureQuery(
       `SELECT coverage_type AS "coverageType", item_category AS "itemCategory",
               serial_number AS "serialNumber", device_record_id AS "deviceRecordId",
               branch_id AS "branchId", party_name AS "partyName", party_id AS "partyId",
@@ -261,7 +274,7 @@ describe('seller warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.equal(row.isCurrent, true);
     // The inbound side stays untouched: the purchase invoice already captured
     // the supplier coverage, so a deploy must not key a second VENDOR row.
-    const vendor = await pool!.query(
+    const vendor = await fixtureQuery(
       "SELECT count(*)::int AS n FROM warranty_coverages WHERE coverage_type = 'VENDOR' AND serial_number = 'W5-DEP-1'"
     );
     assert.equal(Number(vendor.rows[0].n), 0);
@@ -309,7 +322,7 @@ describe('seller warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb },
     assert.match(String(blank.json?.message), /required, or turn the warranty off/i);
     assert.deepEqual(await coverages('W5-ASN-3'), [], 'a refused issue writes nothing');
 
-    const cdr = await pool!.query("SELECT count(*)::int AS n FROM customer_device_records WHERE id = 'w5-cdr-blank'");
+    const cdr = await fixtureQuery("SELECT count(*)::int AS n FROM customer_device_records WHERE id = 'w5-cdr-blank'");
     assert.equal(Number(cdr.rows[0].n), 0, 'the refused assignment must not create a device row');
   });
 

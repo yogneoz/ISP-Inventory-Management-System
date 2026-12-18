@@ -754,12 +754,60 @@
       "durationMs": 161
     },
     {
+      "file": "tests/hrAttendancePolicy.api.test.ts",
+      "durationMs": 36000
+    },
+    {
+      "file": "tests/hrAttendancePolicy.ui.test.ts",
+      "durationMs": 5000
+    },
+    {
+      "file": "tests/hrEmployeeBenefits.api.test.ts",
+      "durationMs": 5000
+    },
+    {
+      "file": "tests/hrEmployeeBenefits.ui.test.ts",
+      "durationMs": 3000
+    },
+    {
+      "file": "tests/hrEmployeeLoans.api.test.ts",
+      "durationMs": 35000
+    },
+    {
+      "file": "tests/hrEmployeeLoans.ui.test.ts",
+      "durationMs": 4000
+    },
+    {
       "file": "tests/hrEmployeeProfile.api.test.ts",
       "durationMs": 33022
     },
     {
       "file": "tests/hrEmployeeProfile.ui.test.ts",
       "durationMs": 3790
+    },
+    {
+      "file": "tests/hrExpenseClaims.api.test.ts",
+      "durationMs": 5000
+    },
+    {
+      "file": "tests/hrExpenseClaims.ui.test.ts",
+      "durationMs": 3000
+    },
+    {
+      "file": "tests/hrFinalSettlements.api.test.ts",
+      "durationMs": 35000
+    },
+    {
+      "file": "tests/hrFinalSettlements.ui.test.ts",
+      "durationMs": 4000
+    },
+    {
+      "file": "tests/hrLeavePolicy.api.test.ts",
+      "durationMs": 35000
+    },
+    {
+      "file": "tests/hrLeavePolicy.ui.test.ts",
+      "durationMs": 5000
     },
     {
       "file": "tests/hrLifecycle.api.test.ts",
@@ -794,6 +842,10 @@
       "durationMs": 32558
     },
     {
+      "file": "tests/hrPayrollBreakdownPanel.ui.test.ts",
+      "durationMs": 4769
+    },
+    {
       "file": "tests/hrPayrollRun.api.test.ts",
       "durationMs": 34279
     },
@@ -804,6 +856,10 @@
     {
       "file": "tests/hrPerformance.ui.test.ts",
       "durationMs": 2703
+    },
+    {
+      "file": "tests/hrPrivacy.api.test.ts",
+      "durationMs": 33000
     },
     {
       "file": "tests/hrRecruitment.api.test.ts",
@@ -1098,8 +1154,20 @@
       "durationMs": 40073
     },
     {
+      "file": "tests/payrollDraftComponents.test.ts",
+      "durationMs": 20
+    },
+    {
       "file": "tests/payrollOutputs.ui.test.ts",
       "durationMs": 4068
+    },
+    {
+      "file": "tests/payrollRules.api.test.ts",
+      "durationMs": 35000
+    },
+    {
+      "file": "tests/payrollRules.ui.test.ts",
+      "durationMs": 3000
     },
     {
       "file": "tests/pdfPrint.api.test.ts",

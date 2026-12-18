@@ -32,14 +32,11 @@ import {
 import { effectivePermission } from '../services/permissionOverrides.service';
 import { withTransaction } from '../db/transactions';
 import { logAuditEvent } from '../services/audit.service';
+import { HR_EMPLOYEE_PII_FIELDS, logSensitiveAccess } from '../services/hrPrivacy.service';
 import { getUserFromReq, hashPassword } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
-import {
-  BRANCH_EXISTS_SQL,
-  JOURNAL_BY_ID_SQL,
-  JOURNAL_FIND_BY_SOURCE_SQL,
-} from '../models/accounting.repo';
+import { BRANCH_EXISTS_SQL } from '../models/accounting.repo';
 import {
   EMPLOYEE_BY_CODE_SQL,
   EMPLOYEE_BY_ID_SQL,
@@ -49,6 +46,8 @@ import {
   EMPLOYEE_LEDGER_ENTRIES_SQL,
   EMPLOYEE_LEDGER_UNLINKED_COUNT_SQL,
   EMPLOYEE_LOCK_BY_ID_SQL,
+  EMPLOYEE_MANAGER_BY_ID_SQL,
+  EMPLOYEE_MANAGER_CHAIN_SQL,
   EMPLOYEE_SET_BRANCH_SQL,
   EMPLOYEE_SET_USER_SQL,
   EMPLOYEE_PROFILE_PHOTO_SQL,
@@ -63,7 +62,9 @@ import {
   PAYROLL_EMPLOYEE_PERIOD_CONFLICTS_SQL,
   PAYROLL_LINES_BY_RUN_SQL,
   PAYROLL_LINES_FOR_OUTPUT_SQL,
+  PAYROLL_LINE_ADD_PAID_SQL,
   PAYROLL_LINE_INSERT_SQL,
+  PAYROLL_JOURNALS_BY_SOURCE_SQL,
   PAYROLL_RUN_BY_BRANCH_PERIOD_SQL,
   PAYROLL_RUN_BY_ID_SQL,
   PAYROLL_RUN_DELETE_DRAFT_SQL,
@@ -71,6 +72,7 @@ import {
   PAYROLL_RUN_INSERT_SQL,
   PAYROLL_RUN_LOCK_ROW_SQL,
   PAYROLL_RUN_LOCK_SQL,
+  PAYROLL_RUN_RECORD_PARTIAL_PAYMENT_SQL,
   PAYROLL_RUN_SET_APPROVED_SQL,
   PAYROLL_RUN_SET_JOURNAL_SQL,
   PAYROLL_RUN_SET_PAID_SQL,
@@ -98,9 +100,12 @@ import {
   HR_PAYROLL_ADJUSTMENTS_BY_BRANCH_PERIOD_SQL,
   HR_PAYROLL_INPUT_LIST_SQL,
 } from '../models/hrPayrollInputs.repo';
+import { HR_EMPLOYEE_ACTIVE_LOANS_FOR_PERIOD_SQL } from '../models/hrEmployeeLoans.repo';
+import { applyPayrollLoanRecoveries } from '../services/payrollLoanRecovery.service';
 import {
   HR_SALARY_COMPONENTS_BY_SALARY_IDS_SQL,
   HR_SALARY_EFFECTIVE_LIST_SQL,
+  HR_SALARY_SET_EMPLOYEE_FLAGS_SQL,
   HR_SALARY_SSF_ELIGIBILITY_BY_IDS_SQL,
 } from '../models/hrSalary.repo';
 import {
@@ -120,12 +125,23 @@ import {
   type PayrollPostingLine,
 } from '../services/payrollPosting.service';
 import {
+  buildOffCycleDraft,
   buildPayrollDraft,
   type PayrollDraftStructure,
 } from '../services/payrollDraft.service';
 import {
+  HR_PAYROLL_POLICY_BY_BRANCH_SQL,
+  HR_PAYROLL_SCHEDULE_MARK_APPLIED_SQL,
+  HR_PAYROLL_SCHEDULE_PENDING_FOR_PERIOD_SQL,
+  HR_PAYROLL_SCHEDULE_RESET_FOR_RUN_SQL,
+  HR_PAYROLL_WORKING_DAYS_SQL,
+} from '../models/payrollRules.repo';
+import {
   buildPayrollBankFile,
   buildPayrollOutput,
+  buildPayrollSsfExport,
+  buildPayrollTdsCertificates,
+  buildPayrollTdsChallan,
   buildPayrollReconciliation,
   isPayrollOutputReady,
   type PayrollJournalSummary,
@@ -149,13 +165,6 @@ export interface PayrollScope {
   /** A branch account with no assigned branch may act on nothing. */
   empty?: boolean;
 }
-
-/**
- * A payroll journal is one balanced document; 1 + 6×190 = 1141 stays under the
- * 1500-line cap (`MAX_JOURNAL_LINES`). Exported so a test can keep the two
- * limits in step: adding a posted line per employee must not outgrow the ledger.
- */
-export const PAYROLL_EMPLOYEES_PER_RUN_MAX = 190;
 
 function holdsPermission(req: any, operation: string): boolean {
   const user = req.user || getUserFromReq(req);
@@ -253,6 +262,34 @@ function nonNegativeAmount(value: unknown, field: string): number {
   return parsed;
 }
 
+type PayrollPolicySnapshot = {
+  prorationBasis: 'CALENDAR_DAYS' | 'WORKING_DAYS' | 'FIXED_30';
+  overtimeEnabled: boolean;
+  overtimeMultiplier: number;
+  overtimeCapHours: number | null;
+};
+
+/** Row or defaults for a branch with no saved payroll policy. */
+function normalizePayrollPolicy(row: any): PayrollPolicySnapshot {
+  const basisRaw = String(row?.prorationBasis || '');
+  const prorationBasis: PayrollPolicySnapshot['prorationBasis'] = [
+    'CALENDAR_DAYS',
+    'WORKING_DAYS',
+    'FIXED_30',
+  ].includes(basisRaw)
+    ? (basisRaw as PayrollPolicySnapshot['prorationBasis'])
+    : 'CALENDAR_DAYS';
+  const multiplier = Number(row?.overtimeMultiplier);
+  const capRaw = row?.overtimeCapHours;
+  const cap = capRaw === null || capRaw === undefined ? null : Number(capRaw);
+  return {
+    prorationBasis,
+    overtimeEnabled: row ? Boolean(row.overtimeEnabled) : true,
+    overtimeMultiplier: Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1,
+    overtimeCapHours: cap !== null && Number.isFinite(cap) ? cap : null,
+  };
+}
+
 /**
  * SSF-eligible employees pay no separate TDS: their SSF contribution already
  * includes salary tax. Generated drafts enforce this in `calculateStatutory`;
@@ -267,7 +304,16 @@ function ssfTdsError(employeeCodes: string[]): ApiError {
   );
 }
 
-async function assertNoTdsForSsfEmployees(client: any, lines: any[]): Promise<void> {
+function tdsNotApplicableError(employeeCodes: string[]): ApiError {
+  return new ApiError(
+    422,
+    `TDS cannot be withheld from employee(s) ${employeeCodes.join(
+      ', '
+    )} because TDS is not applicable.`
+  );
+}
+
+async function assertTdsAllowedForLines(client: any, lines: any[]): Promise<void> {
   const taxed = (lines || []).filter((line) => roundMoney(Number(line?.tds)) > 0);
   if (taxed.length === 0) return;
   const employeeIds = [...new Set(taxed.map((line) => String(line.employeeId)))];
@@ -292,16 +338,26 @@ async function assertNoTdsForSsfEmployees(client: any, lines: any[]): Promise<vo
   );
   // A generated line follows its salary structure, which is what the draft
   // calculation used. A manual line has no structure, so the employee master's
-  // SSF flag is its only signal.
-  const offenders = taxed.filter((line) => {
+  // flags are its only signal. SSF-eligible pay never carries separate TDS,
+  // and an employee marked not TDS-applicable must not be withheld either.
+  const ssfOffenders: string[] = [];
+  const notApplicableOffenders: string[] = [];
+  for (const line of taxed) {
     const salary = line?.salaryId ? salaryById.get(String(line.salaryId)) : null;
     const employee = employeeById.get(String(line.employeeId));
-    return Boolean(salary ? salary.ssfEligible : employee?.ssfEligible);
-  });
-  if (offenders.length > 0) {
-    throw ssfTdsError(
-      offenders.map((line) => String(line.employeeCode || line.employeeId))
-    );
+    const employeeCode = String(line.employeeCode || line.employeeId);
+    if (Boolean(salary ? salary.ssfEligible : employee?.ssfEligible)) {
+      ssfOffenders.push(employeeCode);
+      continue;
+    }
+    const tdsApplicable = salary
+      ? Boolean(salary.tdsApplicable)
+      : Boolean(employee?.tdsApplicable ?? true);
+    if (!tdsApplicable) notApplicableOffenders.push(employeeCode);
+  }
+  if (ssfOffenders.length > 0) throw ssfTdsError(ssfOffenders);
+  if (notApplicableOffenders.length > 0) {
+    throw tdsNotApplicableError(notApplicableOffenders);
   }
 }
 
@@ -363,21 +419,6 @@ function optionalBoolean(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
 
-/** Fields a read-only HR caller must not receive; all are nullable on the wire. */
-const EMPLOYEE_PII_FIELDS = [
-  'dateOfBirthAD',
-  'address',
-  'personalContact',
-  'emergencyContactPerson',
-  'emergencyContactNumber',
-  'personalEmail',
-  'panNumber',
-  'ssfNumber',
-  'bankName',
-  'bankAccount',
-  'monthlySalary',
-] as const;
-
 /**
  * Full employee detail requires the manage grant. The legacy payroll grant is
  * explicitly treated as full access so existing payroll managers keep working;
@@ -406,7 +447,7 @@ export function seesFullEmployeePii(req: any): boolean {
 function presentEmployee(req: any, employee: any): any {
   if (!employee || seesFullEmployeePii(req)) return employee;
   const masked = { ...employee };
-  for (const field of EMPLOYEE_PII_FIELDS) masked[field] = null;
+  for (const field of HR_EMPLOYEE_PII_FIELDS) masked[field] = null;
   return masked;
 }
 
@@ -422,6 +463,30 @@ async function assertEmployeeUserLinkable(
   const linked = (await client.query(EMPLOYEE_LINKED_TO_USER_SQL, [userId, employeeId])).rows[0];
   if (linked) {
     throw new ApiError(409, `That user account is already linked to employee ${linked.employeeCode}.`);
+  }
+}
+
+/** Reporting managers must be active, in the same branch, and free of cycles. */
+async function assertReportingManager(
+  client: any,
+  managerId: string | null,
+  employee: { id?: string; branchId: string }
+): Promise<void> {
+  if (!managerId) return;
+  if (employee.id && managerId === employee.id) {
+    throw new ApiError(400, 'An employee cannot report to themselves.');
+  }
+  const manager = (await client.query(EMPLOYEE_MANAGER_BY_ID_SQL, [managerId])).rows[0];
+  if (!manager) throw new ApiError(400, 'Reporting manager does not exist.');
+  if (!manager.isActive) throw new ApiError(400, 'Reporting manager must be an active employee.');
+  if (String(manager.branchId) !== String(employee.branchId)) {
+    throw new ApiError(400, 'Reporting manager must be in the same branch as the employee.');
+  }
+  if (employee.id) {
+    const cycle = (
+      await client.query(EMPLOYEE_MANAGER_CHAIN_SQL, [managerId, employee.id])
+    ).rows[0];
+    if (cycle) throw new ApiError(400, 'Reporting manager would create a reporting cycle.');
   }
 }
 
@@ -502,7 +567,7 @@ async function createEmployeeLogin(
  * status, so every token dies with it), reactivation restores it. A deliberate
  * lock or suspension stays: the SQL only moves active → inactive and back.
  */
-async function syncEmployeeLoginStatus(
+export async function syncEmployeeLoginStatus(
   client: any,
   req: any,
   employee: any,
@@ -557,6 +622,23 @@ export async function get_employees(req: any, res: Response): Promise<any> {
     limit: req.query?.limit ? Number(req.query.limit) : undefined,
   });
   const rows = (await pgPool.query(sql, params)).rows;
+  if (rows.length > 0 && seesFullEmployeePii(req)) {
+    const logBranch =
+      scope.branchId && scope.branchId !== 'ALL'
+        ? scope.branchId
+        : scope.allowed && scope.allowed.size === 1
+          ? [...scope.allowed][0]
+          : null;
+    await logSensitiveAccess(req, {
+      employeeId: null,
+      employeeCode: null,
+      employeeName: `Bulk employee list (${rows.length} employee${rows.length === 1 ? '' : 's'})`,
+      branchId: logBranch,
+      accessScope: 'HR',
+      fields: [...HR_EMPLOYEE_PII_FIELDS],
+      source: 'GET /api/employees',
+    });
+  }
   return res.json(rows.map((row: any) => presentEmployee(req, row)));
 }
 
@@ -599,6 +681,17 @@ export async function get_employee(req: any, res: Response): Promise<any> {
   const employee = (await pgPool.query(EMPLOYEE_BY_ID_SQL, [id])).rows[0];
   if (!employee) throw new ApiError(404, 'Employee not found.');
   if (!assertInScope(scope, String(employee.branchId), res)) return;
+  if (seesFullEmployeePii(req)) {
+    await logSensitiveAccess(req, {
+      employeeId: String(employee.id),
+      employeeCode: employee.employeeCode,
+      employeeName: employee.name,
+      branchId: String(employee.branchId),
+      accessScope: 'HR',
+      fields: [...HR_EMPLOYEE_PII_FIELDS],
+      source: 'GET /api/employees/:id',
+    });
+  }
   return res.json(presentEmployee(req, employee));
 }
 
@@ -623,7 +716,16 @@ export async function post_employee(req: any, res: Response): Promise<any> {
   if (!branchId || branchId === 'ALL') throw new ApiError(400, 'A concrete branch is required for an employee.');
   if (!assertInScope(scope, branchId, res)) return;
   const joiningDateAD = optionalDate(req.body?.joiningDateAD, 'Joining date');
+  const probationEndAD = optionalDate(req.body?.probationEndAD, 'Probation end');
+  const reportingManagerId = optionalText(req.body?.reportingManagerId, 50);
   const separationDateAD = optionalDate(req.body?.separationDateAD, 'Separation date');
+  const ssfEligible = optionalBoolean(req.body?.ssfEligible) ?? false;
+  const tdsApplicable = ssfEligible
+    ? false
+    : (optionalBoolean(req.body?.tdsApplicable) ?? true);
+  if (joiningDateAD && probationEndAD && probationEndAD < joiningDateAD) {
+    throw new ApiError(400, 'Probation end date must be on or after the joining date.');
+  }
   if (joiningDateAD && separationDateAD && separationDateAD < joiningDateAD) {
     throw new ApiError(400, 'Separation date must be on or after the joining date.');
   }
@@ -633,6 +735,7 @@ export async function post_employee(req: any, res: Response): Promise<any> {
     if (!(await client.query(BRANCH_EXISTS_SQL, [branchId])).rows[0]) {
       throw new ApiError(400, `Branch ${branchId} does not exist.`);
     }
+    await assertReportingManager(client, reportingManagerId, { branchId });
     const defaultCostCenterId = await employeeDefaultCostCenter(
       client,
       branchId,
@@ -662,6 +765,8 @@ export async function post_employee(req: any, res: Response): Promise<any> {
           joiningDateAD,
           dateOfBirthAD: optionalDate(req.body?.dateOfBirthAD, 'Date of birth'),
           contractExpiryAD: optionalDate(req.body?.contractExpiryAD, 'Contract expiry'),
+          probationEndAD,
+          reportingManagerId,
           separationDateAD,
           designationCode: optionalText(req.body?.designationCode, 30),
           workStation: optionalText(req.body?.workStation, 150),
@@ -672,7 +777,8 @@ export async function post_employee(req: any, res: Response): Promise<any> {
           internalEmail: optionalText(req.body?.internalEmail, 150),
           personalEmail: optionalText(req.body?.personalEmail, 150),
           monthlySalary: optionalAmount(req.body?.monthlySalary, 'Monthly salary'),
-          ssfEligible: optionalBoolean(req.body?.ssfEligible) ?? false,
+          ssfEligible,
+          tdsApplicable,
           defaultCostCenterId,
           // A record created with a separation date that has already passed
           // starts closed: the person is no longer employed, so the login (if
@@ -730,6 +836,16 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
     if (!assertInScope(scope, String(existing.branchId), res)) return null;
 
     const has = (key: string) => Object.prototype.hasOwnProperty.call(req.body || {}, key);
+    const requestedSsfEligible = has('ssfEligible')
+      ? optionalBoolean(req.body.ssfEligible)
+      : null;
+    const requestedTdsApplicable = has('tdsApplicable')
+      ? optionalBoolean(req.body.tdsApplicable)
+      : null;
+    const nextSsfEligible = requestedSsfEligible ?? Boolean(existing.ssfEligible);
+    const nextTdsApplicable = nextSsfEligible
+      ? false
+      : (requestedTdsApplicable ?? Boolean(existing.tdsApplicable));
     // Branch Management is the only source for a branch id, but an ordinary
     // edit may not move an employee: that requires the transfer request and a
     // manager's approval. A same-branch value remains a harmless no-op.
@@ -777,6 +893,21 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
     const nextJoiningDateAD = has('joiningDateAD')
       ? optionalDate(req.body.joiningDateAD, 'Joining date')
       : existing.joiningDateAD;
+    const nextProbationEndAD = has('probationEndAD')
+      ? optionalDate(req.body.probationEndAD, 'Probation end')
+      : existing.probationEndAD;
+    if (nextJoiningDateAD && nextProbationEndAD && nextProbationEndAD < nextJoiningDateAD) {
+      throw new ApiError(400, 'Probation end date must be on or after the joining date.');
+    }
+    const nextReportingManagerId = has('reportingManagerId')
+      ? optionalText(req.body.reportingManagerId, 50)
+      : existing.reportingManagerId;
+    if (has('reportingManagerId') && nextReportingManagerId !== existing.reportingManagerId) {
+      await assertReportingManager(client, nextReportingManagerId, {
+        id,
+        branchId: String(existing.branchId),
+      });
+    }
     const nextSeparationDateAD = has('separationDateAD')
       ? optionalDate(req.body.separationDateAD, 'Separation date')
       : existing.separationDateAD;
@@ -833,12 +964,28 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
         has('internalEmail') ? optionalText(req.body.internalEmail, 150) : null,
         has('personalEmail') ? optionalText(req.body.personalEmail, 150) : null,
         has('monthlySalary') ? optionalAmount(req.body.monthlySalary, 'Monthly salary') : null,
-        has('ssfEligible') ? optionalBoolean(req.body.ssfEligible) : null,
+        nextSsfEligible,
         actorOf(req),
         has('separationDateAD'),
         nextSeparationDateAD,
+        has('probationEndAD'),
+        nextProbationEndAD,
+        has('reportingManagerId'),
+        nextReportingManagerId,
+        nextTdsApplicable,
       ])
     ).rows[0];
+    if (has('ssfEligible') || has('tdsApplicable')) {
+      // The employee profile is the employee-level statutory control. Keep
+      // every existing salary structure in step so regular payroll, off-cycle
+      // payroll, manual runs and the statutory preview all agree.
+      await client.query(HR_SALARY_SET_EMPLOYEE_FLAGS_SQL, [
+        id,
+        nextSsfEligible,
+        nextTdsApplicable,
+        actorOf(req),
+      ]);
+    }
     if (has('defaultCostCenterId')) {
       updated = (
         await client.query(EMPLOYEE_SET_DEFAULT_COST_CENTER_SQL, [
@@ -1303,18 +1450,24 @@ interface LoadedPayrollOutput {
 }
 
 async function payrollJournalSummary(
-  journalId: string | null | undefined
+  sourceType: 'PAYROLL_RUN' | 'PAYROLL_PAYMENT',
+  sourceId: string
 ): Promise<PayrollJournalSummary | null> {
-  if (!journalId) return null;
-  const row = (await pgPool.query(JOURNAL_BY_ID_SQL, [journalId])).rows[0];
-  if (!row) return null;
+  const rows = (await pgPool.query(PAYROLL_JOURNALS_BY_SOURCE_SQL, [sourceType, sourceId])).rows;
+  if (rows.length === 0) return null;
+  const first = rows[0];
   return {
-    id: String(row.id),
-    journalNo: String(row.journalNo),
-    status: String(row.status),
-    journalDateAD: row.journalDateAD ? String(row.journalDateAD).slice(0, 10) : null,
-    totalDebit: roundMoney(Number(row.totalDebit)),
-    totalCredit: roundMoney(Number(row.totalCredit)),
+    id: String(first.id),
+    journalNo: String(first.journalNo),
+    status: String(first.status),
+    journalDateAD: first.journalDateAD ? String(first.journalDateAD).slice(0, 10) : null,
+    totalDebit: roundMoney(
+      rows.reduce((sum: number, row: any) => sum + Number(row.totalDebit), 0)
+    ),
+    totalCredit: roundMoney(
+      rows.reduce((sum: number, row: any) => sum + Number(row.totalCredit), 0)
+    ),
+    journalCount: rows.length,
   };
 }
 
@@ -1365,8 +1518,8 @@ export async function loadPayrollOutput(
     run,
     lines,
     output: buildPayrollOutput(run, lines, employees, seesFullEmployeePii(req)),
-    journal: await payrollJournalSummary(run.journalId),
-    paymentJournal: await payrollJournalSummary(run.paidJournalId),
+    journal: await payrollJournalSummary('PAYROLL_RUN', String(run.id)),
+    paymentJournal: await payrollJournalSummary('PAYROLL_PAYMENT', String(run.id)),
   };
 }
 
@@ -1445,6 +1598,41 @@ export async function get_payrollRunBankFile(req: any, res: Response): Promise<a
   return res.send(file.csv);
 }
 
+async function sendPayrollStatutoryCsv(
+  req: any,
+  res: Response,
+  build: (run: any, output: any) => { filename: string; csv: string }
+): Promise<any> {
+  if (!seesFullEmployeePii(req)) {
+    throw new ApiError(
+      403,
+      'Statutory payroll exports require employee-manage or payroll-manage permission.'
+    );
+  }
+  const loaded = await loadPayrollOutput(req, res);
+  if (!loaded) return;
+  const file = build(loaded.run, loaded.output);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.send(file.csv);
+}
+
+/** GET /api/payroll-runs/:id/ssf-export — SSF contribution schedule CSV. */
+export async function get_payrollRunSsfExport(req: any, res: Response): Promise<any> {
+  return sendPayrollStatutoryCsv(req, res, buildPayrollSsfExport);
+}
+
+/** GET /api/payroll-runs/:id/tds-challan — TDS challan summary CSV. */
+export async function get_payrollRunTdsChallan(req: any, res: Response): Promise<any> {
+  return sendPayrollStatutoryCsv(req, res, buildPayrollTdsChallan);
+}
+
+/** GET /api/payroll-runs/:id/tds-certificate — per-employee TDS certificate CSV. */
+export async function get_payrollRunTdsCertificate(req: any, res: Response): Promise<any> {
+  return sendPayrollStatutoryCsv(req, res, buildPayrollTdsCertificates);
+}
+
 /**
  * POST /api/payroll-runs
  * Body: { branchId, periodKey, runDateAD?, lines: [{ employeeId, gross, tds, ssf, advance, loan }] }
@@ -1466,12 +1654,6 @@ export async function post_payrollRun(req: any, res: Response): Promise<any> {
 
   const rawLines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   if (rawLines.length === 0) throw new ApiError(400, 'A payroll run needs at least one employee line.');
-  if (rawLines.length > PAYROLL_EMPLOYEES_PER_RUN_MAX) {
-    throw new ApiError(
-      400,
-      `A payroll run holds at most ${PAYROLL_EMPLOYEES_PER_RUN_MAX} employees. Split larger payrolls by branch or period.`
-    );
-  }
   const employeeIds = rawLines.map((line: any) => text(line?.employeeId, 50));
   if (employeeIds.some((id: string) => !id)) throw new ApiError(400, 'Every payroll line needs an employeeId.');
   if (new Set(employeeIds).size !== employeeIds.length) {
@@ -1511,6 +1693,9 @@ export async function post_payrollRun(req: any, res: Response): Promise<any> {
     const tds = nonNegativeAmount(raw?.tds, `TDS for ${employee.employeeCode}`);
     if (employee.ssfEligible && tds > 0) {
       throw ssfTdsError([String(employee.employeeCode)]);
+    }
+    if (!employee.ssfEligible && employee.tdsApplicable === false && tds > 0) {
+      throw tdsNotApplicableError([String(employee.employeeCode)]);
     }
     const ssf = nonNegativeAmount(raw?.ssf, `SSF for ${employee.employeeCode}`);
     const advance = nonNegativeAmount(raw?.advance, `Advance for ${employee.employeeCode}`);
@@ -1684,23 +1869,32 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
   }
   if (!assertInScope(scope, branchId, res)) return;
 
-  const { periodKey, endDateAD: runDateAD } = periodBounds(req.body?.periodKey);
+  const runTypeRaw = text(req.body?.runType, 20).toUpperCase() || 'REGULAR';
+  if (!['REGULAR', 'OFF_CYCLE'].includes(runTypeRaw)) {
+    throw new ApiError(400, 'Run type must be REGULAR or OFF_CYCLE.');
+  }
+  const runType = runTypeRaw as 'REGULAR' | 'OFF_CYCLE';
+  const { periodKey, startDateAD, endDateAD: runDateAD } = periodBounds(req.body?.periodKey);
   const runDateBS = await bsDateOrThrow(runDateAD);
-  const runNo = `DRAFT-${crypto.randomUUID()}`;
+  const runNo = runType === 'OFF_CYCLE'
+    ? `DRAFT-OC-${crypto.randomUUID()}`
+    : `DRAFT-${crypto.randomUUID()}`;
 
   const created = await withTransaction(async (client) => {
     await client.query(PAYROLL_RUN_LOCK_SQL, [`payroll:${branchId}:${periodKey}`]);
     if (!(await client.query(BRANCH_EXISTS_SQL, [branchId])).rows[0]) {
       throw new ApiError(400, `Branch ${branchId} does not exist.`);
     }
-    const existing = (
-      await client.query(PAYROLL_RUN_BY_BRANCH_PERIOD_SQL, [branchId, periodKey])
-    ).rows[0];
-    if (existing) {
-      throw new ApiError(
-        409,
-        `Payroll for ${periodKey} already exists for ${branchId} (run ${existing.runNo}, status ${existing.status}). Discard a draft or open the existing run instead.`
-      );
+    if (runType === 'REGULAR') {
+      const existing = (
+        await client.query(PAYROLL_RUN_BY_BRANCH_PERIOD_SQL, [branchId, periodKey])
+      ).rows[0];
+      if (existing) {
+        throw new ApiError(
+          409,
+          `Payroll for ${periodKey} already exists for ${branchId} (run ${existing.runNo}, status ${existing.status}). Discard a draft or open the existing run instead.`
+        );
+      }
     }
 
     const fiscalYear = (
@@ -1719,84 +1913,205 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
     const slabs = (
       await client.query(HR_STATUTORY_SLABS_BY_CONFIG_IDS_SQL, [[String(config.id)]])
     ).rows;
+    const statutoryConfig = {
+      id: String(config.id),
+      fiscalYearCode: String(fiscalYear.code),
+      employeeSsfPercent: config.employeeSsfPercent,
+      employerSsfPercent: config.employerSsfPercent,
+      slabs: slabs.map((slab: any) => ({
+        lowerBound: Number(slab.lowerBound),
+        upperBound: slab.upperBound === null ? null : Number(slab.upperBound),
+        ratePercent: Number(slab.ratePercent),
+      })),
+    };
 
-    const inputRows = (
-      await client.query(HR_PAYROLL_INPUT_LIST_SQL, [
-        `${periodKey}-01`,
-        runDateAD,
-        branchId,
-        null,
-        null,
-        periodKey,
-      ])
-    ).rows;
-    const inputEmployeeIds = inputRows.map((row: any) => String(row.employeeId));
-    const employeeBankRows = inputEmployeeIds.length
-      ? (await client.query(EMPLOYEES_BY_IDS_SQL, [inputEmployeeIds])).rows
-      : [];
-    const bankByEmployee = new Map<string, any>(
-      employeeBankRows.map((employee: any) => [String(employee.id), employee])
-    );
-    const adjustmentRows = (
-      await client.query(HR_PAYROLL_ADJUSTMENTS_BY_BRANCH_PERIOD_SQL, [periodKey, branchId])
-    ).rows;
-    const adjustments = new Map<string, any>(
-      adjustmentRows.map((row: any) => [String(row.employeeId), row])
-    );
-    const inputs = inputRows.map((row: any) => {
-      const adjustment = adjustments.get(String(row.employeeId));
-      const bank = bankByEmployee.get(String(row.employeeId));
-      return {
-        ...row,
-        bankName: bank?.bankName ?? null,
-        bankAccount: bank?.bankAccount ?? null,
-        incentiveAmount: adjustment?.incentiveAmount ?? 0,
-        arrearsAmount: adjustment?.arrearsAmount ?? 0,
-        advanceAmount: adjustment?.advanceAmount ?? 0,
-        loanAmount: adjustment?.loanAmount ?? 0,
-      };
-    });
-    const salaryRows = (
-      await client.query(HR_SALARY_EFFECTIVE_LIST_SQL, [branchId, null, null, runDateAD])
-    ).rows;
-    const salaryIds = salaryRows.map((row: any) => String(row.id));
-    const componentRows = salaryIds.length
-      ? (await client.query(HR_SALARY_COMPONENTS_BY_SALARY_IDS_SQL, [salaryIds])).rows
-      : [];
-    const componentsBySalary = new Map<string, any[]>();
-    for (const component of componentRows) {
-      const list = componentsBySalary.get(String(component.salaryId)) || [];
-      list.push(component);
-      componentsBySalary.set(String(component.salaryId), list);
+    const policyRow = (
+      await client.query(HR_PAYROLL_POLICY_BY_BRANCH_SQL, [branchId])
+    ).rows[0];
+    const policy = normalizePayrollPolicy(policyRow);
+    let workingDaysInPeriod: number | undefined;
+    if (policy.prorationBasis === 'WORKING_DAYS') {
+      const wd = (
+        await client.query(HR_PAYROLL_WORKING_DAYS_SQL, [branchId, startDateAD, runDateAD])
+      ).rows[0];
+      workingDaysInPeriod = Number(wd?.days ?? 0);
     }
-    const structures = new Map<string, PayrollDraftStructure>();
-    for (const salary of salaryRows) {
-      structures.set(String(salary.employeeId), {
-        id: String(salary.id),
-        employeeId: String(salary.employeeId),
-        ssfEligible: Boolean(salary.ssfEligible),
-        overtimeRate: Number(salary.overtimeRate ?? 0),
-        components: componentsBySalary.get(String(salary.id)) || [],
+
+    const pendingSchedules = (
+      await client.query(HR_PAYROLL_SCHEDULE_PENDING_FOR_PERIOD_SQL, [branchId, periodKey])
+    ).rows;
+    let scheduledItemIds: string[] = [];
+    let draft;
+
+    if (runType === 'OFF_CYCLE') {
+      if (pendingSchedules.length === 0) {
+        throw new ApiError(
+          422,
+          `No pending bonus or arrears schedules exist for ${periodKey} in ${branchId}.`
+        );
+      }
+      const grouped = new Map<string, { bonus: number; arrears: number }>();
+      for (const row of pendingSchedules) {
+        const employeeId = String(row.employeeId);
+        const entry = grouped.get(employeeId) || { bonus: 0, arrears: 0 };
+        if (String(row.kind) === 'BONUS') {
+          entry.bonus = roundMoney(entry.bonus + Number(row.amount || 0));
+        } else {
+          entry.arrears = roundMoney(entry.arrears + Number(row.amount || 0));
+        }
+        grouped.set(employeeId, entry);
+      }
+      const employeeIds = [...grouped.keys()];
+      const employeeRows = (await client.query(EMPLOYEES_BY_IDS_SQL, [employeeIds])).rows;
+      const employeeById = new Map<string, any>(
+        employeeRows.map((employee: any) => [String(employee.id), employee])
+      );
+      const offInputs = employeeIds.map((employeeId) => {
+        const employee = employeeById.get(employeeId);
+        if (!employee) {
+          throw new ApiError(422, `Scheduled employee ${employeeId} no longer exists.`);
+        }
+        if (!employee.isActive) {
+          throw new ApiError(
+            422,
+            `Employee ${employee.employeeCode} is inactive; cancel or move its scheduled items before generating an off-cycle run.`
+          );
+        }
+        if (String(employee.branchId) !== branchId) {
+          throw new ApiError(
+            422,
+            `Employee ${employee.employeeCode} now belongs to another branch; cancel or move its scheduled items.`
+          );
+        }
+        const entry = grouped.get(employeeId)!;
+        return {
+          employeeId,
+          employeeCode: String(employee.employeeCode),
+          employeeName: String(employee.name),
+          bankName: employee.bankName ?? null,
+          bankAccount: employee.bankAccount ?? null,
+          ssfEligible: Boolean(employee.ssfEligible),
+          tdsApplicable: !Boolean(employee.ssfEligible) && Boolean(employee.tdsApplicable),
+          bonus: entry.bonus,
+          arrears: entry.arrears,
+        };
+      });
+      draft = buildOffCycleDraft({
+        periodKey,
+        inputs: offInputs,
+        config: statutoryConfig,
+      });
+      scheduledItemIds = pendingSchedules.map((row: any) => String(row.id));
+    } else {
+      const inputRows = (
+        await client.query(HR_PAYROLL_INPUT_LIST_SQL, [
+          `${periodKey}-01`,
+          runDateAD,
+          branchId,
+          null,
+          null,
+          periodKey,
+        ])
+      ).rows;
+      const inputEmployeeIds = inputRows.map((row: any) => String(row.employeeId));
+      const inputEmployeeSet = new Set(inputEmployeeIds);
+      const employeeBankRows = inputEmployeeIds.length
+        ? (await client.query(EMPLOYEES_BY_IDS_SQL, [inputEmployeeIds])).rows
+        : [];
+      const bankByEmployee = new Map<string, any>(
+        employeeBankRows.map((employee: any) => [String(employee.id), employee])
+      );
+      const adjustmentRows = (
+        await client.query(HR_PAYROLL_ADJUSTMENTS_BY_BRANCH_PERIOD_SQL, [periodKey, branchId])
+      ).rows;
+      const adjustments = new Map<string, any>(
+        adjustmentRows.map((row: any) => [String(row.employeeId), row])
+      );
+      const loanRows = (
+        await client.query(HR_EMPLOYEE_ACTIVE_LOANS_FOR_PERIOD_SQL, [branchId, periodKey])
+      ).rows;
+      const loanInstallments = new Map<string, number>();
+      for (const row of loanRows) {
+        const employeeId = String(row.employeeId);
+        loanInstallments.set(
+          employeeId,
+          roundMoney((loanInstallments.get(employeeId) ?? 0) + Number(row.scheduledAmount || 0))
+        );
+      }
+      const scheduledByEmployee = new Map<string, { bonus: number; arrears: number }>();
+      for (const row of pendingSchedules) {
+        const employeeId = String(row.employeeId);
+        if (!inputEmployeeSet.has(employeeId)) continue;
+        const entry = scheduledByEmployee.get(employeeId) || { bonus: 0, arrears: 0 };
+        if (String(row.kind) === 'BONUS') {
+          entry.bonus = roundMoney(entry.bonus + Number(row.amount || 0));
+        } else {
+          entry.arrears = roundMoney(entry.arrears + Number(row.amount || 0));
+        }
+        scheduledByEmployee.set(employeeId, entry);
+      }
+      scheduledItemIds = pendingSchedules
+        .filter((row: any) => inputEmployeeSet.has(String(row.employeeId)))
+        .map((row: any) => String(row.id));
+      const inputs = inputRows.map((row: any) => {
+        const adjustment = adjustments.get(String(row.employeeId));
+        const scheduled = scheduledByEmployee.get(String(row.employeeId));
+        const bank = bankByEmployee.get(String(row.employeeId));
+        return {
+          ...row,
+          bankName: bank?.bankName ?? null,
+          bankAccount: bank?.bankAccount ?? null,
+          incentiveAmount: roundMoney(
+            Number(adjustment?.incentiveAmount ?? 0) + Number(scheduled?.bonus ?? 0)
+          ),
+          arrearsAmount: roundMoney(
+            Number(adjustment?.arrearsAmount ?? 0) + Number(scheduled?.arrears ?? 0)
+          ),
+          advanceAmount: adjustment?.advanceAmount ?? 0,
+          loanAmount: loanInstallments.has(String(row.employeeId))
+            ? loanInstallments.get(String(row.employeeId))!
+            : roundMoney(Number(adjustment?.loanAmount ?? 0)),
+        };
+      });
+      const salaryRows = (
+        await client.query(HR_SALARY_EFFECTIVE_LIST_SQL, [branchId, null, null, runDateAD])
+      ).rows;
+      const salaryIds = salaryRows.map((row: any) => String(row.id));
+      const componentRows = salaryIds.length
+        ? (await client.query(HR_SALARY_COMPONENTS_BY_SALARY_IDS_SQL, [salaryIds])).rows
+        : [];
+      const componentsBySalary = new Map<string, any[]>();
+      for (const component of componentRows) {
+        const list = componentsBySalary.get(String(component.salaryId)) || [];
+        list.push(component);
+        componentsBySalary.set(String(component.salaryId), list);
+      }
+      const structures = new Map<string, PayrollDraftStructure>();
+      for (const salary of salaryRows) {
+        structures.set(String(salary.employeeId), {
+          id: String(salary.id),
+          employeeId: String(salary.employeeId),
+          ssfEligible: Boolean(salary.ssfEligible),
+          tdsApplicable: !Boolean(salary.ssfEligible) && Boolean(salary.tdsApplicable),
+          overtimeRate: Number(salary.overtimeRate ?? 0),
+          components: componentsBySalary.get(String(salary.id)) || [],
+        });
+      }
+
+      draft = buildPayrollDraft({
+        periodKey,
+        inputs,
+        structures,
+        config: statutoryConfig,
+        rules: {
+          prorationBasis: policy.prorationBasis,
+          workingDaysInPeriod,
+          overtimeEnabled: policy.overtimeEnabled,
+          overtimeMultiplier: policy.overtimeMultiplier,
+          overtimeCapHours: policy.overtimeCapHours,
+        },
       });
     }
-
-    const draft = buildPayrollDraft({
-      periodKey,
-      inputs,
-      structures,
-      config: {
-        id: String(config.id),
-        fiscalYearCode: String(fiscalYear.code),
-        employeeSsfPercent: config.employeeSsfPercent,
-        employerSsfPercent: config.employerSsfPercent,
-        slabs: slabs.map((slab: any) => ({
-          lowerBound: Number(slab.lowerBound),
-          upperBound: slab.upperBound === null ? null : Number(slab.upperBound),
-          ratePercent: Number(slab.ratePercent),
-        })),
-      },
-      maxEmployees: PAYROLL_EMPLOYEES_PER_RUN_MAX,
-    });
 
     const runId = `payrun-${crypto.randomUUID()}`;
     await client.query(
@@ -1813,11 +2128,16 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
         ssfTotal: draft.totals.ssf,
         advanceTotal: draft.totals.advance,
         loanTotal: draft.totals.loan,
+        otherDeductionTotal: draft.totals.otherDeduction,
         incentiveTotal: draft.totals.incentive,
         arrearsTotal: draft.totals.arrears,
         netTotal: draft.totals.net,
         preparedBy: actorOf(req),
         statutoryConfigId: draft.statutoryConfigId,
+        runType,
+        prorationBasis: policy.prorationBasis,
+        overtimeMultiplier: policy.overtimeMultiplier,
+        overtimeCapHours: policy.overtimeCapHours,
       })
     );
     for (const line of draft.lines) {
@@ -1849,9 +2169,17 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           employerSsfPercent: line.employerSsfPercent,
           advance: line.advance,
           loan: line.loan,
+          otherDeduction: line.otherDeduction,
           net: line.net,
         })
       );
+    }
+    if (scheduledItemIds.length > 0) {
+      await client.query(HR_PAYROLL_SCHEDULE_MARK_APPLIED_SQL, [
+        scheduledItemIds,
+        runId,
+        actorOf(req),
+      ]);
     }
 
     const run = (await client.query(PAYROLL_RUN_BY_ID_SQL, [runId])).rows[0];
@@ -1860,7 +2188,9 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
       req,
       'CREATE_PAYROLL_RUN_DRAFT',
       'ACCOUNTING',
-      `Prepared payroll draft ${runNo} for ${periodKey} at ${branchId}: ${draft.lines.length} employees, gross NPR ${draft.totals.gross.toFixed(2)}, net NPR ${draft.totals.net.toFixed(2)}, FY ${draft.fiscalYearCode}.`,
+      `${
+        runType === 'OFF_CYCLE' ? 'Prepared off-cycle payroll draft' : 'Prepared payroll draft'
+      } ${runNo} for ${periodKey} at ${branchId}: ${draft.lines.length} employees, gross NPR ${draft.totals.gross.toFixed(2)}, net NPR ${draft.totals.net.toFixed(2)}, FY ${draft.fiscalYearCode}.`,
       branchId,
       client
     );
@@ -1899,7 +2229,7 @@ export async function post_payrollRunApprove(req: any, res: Response): Promise<a
       );
     }
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
-    await assertNoTdsForSsfEmployees(client, lines);
+    await assertTdsAllowedForLines(client, lines);
     const updated = (
       await client.query(PAYROLL_RUN_SET_APPROVED_SQL, [id, actorOf(req)])
     ).rows[0];
@@ -1941,7 +2271,7 @@ export async function post_payrollRunPost(req: any, res: Response): Promise<any>
     }
 
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
-    await assertNoTdsForSsfEmployees(client, lines);
+    await assertTdsAllowedForLines(client, lines);
     const runNo = await issueNextDocNumber(
       String(run.branchId),
       'PAYROLL_RUN',
@@ -1957,9 +2287,27 @@ export async function post_payrollRunPost(req: any, res: Response): Promise<any>
       lines,
       actor: actorOf(req),
     });
+    const loanRecovery = await applyPayrollLoanRecoveries(client, {
+      runId: id,
+      runNo,
+      branchId: String(run.branchId),
+      periodKey: String(run.periodKey),
+      lines,
+      actor: actorOf(req),
+    });
     const updated = (
       await client.query(PAYROLL_RUN_SET_POSTED_SQL, [id, runNo, journal.id, actorOf(req)])
     ).rows[0];
+    if (loanRecovery.total > 0) {
+      await logAuditEvent(
+        req,
+        'RECOVER_HR_EMPLOYEE_LOANS',
+        'ACCOUNTING',
+        `Recovered NPR ${loanRecovery.total.toFixed(2)} from ${loanRecovery.entries} employee loan(s) on payroll run ${runNo}.`,
+        String(run.branchId),
+        client
+      );
+    }
     await logAuditEvent(
       req,
       'POST_PAYROLL_RUN',
@@ -1993,6 +2341,7 @@ export async function delete_payrollRunDraft(req: any, res: Response): Promise<a
         `Payroll run ${run.runNo} is ${run.status}; only a DRAFT can be discarded.`
       );
     }
+    await client.query(HR_PAYROLL_SCHEDULE_RESET_FOR_RUN_SQL, [id, actorOf(req)]);
     await client.query(PAYROLL_RUN_DELETE_DRAFT_SQL, [id]);
     await logAuditEvent(
       req,
@@ -2008,7 +2357,7 @@ export async function delete_payrollRunDraft(req: any, res: Response): Promise<a
   return res.status(204).send();
 }
 
-/** POST /api/payroll-runs/:id/pay — clear salary payable for every net line. */
+/** POST /api/payroll-runs/:id/pay — clear salary payable fully or in installments. */
 export async function post_payrollPayment(req: any, res: Response): Promise<any> {
   requireDb();
   requirePost(req);
@@ -2032,11 +2381,25 @@ export async function post_payrollPayment(req: any, res: Response): Promise<any>
         `Payroll run ${run.runNo} is ${run.status}; only a POSTED run can be paid.`
       );
     }
-    const existingPayment = (
-      await client.query(JOURNAL_FIND_BY_SOURCE_SQL, ['PAYROLL_PAYMENT', id])
-    ).rows[0];
-    if (existingPayment) {
-      throw new ApiError(409, `Payroll run ${run.runNo} already has a payment journal (${existingPayment.journalNo}).`);
+    const runNet = roundMoney(Number(run.netTotal));
+    const paidSoFar = roundMoney(Number(run.paidAmountTotal ?? 0));
+    const remaining = roundMoney(Math.max(0, runNet - paidSoFar));
+    if (remaining <= 0.005) {
+      throw new ApiError(409, `Payroll run ${run.runNo} has no outstanding salary payable.`);
+    }
+    const rawAmount = req.body?.amount;
+    const paymentAmount =
+      rawAmount === undefined || rawAmount === null || rawAmount === ''
+        ? remaining
+        : roundMoney(nonNegativeAmount(rawAmount, 'Payment amount'));
+    if (paymentAmount <= 0) {
+      throw new ApiError(400, 'Payment amount must be greater than zero.');
+    }
+    if (paymentAmount > remaining + 0.005) {
+      throw new ApiError(
+        400,
+        `Payment amount ${paymentAmount.toFixed(2)} exceeds the remaining salary payable ${remaining.toFixed(2)}.`
+      );
     }
     const dateAD = requestedDate || String(run.runDateAD);
     if (!isAccountingDate(dateAD)) {
@@ -2048,6 +2411,24 @@ export async function post_payrollPayment(req: any, res: Response): Promise<any>
     const paidDateBS = await bsDateOrThrow(dateAD, client);
 
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
+    let left = paymentAmount;
+    const postingLines: any[] = [];
+    const allocations: Array<{ id: string; amount: number }> = [];
+    for (const line of lines) {
+      if (left <= 0.005) break;
+      const lineRemaining = roundMoney(
+        Math.max(0, Number(line.net || 0) - Number(line.paidAmount || 0))
+      );
+      if (lineRemaining <= 0.005) continue;
+      const take = roundMoney(Math.min(lineRemaining, left));
+      if (take <= 0) continue;
+      postingLines.push({ ...line, net: take });
+      allocations.push({ id: String(line.id), amount: take });
+      left = roundMoney(left - take);
+    }
+    if (left > 0.009) {
+      throw new ApiError(409, 'Payroll run lines do not match the outstanding salary payable.');
+    }
     const journal = await postPayrollPaymentJournal(client, {
       runId: id,
       runNo: String(run.runNo),
@@ -2055,23 +2436,43 @@ export async function post_payrollPayment(req: any, res: Response): Promise<any>
       periodKey: String(run.periodKey),
       dateAD,
       paymentMethod,
-      lines,
+      lines: postingLines,
       actor: actorOf(req),
     });
     if (!journal) {
       throw new ApiError(400, 'This run has no net salary to pay: every employee line is fully deducted.');
     }
-    await client.query(PAYROLL_RUN_SET_PAID_SQL, [id, journal.id, dateAD, paidDateBS, paymentMethod]);
-    const updated = (await client.query(PAYROLL_RUN_BY_ID_SQL, [id])).rows[0];
+    for (const allocation of allocations) {
+      await client.query(PAYROLL_LINE_ADD_PAID_SQL, [allocation.id, allocation.amount]);
+    }
+    const newPaidTotal = roundMoney(paidSoFar + paymentAmount);
+    const fullyPaid = newPaidTotal >= roundMoney(runNet - 0.005);
+    const updated = fullyPaid
+      ? (
+          await client.query(PAYROLL_RUN_SET_PAID_SQL, [
+            id,
+            journal.id,
+            dateAD,
+            paidDateBS,
+            paymentMethod,
+          ])
+        ).rows[0]
+      : (
+          await client.query(PAYROLL_RUN_RECORD_PARTIAL_PAYMENT_SQL, [id, newPaidTotal])
+        ).rows[0];
+    const remainingAfter = roundMoney(Math.max(0, runNet - (fullyPaid ? runNet : newPaidTotal)));
     await logAuditEvent(
       req,
       'PAY_PAYROLL_RUN',
       'ACCOUNTING',
-      `Paid payroll run ${run.runNo} for ${run.periodKey} at ${run.branchId}: net NPR ${Number(run.netTotal).toFixed(2)} via ${paymentMethod} (journal ${journal.journalNo}).`,
+      fullyPaid
+        ? `Paid payroll run ${run.runNo} for ${run.periodKey} at ${run.branchId}: net NPR ${runNet.toFixed(2)} via ${paymentMethod} (journal ${journal.journalNo}).`
+        : `Recorded partial payment on payroll run ${run.runNo} for ${run.periodKey} at ${run.branchId}: NPR ${paymentAmount.toFixed(2)} via ${paymentMethod}, remaining NPR ${remainingAfter.toFixed(2)} (journal ${journal.journalNo}).`,
       String(run.branchId),
       client
     );
-    return { run: updated, journal, lines };
+    const updatedLines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
+    return { run: updated, journal, lines: updatedLines };
   });
 
   if (!paid) return; // assertInScope already wrote the 403

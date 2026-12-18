@@ -100,6 +100,7 @@ const PAYSLIP_KEYS = [
   'lopDays',
   'lopDeduction',
   'net',
+  'otherDeduction',
   'overtimeAmount',
   'overtimeHours',
   'paidDateAD',

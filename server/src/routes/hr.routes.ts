@@ -26,6 +26,17 @@ import {
   post_hrEmployeeDocument,
 } from '../controllers/hrDocuments.controller';
 import {
+  get_hrEmployeeBenefits,
+  post_hrEmployeeBenefit,
+  post_hrEmployeeBenefitEnd,
+} from '../controllers/hrEmployeeBenefits.controller';
+import {
+  get_hrExpenseClaims,
+  post_hrExpenseClaim,
+  post_hrExpenseClaimApprove,
+  post_hrExpenseClaimReject,
+} from '../controllers/hrExpenseClaims.controller';
+import {
   get_hrEmployeeProfile,
   put_hrEmployeeProfile,
 } from '../controllers/hrEmployeeProfile.controller';
@@ -65,6 +76,10 @@ import {
   post_hrReviewCycleSignOff,
 } from '../controllers/hrPerformance.controller';
 import {
+  get_hrPerformancePayActions,
+  post_hrPerformancePayAction,
+} from '../controllers/hrPerformancePay.controller';
+import {
   get_hrLifecycleChecklist,
   get_hrLifecycleChecklists,
   patch_hrLifecycleChecklist,
@@ -78,6 +93,7 @@ import {
   delete_hrAttendance,
   delete_hrHoliday,
   get_hrAttendance,
+  get_hrAttendanceRegularizations,
   get_hrHolidays,
   get_hrLeaveTypes,
   get_hrShifts,
@@ -85,6 +101,9 @@ import {
   patch_hrShift,
   post_hrAttendance,
   post_hrAttendanceImport,
+  post_hrAttendanceRegularization,
+  post_hrAttendanceRegularizationApprove,
+  post_hrAttendanceRegularizationReject,
   post_hrHoliday,
   post_hrLeaveType,
   post_hrShift,
@@ -100,14 +119,27 @@ import {
   post_hrLeaveRequestReject,
 } from '../controllers/hrLeave.controller';
 import {
+  delete_hrLeaveEncashment,
+  get_hrLeaveDelegations,
+  get_hrLeaveEncashments,
+  patch_hrLeaveDelegation,
+  post_hrLeaveDelegation,
+  post_hrLeaveEncashment,
+  post_hrLeavePolicyAccrual,
+  post_hrLeavePolicyCarryForward,
+} from '../controllers/hrLeavePolicy.controller';
+import {
   get_hrPayrollInputs,
   put_hrPayrollInput,
 } from '../controllers/hrPayrollInputs.controller';
 import { get_hrPayrollReport, get_hrWorkforceReport } from '../controllers/hrReports.controller';
+import { get_hrAlerts } from '../controllers/hrAlerts.controller';
+import { get_hrSensitiveAccessLog } from '../controllers/hrPrivacy.controller';
 import { get_hrEmployeeBranchTransfers } from '../controllers/hrEmployeeBranchTransfers.controller';
 import {
   get_hrSelfServiceAttendance,
   get_hrSelfServiceDocuments,
+  get_hrSelfServiceExport,
   get_hrSelfServiceLeave,
   get_hrSelfServicePayslips,
   get_hrSelfServiceProfile,
@@ -210,6 +242,15 @@ export function registerHrRoutes(app: Express) {
       get_hrSelfServiceDocuments(req as any, res as any).catch(next);
     }
   );
+  // P2-14 privacy controls: the caller's own data export, resolved from the
+  // session's employee link. Selectors and branch widening are refused.
+  app.get(
+    '/api/hr/self-service/export',
+    requirePermissionAny('hr-self-service'),
+    async (req, res, next) => {
+      get_hrSelfServiceExport(req as any, res as any).catch(next);
+    }
+  );
 
   // Workforce analytics is a read-only aggregate over the employee master and
   // the leave ledger. No employee/user/tenant selector is accepted; the
@@ -227,6 +268,27 @@ export function registerHrRoutes(app: Express) {
     requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
     async (req, res, next) => {
       get_hrPayrollReport(req as any, res as any).catch(next);
+    }
+  );
+
+  // P2-7 compliance reminders: a read-only projection over document, contract
+  // and probation expiry dates plus missing statutory master data. Scope is
+  // re-derived from the session and every unknown/repeated filter is refused.
+  app.get(
+    '/api/hr/alerts',
+    requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_hrAlerts(req as any, res as any).catch(next);
+    }
+  );
+
+  // P2-14 privacy controls: recent sensitive-field reads in the caller's
+  // branch scope. The log is append-only; this endpoint is read-only.
+  app.get(
+    '/api/hr/privacy/sensitive-access',
+    requirePermissionAny('hr-employee-view', 'gl-payroll-manage'),
+    async (req, res, next) => {
+      get_hrSensitiveAccessLog(req as any, res as any).catch(next);
     }
   );
 
@@ -372,6 +434,20 @@ export function registerHrRoutes(app: Express) {
     delete_hrAttendance(req as any, res as any).catch(next);
   });
 
+  // P2-5 attendance regularization: HR requests and reviews corrected days.
+  app.get('/api/hr/attendance-regularizations', requirePermissionAny(...HR_VIEW), async (req, res, next) => {
+    get_hrAttendanceRegularizations(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/attendance-regularizations', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrAttendanceRegularization(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/attendance-regularizations/:id/approve', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrAttendanceRegularizationApprove(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/attendance-regularizations/:id/reject', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrAttendanceRegularizationReject(req as any, res as any).catch(next);
+  });
+
   // Phase 2 salary structure. Reads need the employee view/manage grant; writes
   // need employee-manage (or the legacy payroll grant). The controller repeats
   // the write check and derives the branch from the employee.
@@ -478,14 +554,45 @@ export function registerHrRoutes(app: Express) {
   app.post('/api/hr/leave-requests', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
     post_hrLeaveRequest(req as any, res as any).catch(next);
   });
-  app.post('/api/hr/leave-requests/:id/approve', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+  // Approve/reject also admit hr-self-service at the route so an active
+  // delegation can decide; the controller refuses a caller who is neither an
+  // HR manager nor an active delegate for the request.
+  app.post('/api/hr/leave-requests/:id/approve', requirePermissionAny(...HR_ATTENDANCE_WRITE, 'hr-self-service'), async (req, res, next) => {
     post_hrLeaveRequestApprove(req as any, res as any).catch(next);
   });
-  app.post('/api/hr/leave-requests/:id/reject', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+  app.post('/api/hr/leave-requests/:id/reject', requirePermissionAny(...HR_ATTENDANCE_WRITE, 'hr-self-service'), async (req, res, next) => {
     post_hrLeaveRequestReject(req as any, res as any).catch(next);
   });
   app.post('/api/hr/leave-requests/:id/cancel', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
     post_hrLeaveRequestCancel(req as any, res as any).catch(next);
+  });
+
+  // P2-1 leave policy engine: accrual and carry-forward runs, encashment
+  // records and approval delegations. Reads share the HR view surface; every
+  // write is the attendance-manage control (legacy payroll grant included).
+  app.post('/api/hr/leave-policies/run-accrual', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeavePolicyAccrual(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/leave-policies/run-carry-forward', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeavePolicyCarryForward(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/leave-encashments', requirePermissionAny(...HR_VIEW), async (req, res, next) => {
+    get_hrLeaveEncashments(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/leave-encashments', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeaveEncashment(req as any, res as any).catch(next);
+  });
+  app.delete('/api/hr/leave-encashments/:id', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    delete_hrLeaveEncashment(req as any, res as any).catch(next);
+  });
+  app.get('/api/hr/leave-delegations', requirePermissionAny(...HR_VIEW), async (req, res, next) => {
+    get_hrLeaveDelegations(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/leave-delegations', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    post_hrLeaveDelegation(req as any, res as any).catch(next);
+  });
+  app.patch('/api/hr/leave-delegations/:id', requirePermissionAny(...HR_ATTENDANCE_WRITE), async (req, res, next) => {
+    patch_hrLeaveDelegation(req as any, res as any).catch(next);
   });
 
   // Master-sheet import: DRY_RUN validates only, COMMIT writes every valid row
@@ -498,6 +605,34 @@ export function registerHrRoutes(app: Express) {
       post_hrEmployeeImport(req as any, res as any).catch(next);
     }
   );
+
+  // P2-9 employee benefits and insurance records. Reads follow the employee
+  // view grant; writes need employee-manage and are branch-scoped by the controller.
+  app.get('/api/hr/employee-benefits', requirePermissionAny(...HR_SALARY_READ), async (req, res, next) => {
+    get_hrEmployeeBenefits(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-benefits', requirePermissionAny(...HR_SALARY_WRITE), async (req, res, next) => {
+    post_hrEmployeeBenefit(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/employee-benefits/:id/end', requirePermissionAny(...HR_SALARY_WRITE), async (req, res, next) => {
+    post_hrEmployeeBenefitEnd(req as any, res as any).catch(next);
+  });
+
+  // P2-12 expense claims in the HR web module. Reads follow the employee
+  // view grant; submission accepts manage or the account's own self-service
+  // record; decisions accept manage or an active approve.expense delegation.
+  app.get('/api/hr/expense-claims', requirePermissionAny(...HR_SALARY_READ), async (req, res, next) => {
+    get_hrExpenseClaims(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/expense-claims', requirePermissionAny(...HR_SALARY_WRITE, 'hr-self-service'), async (req, res, next) => {
+    post_hrExpenseClaim(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/expense-claims/:id/approve', requirePermissionAny(...HR_SALARY_WRITE, 'hr-self-service'), async (req, res, next) => {
+    post_hrExpenseClaimApprove(req as any, res as any).catch(next);
+  });
+  app.post('/api/hr/expense-claims/:id/reject', requirePermissionAny(...HR_SALARY_WRITE, 'hr-self-service'), async (req, res, next) => {
+    post_hrExpenseClaimReject(req as any, res as any).catch(next);
+  });
 
   // Employee document vault. Metadata needs only the view grant; mutations
   // need the manage grant because a citizenship/PAN scan would otherwise
@@ -736,6 +871,20 @@ export function registerHrRoutes(app: Express) {
     requirePermissionAny(...HR_SALARY_WRITE),
     async (req, res, next) => {
       post_hrPerformanceFeedback(req as any, res as any).catch(next);
+    }
+  );
+  app.get(
+    '/api/hr/performance/pay-actions',
+    requirePermissionAny(...HR_VIEW),
+    async (req, res, next) => {
+      get_hrPerformancePayActions(req as any, res as any).catch(next);
+    }
+  );
+  app.post(
+    '/api/hr/performance/pay-actions',
+    requirePermissionAny(...HR_SALARY_WRITE),
+    async (req, res, next) => {
+      post_hrPerformancePayAction(req as any, res as any).catch(next);
     }
   );
 

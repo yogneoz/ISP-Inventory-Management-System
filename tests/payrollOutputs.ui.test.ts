@@ -46,6 +46,12 @@ test('payroll adjustments are editable inputs and visible run snapshots', () => 
   assert.match(outputs, /payslip\.arrears/);
   assert.match(outputs, /row\.incentive/);
   assert.match(outputs, /row\.arrears/);
+  assert.match(outputs, /downloadHrPayrollSsfExport/);
+  assert.match(outputs, /downloadHrPayrollTdsChallan/);
+  assert.match(outputs, /downloadHrPayrollTdsCertificate/);
+  assert.match(outputs, /SSF export/);
+  assert.match(outputs, /TDS challan/);
+  assert.match(outputs, /TDS certificate/);
 });
 
 test('Finance payroll-postings register is read-only, gl-view gated and snapshot-complete', () => {

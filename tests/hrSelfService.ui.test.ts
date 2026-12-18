@@ -17,7 +17,7 @@ import { EmployeeSelfService } from '../client/src/features/hr/EmployeeSelfServi
 import { formatMoneyPrecise } from '../client/src/utils/nprFormat';
 import { applyEffectivePermissions } from '../client/src/utils/permissions';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
-import { mountTree } from './harness/mount';
+import { inAct, mountTree } from './harness/mount';
 import {
   bootstrapFixture,
   installApiStubs,
@@ -50,6 +50,7 @@ const profile: HrSelfProfile = {
   panNumber: '600123456',
   ssfNumber: 'SSF-ESS-100',
   ssfEligible: true,
+  tdsApplicable: false,
   bankName: 'Test Bank',
   bankAccount: '000111222333',
   monthlySalary: '98765.40',
@@ -62,6 +63,8 @@ const profile: HrSelfProfile = {
 test('My Profile is route/nav/preload wired, read-only and gated by hr-self-service', () => {
   const screen = readFileSync('client/src/features/hr/EmployeeSelfService.tsx', 'utf8');
   assert.match(screen, /getMyHrProfile/);
+  assert.match(screen, /downloadMyHrDataExport/);
+  assert.match(screen, /Download my data/);
   assert.match(screen, /isOperationAllowed\('hr-self-service'/);
   assert.match(screen, /useActivationKey\('hr-self-service'\)/);
   assert.doesNotMatch(
@@ -92,6 +95,7 @@ test('the real route renders only the signed-in employee profile', async () => {
     userPreferences: { ...bootstrapFixture.userPreferences, activeTab: 'hr-self-service' },
   };
   const calls: unknown[] = [];
+  const exports: unknown[] = [];
   clearRecentBootstrapCache();
   window.history.replaceState({}, '', '/');
   seedSession('hr-self-service');
@@ -101,6 +105,9 @@ test('the real route renders only the signed-in employee profile', async () => {
     getMyHrProfile: async () => {
       calls.push('profile');
       return profile;
+    },
+    downloadMyHrDataExport: async () => {
+      exports.push(true);
     },
   });
   const tree = mountAppRouteTree();
@@ -116,9 +123,22 @@ test('the real route renders only the signed-in employee profile', async () => {
     assert.match(text, /Network Technician/);
     assert.match(text, /Warehouse/);
     assert.match(text, /SSF-ESS-100/);
+    assert.match(text, /Included in SSF/);
     assert.ok(text.includes(formatMoneyPrecise('98765.40')), 'salary must keep two decimals');
     assert.equal(calls.length, 1, 'the screen must read the profile exactly once');
     assert.doesNotMatch(text, /Add Employee|Save changes|Delete|Import employees/);
+
+    const exportButton = tree.container.querySelector('button[aria-label="Download my data"]');
+    assert.ok(exportButton, 'the profile needs a Download my data control');
+    inAct(() => (exportButton as HTMLButtonElement).click());
+    assert.ok(
+      await settleUntil(() => exports.length === 1),
+      'Download my data must call the export helper'
+    );
+    assert.match(
+      tree.container.textContent || '',
+      /Your data export was downloaded/
+    );
   } finally {
     tree.unmount();
     restoreApi();
@@ -130,10 +150,14 @@ test('the real route renders only the signed-in employee profile', async () => {
 test('a role without hr-self-service gets the refusal without calling the endpoint', () => {
   applyEffectivePermissions([], 'FRONT_DESK');
   let reads = 0;
+  let exports = 0;
   const restoreApi = installApiStubs({
     getMyHrProfile: async () => {
       reads += 1;
       return profile;
+    },
+    downloadMyHrDataExport: async () => {
+      exports += 1;
     },
   });
   const frontDesk = {
@@ -148,6 +172,7 @@ test('a role without hr-self-service gets the refusal without calling the endpoi
   try {
     assert.match(tree.container.textContent || '', /do not have permission to view your employee profile/i);
     assert.equal(reads, 0, 'the refusal must not call the profile endpoint');
+    assert.equal(exports, 0, 'the refusal must not call the export endpoint');
   } finally {
     tree.unmount();
     restoreApi();

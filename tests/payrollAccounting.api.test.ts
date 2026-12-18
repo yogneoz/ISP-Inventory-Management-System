@@ -298,6 +298,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       joiningDateAD: '2026-09-01',
       dateOfBirthAD: '1995-01-15',
       contractExpiryAD: '2027-09-01',
+      probationEndAD: '2027-03-01',
       separationDateAD: '2027-03-31',
       designationCode: 'TECH',
       workStation: 'Test Station',
@@ -349,7 +350,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
   before(async () => {
     const reference = await ensureReferenceData(pool!, RUN_DATE);
     runDateBS = `${reference.bsDate} BS`;
-    await ensureBsDayRecords(pool!, ['2027-06-01', CLOSED_RUN_DATE]);
+    await ensureBsDayRecords(pool!, ['2026-08-31', '2027-06-01', CLOSED_RUN_DATE]);
     await cleanup();
     await pool!.query(
       `INSERT INTO branches (id, code, name, location)
@@ -399,6 +400,7 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(emp1.joiningDateAD, '2026-09-01');
     assert.equal(emp1.dateOfBirthAD, '1995-01-15');
     assert.equal(emp1.contractExpiryAD, '2027-09-01');
+    assert.equal(emp1.probationEndAD, '2027-03-01');
     assert.equal(emp1.separationDateAD, '2027-03-31');
     assert.equal(emp1.designationCode, 'TECH');
     assert.equal(emp1.workStation, 'Test Station');
@@ -407,9 +409,13 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(Number(emp1.monthlySalary), 25000);
     assert.equal(emp1.ssfEligible, false);
 
-    const second = await post('/api/employees', employeeBody('PAYT-002', 'Pay Test Two'));
+    const second = await post('/api/employees', {
+      ...employeeBody('PAYT-002', 'Pay Test Two'),
+      reportingManagerId: emp1.id,
+    });
     assert.equal(second.status, 201, JSON.stringify(second.json));
     emp2 = second.json;
+    assert.equal(emp2.reportingManagerId, emp1.id);
 
     const duplicate = await post('/api/employees', employeeBody('PAYT-001', 'Duplicate Code'));
     assert.equal(duplicate.status, 409, JSON.stringify(duplicate.json));
@@ -423,12 +429,14 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       designation: 'Senior Technician',
       employmentType: 'Probation',
       monthlySalary: 26000,
+      probationEndAD: '2027-04-15',
       separationDateAD: '2027-04-30',
     });
     assert.equal(updated.status, 200, JSON.stringify(updated.json));
     assert.equal(updated.json.designation, 'Senior Technician');
     assert.equal(updated.json.employmentType, 'Probation');
     assert.equal(Number(updated.json.monthlySalary), 26000);
+    assert.equal(updated.json.probationEndAD, '2027-04-15');
     assert.equal(updated.json.separationDateAD, '2027-04-30');
     assert.equal(updated.json.name, 'Pay Test Two');
 
@@ -621,16 +629,44 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       ]
     );
 
+    const selfManager = await patch(`/api/employees/${emp2.id}`, {
+      reportingManagerId: emp2.id,
+    });
+    assert.equal(selfManager.status, 400, JSON.stringify(selfManager.json));
+    assert.match(selfManager.json.message, /report to themselves/i);
+
+    const cycleManager = await patch(`/api/employees/${emp1.id}`, {
+      reportingManagerId: emp2.id,
+    });
+    assert.equal(cycleManager.status, 400, JSON.stringify(cycleManager.json));
+    assert.match(cycleManager.json.message, /reporting cycle/i);
+
+    const missingManager = await patch(`/api/employees/${emp2.id}`, {
+      reportingManagerId: 'no-such-manager',
+    });
+    assert.equal(missingManager.status, 400, JSON.stringify(missingManager.json));
+    assert.match(missingManager.json.message, /does not exist/i);
+
     const invalidSeparation = await patch(`/api/employees/${emp2.id}`, {
       separationDateAD: '2026-08-31',
     });
     assert.equal(invalidSeparation.status, 400, JSON.stringify(invalidSeparation.json));
     assert.match(invalidSeparation.json.message, /on or after the joining date/i);
 
+    const invalidProbation = await patch(`/api/employees/${emp2.id}`, {
+      probationEndAD: '2026-08-31',
+    });
+    assert.equal(invalidProbation.status, 400, JSON.stringify(invalidProbation.json));
+    assert.match(invalidProbation.json.message, /on or after the joining date/i);
+
     const clearedSeparation = await patch(`/api/employees/${emp2.id}`, {
+      probationEndAD: null,
+      reportingManagerId: null,
       separationDateAD: null,
     });
     assert.equal(clearedSeparation.status, 200, JSON.stringify(clearedSeparation.json));
+    assert.equal(clearedSeparation.json.probationEndAD, null);
+    assert.equal(clearedSeparation.json.reportingManagerId, null);
     assert.equal(clearedSeparation.json.separationDateAD, null);
 
     const search = await get(`/api/employees?branchId=${BR}&query=PAYT-002`);
@@ -1455,6 +1491,43 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(reimported.json.skipped, 4, JSON.stringify(reimported.json.rows));
     assert.equal(await jobCount('employees', 'branch_id = $1', [BR]), afterCommit);
 
+    // The import follows the employee's active flag into the linked login:
+    // an Inactive row suspends the account, Active restores it.
+    const linked = (
+      await pool!.query(
+        `SELECT e.user_id, u.status
+           FROM employees e JOIN users u ON u.id = e.user_id
+          WHERE e.employee_code = 'PAYT-004' AND e.branch_id = $1`,
+        [BR]
+      )
+    ).rows[0];
+    assert.ok(linked?.user_id, 'the fixture employee must have a linked login');
+    const statusCsv = (status: string) =>
+      ['HRMS ID,Full Name,Branch,Employment Status', `PAYT-004,Pay Test Four,PAY Test Branch,${status}`].join(
+        '\n'
+      );
+    const suspended = await post('/api/hr/employees/import', {
+      mode: 'COMMIT',
+      csv: statusCsv('Inactive'),
+    });
+    assert.equal(suspended.status, 200, JSON.stringify(suspended.json));
+    assert.equal(suspended.json.updated, 1, JSON.stringify(suspended.json));
+    assert.equal(
+      (await pool!.query('SELECT status FROM users WHERE id = $1', [linked.user_id])).rows[0].status,
+      'inactive',
+      'importing an inactive employee suspends the linked login'
+    );
+    const restored = await post('/api/hr/employees/import', {
+      mode: 'COMMIT',
+      csv: statusCsv('Active'),
+    });
+    assert.equal(restored.status, 200, JSON.stringify(restored.json));
+    assert.equal(
+      (await pool!.query('SELECT status FROM users WHERE id = $1', [linked.user_id])).rows[0].status,
+      'active',
+      'reactivating through import restores the login'
+    );
+
     // View-only HR cannot preview or commit.
     const officerToken = issueAuthToken({
       ...ADMIN,
@@ -2024,7 +2097,6 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
 
     for (const [label, body] of [
       ['reversed range', { employeeId: emp1.id, leaveTypeId: leaveType.json.id, startDateAD: '2026-10-10', endDateAD: '2026-10-09' }],
-      ['cross-year range', { employeeId: emp1.id, leaveTypeId: leaveType.json.id, startDateAD: '2026-12-30', endDateAD: '2027-01-02' }],
       ['unknown leave type', { employeeId: emp1.id, leaveTypeId: 'no-such-type', startDateAD: '2026-11-01', endDateAD: '2026-11-02' }],
       ['missing employee', { leaveTypeId: leaveType.json.id, startDateAD: '2026-11-01', endDateAD: '2026-11-02' }],
       ['bad date', { employeeId: emp1.id, leaveTypeId: leaveType.json.id, startDateAD: '2026-02-30', endDateAD: '2026-03-01' }],
@@ -2311,6 +2383,34 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(Number(afterLegacy[0].remainingDays), 11);
 
     assert.equal((await post('/api/hr/leave-requests', { employeeId: 'missing-employee', leaveTypeId: leaveType.json.id, startDateAD: '2026-12-01', endDateAD: '2026-12-01' })).status, 404);
+
+    // 10. A request may cross the calendar year; each year spends its own
+    //     balance (2026 gets two days, 2027 gets two days).
+    const balance2027 = await post('/api/hr/leave-balances', {
+      employeeId: emp1.id,
+      leaveTypeId: leaveType.json.id,
+      balanceYear: 2027,
+      entitlementDays: 5,
+    });
+    assert.equal(balance2027.status, 201, JSON.stringify(balance2027.json));
+    const crossYear = await post('/api/hr/leave-requests', {
+      employeeId: emp1.id,
+      leaveTypeId: leaveType.json.id,
+      startDateAD: '2026-12-30',
+      endDateAD: '2027-01-02',
+    });
+    assert.equal(crossYear.status, 201, JSON.stringify(crossYear.json));
+    assert.equal(Number(crossYear.json.daysCount), 4);
+    const crossApproved = await post(`/api/hr/leave-requests/${crossYear.json.id}/approve`, {});
+    assert.equal(crossApproved.status, 200, JSON.stringify(crossApproved.json));
+    const balances2026 = await get(
+      `/api/hr/leave-balances?branchId=${BR}&employeeId=${emp1.id}&leaveTypeId=${leaveType.json.id}&year=2026`
+    );
+    assert.equal(Number(balances2026.json[0].usedDays), 3, '2 legacy days + 2 cross-year days in 2026');
+    const balances2027 = await get(
+      `/api/hr/leave-balances?branchId=${BR}&employeeId=${emp1.id}&leaveTypeId=${leaveType.json.id}&year=2027`
+    );
+    assert.equal(Number(balances2027.json[0].usedDays), 2, 'the 2027 half spends the 2027 balance');
   });
 
   test('payroll inputs: payable, LOP and OT derive from attendance and approved leave', async () => {
@@ -2434,9 +2534,9 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(Number(row.attendanceLeaveDays), 1);
     assert.equal(Number(row.holidayDays), 1);
     assert.equal(Number(row.weekendDays), 1);
-    assert.equal(Number(row.paidLeaveDays), 5, 'approved paid leave, clipped and not double-counted');
+    assert.equal(Number(row.paidLeaveDays), 4, 'approved paid leave on working days only, clipped and not double-counted');
     assert.equal(Number(row.unpaidLeaveDays), 2);
-    assert.equal(Number(row.payableDays), 11.5);
+    assert.equal(Number(row.payableDays), 10.5);
     assert.equal(Number(row.lopDays), 3.5);
     assert.equal(Number(row.overtimeHours), 4.5);
 
@@ -2545,5 +2645,99 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       auditsBeforeReads,
       'a read-only projection never writes an audit row'
     );
+  });
+
+  test('a payroll run over 190 employees posts balanced journals in batches', async () => {
+    const SPLIT_PERIOD = '2026-08';
+    const SPLIT_DATE = '2026-08-31';
+    const SPLIT_COUNT = 195;
+    await ensureBsDayRecords(pool!, [SPLIT_DATE]);
+    await pool!.query(
+      `INSERT INTO employees
+         (id, employee_code, name, branch_id, joining_date_ad, date_of_birth_ad,
+          employment_type, designation_code, work_station, monthly_salary, ssf_eligible, is_active)
+       SELECT 'payt-spl-' || g,
+              'PAYT-SPL-' || lpad(g::text, 3, '0'),
+              'Split Employee ' || g,
+              $1, '2026-01-01', '1995-01-15',
+              'Non-PB', 'TECH', 'Test Station', 1000, FALSE, TRUE
+         FROM generate_series(1, $2::int) g`,
+      [BR, SPLIT_COUNT]
+    );
+    const splitEmployees = (
+      await pool!.query(
+        `SELECT id FROM employees
+          WHERE branch_id = $1 AND employee_code LIKE 'PAYT-SPL-%'
+          ORDER BY employee_code ASC`,
+        [BR]
+      )
+    ).rows;
+    assert.equal(splitEmployees.length, SPLIT_COUNT);
+
+    const created = await post('/api/payroll-runs', {
+      branchId: BR,
+      periodKey: SPLIT_PERIOD,
+      runDateAD: SPLIT_DATE,
+      lines: splitEmployees.map((employee: any) => ({
+        employeeId: employee.id,
+        gross: 1000,
+        tds: 0,
+        ssf: 0,
+        advance: 0,
+        loan: 0,
+      })),
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.equal(created.json.journal.batchCount, 2);
+    assert.equal(created.json.journal.journals.length, 2);
+
+    const journals = await journalFor('PAYROLL_RUN', created.json.id);
+    assert.equal(journals.length, 2, 'one 195-employee run writes two batch journals');
+    let debitTotal = 0;
+    let creditTotal = 0;
+    for (const journal of journals) {
+      const lines = await journalLines(journal.id);
+      assert.ok(lines.length <= 1500, `journal ${journal.journalNo} must stay inside the line cap`);
+      const debit = lines.reduce((sum, line) => sum + Number(line.debit), 0);
+      const credit = lines.reduce((sum, line) => sum + Number(line.credit), 0);
+      assert.equal(debit, credit, `journal ${journal.journalNo} must be balanced`);
+      debitTotal += debit;
+      creditTotal += credit;
+    }
+    assert.equal(debitTotal, 195000);
+    assert.equal(creditTotal, 195000);
+    assert.equal(created.json.journalId, journals[0].id);
+
+    const salaryPayable = (
+      await pool!.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(l.credit), 0)::numeric AS total
+           FROM gl_journal_lines l
+           JOIN gl_journals j ON j.id = l.journal_id
+           JOIN gl_accounts a ON a.id = l.account_id
+          WHERE j.source_type = 'PAYROLL_RUN' AND j.source_id = $1
+            AND a.posting_role = 'SALARY_PAYABLE'`,
+        [created.json.id]
+      )
+    ).rows[0];
+    assert.equal(salaryPayable.count, 195, 'every employee has one net-payable credit');
+    assert.equal(Number(salaryPayable.total), 195000);
+
+    const payslips = await get(`/api/payroll-runs/${created.json.id}/payslips`);
+    assert.equal(payslips.status, 200, JSON.stringify(payslips.json));
+    assert.equal(payslips.json.payslips.length, 195);
+    assert.equal(payslips.json.journal.journalCount, 2);
+    assert.equal(payslips.json.reconciliation.matchesJournal, true);
+    assert.equal(Number(payslips.json.reconciliation.journalDebit), 195000);
+    assert.equal(Number(payslips.json.reconciliation.journalCredit), 195000);
+
+    const postings = await get(
+      `/api/payroll-runs/postings?branchId=${BR}&from=${SPLIT_DATE}&to=${SPLIT_DATE}`
+    );
+    assert.equal(postings.status, 200, JSON.stringify(postings.json));
+    const posting = postings.json.rows.find((row: any) => row.id === created.json.id);
+    assert.ok(posting, 'the split run appears in the Finance postings register');
+    assert.equal(Number(posting.journalDebit), 195000);
+    assert.equal(Number(posting.journalCredit), 195000);
+    assert.equal(posting.journalCount, 2);
   });
 });

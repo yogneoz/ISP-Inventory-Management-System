@@ -88,6 +88,10 @@ describe('HR recruitment API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () =
       [[BRANCH_A, BRANCH_B]]
     );
     await pool!.query(
+      'DELETE FROM hr_lifecycle_checklists WHERE branch_id = ANY($1::varchar[])',
+      [[BRANCH_A, BRANCH_B]]
+    );
+    await pool!.query(
       'DELETE FROM employees WHERE branch_id = ANY($1::varchar[]) AND employee_code LIKE $2',
       [[BRANCH_A, BRANCH_B], 'HRREC-%']
     );
@@ -267,6 +271,11 @@ describe('HR recruitment API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () =
       ['HRREC-1001']
     );
     assert.equal(employeeBefore.rowCount, 0, 'a refused hire creates no employee');
+    const checklistBefore = await pool!.query(
+      'SELECT id FROM hr_lifecycle_checklists WHERE branch_id = $1',
+      [BRANCH_A]
+    );
+    assert.equal(checklistBefore.rowCount, 0, 'a refused hire creates no onboarding checklist');
 
     const sent = await request(
       'PATCH',
@@ -306,6 +315,36 @@ describe('HR recruitment API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () =
     assert.equal(hired.json.branchId, BRANCH_A);
     assert.equal(hired.json.joiningDateAD, '2026-12-01');
     assert.equal(hired.json.monthlySalary, 50_000);
+    assert.match(hired.json.onboardingChecklistNo, /^ONB-2026-/);
+    assert.ok(hired.json.onboardingChecklistId, 'hire returns the onboarding checklist id');
+
+    const onboarding = await request(
+      'GET',
+      `/api/hr/lifecycle-checklists?branchId=${BRANCH_A}&employeeId=${hired.json.employeeId}`,
+      managerAToken
+    );
+    assert.equal(onboarding.status, 200, JSON.stringify(onboarding.json));
+    assert.equal(onboarding.json.length, 1, 'hire creates one onboarding checklist');
+    assert.equal(onboarding.json[0].checklistType, 'ONBOARDING');
+    assert.equal(onboarding.json[0].status, 'DRAFT');
+    assert.equal(onboarding.json[0].checklistNo, hired.json.onboardingChecklistNo);
+    assert.equal(onboarding.json[0].effectiveDateAD, '2026-12-01');
+    const onboardingDetail = await request(
+      'GET',
+      `/api/hr/lifecycle-checklists/${onboarding.json[0].id}`,
+      managerAToken
+    );
+    assert.equal(onboardingDetail.status, 200, JSON.stringify(onboardingDetail.json));
+    assert.equal(onboardingDetail.json.items.length, 2);
+    assert.ok(
+      onboardingDetail.json.items.some((item: any) => item.title === 'Signed offer and onboarding documents')
+    );
+    assert.ok(
+      onboardingDetail.json.items.some((item: any) => item.title === 'Workspace, email and system access prepared')
+    );
+    assert.ok(
+      onboardingDetail.json.items.every((item: any) => item.required === true && item.status === 'PENDING')
+    );
 
     const employee = (
       await pool!.query(

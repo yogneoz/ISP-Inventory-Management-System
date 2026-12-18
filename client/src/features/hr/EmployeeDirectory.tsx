@@ -19,9 +19,11 @@ import {
   CalendarDays,
   Edit2,
   FileText,
+  HeartPulse,
   History,
   Link2,
   Mail,
+  Network,
   Phone,
   Plus,
   Shield,
@@ -44,11 +46,17 @@ import type {
 import { isOperationAllowed } from '../../utils/permissions';
 import type { Branch, User } from '../../types';
 import { EmployeeDocumentsDialog } from './EmployeeDocumentsDialog';
+import { EmployeeBenefitsDialog } from './EmployeeBenefitsDialog';
 import { EmployeeProfileDialog } from './EmployeeProfileDialog';
 import { EmployeeImportDialog } from './EmployeeImportDialog';
 import { EmployeeBranchTransfersDialog } from './EmployeeBranchTransfersDialog';
 import { EmployeeTransferDialog } from './EmployeeTransferDialog';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import {
+  directReportsOf,
+  managerOf,
+  reportingChain,
+} from '../../utils/hrReportingHierarchy';
 
 interface EmployeeDirectoryProps {
   currentUser: User | null;
@@ -96,6 +104,8 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         : 'ALL';
 
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
+  const [knownEmployees, setKnownEmployees] = useState<EmployeeRecord[]>([]);
+  const [hierarchyFor, setHierarchyFor] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [branchFilter, setBranchFilter] = useState(initialBranch);
@@ -104,6 +114,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
   const [userOptions, setUserOptions] = useState<EmployeeUserOption[]>([]);
   const [orgMasters, setOrgMasters] = useState<HrOrgMasterRecord[]>([]);
   const [documentsFor, setDocumentsFor] = useState<EmployeeRecord | null>(null);
+  const [benefitsFor, setBenefitsFor] = useState<EmployeeRecord | null>(null);
   const [profileFor, setProfileFor] = useState<EmployeeRecord | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [transfersOpen, setTransfersOpen] = useState(false);
@@ -113,7 +124,13 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
     setLoading(true);
     try {
       const rows = await api.getEmployees({ branchId: branchFilter, query: search });
-      setEmployees(Array.isArray(rows) ? rows : []);
+      const list = Array.isArray(rows) ? rows : [];
+      setEmployees(list);
+      setKnownEmployees((previous) => {
+        const map = new Map((search ? previous : []).map((row) => [row.id, row]));
+        for (const row of list) map.set(row.id, row);
+        return [...map.values()];
+      });
       setLoadError('');
     } catch (err: any) {
       setLoadError(err?.message || 'The employee directory could not be read.');
@@ -159,6 +176,28 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
 
   const branchLabel = (id?: string | null) =>
     id ? branches.find((branch) => branch.id === id)?.name || id : '—';
+
+  const knownById = useMemo(
+    () => new Map(knownEmployees.map((employee) => [employee.id, employee])),
+    [knownEmployees]
+  );
+  const hierarchyEmployee = hierarchyFor
+    ? knownById.get(hierarchyFor) || employees.find((employee) => employee.id === hierarchyFor) || null
+    : null;
+  const hierarchyManager = managerOf(hierarchyEmployee, knownById);
+  const hierarchyReports = hierarchyEmployee
+    ? directReportsOf(hierarchyEmployee.id, knownEmployees)
+    : [];
+  const hierarchyChain = hierarchyEmployee
+    ? reportingChain(hierarchyEmployee.id, knownById)
+    : [];
+  const managerLabel = (employee: EmployeeRecord): string => {
+    if (!employee.reportingManagerId) return '—';
+    const manager = knownById.get(employee.reportingManagerId);
+    return manager
+      ? `${manager.name} (${manager.employeeCode})`
+      : 'Manager outside current view';
+  };
 
   const linkedUser = (userId?: string | null) =>
     userId ? userOptions.find((option) => option.id === userId) : undefined;
@@ -288,6 +327,73 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         onRetry={loadEmployees}
       />
 
+      {hierarchyEmployee ? (
+        <section
+          aria-label="Reporting hierarchy"
+          className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs dark:border-indigo-900 dark:bg-indigo-950/30"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-slate-800 dark:text-slate-100">Reporting hierarchy</h3>
+              <p className="mt-1 font-semibold text-slate-700 dark:text-slate-200">
+                {hierarchyEmployee.name} ({hierarchyEmployee.employeeCode})
+                {hierarchyEmployee.designation ? ` · ${hierarchyEmployee.designation}` : ''}
+              </p>
+              <p className="mt-1 text-slate-600 dark:text-slate-300">
+                Reports to:{' '}
+                {hierarchyManager ? (
+                  <button
+                    type="button"
+                    onClick={() => setHierarchyFor(hierarchyManager.id)}
+                    className="cursor-pointer font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                  >
+                    Up to manager: {hierarchyManager.name} ({hierarchyManager.employeeCode})
+                  </button>
+                ) : (
+                  'No reporting manager'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHierarchyFor('')}
+              aria-label="Close reporting hierarchy"
+              className="cursor-pointer rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold dark:border-slate-700"
+            >
+              Close
+            </button>
+          </div>
+          {hierarchyChain.length > 1 ? (
+            <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">
+              Chain:{' '}
+              {[...hierarchyChain]
+                .reverse()
+                .map((employee) => `${employee.name} (${employee.employeeCode})`)
+                .join(' → ')}
+            </p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Direct reports
+            </span>
+            {hierarchyReports.length === 0 ? (
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">No direct reports.</span>
+            ) : (
+              hierarchyReports.map((report) => (
+                <button
+                  key={report.id}
+                  type="button"
+                  onClick={() => setHierarchyFor(report.id)}
+                  className="cursor-pointer rounded-full border border-indigo-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+                >
+                  Direct report: {report.name} ({report.employeeCode})
+                </button>
+              ))
+            )}
+          </div>
+        </section>
+      ) : null}
+
       <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
         <div className="bg-white dark:bg-[#0f1218] relative overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
@@ -296,6 +402,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 <th className="sticky top-0 bg-inherit px-2.5 py-1.5">HRMS ID</th>
                 <th className="sticky top-0 bg-inherit px-2.5 py-1.5">Employee</th>
                 <th className="sticky top-0 bg-inherit px-2.5 py-1.5">Designation</th>
+                <th className="sticky top-0 bg-inherit px-2.5 py-1.5">Reporting manager</th>
                 <th className="sticky top-0 bg-inherit px-2.5 py-1.5">Branch / Station</th>
                 <th className="sticky top-0 bg-inherit px-2.5 py-1.5">Type</th>
                 <th className="sticky top-0 bg-inherit px-2.5 py-1.5">Joined</th>
@@ -310,7 +417,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {employees.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage ? 10 : 9} className="p-6 text-center text-slate-500">
+                  <td colSpan={canManage ? 11 : 10} className="p-6 text-center text-slate-500">
                     {loading
                       ? 'Loading employees…'
                       : loadError
@@ -368,6 +475,20 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                       {employee.designationCode ? (
                         <p className="mt-0.5 text-[10px] text-slate-400">{employee.designationCode}</p>
                       ) : null}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-slate-600 dark:text-slate-400">
+                      {employee.reportingManagerId ? (
+                        <button
+                          type="button"
+                          onClick={() => setHierarchyFor(employee.id)}
+                          title={`Open reporting line for ${employee.name}`}
+                          className="cursor-pointer text-left font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                        >
+                          {managerLabel(employee)}
+                        </button>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="px-2.5 py-1.5 text-slate-600 dark:text-slate-400">
                       <span className="inline-flex items-center gap-1">
@@ -430,6 +551,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                             master fields, so there is no second edit button.
                             View-only roles get the same dialog read-only. */}
                         <button
+                          onClick={() => setHierarchyFor(employee.id)}
+                          title={`Reporting line for ${employee.name}`}
+                          aria-label={`Reporting line for ${employee.name}`}
+                          className="cursor-pointer rounded-lg p-1 text-sky-600 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-950/40"
+                        >
+                          <Network className="h-3.5 w-3.5" />
+                        </button>
+                        <button
                           onClick={() => setProfileFor(employee)}
                           title={
                             canManage
@@ -464,6 +593,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                             <ArrowRightLeft className="h-3.5 w-3.5" />
                           </button>
                         ) : null}
+                        <button
+                          onClick={() => setBenefitsFor(employee)}
+                          title={`Benefits for ${employee.name}`}
+                          aria-label={`Benefits for ${employee.name}`}
+                          className="cursor-pointer rounded-lg p-1 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          <HeartPulse className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           onClick={() => setDocumentsFor(employee)}
                           title={`Documents for ${employee.name}`}
@@ -549,6 +686,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
           employee={documentsFor}
           canManage={canManage}
           onClose={() => setDocumentsFor(null)}
+        />
+      ) : null}
+
+      {benefitsFor ? (
+        <EmployeeBenefitsDialog
+          employee={benefitsFor}
+          canManage={canManage}
+          onClose={() => setBenefitsFor(null)}
         />
       ) : null}
     </div>

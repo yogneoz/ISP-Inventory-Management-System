@@ -36,6 +36,11 @@ import {
   HR_ATTENDANCE_EMPLOYEE_BY_ID_SQL,
   HR_ATTENDANCE_EXISTING_SQL,
   HR_ATTENDANCE_LIST_SQL,
+  HR_ATTENDANCE_REGULARIZATION_BY_ID_SQL,
+  HR_ATTENDANCE_REGULARIZATION_INSERT_SQL,
+  HR_ATTENDANCE_REGULARIZATION_LIST_SQL,
+  HR_ATTENDANCE_REGULARIZATION_REVIEW_SQL,
+  HR_ATTENDANCE_REGULARIZATION_STATUSES,
   HR_ATTENDANCE_STATUSES,
   HR_ATTENDANCE_UPSERT_SQL,
   HR_HOLIDAY_BY_ID_SQL,
@@ -138,6 +143,52 @@ function optionalText(value: unknown, max: number): string | null {
 
 function parseBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
+}
+
+function parseAccrualMethod(value: unknown, fallback: 'ANNUAL' | 'MONTHLY'): 'ANNUAL' | 'MONTHLY' {
+  if (value === undefined || value === null || value === '') return fallback;
+  const method = text(value, 10).toUpperCase();
+  if (method !== 'ANNUAL' && method !== 'MONTHLY') {
+    throw new ApiError(400, 'Accrual method must be ANNUAL or MONTHLY.');
+  }
+  return method;
+}
+
+function parsePolicyDays(value: unknown, label: string, max: number): number {
+  const days = Number(value);
+  if (!Number.isFinite(days) || days < 0 || days > max) {
+    throw new ApiError(400, `${label} must be between 0 and ${max} days.`);
+  }
+  return Math.round(days * 100) / 100;
+}
+
+function parsePolicyMonth(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const month = Number(value);
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    throw new ApiError(400, 'Carry-forward expiry month must be between 1 and 12.');
+  }
+  return month;
+}
+
+function validateLeaveTypePolicy(policy: {
+  accrualMethod: 'ANNUAL' | 'MONTHLY';
+  accrualDaysPerMonth: number;
+  carryForwardEnabled: boolean;
+  maxCarryForwardDays: number;
+}): void {
+  if (policy.accrualMethod === 'MONTHLY' && policy.accrualDaysPerMonth <= 0) {
+    throw new ApiError(
+      400,
+      'Monthly accrual days must be greater than 0 when the accrual method is MONTHLY.'
+    );
+  }
+  if (policy.carryForwardEnabled && policy.maxCarryForwardDays <= 0) {
+    throw new ApiError(
+      400,
+      'Max carry-forward days must be greater than 0 when carry-forward is enabled.'
+    );
+  }
 }
 
 function parseDate(value: unknown, label: string): string {
@@ -249,8 +300,57 @@ async function loadShift(shiftId: string): Promise<ShiftLookup> {
   return shift;
 }
 
+function timeToMinutes(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{2}):(\d{2})/.exec(value);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/** Late, early, undertime and overtime minutes from the shift and its grace. */
+function attendancePolicy(row: any): {
+  lateMinutes: number;
+  earlyMinutes: number;
+  undertimeMinutes: number;
+  overtimeMinutes: number;
+} {
+  const zero = { lateMinutes: 0, earlyMinutes: 0, undertimeMinutes: 0, overtimeMinutes: 0 };
+  if (!row.shiftId || !row.shiftStartTime || !row.shiftEndTime) return zero;
+  if (row.status !== 'PRESENT' && row.status !== 'HALF_DAY') return zero;
+  const start = timeToMinutes(row.shiftStartTime);
+  const endRaw = timeToMinutes(row.shiftEndTime);
+  const checkIn = timeToMinutes(row.checkInTime);
+  const checkOutRaw = timeToMinutes(row.checkOutTime);
+  if (start === null || endRaw === null || checkIn === null || checkOutRaw === null) return zero;
+  let end = endRaw;
+  if (end <= start) end += 1440;
+  let checkOut = checkOutRaw;
+  if (checkOut < checkIn) checkOut += 1440;
+  const grace = Math.max(0, Number(row.shiftGraceMinutes) || 0);
+  const scheduled = end - start;
+  const worked = Math.max(0, checkOut - checkIn);
+  const late = Math.max(0, checkIn - start - grace);
+  const early = Math.max(0, end - checkOut - grace);
+  const undertime = Math.max(0, scheduled - worked - late - early);
+  const overtime = Math.max(0, checkOut - end - grace);
+  return {
+    lateMinutes: Math.round(late),
+    earlyMinutes: Math.round(early),
+    undertimeMinutes: Math.round(undertime),
+    overtimeMinutes: Math.round(overtime),
+  };
+}
+
 function attendanceResponse(row: any): any {
-  return { ...row, overtimeHours: Number(row.overtimeHours ?? 0) };
+  return {
+    ...row,
+    overtimeHours: Number(row.overtimeHours ?? 0),
+    ...attendancePolicy(row),
+  };
+}
+
+function regularizationResponse(row: any): any {
+  return { ...row, requestedOvertimeHours: Number(row.requestedOvertimeHours ?? 0) };
 }
 
 /** GET /api/hr/shifts?activeOnly=1 */
@@ -386,6 +486,29 @@ export async function post_hrLeaveType(req: any, res: Response): Promise<any> {
   }
   const isPaid = parseBoolean(req.body?.isPaid, true);
   const isActive = parseBoolean(req.body?.isActive, true);
+  const accrualMethod = parseAccrualMethod(req.body?.accrualMethod, 'ANNUAL');
+  const accrualDaysPerMonth = parsePolicyDays(
+    req.body?.accrualDaysPerMonth ?? 0,
+    'Monthly accrual days',
+    31
+  );
+  const carryForwardEnabled = parseBoolean(req.body?.carryForwardEnabled, false);
+  const maxCarryForwardDays = parsePolicyDays(
+    req.body?.maxCarryForwardDays ?? 0,
+    'Max carry-forward days',
+    366
+  );
+  const carryForwardExpiryMonth = parsePolicyMonth(req.body?.carryForwardExpiryMonth);
+  validateLeaveTypePolicy({
+    accrualMethod,
+    accrualDaysPerMonth,
+    carryForwardEnabled,
+    maxCarryForwardDays,
+  });
+  const halfDayAllowed = parseBoolean(req.body?.halfDayAllowed, false);
+  const workingDaysOnly = parseBoolean(req.body?.workingDaysOnly, false);
+  const isCompOff = parseBoolean(req.body?.isCompOff, false);
+  const encashable = parseBoolean(req.body?.encashable, false);
 
   try {
     const saved = await withTransaction(async (client) => {
@@ -396,6 +519,15 @@ export async function post_hrLeaveType(req: any, res: Response): Promise<any> {
           name,
           Math.round(quota * 10) / 10,
           isPaid,
+          accrualMethod,
+          accrualDaysPerMonth,
+          carryForwardEnabled,
+          maxCarryForwardDays,
+          carryForwardExpiryMonth,
+          halfDayAllowed,
+          workingDaysOnly,
+          isCompOff,
+          encashable,
           isActive,
           actorOf(req),
         ])
@@ -440,6 +572,41 @@ export async function patch_hrLeaveType(req: any, res: Response): Promise<any> {
   }
   const isPaid = parseBoolean(req.body?.isPaid, Boolean(existing.isPaid));
   const isActive = parseBoolean(req.body?.isActive, Boolean(existing.isActive));
+  const accrualMethod = parseAccrualMethod(
+    req.body?.accrualMethod,
+    existing.accrualMethod === 'MONTHLY' ? 'MONTHLY' : 'ANNUAL'
+  );
+  const accrualDaysPerMonth =
+    req.body?.accrualDaysPerMonth === undefined
+      ? Number(existing.accrualDaysPerMonth ?? 0)
+      : parsePolicyDays(req.body.accrualDaysPerMonth, 'Monthly accrual days', 31);
+  const carryForwardEnabled = parseBoolean(
+    req.body?.carryForwardEnabled,
+    Boolean(existing.carryForwardEnabled)
+  );
+  const maxCarryForwardDays =
+    req.body?.maxCarryForwardDays === undefined
+      ? Number(existing.maxCarryForwardDays ?? 0)
+      : parsePolicyDays(req.body.maxCarryForwardDays, 'Max carry-forward days', 366);
+  const carryForwardExpiryMonth =
+    req.body?.carryForwardExpiryMonth === undefined
+      ? existing.carryForwardExpiryMonth === null || existing.carryForwardExpiryMonth === undefined
+        ? null
+        : Number(existing.carryForwardExpiryMonth)
+      : parsePolicyMonth(req.body.carryForwardExpiryMonth);
+  validateLeaveTypePolicy({
+    accrualMethod,
+    accrualDaysPerMonth,
+    carryForwardEnabled,
+    maxCarryForwardDays,
+  });
+  const halfDayAllowed = parseBoolean(req.body?.halfDayAllowed, Boolean(existing.halfDayAllowed));
+  const workingDaysOnly = parseBoolean(
+    req.body?.workingDaysOnly,
+    Boolean(existing.workingDaysOnly)
+  );
+  const isCompOff = parseBoolean(req.body?.isCompOff, Boolean(existing.isCompOff));
+  const encashable = parseBoolean(req.body?.encashable, Boolean(existing.encashable));
 
   try {
     const saved = await withTransaction(async (client) => {
@@ -450,6 +617,15 @@ export async function patch_hrLeaveType(req: any, res: Response): Promise<any> {
           name,
           Math.round(quota * 10) / 10,
           isPaid,
+          accrualMethod,
+          accrualDaysPerMonth,
+          carryForwardEnabled,
+          maxCarryForwardDays,
+          carryForwardExpiryMonth,
+          halfDayAllowed,
+          workingDaysOnly,
+          isCompOff,
+          encashable,
           isActive,
           actorOf(req),
         ])
@@ -615,6 +791,9 @@ export async function post_hrAttendance(req: any, res: Response): Promise<any> {
   if (!employeeId) throw new ApiError(400, 'An employee is required.');
   const employee = await loadEmployee(employeeId);
   assertWriteBranch(req, String(employee.branchId));
+  if (!employee.isActive) {
+    throw new ApiError(409, 'Inactive employees cannot have new attendance records.');
+  }
 
   const attendanceDateAD = parseDate(req.body?.attendanceDateAD, 'Attendance date');
   const status = parseStatus(req.body?.status);
@@ -685,6 +864,189 @@ export async function delete_hrAttendance(req: any, res: Response): Promise<any>
     );
   });
   return res.status(204).end();
+}
+
+/** GET /api/hr/attendance-regularizations?branchId=&from=&to=&employeeId=&status= */
+export async function get_hrAttendanceRegularizations(req: any, res: Response): Promise<any> {
+  requireDb();
+  const scope = readScope(req);
+  if (scope.empty) return res.json([]);
+  const period = await resolveOptionalStatementWindow(
+    pgPool,
+    req.query,
+    'TRIAL_BALANCE',
+    { branchId: scope.branchId, empty: scope.empty }
+  );
+  const from = period ? period.from : null;
+  const to = period ? period.to : null;
+  if (from && to && from > to) throw new ApiError(400, 'from must not be after to.');
+  const employeeId = optionalText(req.query?.employeeId, 50);
+  const rawStatus = text(req.query?.status, 20).toUpperCase();
+  if (
+    rawStatus &&
+    !(HR_ATTENDANCE_REGULARIZATION_STATUSES as readonly string[]).includes(rawStatus)
+  ) {
+    throw new ApiError(
+      400,
+      `Status must be one of: ${HR_ATTENDANCE_REGULARIZATION_STATUSES.join(', ')}.`
+    );
+  }
+  const rows = (
+    await pgPool.query(HR_ATTENDANCE_REGULARIZATION_LIST_SQL, [
+      scope.branchId,
+      scope.allowed ? [...scope.allowed] : null,
+      from,
+      to,
+      employeeId,
+      rawStatus || null,
+    ])
+  ).rows;
+  if (period) setReportingWindowHeader(res, period);
+  return res.json(rows.map(regularizationResponse));
+}
+
+/** POST /api/hr/attendance-regularizations — request a corrected attendance day. */
+export async function post_hrAttendanceRegularization(req: any, res: Response): Promise<any> {
+  requireDb();
+  const employeeId = text(req.body?.employeeId, 50);
+  if (!employeeId) throw new ApiError(400, 'An employee is required.');
+  const employee = await loadEmployee(employeeId);
+  assertWriteBranch(req, String(employee.branchId));
+  if (!employee.isActive) {
+    throw new ApiError(409, 'Inactive employees cannot request attendance regularization.');
+  }
+  const attendanceDateAD = parseDate(req.body?.attendanceDateAD, 'Attendance date');
+  const requestedStatus = parseStatus(req.body?.requestedStatus);
+  const requestedShiftId = optionalText(req.body?.requestedShiftId, 50);
+  if (requestedShiftId) await loadShift(requestedShiftId);
+  const requestedCheckInTime = parseTime(req.body?.requestedCheckInTime, 'Requested check-in time');
+  const requestedCheckOutTime = parseTime(req.body?.requestedCheckOutTime, 'Requested check-out time');
+  const requestedOvertimeHours = parseOvertime(req.body?.requestedOvertimeHours, 'Requested overtime hours');
+  const reason = text(req.body?.reason, 500);
+  if (!reason) throw new ApiError(400, 'A reason is required.');
+  const attendanceDateBS = await resolveBsDateForLedger(attendanceDateAD);
+  try {
+    const saved = await withTransaction(async (client) => {
+      const id = `attreg-${crypto.randomUUID()}`;
+      const inserted = (
+        await client.query(HR_ATTENDANCE_REGULARIZATION_INSERT_SQL, [
+          id,
+          String(employee.branchId),
+          employeeId,
+          attendanceDateAD,
+          attendanceDateBS,
+          requestedStatus,
+          requestedShiftId,
+          requestedCheckInTime,
+          requestedCheckOutTime,
+          requestedOvertimeHours,
+          reason,
+          actorOf(req),
+          actorOf(req),
+        ])
+      ).rows[0];
+      await logAuditEvent(
+        req,
+        'CREATE_HR_ATTENDANCE_REGULARIZATION',
+        'ACCOUNTING',
+        `Requested attendance regularization for ${employee.employeeCode} on ${attendanceDateAD}`,
+        String(employee.branchId),
+        client
+      );
+      return (await client.query(HR_ATTENDANCE_REGULARIZATION_BY_ID_SQL, [inserted.id])).rows[0];
+    });
+    return res.status(201).json(regularizationResponse(saved));
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw new ApiError(
+        409,
+        'A pending attendance regularization already exists for this employee and date.'
+      );
+    }
+    throw err;
+  }
+}
+
+async function loadRegularizationForReview(req: any, id: string): Promise<any> {
+  const existing = (await pgPool.query(HR_ATTENDANCE_REGULARIZATION_BY_ID_SQL, [id])).rows[0];
+  if (!existing) throw new ApiError(404, 'Attendance regularization not found.');
+  assertWriteBranch(req, String(existing.branchId));
+  if (existing.status !== 'PENDING') {
+    throw new ApiError(409, `Attendance regularization is already ${existing.status}.`);
+  }
+  return existing;
+}
+
+/** POST /api/hr/attendance-regularizations/:id/approve — apply the corrected day. */
+export async function post_hrAttendanceRegularizationApprove(req: any, res: Response): Promise<any> {
+  requireDb();
+  const id = text(req.params?.id, 50);
+  if (!id) throw new ApiError(400, 'A regularization id is required.');
+  const existing = await loadRegularizationForReview(req, id);
+  const attendanceDateBS = await resolveBsDateForLedger(String(existing.attendanceDateAD));
+  const reviewNotes = optionalText(req.body?.reviewNotes, 500);
+  const saved = await withTransaction(async (client) => {
+    const attendanceId = `att-${crypto.randomUUID()}`;
+    await client.query(HR_ATTENDANCE_UPSERT_SQL, [
+      attendanceId,
+      String(existing.employeeId),
+      String(existing.branchId),
+      String(existing.attendanceDateAD),
+      attendanceDateBS,
+      existing.requestedShiftId,
+      existing.requestedStatus,
+      existing.requestedCheckInTime,
+      existing.requestedCheckOutTime,
+      Number(existing.requestedOvertimeHours || 0),
+      `Regularized: ${existing.reason}`,
+      'MANUAL',
+      actorOf(req),
+      actorOf(req),
+    ]);
+    await client.query(HR_ATTENDANCE_REGULARIZATION_REVIEW_SQL, [
+      id,
+      'APPROVED',
+      actorOf(req),
+      reviewNotes,
+    ]);
+    await logAuditEvent(
+      req,
+      'APPROVE_HR_ATTENDANCE_REGULARIZATION',
+      'ACCOUNTING',
+      `Approved attendance regularization for ${existing.employeeCode} on ${existing.attendanceDateAD}`,
+      String(existing.branchId),
+      client
+    );
+    return (await client.query(HR_ATTENDANCE_REGULARIZATION_BY_ID_SQL, [id])).rows[0];
+  });
+  return res.json(regularizationResponse(saved));
+}
+
+/** POST /api/hr/attendance-regularizations/:id/reject — close without changing attendance. */
+export async function post_hrAttendanceRegularizationReject(req: any, res: Response): Promise<any> {
+  requireDb();
+  const id = text(req.params?.id, 50);
+  if (!id) throw new ApiError(400, 'A regularization id is required.');
+  await loadRegularizationForReview(req, id);
+  const reviewNotes = optionalText(req.body?.reviewNotes, 500);
+  const saved = await withTransaction(async (client) => {
+    await client.query(HR_ATTENDANCE_REGULARIZATION_REVIEW_SQL, [
+      id,
+      'REJECTED',
+      actorOf(req),
+      reviewNotes,
+    ]);
+    await logAuditEvent(
+      req,
+      'REJECT_HR_ATTENDANCE_REGULARIZATION',
+      'ACCOUNTING',
+      `Rejected attendance regularization ${id}`,
+      String((await client.query(HR_ATTENDANCE_REGULARIZATION_BY_ID_SQL, [id])).rows[0]?.branchId || ''),
+      client
+    );
+    return (await client.query(HR_ATTENDANCE_REGULARIZATION_BY_ID_SQL, [id])).rows[0];
+  });
+  return res.json(regularizationResponse(saved));
 }
 
 function normalizeHeader(value: string): string {

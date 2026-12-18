@@ -206,8 +206,8 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       ).filter((type) => type !== 'NONE');
       assert.equal(
         postingRoles.length,
-        31,
-        'scripts/schema.sql installs the 31 posting roles a fresh install starts from'
+        32,
+        'scripts/schema.sql installs the 32 posting roles a fresh install starts from'
       );
       assert.ok(subledgerTypes.length > 0, 'the baseline must name its subledger types');
 
@@ -230,7 +230,10 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       // The role is inserted after the replay below, which is what proves 0081
       // widened the constraint rather than narrowed it.
       const rolesBeforeMigrations = postingRoles.filter(
-        (role) => role !== 'STOCK_LOSS' && role !== 'TSC_PAYABLE'
+        (role) =>
+          role !== 'STOCK_LOSS' &&
+          role !== 'TSC_PAYABLE' &&
+          role !== 'PAYROLL_DEDUCTION_PAYABLE'
       );
       for (const [index, role] of rolesBeforeMigrations.entries()) {
         await client.query(
@@ -302,6 +305,10 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       assert.deepEqual(dropped, [], 'the replay must not narrow the posting roles the baseline allows');
       assert.ok(finalRoles.includes('STOCK_LOSS'), '0081 must add the stock-loss role on replay');
       assert.ok(finalRoles.includes('TSC_PAYABLE'), '0085 must add the TSC payable role on replay');
+      assert.ok(
+        finalRoles.includes('PAYROLL_DEDUCTION_PAYABLE'),
+        '0088 must add the payroll deduction payable role on replay'
+      );
 
       // The widened constraint accepts the account the boot seed writes on a
       // fresh install; before 0081 this insert is exactly what fails.
@@ -320,7 +327,9 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
         seeded.rows[0].accounts,
         // TSC_PAYABLE is added by 0085 and its 5290 account is seeded after the
         // replay, exactly like STOCK_LOSS above.
-        postingRoles.filter((role) => role !== 'TSC_PAYABLE').length + subledgerTypes.length,
+        postingRoles.filter(
+          (role) => role !== 'TSC_PAYABLE' && role !== 'PAYROLL_DEDUCTION_PAYABLE'
+        ).length + subledgerTypes.length,
         'the replay must leave the seeded accounts in place'
       );
     } finally {

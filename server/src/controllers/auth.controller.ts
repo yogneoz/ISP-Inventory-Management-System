@@ -24,7 +24,7 @@ import {
   USER_SUPER_ADMIN_CLAIM_SQL,
   superAdminInsertParams,
   USER_FIND_BY_ID_OR_EMAIL_SQL,
-  USER_LINKED_AVATAR_SQL,
+  USER_LINKED_EMPLOYEE_SQL,
   USER_EMAIL_TAKEN_BY_OTHER_SQL,
   USER_UPDATE_PROFILE_SQL,
   userUpdatePasswordParams,
@@ -64,13 +64,19 @@ export async function login(req: Request, res: Response): Promise<void> {
       // The header avatar is the linked employee's self-service photo. It is
       // read here, not in USER_SELECT_COLUMNS, so the RETURNING-based setup and
       // profile statements keep working unchanged.
-      const avatar = (await pgPool.query(USER_LINKED_AVATAR_SQL, [dbUser.id])).rows[0];
-      setActiveUser(dbUser);
+      const linked = (await pgPool.query(USER_LINKED_EMPLOYEE_SQL, [dbUser.id])).rows[0];
+      const sessionUser = {
+        ...dbUser,
+        avatarUrl: linked?.avatarUrl ?? null,
+        employeeId: linked?.employeeId ?? null,
+        employeeCode: linked?.employeeCode ?? null,
+      };
+      setActiveUser(sessionUser);
       await rememberSessionVersion(dbUser);
-      const { password: _, ...userWithoutPass } = dbUser;
+      const { password: _, ...userWithoutPass } = sessionUser;
       res.json({
-        user: { ...userWithoutPass, avatarUrl: avatar?.avatarUrl ?? null },
-        token: issueAuthToken(dbUser),
+        user: userWithoutPass,
+        token: issueAuthToken(sessionUser),
       });
       return;
     }
@@ -87,7 +93,10 @@ export async function login(req: Request, res: Response): Promise<void> {
     setActiveUser(localUser);
     await rememberSessionVersion(localUser);
     const { password: _, ...userWithoutPass } = localUser;
-    res.json({ user: userWithoutPass, token: issueAuthToken(localUser) });
+    res.json({
+      user: { ...userWithoutPass, employeeId: null, employeeCode: null },
+      token: issueAuthToken(localUser),
+    });
   } catch (err: any) {
     // Re-throw structured errors untouched so the central handler maps them
     // to their intended status (401 stays 401).
@@ -205,7 +214,10 @@ export async function post_setupSuperadmin(req: any, res: Response): Promise<any
       await rememberSessionVersion(savedUser);
 
       const { password: _, ...userWithoutPass } = savedUser;
-      return res.status(201).json({ user: userWithoutPass, token: issueAuthToken(savedUser) });
+      return res.status(201).json({
+        user: { ...userWithoutPass, employeeId: null, employeeCode: null },
+        token: issueAuthToken(savedUser),
+      });
     } catch (err: any) {
       console.error('Error setting up Super Admin in DB:', err);
       return res.status(503).json({
@@ -247,7 +259,10 @@ export async function post_setupSuperadmin(req: any, res: Response): Promise<any
   setActiveUser(localUser);
   await rememberSessionVersion(localUser);
   const { password: _, ...localUserWithoutPass } = localUser;
-  return res.status(201).json({ user: localUserWithoutPass, token: issueAuthToken(localUser) });
+  return res.status(201).json({
+    user: { ...localUserWithoutPass, employeeId: null, employeeCode: null },
+    token: issueAuthToken(localUser),
+  });
 }
 
 /** Forwarded from auth.routes.ts (post_forgotPassword). */
@@ -377,13 +392,21 @@ export async function post_switchProfile(req: any, res: Response): Promise<any> 
     timestampBS: todayBs(), // C4: from bs_day_records cache, not a hardcoded date
   } as AuditLog));
 
-  // A switched profile carries its own linked employee photo.
-  const avatar = (await pgPool.query(USER_LINKED_AVATAR_SQL, [user.id])).rows[0];
+  // A switched profile carries its own linked employee photo and link marker.
+  const linked = getPgConnected()
+    ? (await pgPool.query(USER_LINKED_EMPLOYEE_SQL, [user.id])).rows[0]
+    : null;
+  const sessionUser = {
+    ...user,
+    avatarUrl: linked?.avatarUrl ?? null,
+    employeeId: linked?.employeeId ?? null,
+    employeeCode: linked?.employeeCode ?? null,
+  };
   await rememberSessionVersion(user);
-  const { password: _, ...userWithoutPass } = user;
+  const { password: _, ...userWithoutPass } = sessionUser;
   res.json({
-    user: { ...userWithoutPass, avatarUrl: avatar?.avatarUrl ?? null },
-    token: issueAuthToken(user, sessionRoot),
+    user: userWithoutPass,
+    token: issueAuthToken(sessionUser, sessionRoot),
   });
 
 }
@@ -550,7 +573,15 @@ export async function put_profile(req: any, res: Response): Promise<any> {
   // edit retires every other live token. Hand the caller a fresh one so they
   // are not signed out by their own change.
   await rememberSessionVersion(savedUser);
-  const { password: _password, ver: _ver, ...userWithoutPass } = savedUser as any;
-  return res.json({ ...userWithoutPass, token: issueAuthToken(savedUser) });
+  const linked = getPgConnected()
+    ? (await pgPool.query(USER_LINKED_EMPLOYEE_SQL, [savedUser.id])).rows[0]
+    : null;
+  const sessionUser = {
+    ...savedUser,
+    employeeId: linked?.employeeId ?? null,
+    employeeCode: linked?.employeeCode ?? null,
+  };
+  const { password: _password, ver: _ver, ...userWithoutPass } = sessionUser as any;
+  return res.json({ ...userWithoutPass, token: issueAuthToken(sessionUser) });
 }
 

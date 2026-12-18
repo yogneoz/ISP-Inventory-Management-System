@@ -39,6 +39,7 @@ import {
   HR_SALARY_COMPONENT_KINDS,
   HR_SALARY_EFFECTIVE_LIST_SQL,
   HR_SALARY_EMPLOYEE_BY_ID_SQL,
+  HR_SALARY_EMPLOYEE_FLAGS_UPDATE_SQL,
   HR_SALARY_INSERT_SQL,
   HR_SALARY_LIST_SQL,
   HR_SALARY_UPDATE_SQL,
@@ -65,6 +66,7 @@ interface SalaryEmployee {
   branchId: string;
   isActive: boolean;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
 }
 
 interface ComponentDraft {
@@ -221,6 +223,7 @@ function salaryResponse(row: any, components: any[]): any {
     .reduce((sum, component) => sum + Number(component.amount ?? 0), 0);
   return {
     ...row,
+    tdsApplicable: row.ssfEligible ? false : Boolean(row.tdsApplicable),
     overtimeRate: Number(row.overtimeRate ?? 0),
     tdsMonthly: Number(row.tdsMonthly ?? 0),
     basicAmount: Number(basic?.amount ?? 0),
@@ -320,7 +323,9 @@ function defaultComponents(body: any): ComponentDraft[] {
       kind: 'EARNING',
       amount: hra,
       taxable: true,
-      ssfApplicable: true,
+      // SSF applies to BASIC by default; the allowance is taxable but not the
+      // contribution base unless the caller asks for it explicitly.
+      ssfApplicable: false,
       sortOrder: 20,
     },
   ];
@@ -401,6 +406,11 @@ export async function post_hrSalaryStructure(req: any, res: Response): Promise<a
     ? normalizeComponents(req.body.components)
     : defaultComponents(req.body);
   const ssfEligible = parseBoolean(req.body?.ssfEligible, Boolean(employee.ssfEligible));
+  const requestedTdsApplicable = parseBoolean(
+    req.body?.tdsApplicable,
+    employee.tdsApplicable === undefined ? !ssfEligible : Boolean(employee.tdsApplicable)
+  );
+  const tdsApplicable = ssfEligible ? false : requestedTdsApplicable;
   const overtimeRate =
     optionalMoney(req.body?.overtimeRate, 'Overtime rate', 0, MAX_OT_RATE) ?? 0;
   const tdsMonthly =
@@ -416,12 +426,18 @@ export async function post_hrSalaryStructure(req: any, res: Response): Promise<a
         employee.branchId,
         effectiveFrom,
         ssfEligible,
+        tdsApplicable,
         overtimeRate,
         tdsMonthly,
         notes,
         actorOf(req),
       ]);
       await insertComponents(client, salaryId, components);
+      await client.query(HR_SALARY_EMPLOYEE_FLAGS_UPDATE_SQL, [
+        employeeId,
+        ssfEligible,
+        tdsApplicable,
+      ]);
       await logAuditEvent(
         req,
         'CREATE_HR_SALARY_STRUCTURE',
@@ -480,6 +496,11 @@ export async function patch_hrSalaryStructure(req: any, res: Response): Promise<
     req.body?.ssfEligible === undefined
       ? Boolean(existing.ssfEligible)
       : parseBoolean(req.body.ssfEligible, Boolean(existing.ssfEligible));
+  const tdsApplicable = ssfEligible
+    ? false
+    : req.body?.tdsApplicable === undefined
+      ? Boolean(existing.tdsApplicable)
+      : parseBoolean(req.body.tdsApplicable, Boolean(existing.tdsApplicable));
   const overtimeRate =
     optionalMoney(req.body?.overtimeRate, 'Overtime rate', 0, MAX_OT_RATE) ??
     Number(existing.overtimeRate ?? 0);
@@ -495,6 +516,7 @@ export async function patch_hrSalaryStructure(req: any, res: Response): Promise<
     await client.query(HR_SALARY_UPDATE_SQL, [
       id,
       ssfEligible,
+      tdsApplicable,
       overtimeRate,
       tdsMonthly,
       notes,
@@ -504,6 +526,11 @@ export async function patch_hrSalaryStructure(req: any, res: Response): Promise<
       await client.query(HR_SALARY_COMPONENTS_DELETE_SQL, [id]);
       await insertComponents(client, id, components);
     }
+    await client.query(HR_SALARY_EMPLOYEE_FLAGS_UPDATE_SQL, [
+      String(existing.employeeId),
+      ssfEligible,
+      tdsApplicable,
+    ]);
     await logAuditEvent(
       req,
       'UPDATE_HR_SALARY_STRUCTURE',

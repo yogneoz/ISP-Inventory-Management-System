@@ -30,6 +30,7 @@ import {
 import { effectivePermission } from '../services/permissionOverrides.service';
 import { withTransaction } from '../db/transactions';
 import { logAuditEvent } from '../services/audit.service';
+import { HR_PROFILE_PII_FIELDS, logSensitiveAccess } from '../services/hrPrivacy.service';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { ApiError } from '../errors/ApiError';
@@ -369,6 +370,15 @@ export async function get_hrEmployeeProfile(req: any, res: Response): Promise<an
     });
   }
   const collections = await readCollections(pgPool, employee.id);
+  await logSensitiveAccess(req, {
+    employeeId: String(employee.id),
+    employeeCode: employee.employeeCode,
+    employeeName: employee.name,
+    branchId: String(employee.branchId),
+    accessScope: 'HR',
+    fields: [...HR_PROFILE_PII_FIELDS],
+    source: 'GET /api/employees/:id/profile',
+  });
   return res.json({
     employeeId: employee.id,
     employeeCode: employee.employeeCode,
