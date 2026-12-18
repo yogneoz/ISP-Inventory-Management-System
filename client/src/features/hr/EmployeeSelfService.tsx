@@ -531,6 +531,13 @@ export const EmployeeSelfService: React.FC<EmployeeSelfServiceProps> = ({ curren
               <Field label="SSF eligible" locked>
                 {profile.ssfEligible ? 'Yes' : 'No'}
               </Field>
+              <Field label="TDS applicable" locked>
+                {profile.ssfEligible
+                  ? 'Included in SSF'
+                  : profile.tdsApplicable
+                    ? 'Yes'
+                    : 'No'}
+              </Field>
               <Field label="Bank" locked>
                 {show(profile.bankName)}
               </Field>

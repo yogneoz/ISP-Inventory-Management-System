@@ -34,6 +34,7 @@ export const HR_SELF_PROFILE_SQL = `SELECT
   e.pan_number AS "panNumber",
   e.ssf_number AS "ssfNumber",
   e.ssf_eligible AS "ssfEligible",
+  CASE WHEN e.ssf_eligible THEN FALSE ELSE e.tds_applicable END AS "tdsApplicable",
   e.bank_name AS "bankName",
   e.bank_account AS "bankAccount",
   e.monthly_salary AS "monthlySalary",

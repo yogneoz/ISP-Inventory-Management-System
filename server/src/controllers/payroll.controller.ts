@@ -105,6 +105,7 @@ import { applyPayrollLoanRecoveries } from '../services/payrollLoanRecovery.serv
 import {
   HR_SALARY_COMPONENTS_BY_SALARY_IDS_SQL,
   HR_SALARY_EFFECTIVE_LIST_SQL,
+  HR_SALARY_SET_EMPLOYEE_FLAGS_SQL,
   HR_SALARY_SSF_ELIGIBILITY_BY_IDS_SQL,
 } from '../models/hrSalary.repo';
 import {
@@ -303,7 +304,16 @@ function ssfTdsError(employeeCodes: string[]): ApiError {
   );
 }
 
-async function assertNoTdsForSsfEmployees(client: any, lines: any[]): Promise<void> {
+function tdsNotApplicableError(employeeCodes: string[]): ApiError {
+  return new ApiError(
+    422,
+    `TDS cannot be withheld from employee(s) ${employeeCodes.join(
+      ', '
+    )} because TDS is not applicable.`
+  );
+}
+
+async function assertTdsAllowedForLines(client: any, lines: any[]): Promise<void> {
   const taxed = (lines || []).filter((line) => roundMoney(Number(line?.tds)) > 0);
   if (taxed.length === 0) return;
   const employeeIds = [...new Set(taxed.map((line) => String(line.employeeId)))];
@@ -328,16 +338,26 @@ async function assertNoTdsForSsfEmployees(client: any, lines: any[]): Promise<vo
   );
   // A generated line follows its salary structure, which is what the draft
   // calculation used. A manual line has no structure, so the employee master's
-  // SSF flag is its only signal.
-  const offenders = taxed.filter((line) => {
+  // flags are its only signal. SSF-eligible pay never carries separate TDS,
+  // and an employee marked not TDS-applicable must not be withheld either.
+  const ssfOffenders: string[] = [];
+  const notApplicableOffenders: string[] = [];
+  for (const line of taxed) {
     const salary = line?.salaryId ? salaryById.get(String(line.salaryId)) : null;
     const employee = employeeById.get(String(line.employeeId));
-    return Boolean(salary ? salary.ssfEligible : employee?.ssfEligible);
-  });
-  if (offenders.length > 0) {
-    throw ssfTdsError(
-      offenders.map((line) => String(line.employeeCode || line.employeeId))
-    );
+    const employeeCode = String(line.employeeCode || line.employeeId);
+    if (Boolean(salary ? salary.ssfEligible : employee?.ssfEligible)) {
+      ssfOffenders.push(employeeCode);
+      continue;
+    }
+    const tdsApplicable = salary
+      ? Boolean(salary.tdsApplicable)
+      : Boolean(employee?.tdsApplicable ?? true);
+    if (!tdsApplicable) notApplicableOffenders.push(employeeCode);
+  }
+  if (ssfOffenders.length > 0) throw ssfTdsError(ssfOffenders);
+  if (notApplicableOffenders.length > 0) {
+    throw tdsNotApplicableError(notApplicableOffenders);
   }
 }
 
@@ -699,6 +719,10 @@ export async function post_employee(req: any, res: Response): Promise<any> {
   const probationEndAD = optionalDate(req.body?.probationEndAD, 'Probation end');
   const reportingManagerId = optionalText(req.body?.reportingManagerId, 50);
   const separationDateAD = optionalDate(req.body?.separationDateAD, 'Separation date');
+  const ssfEligible = optionalBoolean(req.body?.ssfEligible) ?? false;
+  const tdsApplicable = ssfEligible
+    ? false
+    : (optionalBoolean(req.body?.tdsApplicable) ?? true);
   if (joiningDateAD && probationEndAD && probationEndAD < joiningDateAD) {
     throw new ApiError(400, 'Probation end date must be on or after the joining date.');
   }
@@ -753,7 +777,8 @@ export async function post_employee(req: any, res: Response): Promise<any> {
           internalEmail: optionalText(req.body?.internalEmail, 150),
           personalEmail: optionalText(req.body?.personalEmail, 150),
           monthlySalary: optionalAmount(req.body?.monthlySalary, 'Monthly salary'),
-          ssfEligible: optionalBoolean(req.body?.ssfEligible) ?? false,
+          ssfEligible,
+          tdsApplicable,
           defaultCostCenterId,
           // A record created with a separation date that has already passed
           // starts closed: the person is no longer employed, so the login (if
@@ -811,6 +836,16 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
     if (!assertInScope(scope, String(existing.branchId), res)) return null;
 
     const has = (key: string) => Object.prototype.hasOwnProperty.call(req.body || {}, key);
+    const requestedSsfEligible = has('ssfEligible')
+      ? optionalBoolean(req.body.ssfEligible)
+      : null;
+    const requestedTdsApplicable = has('tdsApplicable')
+      ? optionalBoolean(req.body.tdsApplicable)
+      : null;
+    const nextSsfEligible = requestedSsfEligible ?? Boolean(existing.ssfEligible);
+    const nextTdsApplicable = nextSsfEligible
+      ? false
+      : (requestedTdsApplicable ?? Boolean(existing.tdsApplicable));
     // Branch Management is the only source for a branch id, but an ordinary
     // edit may not move an employee: that requires the transfer request and a
     // manager's approval. A same-branch value remains a harmless no-op.
@@ -929,7 +964,7 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
         has('internalEmail') ? optionalText(req.body.internalEmail, 150) : null,
         has('personalEmail') ? optionalText(req.body.personalEmail, 150) : null,
         has('monthlySalary') ? optionalAmount(req.body.monthlySalary, 'Monthly salary') : null,
-        has('ssfEligible') ? optionalBoolean(req.body.ssfEligible) : null,
+        nextSsfEligible,
         actorOf(req),
         has('separationDateAD'),
         nextSeparationDateAD,
@@ -937,8 +972,20 @@ export async function patch_employee(req: any, res: Response): Promise<any> {
         nextProbationEndAD,
         has('reportingManagerId'),
         nextReportingManagerId,
+        nextTdsApplicable,
       ])
     ).rows[0];
+    if (has('ssfEligible') || has('tdsApplicable')) {
+      // The employee profile is the employee-level statutory control. Keep
+      // every existing salary structure in step so regular payroll, off-cycle
+      // payroll, manual runs and the statutory preview all agree.
+      await client.query(HR_SALARY_SET_EMPLOYEE_FLAGS_SQL, [
+        id,
+        nextSsfEligible,
+        nextTdsApplicable,
+        actorOf(req),
+      ]);
+    }
     if (has('defaultCostCenterId')) {
       updated = (
         await client.query(EMPLOYEE_SET_DEFAULT_COST_CENTER_SQL, [
@@ -1647,6 +1694,9 @@ export async function post_payrollRun(req: any, res: Response): Promise<any> {
     if (employee.ssfEligible && tds > 0) {
       throw ssfTdsError([String(employee.employeeCode)]);
     }
+    if (!employee.ssfEligible && employee.tdsApplicable === false && tds > 0) {
+      throw tdsNotApplicableError([String(employee.employeeCode)]);
+    }
     const ssf = nonNegativeAmount(raw?.ssf, `SSF for ${employee.employeeCode}`);
     const advance = nonNegativeAmount(raw?.advance, `Advance for ${employee.employeeCode}`);
     const loan = nonNegativeAmount(raw?.loan, `Loan for ${employee.employeeCode}`);
@@ -1941,6 +1991,7 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           bankName: employee.bankName ?? null,
           bankAccount: employee.bankAccount ?? null,
           ssfEligible: Boolean(employee.ssfEligible),
+          tdsApplicable: !Boolean(employee.ssfEligible) && Boolean(employee.tdsApplicable),
           bonus: entry.bonus,
           arrears: entry.arrears,
         };
@@ -2041,6 +2092,7 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           id: String(salary.id),
           employeeId: String(salary.employeeId),
           ssfEligible: Boolean(salary.ssfEligible),
+          tdsApplicable: !Boolean(salary.ssfEligible) && Boolean(salary.tdsApplicable),
           overtimeRate: Number(salary.overtimeRate ?? 0),
           components: componentsBySalary.get(String(salary.id)) || [],
         });
@@ -2177,7 +2229,7 @@ export async function post_payrollRunApprove(req: any, res: Response): Promise<a
       );
     }
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
-    await assertNoTdsForSsfEmployees(client, lines);
+    await assertTdsAllowedForLines(client, lines);
     const updated = (
       await client.query(PAYROLL_RUN_SET_APPROVED_SQL, [id, actorOf(req)])
     ).rows[0];
@@ -2219,7 +2271,7 @@ export async function post_payrollRunPost(req: any, res: Response): Promise<any>
     }
 
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
-    await assertNoTdsForSsfEmployees(client, lines);
+    await assertTdsAllowedForLines(client, lines);
     const runNo = await issueNextDocNumber(
       String(run.branchId),
       'PAYROLL_RUN',

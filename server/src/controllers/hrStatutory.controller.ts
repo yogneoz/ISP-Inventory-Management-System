@@ -453,12 +453,14 @@ export async function get_hrSalaryStatutory(req: any, res: Response): Promise<an
     )
   );
   const ssfEligible = Boolean(salary.ssfEligible);
+  const tdsApplicable = ssfEligible ? false : salary.tdsApplicable !== false;
   const employeeSsfPercent = Number(configWithSlabs.employeeSsfPercent);
   const employerSsfPercent = Number(configWithSlabs.employerSsfPercent);
   const statutory = calculateStatutory({
     monthlyGross,
     basicAmount: basic,
     ssfEligible,
+    tdsApplicable,
     employeeSsfPercent,
     employerSsfPercent,
     slabs: configWithSlabs.slabs,
@@ -482,6 +484,7 @@ export async function get_hrSalaryStatutory(req: any, res: Response): Promise<an
     basicAmount: basic,
     monthlyGross,
     ssfEligible,
+    tdsApplicable: statutory.tdsApplicable,
     employeeSsfPercent,
     employerSsfPercent,
     employeeSsf: statutory.employeeSsf,

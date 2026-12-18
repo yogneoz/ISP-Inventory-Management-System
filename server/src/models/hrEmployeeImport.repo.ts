@@ -29,6 +29,8 @@ export const HR_IMPORT_EMPLOYEES_BY_CODE_SQL = `SELECT
   employee_code AS "employeeCode",
   branch_id AS "branchId",
   user_id AS "userId",
-  is_active AS "isActive"
+  is_active AS "isActive",
+  ssf_eligible AS "ssfEligible",
+  CASE WHEN ssf_eligible THEN FALSE ELSE tds_applicable END AS "tdsApplicable"
 FROM employees
 WHERE employee_code = ANY($1::varchar[])`;

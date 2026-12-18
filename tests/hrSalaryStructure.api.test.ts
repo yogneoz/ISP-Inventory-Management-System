@@ -223,6 +223,7 @@ describe('effective-dated salary structures (real HTTP + PostgreSQL)', { skip: s
         effectiveFrom: '2026-01-01',
         monthlyGross: 100000,
         ssfEligible: true,
+        tdsApplicable: true,
         overtimeRate: 500,
         tdsMonthly: 5000,
         notes: 'Initial structure',
@@ -240,6 +241,7 @@ describe('effective-dated salary structures (real HTTP + PostgreSQL)', { skip: s
     assert.equal(structure1.overtimeRate, 500);
     assert.equal(structure1.tdsMonthly, 5000);
     assert.equal(structure1.ssfEligible, true);
+    assert.equal(structure1.tdsApplicable, false, 'SSF selection forces separate TDS off');
     assert.equal(structure1.components.length, 2);
     assert.deepEqual(
       structure1.components.map((component: any) => component.componentCode),
@@ -507,6 +509,7 @@ describe('effective-dated salary structures (real HTTP + PostgreSQL)', { skip: s
       `/api/hr/employee-salaries/${structure1.id}`,
       {
         ssfEligible: false,
+        tdsApplicable: true,
         overtimeRate: 450.5,
         tdsMonthly: 2500,
         notes: 'Corrected header',
@@ -515,6 +518,16 @@ describe('effective-dated salary structures (real HTTP + PostgreSQL)', { skip: s
     );
     assert.equal(updated.status, 200, JSON.stringify(updated.json));
     assert.equal(updated.json.ssfEligible, false);
+    assert.equal(updated.json.tdsApplicable, true, 'TDS can be enabled after SSF is turned off');
+    const employeeFlags = (
+      await pool!.query(
+        `SELECT ssf_eligible AS "ssfEligible", tds_applicable AS "tdsApplicable"
+           FROM employees WHERE id = $1`,
+        [emp1.id]
+      )
+    ).rows[0];
+    assert.equal(employeeFlags.ssfEligible, false, 'a structure edit updates the employee master');
+    assert.equal(employeeFlags.tdsApplicable, true);
     assert.equal(updated.json.overtimeRate, 450.5);
     assert.equal(updated.json.tdsMonthly, 2500);
     assert.equal(updated.json.notes, 'Corrected header');

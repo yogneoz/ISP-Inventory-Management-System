@@ -83,7 +83,24 @@ describe('annualised salary TDS', () => {
       assert.equal(result.monthlyTds, 0);
       assert.equal(result.annualTds, 0);
       assert.equal(result.netAfterStatutory, 91866.67);
+      assert.equal(result.tdsApplicable, false);
       assert.deepEqual(result.slabs, []);
+
+      const tdsNotApplicable = calculateStatutory({
+        monthlyGross: 97666.67,
+        basicAmount: 58000,
+        ssfEligible: false,
+        tdsApplicable: false,
+        employeeSsfPercent: 10,
+        employerSsfPercent: 20,
+        slabs: SLABS,
+      });
+      assert.equal(tdsNotApplicable.employeeSsf, 0);
+      assert.equal(tdsNotApplicable.monthlyTds, 0);
+      assert.equal(tdsNotApplicable.annualTds, 0);
+      assert.equal(tdsNotApplicable.taxableGross, 97666.67);
+      assert.equal(tdsNotApplicable.tdsApplicable, false);
+      assert.deepEqual(tdsNotApplicable.slabs, []);
     });
   });
 

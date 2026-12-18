@@ -15,7 +15,7 @@ const SLABS = [
   { lowerBound: 100000, upperBound: null, ratePercent: 20 },
 ];
 
-function build(components: any[], ssfEligible: boolean) {
+function build(components: any[], ssfEligible: boolean, tdsApplicable = true) {
   return buildPayrollDraft({
     periodKey: '2026-04',
     inputs: [
@@ -36,6 +36,7 @@ function build(components: any[], ssfEligible: boolean) {
           id: 'sal-flag-1',
           employeeId: 'emp-flag-1',
           ssfEligible,
+          tdsApplicable,
           overtimeRate: 0,
           components,
         },
@@ -86,6 +87,17 @@ describe('payroll draft component flags', () => {
     // 600,000 × 5% = 30,000; 600,000 × 10% = 60,000; total 90,000 / 12 = 7,500.
     assert.equal(line.tds, 7500);
     assert.equal(line.net, 102500);
+
+    const tdsOff = build(
+      [
+        { componentCode: 'BASIC', kind: 'EARNING', amount: 100000, isTaxable: true, isSsfApplicable: false },
+        { componentCode: 'REIMB', kind: 'EARNING', amount: 10000, isTaxable: false, isSsfApplicable: false },
+      ],
+      false,
+      false
+    );
+    assert.equal(tdsOff.lines[0].tds, 0, 'TDS not applicable carries no TDS');
+    assert.equal(tdsOff.lines[0].net, 110000);
   });
 });
 
@@ -214,5 +226,23 @@ describe('payroll rules engine draft calculations', () => {
     assert.equal(draft.totals.gross, 19000);
     assert.equal(draft.totals.incentive, 14000);
     assert.equal(draft.totals.arrears, 5000);
+
+    const offNoTds = buildOffCycleDraft({
+      periodKey: '2026-01',
+      inputs: [
+        {
+          employeeId: 'emp-oc-3',
+          employeeCode: 'OC-3',
+          employeeName: 'Off Cycle Three',
+          ssfEligible: false,
+          tdsApplicable: false,
+          bonus: 10000,
+          arrears: 0,
+        },
+      ],
+      config,
+    });
+    assert.equal(offNoTds.lines[0].tds, 0, 'off-cycle TDS follows the TDS-applicable flag');
+    assert.equal(offNoTds.lines[0].net, 10000);
   });
 });

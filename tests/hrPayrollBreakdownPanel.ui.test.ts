@@ -26,6 +26,7 @@ const sitaRow = {
   branchName: 'Head Office',
   effectiveFrom: '2026-07-17',
   ssfEligible: true,
+  tdsApplicable: false,
   overtimeRate: 0,
   tdsMonthly: 0,
   notes: null,
@@ -44,6 +45,7 @@ const nishaRow = {
   employeeCode: 'EMP-005',
   employeeName: 'Nisha Karki',
   ssfEligible: false,
+  tdsApplicable: true,
   basicAmount: 42000,
   hraAmount: 28000,
   monthlyGross: 70000,
@@ -67,6 +69,7 @@ const sitaBreakdown = {
   basicAmount: 48000,
   monthlyGross: 80000,
   ssfEligible: true,
+  tdsApplicable: false,
   employeeSsfPercent: 11,
   employerSsfPercent: 20,
   employeeSsf: 5280,
@@ -92,6 +95,7 @@ const nishaBreakdown = {
   basicAmount: 42000,
   monthlyGross: 70000,
   ssfEligible: false,
+  tdsApplicable: true,
   employeeSsf: 0,
   employerSsf: 0,
   totalSsf: 0,
@@ -202,6 +206,8 @@ test('statutory breakdown opens on row selection and close clears the selection'
 
     const sitaRowEl = rowByText(tree.container, 'Sita Gurung');
     const nishaRowEl = rowByText(tree.container, 'Nisha Karki');
+    assert.match(sitaRowEl.textContent || '', /Included in SSF/);
+    assert.match(nishaRowEl.textContent || '', /Applicable/);
     inAct(() => sitaRowEl.click());
     assert.ok(
       await settleUntil(() => Boolean(document.querySelector('[role="dialog"]'))),

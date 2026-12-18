@@ -6,7 +6,8 @@
  * employee SSF reduces taxable gross, employer SSF is a company cost, and the
  * monthly slabs are applied progressively. An SSF-eligible employee pays no
  * separate TDS: the SSF contribution already includes salary tax, so TDS is
- * zero for that employee. Callers only add presentation.
+ * zero for that employee. A non-SSF employee with TDS not applicable also pays
+ * no separate TDS. Callers only add presentation.
  *
  * TDS is ANNUALISED. The configured slabs are monthly bands, and a month's
  * withholding is one twelfth of the liability its annual income creates — not
@@ -39,6 +40,8 @@ export interface StatutoryCalculationInput {
   /** The part of monthlyGross that is not taxable; defaults to 0. */
   nonTaxableEarnings?: number;
   ssfEligible: boolean;
+  /** Whether separate TDS applies. Ignored (always false) when SSF applies. */
+  tdsApplicable?: boolean;
   employeeSsfPercent: number;
   employerSsfPercent: number;
   slabs: StatutorySlabInput[];
@@ -53,6 +56,8 @@ export interface StatutoryCalculation {
   employeeSsf: number;
   employerSsf: number;
   totalSsf: number;
+  /** False when SSF covers salary tax or the employee is not TDS-applicable. */
+  tdsApplicable: boolean;
   taxableGross: number;
   monthlyTds: number;
   annualTds: number;
@@ -162,6 +167,7 @@ export function calculateStatutory(input: StatutoryCalculationInput): StatutoryC
   const basicAmount = round2(Number(input.basicAmount) || 0);
   const ssfBase = round2(Number(input.ssfBase ?? basicAmount) || 0);
   const ssfEligible = Boolean(input.ssfEligible);
+  const tdsApplicable = ssfEligible ? false : input.tdsApplicable !== false;
   const employeeSsfPercent = Number(input.employeeSsfPercent) || 0;
   const employerSsfPercent = Number(input.employerSsfPercent) || 0;
   // One-off earnings cannot exceed the period's gross.
@@ -192,14 +198,14 @@ export function calculateStatutory(input: StatutoryCalculationInput): StatutoryC
   const taxableGross = round2(Math.max(0, monthlyGross - nonTaxableEarnings - employeeSsf));
   // SSF already includes salary tax for contributors, so there is no separate
   // TDS to withhold from an SSF-eligible employee. Non-SSF employees keep the
-  // annualised progressive calculation.
-  const tds = ssfEligible
-    ? null
-    : annualisedTds({
+  // annualised progressive calculation unless TDS is marked not applicable.
+  const tds = tdsApplicable
+    ? annualisedTds({
         monthlyTaxableRecurring,
         oneOffTaxable: oneOffEarnings,
         slabs: input.slabs,
-      });
+      })
+    : null;
   const monthlyTds = tds?.monthlyTds ?? 0;
   const annualTds = tds?.annualTds ?? 0;
 
@@ -207,13 +213,15 @@ export function calculateStatutory(input: StatutoryCalculationInput): StatutoryC
     employeeSsf,
     employerSsf,
     totalSsf: round2(employeeSsf + employerSsf),
+    tdsApplicable,
     taxableGross,
     monthlyTds,
     annualTds,
     netAfterStatutory: round2(monthlyGross - employeeSsf - monthlyTds),
     // The month's own band breakdown: what the recurring salary is taxed
     // through. The one-off's marginal tax is reported by `annualTds`. An
-    // SSF-eligible employee has no bands because there is no separate TDS.
+    // SSF-eligible or non-TDS employee has no bands because there is no
+    // separate TDS.
     slabs: tds?.appliedMonthlySlabs ?? [],
   };
 }

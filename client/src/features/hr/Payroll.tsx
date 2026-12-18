@@ -66,6 +66,7 @@ interface SalaryForm {
   basicAmount: string;
   hraAmount: string;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   overtimeRate: string;
   tdsMonthly: string;
   notes: string;
@@ -115,6 +116,7 @@ const emptyForm = (): SalaryForm => ({
   basicAmount: '',
   hraAmount: '',
   ssfEligible: false,
+  tdsApplicable: true,
   overtimeRate: '0',
   tdsMonthly: '0',
   notes: '',
@@ -228,12 +230,18 @@ const StatutoryBreakdownPanel: React.FC<StatutoryBreakdownPanelProps> = ({
                     value: breakdown.monthlyTds,
                     hint: breakdown.ssfEligible
                       ? 'included in SSF'
-                      : `${breakdown.slabs.length} bands`,
+                      : breakdown.tdsApplicable === false
+                        ? 'TDS not applicable'
+                        : `${breakdown.slabs.length} bands`,
                   },
                   {
                     label: 'Annual TDS',
                     value: breakdown.annualTds,
-                    hint: breakdown.ssfEligible ? 'no separate TDS' : 'monthly × 12',
+                    hint: breakdown.ssfEligible
+                      ? 'no separate TDS'
+                      : breakdown.tdsApplicable === false
+                        ? 'TDS not applicable'
+                        : 'monthly × 12',
                   },
                 ].map((card) => (
                   <div
@@ -315,7 +323,11 @@ const StatutoryBreakdownPanel: React.FC<StatutoryBreakdownPanelProps> = ({
                   </ul>
                 ) : (
                   <p className="px-3 py-2 text-[11px] text-slate-500">
-                    No separate TDS bands — employee SSF covers TDS.
+                    {breakdown.ssfEligible
+                      ? 'No separate TDS bands — employee SSF covers TDS.'
+                      : breakdown.tdsApplicable === false
+                        ? 'No TDS bands — TDS is not applicable to this employee.'
+                        : 'No TDS bands.'}
                   </p>
                 )}
               </div>
@@ -732,6 +744,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
       basicAmount: String(row.basicAmount),
       hraAmount: String(row.hraAmount),
       ssfEligible: row.ssfEligible,
+      tdsApplicable: row.ssfEligible ? false : (row.tdsApplicable ?? true),
       overtimeRate: String(row.overtimeRate),
       tdsMonthly: String(row.tdsMonthly),
       notes: row.notes || '',
@@ -758,14 +771,20 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
     const employee = employees.find((item) => item.id === employeeId);
     const salary = Number(employee?.monthlySalary ?? 0);
     const split = salary > 0 ? splitBasic(salary) : null;
-    setForm((current) => ({
-      ...current,
-      employeeId,
-      ssfEligible: employee?.ssfEligible ?? current.ssfEligible,
-      monthlyGross: salary > 0 ? String(salary) : current.monthlyGross,
-      basicAmount: split ? String(split.basic) : current.basicAmount,
-      hraAmount: split ? String(split.hra) : current.hraAmount,
-    }));
+    setForm((current) => {
+      const nextSsfEligible = employee?.ssfEligible ?? current.ssfEligible;
+      return {
+        ...current,
+        employeeId,
+        ssfEligible: nextSsfEligible,
+        tdsApplicable: nextSsfEligible
+          ? false
+          : (employee?.tdsApplicable ?? current.tdsApplicable),
+        monthlyGross: salary > 0 ? String(salary) : current.monthlyGross,
+        basicAmount: split ? String(split.basic) : current.basicAmount,
+        hraAmount: split ? String(split.hra) : current.hraAmount,
+      };
+    });
   };
 
   const configForYear = (fiscalYearId: string) =>
@@ -897,6 +916,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
       if (editing) {
         await api.updateHrSalaryStructure(editing.id, {
           ssfEligible: form.ssfEligible,
+          tdsApplicable: form.ssfEligible ? false : form.tdsApplicable,
           overtimeRate: Number(form.overtimeRate || 0),
           tdsMonthly: Number(form.tdsMonthly || 0),
           notes: form.notes.trim() || null,
@@ -906,6 +926,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
           employeeId: form.employeeId,
           effectiveFrom: form.effectiveFrom,
           ssfEligible: form.ssfEligible,
+          tdsApplicable: form.ssfEligible ? false : form.tdsApplicable,
           overtimeRate: Number(form.overtimeRate || 0),
           tdsMonthly: Number(form.tdsMonthly || 0),
           notes: form.notes.trim() || null,
@@ -1822,6 +1843,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
               <th className="px-2 py-2 text-right font-semibold">OT rate</th>
               <th className="px-2 py-2 text-right font-semibold">TDS input</th>
               <th className="px-2 py-2 font-semibold">SSF</th>
+              <th className="px-2 py-2 font-semibold">TDS</th>
               <th className="px-2 py-2 font-semibold">Components</th>
               <th className="px-3 py-2 font-semibold">Notes</th>
               <th className="px-2 py-2 font-semibold">Analysis</th>
@@ -1873,6 +1895,19 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                     {row.ssfEligible ? 'Eligible' : 'Not eligible'}
                   </span>
                 </td>
+                <td className="px-2 py-2">
+                  <span
+                    className={`inline-flex rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${
+                      row.ssfEligible
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : row.tdsApplicable
+                          ? 'border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300'
+                          : 'border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400'
+                    }`}
+                  >
+                    {row.ssfEligible ? 'Included in SSF' : row.tdsApplicable ? 'Applicable' : 'Not applicable'}
+                  </span>
+                </td>
                 <td className="px-2 py-2 text-slate-600 dark:text-slate-300">
                   {row.components.length}
                 </td>
@@ -1912,7 +1947,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
             {rows.length === 0 && (
               <tr>
                 <td
-                  colSpan={11}
+                  colSpan={12}
                   className="px-4 py-10 text-center text-xs text-slate-500"
                 >
                   {employees.length === 0
@@ -2094,16 +2129,39 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                     className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
                   />
                 </label>
-                <label className="flex items-end gap-2 pb-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={form.ssfEligible}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, ssfEligible: event.target.checked }))
-                    }
-                  />
-                  SSF eligible
-                </label>
+                <div className="flex flex-col justify-end gap-1.5 pb-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={form.ssfEligible}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setForm((current) => ({
+                          ...current,
+                          ssfEligible: checked,
+                          tdsApplicable: checked ? false : current.tdsApplicable,
+                        }));
+                      }}
+                    />
+                    SSF eligible
+                  </label>
+                  <label
+                    title={form.ssfEligible ? 'TDS is included in SSF' : undefined}
+                    className={`flex items-center gap-2 ${
+                      form.ssfEligible ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={form.ssfEligible}
+                      checked={form.ssfEligible ? false : form.tdsApplicable}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, tdsApplicable: event.target.checked }))
+                      }
+                    />
+                    TDS applicable
+                  </label>
+                </div>
               </div>
 
               <label className="flex flex-col gap-1">

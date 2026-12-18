@@ -465,6 +465,7 @@ const HR_SELF_HR_ONLY_FIELDS = [
   'panNumber',
   'ssfNumber',
   'ssfEligible',
+  'tdsApplicable',
   'bankName',
   'bankAccount',
   'monthlySalary',

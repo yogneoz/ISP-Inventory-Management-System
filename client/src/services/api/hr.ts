@@ -61,6 +61,7 @@ export interface EmployeeRecord {
   panNumber: string | null;
   ssfNumber: string | null;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   bankName: string | null;
   bankAccount: string | null;
   monthlySalary: string | number | null;
@@ -99,6 +100,7 @@ export interface HrSelfProfile {
   panNumber: string | null;
   ssfNumber: string | null;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   bankName: string | null;
   bankAccount: string | null;
   monthlySalary: string | number | null;
@@ -137,6 +139,7 @@ export interface EmployeeInput {
   panNumber?: string | null;
   ssfNumber?: string | null;
   ssfEligible?: boolean;
+  tdsApplicable?: boolean;
   bankName?: string | null;
   bankAccount?: string | null;
   monthlySalary?: number | null;
@@ -2652,6 +2655,7 @@ export interface HrSalaryStructureRecord {
   branchName: string;
   effectiveFrom: string;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   overtimeRate: number;
   tdsMonthly: number;
   notes: string | null;
@@ -2681,6 +2685,7 @@ export interface HrSalaryStructureInput {
   hraAmount?: number;
   components?: HrSalaryComponentInput[];
   ssfEligible?: boolean;
+  tdsApplicable?: boolean;
   overtimeRate?: number;
   tdsMonthly?: number;
   notes?: string | null;
@@ -2688,6 +2693,7 @@ export interface HrSalaryStructureInput {
 
 export interface HrSalaryStructurePatch {
   ssfEligible?: boolean;
+  tdsApplicable?: boolean;
   overtimeRate?: number;
   tdsMonthly?: number;
   notes?: string | null;
@@ -3146,6 +3152,7 @@ export interface HrStatutoryBreakdown {
   basicAmount: number;
   monthlyGross: number;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   employeeSsfPercent: number;
   employerSsfPercent: number;
   employeeSsf: number;

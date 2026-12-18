@@ -101,6 +101,7 @@ const PROFILE_KEYS = [
   'profilePhoto',
   'ssfEligible',
   'ssfNumber',
+  'tdsApplicable',
   'updatedAt',
   'workStation',
 ].sort();
@@ -288,6 +289,7 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
     assert.equal(own.json.panNumber, '900000001');
     assert.equal(own.json.ssfNumber, 'SSF-ESS-1');
     assert.equal(own.json.ssfEligible, true);
+    assert.equal(own.json.tdsApplicable, false, 'SSF eligibility includes salary tax');
     assert.equal(own.json.bankName, 'ESS Test Bank');
     assert.equal(own.json.bankAccount, 'ACC-ESS-1');
     assert.equal(own.json.monthlySalary, '123456.78', 'numeric salary keeps two decimals');
@@ -449,6 +451,7 @@ describe('employee self-service profile (real HTTP + PostgreSQL)', { skip: skipN
 
     const cases: Array<[string, unknown, number]> = [
       ['salary', { monthlySalary: 999999 }, 400],
+      ['tds applicable', { tdsApplicable: false }, 400],
       ['bank account', { bankAccount: 'ACC-HACK' }, 400],
       ['designation', { designation: 'CEO' }, 400],
       ['employee code', { employeeCode: 'HACK-1' }, 400],

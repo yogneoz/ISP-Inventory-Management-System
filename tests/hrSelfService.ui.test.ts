@@ -50,6 +50,7 @@ const profile: HrSelfProfile = {
   panNumber: '600123456',
   ssfNumber: 'SSF-ESS-100',
   ssfEligible: true,
+  tdsApplicable: false,
   bankName: 'Test Bank',
   bankAccount: '000111222333',
   monthlySalary: '98765.40',
@@ -122,6 +123,7 @@ test('the real route renders only the signed-in employee profile', async () => {
     assert.match(text, /Network Technician/);
     assert.match(text, /Warehouse/);
     assert.match(text, /SSF-ESS-100/);
+    assert.match(text, /Included in SSF/);
     assert.ok(text.includes(formatMoneyPrecise('98765.40')), 'salary must keep two decimals');
     assert.equal(calls.length, 1, 'the screen must read the profile exactly once');
     assert.doesNotMatch(text, /Add Employee|Save changes|Delete|Import employees/);

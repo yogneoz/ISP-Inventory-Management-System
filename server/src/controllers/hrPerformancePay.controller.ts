@@ -320,6 +320,7 @@ export async function post_hrPerformancePayAction(req: any, res: Response): Prom
           employee.branchId,
           effectiveFrom,
           Boolean(salary.ssfEligible),
+          Boolean(salary.ssfEligible) ? false : Boolean(salary.tdsApplicable ?? true),
           money(salary.overtimeRate),
           money(salary.tdsMonthly),
           salaryNotes.slice(0, 500),

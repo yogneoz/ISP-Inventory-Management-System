@@ -324,6 +324,7 @@ test('saving sends the edited rows and normalises empty scalars to null', async 
     assert.equal(masterArgs[0], employee.id, 'the master update targets the same employee');
     const master = masterArgs[1] as Record<string, unknown>;
     assert.equal(master.monthlySalary, null, 'an empty salary is sent as null, not 0');
+    assert.equal(master.tdsApplicable, true, 'a non-SSF employee defaults to TDS applicable');
   } finally {
     tree.unmount();
     restore();

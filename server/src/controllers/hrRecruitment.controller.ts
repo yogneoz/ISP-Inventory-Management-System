@@ -1065,6 +1065,7 @@ export async function post_hrRecruitmentHire(req: any, res: Response): Promise<a
             personalEmail: context.email || null,
             monthlySalary: Number(context.monthlySalary ?? 0),
             ssfEligible: false,
+            tdsApplicable: true,
             isActive: true,
             createdBy: actorOf(req),
             defaultCostCenterId: null,

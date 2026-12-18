@@ -42,6 +42,7 @@ export const EMPLOYEE_COLUMNS = `id,
   personal_email AS "personalEmail",
   monthly_salary AS "monthlySalary",
   ssf_eligible AS "ssfEligible",
+  CASE WHEN ssf_eligible THEN FALSE ELSE tds_applicable END AS "tdsApplicable",
   profile_photo AS "profilePhoto",
   is_active AS "isActive",
   is_demo AS "isDemo",
@@ -248,7 +249,7 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
   emergency_contact_number, internal_email, personal_email, monthly_salary,
   ssf_eligible, is_active, user_id, is_demo, created_by, default_cost_center_id,
   department_id, designation_id, workstation_id, probation_end_ad,
-  reporting_manager_id
+  reporting_manager_id, tds_applicable
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, FALSE, $28, $29,
   (SELECT id FROM hr_org_masters WHERE kind = 'DEPARTMENT'
@@ -259,7 +260,7 @@ export const EMPLOYEE_INSERT_SQL = `INSERT INTO employees (
     ORDER BY (lower(name) = lower($6::varchar)) DESC LIMIT 1),
   (SELECT id FROM hr_org_masters WHERE kind = 'WORK_STATION'
     AND lower(name) = lower($17::varchar) LIMIT 1),
-  $30, $31
+  $30, $31, $32
 )
 RETURNING ${EMPLOYEE_COLUMNS}`;
 
@@ -292,6 +293,7 @@ export interface EmployeeInsertInput {
   personalEmail: string | null;
   monthlySalary: number | null;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   isActive: boolean;
   createdBy: string | null;
   defaultCostCenterId: string | null;
@@ -330,6 +332,7 @@ export function employeeInsertParams(input: EmployeeInsertInput): unknown[] {
     input.defaultCostCenterId,
     input.probationEndAD,
     input.reportingManagerId,
+    input.tdsApplicable,
   ];
 }
 
@@ -380,6 +383,7 @@ export const EMPLOYEE_UPDATE_SQL = `UPDATE employees SET
   separation_date_ad = CASE WHEN $25::boolean THEN $26::date ELSE separation_date_ad END,
   probation_end_ad = CASE WHEN $27::boolean THEN $28::date ELSE probation_end_ad END,
   reporting_manager_id = CASE WHEN $29::boolean THEN $30::varchar ELSE reporting_manager_id END,
+  tds_applicable = COALESCE($31, tds_applicable),
   updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING ${EMPLOYEE_COLUMNS}`;

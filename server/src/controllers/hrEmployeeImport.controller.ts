@@ -35,6 +35,7 @@ import {
   HR_IMPORT_WORK_STATIONS_SQL,
   type ImportLookupRow,
 } from '../models/hrEmployeeImport.repo';
+import { HR_SALARY_SET_EMPLOYEE_FLAGS_SQL } from '../models/hrSalary.repo';
 import { syncEmployeeLoginStatus } from './payroll.controller';
 
 const IMPORT_MAX_ROWS = 1000;
@@ -489,6 +490,7 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
               personalEmail: record.personalEmail,
               monthlySalary: record.monthlySalary,
               ssfEligible: record.ssfEligible ?? false,
+              tdsApplicable: record.ssfEligible === true ? false : true,
               isActive: record.isActive ?? true,
               createdBy: actorOf(req),
               defaultCostCenterId: null,
@@ -496,6 +498,11 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
           );
         } else if (record.existingId) {
           const existingRow = existingByCode.get(record.employeeCode);
+          const nextSsfEligible =
+            record.ssfEligible ?? Boolean(existingRow?.ssfEligible);
+          const nextTdsApplicable = nextSsfEligible
+            ? false
+            : Boolean(existingRow?.tdsApplicable ?? true);
           const updatedRows = await client.query(EMPLOYEE_UPDATE_SQL, [
             record.existingId,
             record.name,
@@ -519,7 +526,7 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
             record.internalEmail,
             record.personalEmail,
             record.monthlySalary,
-            record.ssfEligible,
+            nextSsfEligible,
             actorOf(req),
             false,
             null,
@@ -527,6 +534,13 @@ export async function post_hrEmployeeImport(req: any, res: Response): Promise<an
             null,
             false,
             null,
+            nextTdsApplicable,
+          ]);
+          await client.query(HR_SALARY_SET_EMPLOYEE_FLAGS_SQL, [
+            record.existingId,
+            nextSsfEligible,
+            nextTdsApplicable,
+            actorOf(req),
           ]);
           const updated = updatedRows.rows[0];
           if (updated) {

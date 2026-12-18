@@ -80,6 +80,7 @@ export const HR_PERFORMANCE_PAY_EFFECTIVE_SALARY_SQL = `SELECT
   s.id,
   s.branch_id AS "branchId",
   s.ssf_eligible AS "ssfEligible",
+  s.tds_applicable AS "tdsApplicable",
   s.overtime_rate::numeric AS "overtimeRate",
   s.tds_monthly::numeric AS "tdsMonthly"
 FROM hr_employee_salary s

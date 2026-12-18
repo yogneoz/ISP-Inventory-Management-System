@@ -13,8 +13,8 @@
  *   basic        = structure BASIC × (monthlyGross − lopDeduction) / monthlyGross
  *   employee SSF = basic × configured employee rate
  *   taxable      = gross − employee SSF
- *   TDS          = 0 when SSF-eligible (SSF includes salary tax), otherwise
- *                  progressive configured monthly slabs
+ *   TDS          = 0 when SSF-eligible (SSF includes salary tax) or when TDS
+ *                  is not applicable, otherwise progressive configured monthly bands
  *   net          = gross − employee SSF − TDS − advance − loan
  *
  * Incentives and arrears are one-off period earnings, so they add to gross and
@@ -59,6 +59,7 @@ export interface PayrollDraftStructure {
   id: string;
   employeeId: string;
   ssfEligible: boolean;
+  tdsApplicable?: boolean;
   overtimeRate: number | string;
   components: PayrollDraftComponent[];
 }
@@ -136,6 +137,7 @@ export interface PayrollOffCycleInput {
   bankName?: string | null;
   bankAccount?: string | null;
   ssfEligible?: boolean;
+  tdsApplicable?: boolean;
   bonus: number | string;
   arrears: number | string;
 }
@@ -266,6 +268,7 @@ export function buildPayrollDraft(input: {
       ssfBase,
       nonTaxableEarnings: nonTaxableReduced,
       ssfEligible: Boolean(structure.ssfEligible),
+      tdsApplicable: structure.tdsApplicable,
       employeeSsfPercent: Number(input.config.employeeSsfPercent),
       employerSsfPercent: Number(input.config.employerSsfPercent),
       slabs: input.config.slabs,
@@ -375,6 +378,7 @@ export function buildOffCycleDraft(input: {
       basicAmount: 0,
       ssfBase: 0,
       ssfEligible: Boolean(entry.ssfEligible),
+      tdsApplicable: entry.tdsApplicable,
       employeeSsfPercent: Number(input.config.employeeSsfPercent),
       employerSsfPercent: Number(input.config.employerSsfPercent),
       slabs: input.config.slabs,

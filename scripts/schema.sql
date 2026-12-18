@@ -3066,6 +3066,7 @@ CREATE TABLE IF NOT EXISTS employees (
     profile_photo TEXT,
     monthly_salary NUMERIC(12, 2),
     ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+    tds_applicable BOOLEAN NOT NULL DEFAULT TRUE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_by VARCHAR(150),
@@ -3107,6 +3108,7 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS monthly_salary NUMERIC(12, 2);
 -- written only by the employee's own PUT and never by the HR master forms.
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS profile_photo TEXT;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS tds_applicable BOOLEAN NOT NULL DEFAULT TRUE;
 -- F1 Employee Profile scalar answers (the repeating blocks are the four
 -- hr_employee_* tables below). Master dates stay AD-only, like the other
 -- employee dates; the declaration date is the form's own signature date.
@@ -3999,6 +4001,7 @@ CREATE TABLE IF NOT EXISTS hr_employee_salary (
     branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
     effective_from DATE NOT NULL,
     ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+    tds_applicable BOOLEAN NOT NULL DEFAULT TRUE,
     overtime_rate NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (overtime_rate >= 0 AND overtime_rate <= 100000),
     tds_monthly NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (tds_monthly >= 0 AND tds_monthly <= 10000000),
     notes VARCHAR(500),
@@ -4009,6 +4012,8 @@ CREATE TABLE IF NOT EXISTS hr_employee_salary (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (employee_id, effective_from)
 );
+ALTER TABLE hr_employee_salary
+  ADD COLUMN IF NOT EXISTS tds_applicable BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS idx_hr_employee_salary_branch_effective
   ON hr_employee_salary(branch_id, effective_from DESC);
 CREATE INDEX IF NOT EXISTS idx_hr_employee_salary_employee_effective

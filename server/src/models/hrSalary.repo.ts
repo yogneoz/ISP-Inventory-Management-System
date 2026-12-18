@@ -27,6 +27,7 @@ export const HR_SALARY_HEADER_COLUMNS = `s.id,
   b.name AS "branchName",
   s.effective_from::text AS "effectiveFrom",
   s.ssf_eligible AS "ssfEligible",
+  s.tds_applicable AS "tdsApplicable",
   s.overtime_rate::numeric AS "overtimeRate",
   s.tds_monthly::numeric AS "tdsMonthly",
   s.notes,
@@ -82,23 +83,42 @@ export const HR_SALARY_EMPLOYEE_BY_ID_SQL = `SELECT
   name,
   branch_id AS "branchId",
   is_active AS "isActive",
-  ssf_eligible AS "ssfEligible"
+  ssf_eligible AS "ssfEligible",
+  tds_applicable AS "tdsApplicable"
 FROM employees
 WHERE id = $1
 LIMIT 1`;
 
 export const HR_SALARY_INSERT_SQL = `INSERT INTO hr_employee_salary (
-  id, employee_id, branch_id, effective_from, ssf_eligible, overtime_rate,
-  tds_monthly, notes, is_demo, created_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, $9)
+  id, employee_id, branch_id, effective_from, ssf_eligible, tds_applicable,
+  overtime_rate, tds_monthly, notes, is_demo, created_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, $10)
 RETURNING id`;
 
 export const HR_SALARY_UPDATE_SQL = `UPDATE hr_employee_salary SET
   ssf_eligible = $2,
-  overtime_rate = $3,
-  tds_monthly = $4,
-  notes = $5,
-  updated_by = $6,
+  tds_applicable = $3,
+  overtime_rate = $4,
+  tds_monthly = $5,
+  notes = $6,
+  updated_by = $7,
+  updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING id`;
+
+/** Keep every existing structure for one employee in step with the employee profile. */
+export const HR_SALARY_SET_EMPLOYEE_FLAGS_SQL = `UPDATE hr_employee_salary SET
+  ssf_eligible = $2,
+  tds_applicable = $3,
+  updated_by = $4,
+  updated_at = CURRENT_TIMESTAMP
+WHERE employee_id = $1
+RETURNING id`;
+
+/** Keep the employee master in step with a salary structure edit. */
+export const HR_SALARY_EMPLOYEE_FLAGS_UPDATE_SQL = `UPDATE employees SET
+  ssf_eligible = $2,
+  tds_applicable = $3,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = $1
 RETURNING id`;
@@ -113,10 +133,11 @@ export const HR_SALARY_COMPONENT_COLUMNS = `id,
   is_ssf_applicable AS "isSsfApplicable",
   sort_order AS "sortOrder"`;
 
-/** The SSF flag used by the payroll calculation for each structure. */
+/** The statutory flags used by the payroll calculation for each structure. */
 export const HR_SALARY_SSF_ELIGIBILITY_BY_IDS_SQL = `SELECT
   id,
-  ssf_eligible AS "ssfEligible"
+  ssf_eligible AS "ssfEligible",
+  tds_applicable AS "tdsApplicable"
 FROM hr_employee_salary
 WHERE id = ANY($1::varchar[])`;
 

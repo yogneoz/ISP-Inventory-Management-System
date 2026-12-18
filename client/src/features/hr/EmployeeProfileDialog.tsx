@@ -82,6 +82,7 @@ interface RecordDraft {
   panNumber: string;
   ssfNumber: string;
   ssfEligible: boolean;
+  tdsApplicable: boolean;
   bankName: string;
   bankAccount: string;
   monthlySalary: string;
@@ -118,6 +119,7 @@ const recordFrom = (employee: EmployeeRecord | null, defaultBranchId: string): R
   panNumber: text(employee?.panNumber),
   ssfNumber: text(employee?.ssfNumber),
   ssfEligible: employee?.ssfEligible ?? false,
+  tdsApplicable: employee?.ssfEligible ? false : (employee?.tdsApplicable ?? true),
   bankName: text(employee?.bankName),
   bankAccount: text(employee?.bankAccount),
   monthlySalary: salaryText(employee?.monthlySalary),
@@ -746,6 +748,7 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
         panNumber: nullable(record.panNumber),
         ssfNumber: nullable(record.ssfNumber),
         ssfEligible: record.ssfEligible,
+        tdsApplicable: record.ssfEligible ? false : record.tdsApplicable,
         bankName: nullable(record.bankName),
         bankAccount: nullable(record.bankAccount),
         monthlySalary,
@@ -1026,11 +1029,32 @@ export const EmployeeProfileDialog: React.FC<EmployeeProfileDialogProps> = ({
                       disabled={readOnly}
                       checked={record.ssfEligible}
                       onChange={(event) =>
-                        setRecord({ ...record, ssfEligible: event.target.checked })
+                        setRecord({
+                          ...record,
+                          ssfEligible: event.target.checked,
+                          tdsApplicable: event.target.checked ? false : record.tdsApplicable,
+                        })
                       }
                       className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                     />
                     <span className="font-semibold">SSF eligible</span>
+                  </label>
+                  <label
+                    title={record.ssfEligible ? 'TDS is included in SSF' : undefined}
+                    className={`flex items-center gap-2 ${
+                      record.ssfEligible ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={readOnly || record.ssfEligible}
+                      checked={record.ssfEligible ? false : record.tdsApplicable}
+                      onChange={(event) =>
+                        setRecord({ ...record, tdsApplicable: event.target.checked })
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    />
+                    <span className="font-semibold">TDS applicable</span>
                   </label>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
