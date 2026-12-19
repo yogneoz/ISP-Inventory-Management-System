@@ -103,7 +103,7 @@
     },
     {
       "file": "tests/appShellRenderCount.test.ts",
-      "durationMs": 6335
+      "durationMs": 3159
     },
     {
       "file": "tests/assetCapitalization.api.test.ts",
@@ -1467,7 +1467,7 @@
     },
     {
       "file": "tests/screenPreload.test.ts",
-      "durationMs": 577
+      "durationMs": 288
     },
     {
       "file": "tests/searchPickerPanel.test.ts",

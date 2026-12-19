@@ -25,8 +25,8 @@ Status: implemented and verified locally; NOT committed (no commit/push requeste
   - Memoized allowed branches, filtered stock, total stock valuation, consolidated low-stock list, special-tracked categories and special-products filter.
 - `client/src/features/inventory/StockMovementLedger.tsx`:
   - Added product maps by id and SKU and a shared lookup for log filtering/export; replaced per-row `products.find()`.
-- `client/src/components/layout/AppShell.tsx`: `BarcodeScannerModal`, `GlobalSearchModal`, `NotificationCenter` and `ProfileSwitchModal` are `React.lazy`, wrapped in `Suspense`, and mounted only while open.
-- `client/src/routes/lazyScreens.ts` + `client/src/routes/screenRoutes.tsx`: lazy-loaded `ReceiveInboundWarehouse`, `SuppliersManagement`, `BranchesManagement`, `LoginLocks`. Only `Dashboard` stays a static route screen.
+- `client/src/components/layout/AppShell.tsx`: `BarcodeScannerModal`, `GlobalSearchModal`, `NotificationCenter` and `ProfileSwitchModal` are `React.lazy`, wrapped in `Suspense`, and mounted only while open. The shell render-count tests now await the lazy overlay chunk inside `act()` before asserting open/close and focus behavior.
+- `client/src/routes/lazyScreens.ts` + `client/src/routes/screenRoutes.tsx`: lazy-loaded `ReceiveInboundWarehouse`, `SuppliersManagement`, `BranchesManagement`, `LoginLocks`. Only `Dashboard` stays a static route screen. Added preloaders for these lazy routes in `client/src/screenPreload.ts` so saved-tab boot preloading and the `screenPreload` guard stay aligned.
 
 ### Phase 3 — Backend parallelization
 - `server/src/services/accountingStatements.service.ts`:
@@ -84,11 +84,13 @@ All commands run from `/root/isp-live`.
 | `tests/scale2ClientRegisterPaging.test.ts` | PASS: 4/4 (includes hidden-pager deferral test) |
 | `tests/df13StatementsRefresh.test.ts` | PASS: 1/1 |
 | `tests/navTabKeyGuard.test.ts` | PASS: 2/2 (literal keys match screenRoutes; ReturnsRegister 4/4 and StockOperations 10/10 routes covered; activeTab props match route keys) |
+| `tests/appShellRenderCount.test.ts` | PASS: 6/6 (lazy overlays awaited inside `act()`) |
+| `tests/screenPreload.test.ts` | PASS: 3/3 (all lazy routes including the four new ones have preloaders) |
 | `tests/reportCache.test.ts` + `tests/registerRefreshDomains.test.ts` + `tests/df13StatementsRefresh.test.ts` combined run | PASS: 56/56 |
 | `tests/analysis.api.test.ts` (real HTTP + throwaway PostgreSQL) | PASS: 8/8 |
 | Guards: `schemaSource.parity`, `schema.drift.guard`, `schemaMigrations`, `docsTruth.guard`, `docsCounts.guard`, `appRouteRegistry`, `appRouteTree`, `globalSearchContract`, `profileEditReseed` | PASS: 50/50 |
 | `npm run docs:sync-tests -- 3567` | PASS: 5 current-state claims set to 3567 |
-| `npm run shards:build` + `npm run check:shard-plan` | PASS: 464 files, 5723.3 s measured plan |
+| `npm run shards:build` + `npm run check:shard-plan` | PASS: 464 files, 5719.8 s measured plan |
 
 `schemaMigrations.test.ts` replayed the numbered migrations (including 0105) against its throwaway database. No migration was applied to the development/production database.
 

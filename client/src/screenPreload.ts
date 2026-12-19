@@ -8,10 +8,9 @@
  * cover the download. The fallback then has nothing left to wait for.
  *
  * Keep this map in step with the lazy declarations in routes/lazyScreens.ts: it
- * is the same module path, just imported earlier. Eager screens (Dashboard, the
- * receive lane, suppliers, branches, login locks) need no entry because they are
- * already in the startup graph. tests/screenPreload.test.ts cross-checks the
- * tabs.
+ * is the same module path, just imported earlier. Eager screens (Dashboard)
+ * need no entry because they are already in the startup graph.
+ * tests/screenPreload.test.ts cross-checks the tabs.
  */
 // One source for the saved-tab key: the routing hook reads it through here too.
 export { ACTIVE_TAB_STORAGE_KEY } from './utils/tabStorage';
@@ -97,6 +96,10 @@ export const SCREEN_PRELOADERS: Readonly<Record<string, ScreenModuleLoader>> = {
   'create-sales-return': loadReturnsRegister,
   'create-shipment': loadShipments,
   'shipment-list': loadShipments,
+  'receive-shipment': () => import('./features/procurement/ReceiveInboundWarehouse'),
+  suppliers: () => import('./features/procurement/SuppliersManagement'),
+  branches: () => import('./features/settings/BranchesManagement'),
+  'login-locks': () => import('./features/settings/LoginLocks'),
   'asset-deployments': () => import('./features/inventory/AssetDeployments'),
   'equipment-custody': () => import('./features/inventory/EquipmentCustody'),
   'supplier-warranty': () => import('./features/inventory/SupplierWarrantyRegister'),

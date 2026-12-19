@@ -60,10 +60,9 @@ describe('saved-tab screen preload', () => {
 
   test('eager and unknown tabs need no download', () => {
     // Finding 7 moved Product Management and Stock Operations out of the eager
-    // graph, so the eager examples here are the screens the shell still holds:
-    // Dashboard and the master-data hosts.
+    // graph, and the shell's remaining eager screen is Dashboard. Suppliers,
+    // Branches and Login Locks are lazy routes with preloaders below.
     assert.equal(preloadScreenModule('dashboard'), undefined);
-    assert.equal(preloadScreenModule('suppliers'), undefined);
     assert.equal(preloadScreenModule('not-a-tab'), undefined);
     assert.equal(preloadScreenModule(null), undefined);
     assert.equal(preloadScreenModule(''), undefined);
