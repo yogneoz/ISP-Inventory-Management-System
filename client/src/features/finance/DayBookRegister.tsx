@@ -18,6 +18,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDialog } from '../../components/common/DialogProvider';
+import { invalidateReportCache } from '../../utils/reportCache';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
@@ -451,7 +452,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
             >
               <Printer className="h-3.5 w-3.5 text-slate-400" /> Print
             </button>
-            <button type="button" onClick={journalPager.reload} disabled={loading} className={btnGhost}>
+            <button type="button" onClick={() => { invalidateReportCache(); journalPager.reload(); }} disabled={loading} className={btnGhost}>
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </>

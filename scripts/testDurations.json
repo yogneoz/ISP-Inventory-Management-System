@@ -1343,7 +1343,7 @@
     },
     {
       "file": "tests/reportCache.test.ts",
-      "durationMs": 264
+      "durationMs": 544
     },
     {
       "file": "tests/reportFilterUrl.test.ts",

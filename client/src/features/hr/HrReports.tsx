@@ -28,6 +28,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
+import { invalidateReportCache } from '../../utils/reportCache';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { useActivationKey } from '../../components/common/KeepMounted';
@@ -649,7 +650,10 @@ export const HrReports: React.FC<HrReportsProps> = ({ currentUser, dateMode = 'A
             )}
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => {
+                invalidateReportCache();
+                void load();
+              }}
               disabled={loading}
               aria-label="Refresh HR report"
               className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"

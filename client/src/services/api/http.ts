@@ -6,6 +6,7 @@ import {
   getReportCacheGeneration,
   invalidateReportCache,
   isReportEndpoint,
+  isUiPreferenceWrite,
   setCachedReport,
 } from '../../utils/reportCache';
 
@@ -302,10 +303,9 @@ export async function fetchJson<T>(endpoint: string, options?: RequestInit, conf
         }
         throw error;
       }
-      // Any successful mutation can move report figures. Invalidate directly
-      // here, not only after the SSE round-trip, so the very next report view
-      // shows the change.
-      if (!isGet) invalidateReportCache();
+      // Any successful data mutation can move report figures, so clear the
+      // report cache directly here. UI preference writes move no figure.
+      if (!isGet && !isUiPreferenceWrite(url)) invalidateReportCache();
       // 204 No Content carries nothing to parse. Calling res.json() on it
       // throws, which turned a successful call into a rejection every caller
       // had to swallow (POST /api/customer-devices/exchange/refusal).
