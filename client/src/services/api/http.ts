@@ -1,4 +1,13 @@
 import type { User } from '../../types';
+import {
+  REPORT_CACHE_TTL_MS,
+  clearReportCache,
+  getCachedReport,
+  getReportCacheGeneration,
+  invalidateReportCache,
+  isReportEndpoint,
+  setCachedReport,
+} from '../../utils/reportCache';
 
 // ---------------------------------------------------------------------------
 // Shared HTTP internals
@@ -18,6 +27,7 @@ let currentBranchId: string | null = null;
 let authToken: string | null = typeof localStorage !== 'undefined' ? localStorage.getItem('inventory_auth_token') : null;
 
 export const setAuthToken = (token: string | null) => {
+  if (authToken !== token) clearReportCache();
   authToken = token;
 };
 
@@ -25,10 +35,19 @@ export const setAuthToken = (token: string | null) => {
 export const getAuthToken = () => authToken;
 
 export const setUserContext = (user: User | null) => {
+  const previous = currentUserContext;
   currentUserContext = user;
+  if (
+    (previous?.id ?? '') !== (user?.id ?? '') ||
+    (previous?.role ?? '') !== (user?.role ?? '') ||
+    (previous?.branchId ?? '') !== (user?.branchId ?? '')
+  ) {
+    clearReportCache();
+  }
 };
 
 export const setFiscalYearContext = (fiscalYearId: string | null) => {
+  if ((currentFiscalYearId ?? '') !== (fiscalYearId ?? '')) clearReportCache();
   currentFiscalYearId = fiscalYearId;
 };
 
@@ -37,6 +56,7 @@ export const setFiscalYearContext = (fiscalYearId: string | null) => {
  * the value; this module cannot read a React context).
  */
 export const setActiveBranchContext = (branchId: string | null) => {
+  if ((currentBranchId ?? '') !== (branchId ?? '')) clearReportCache();
   currentBranchId = branchId;
 };
 
@@ -160,12 +180,38 @@ export interface FetchJsonConfig {
    * sentence twice, in two places, and one of them disappears on a timer.
    */
   silent?: boolean;
+  /**
+   * Report-response cache control for GET requests. Default: cache reported
+   * endpoints for REPORT_CACHE_TTL_MS. `false` bypasses the cache; a number
+   * sets the TTL in milliseconds for this request.
+   */
+  reportCache?: boolean | number;
 }
 
 export async function fetchJson<T>(endpoint: string, options?: RequestInit, config?: FetchJsonConfig): Promise<T> {
   const isGet = !options?.method || options.method === 'GET';
   const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
   const cacheKey = `${isGet ? 'GET' : 'MUT'}:${url}:${currentUserContext?.id || ''}:${currentUserContext?.branchId || ''}:${currentFiscalYearId || ''}`;
+
+  // Report GETs are cached for a short TTL at this shared layer so the many
+  // keep-mounted report screens do not refetch on every tab switch-back. The
+  // key carries the full request identity (URL/query, user, role, branch, FY);
+  // see utils/reportCache.ts for the safety rules.
+  const reportCacheEnabled = isGet && config?.reportCache !== false && isReportEndpoint(url);
+  const reportCacheTtlMs =
+    typeof config?.reportCache === 'number' ? config.reportCache : REPORT_CACHE_TTL_MS;
+  const reportCacheKey = reportCacheEnabled
+    ? `${cacheKey}:${currentBranchId || ''}:${currentUserContext?.role || ''}:${
+        options?.headers ? JSON.stringify(options.headers) : ''
+      }`
+    : null;
+  if (reportCacheKey) {
+    const cached = getCachedReport<T>(reportCacheKey);
+    if (cached.hit) return cached.value as T;
+  }
+  // Captured before the request: if a mutation invalidates the cache while
+  // this GET is in flight, the response is not allowed to repopulate it.
+  const requestGeneration = getReportCacheGeneration();
 
   if (isGet && inFlightRequests.has(cacheKey)) {
     return inFlightRequests.get(cacheKey)! as Promise<T>;
@@ -256,11 +302,19 @@ export async function fetchJson<T>(endpoint: string, options?: RequestInit, conf
         }
         throw error;
       }
+      // Any successful mutation can move report figures. Invalidate directly
+      // here, not only after the SSE round-trip, so the very next report view
+      // shows the change.
+      if (!isGet) invalidateReportCache();
       // 204 No Content carries nothing to parse. Calling res.json() on it
       // throws, which turned a successful call into a rejection every caller
       // had to swallow (POST /api/customer-devices/exchange/refusal).
       if (res.status === 204) return undefined as T;
-      return await res.json();
+      const body = await res.json();
+      if (reportCacheKey) {
+        setCachedReport(reportCacheKey, body, reportCacheTtlMs, requestGeneration);
+      }
+      return body as T;
     } finally {
       if (isGet) {
         inFlightRequests.delete(cacheKey);

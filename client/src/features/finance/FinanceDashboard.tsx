@@ -400,6 +400,13 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [view, setView] = useState<DashboardView>('overview');
+  // The branch comparison is fetched once per scope on the first visit to the
+  // comparison sub-view, then kept while the tab stays mounted. Toggling
+  // Overview <-> Comparison must not refire 2 x branches requests.
+  const [comparisonRequested, setComparisonRequested] = useState(false);
+  useEffect(() => {
+    if (view === 'comparison') setComparisonRequested(true);
+  }, [view]);
   const [branchComparison, setBranchComparison] = useState<BranchComparisonState | null>(null);
   const [branchLoading, setBranchLoading] = useState(false);
   const [branchError, setBranchError] = useState('');
@@ -531,7 +538,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   ]);
 
   useEffect(() => {
-    if (!isActive || view !== 'comparison' || !currentFy || scope.scopedBranches.length === 0) return;
+    if (!isActive || !comparisonRequested || !currentFy || scope.scopedBranches.length === 0) return;
     let live = true;
     setBranchLoading(true);
     setBranchError('');
@@ -539,33 +546,15 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
     const load = async () => {
       try {
-        const rows = await Promise.all(
-          scope.scopedBranches.map(async (branch): Promise<FinanceBranchRow> => {
-            const [pnlResult, balanceResult] = await Promise.allSettled([
-              api.getProfitAndLoss({
-                branchId: branch.id,
-                from: currentFy.startDateAD,
-                to: scope.asOfDate,
-              }),
-              api.getBalanceSheet({ branchId: branch.id, to: scope.asOfDate }),
-            ]);
-            const pnl = pnlResult.status === 'fulfilled' ? pnlResult.value : null;
-            const balance = balanceResult.status === 'fulfilled' ? balanceResult.value : null;
-            const failures = [
-              pnlResult.status === 'rejected' ? 'P&L' : '',
-              balanceResult.status === 'rejected' ? 'balance sheet' : '',
-            ].filter(Boolean);
-            return {
-              branchId: branch.id,
-              code: branch.code,
-              name: branch.name,
-              pnl,
-              balance,
-              error: failures.length ? `Could not load ${failures.join(' and ')}` : undefined,
-            };
-          })
-        );
+        // One consolidated read replaces 2 x branches HTTP calls. The server
+        // builds each branch with the same posted P&L / balance-sheet services
+        // and returns per-branch partial errors when one branch fails.
+        const response = await api.getBranchComparison({
+          from: currentFy.startDateAD,
+          to: scope.asOfDate,
+        });
         if (!live) return;
+        const rows: FinanceBranchRow[] = response.rows || [];
         setBranchComparison({
           rows,
           failures: rows
@@ -588,7 +577,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isActive,
-    view,
+    comparisonRequested,
     currentFy?.id,
     scope.asOfDate,
     scope.scopedBranches,

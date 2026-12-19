@@ -45,6 +45,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 interface CustomerMasterDirectoryProps {
   currentUser?: User | null;
@@ -70,12 +71,13 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
   onSelectTab,
   onCustomersChanged,
   refreshKey,
-  sseRefreshKey = refreshKey ?? 0,
+  sseRefreshKey: rawSseRefreshKey = refreshKey ?? 0,
   recordRoute = null,
   onRecordRouteChange,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
+  const sseRefreshKey = useDeferredKey('customers', rawSseRefreshKey);
   const { alert: alertDialog } = useDialog();
   const recordRouteChangeRef = useRef(onRecordRouteChange);
   recordRouteChangeRef.current = onRecordRouteChange;

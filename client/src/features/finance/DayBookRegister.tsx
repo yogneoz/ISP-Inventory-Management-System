@@ -46,6 +46,7 @@ import { btnGhost, btnPrimary, inputClass, labelClass, filterLabelClass } from '
 import { api } from '../../services/api';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useAnyTabActive } from '../../components/common/KeepMounted';
 import type { AccountingJournal, AccountingJournalListQuery } from '../../services/api/accounting';
 import type { User } from '../../types';
 import { localTodayAD } from '../../utils/localDate';
@@ -100,6 +101,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile } = useBootstrapData();
+  const tabActive = useAnyTabActive(['day-book']);
   const { confirm: confirmDialog, alert: alertDialog, prompt: promptDialog } = useDialog();
   // The tenant's seeded months are what the preset picker offers, and the
   // header's fiscal year is the window a fresh visit opens on.
@@ -237,6 +239,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
   const journalPager = useKeysetPager({
     fetchPage: fetchJournalsPage,
     resetKey: [branchId, periodKey, searchTerm, sourceType, sseRefreshKey].join('\u0000'),
+    active: tabActive,
     enabled: allowed && Boolean(branchId) && periodReady,
   });
   const rows = journalPager.rows;

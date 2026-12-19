@@ -3,7 +3,7 @@ import { Shipment, Product, Branch, InventoryStock, User, ApprovalRequest } from
 import type { RecordRoute } from '../../routes/appPaths';
 import { Truck, Search, PackageCheck, History, Send, Eye, X, Barcode, ArrowRight, Info } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
-import { KeepMounted } from '../../components/common/KeepMounted';
+import { KeepMounted, useDeferredKey } from '../../components/common/KeepMounted';
 import { useDarkMode } from '../../contexts/DarkModeContext';
 import { useShipmentOverview } from '../../services/shipmentOverviewCache';
 import { ShipmentRegister } from './ShipmentRegister';
@@ -55,13 +55,14 @@ export const Shipments: React.FC<ShipmentsProps> = ({
   onCancelReceiveShipment,
   onRequestApproval,
   onCancelApproval,
-  shipmentsRefresh = 0,
+  shipmentsRefresh: rawShipmentsRefresh = 0,
   recordRoute = null,
   onRecordRouteChange,
   onFindShipment,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { approvalRequests, branches, products, stock } = useBootstrapData();
+  const shipmentsRefresh = useDeferredKey([activeTab as any], rawShipmentsRefresh);
   const { isDarkMode } = useDarkMode();
   const [internalTab, setInternalTab] = useState<'REGISTER' | 'CREATE_SHIPMENT' | 'VIEW'>(
     activeTab === 'create-shipment' ? 'CREATE_SHIPMENT' : 'REGISTER'

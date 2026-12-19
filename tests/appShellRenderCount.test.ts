@@ -20,7 +20,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createElement as h } from 'react';
+import { act, createElement as h } from 'react';
 import { NAVIGATE_TAB_EVENT } from '../client/src/services/api/http';
 import { inAct, mountTree } from './harness/mount';
 import { ShellProbe, createShellHandles } from './harness/appShellProbe';
@@ -40,6 +40,17 @@ const has = (container: HTMLElement, selector: string) =>
   container.querySelector(selector) !== null;
 
 const text = (container: HTMLElement) => container.textContent || '';
+
+/** Wait for a lazy-loaded overlay chunk to resolve inside act(). */
+async function waitFor(check: () => boolean, label: string): Promise<void> {
+  for (let i = 0; i < 160; i++) {
+    if (check()) return;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  }
+  assert.fail(`timed out waiting for ${label}`);
+}
 
 /**
  * jsdom's selector engine misses attribute values containing `&`, so the
@@ -71,7 +82,7 @@ function searchOverlayOpen(root: HTMLElement): boolean {
 }
 
 describe('A2 — shell state stays out of the tab tree', () => {
-  test('sidebar, search modal and notification panel open without re-rendering the workspace', () => {
+  test('sidebar, search modal and notification panel open without re-rendering the workspace', async () => {
     const handles = createShellHandles();
     const tree = mountTree(h(ShellProbe, { handles }));
 
@@ -98,6 +109,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     // Global search overlay, opened from the header.
     assert.equal(searchOverlayOpen(tree.container), false, 'precondition: no search overlay');
     inAct(() => query(tree.container, SEARCH_BUTTON).click());
+    await waitFor(() => searchOverlayOpen(tree.container), 'the lazy search overlay');
     assert.equal(searchOverlayOpen(tree.container), true, 'the search overlay must open');
     assert.equal(handles.tabRenders, 1, 'opening a modal must not re-render the tab tree');
 
@@ -106,6 +118,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     const bell = buttonByTitle(tree.container, 'Notifications');
     assert.ok(bell, 'the header notification bell must be rendered');
     inAct(() => bell.click());
+    await waitFor(() => text(tree.container).includes('Notification Center'), 'the lazy notification panel');
     assert.ok(
       text(tree.container).includes('Notification Center'),
       'the notification panel must open'
@@ -115,7 +128,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     tree.unmount();
   });
 
-  test('keyboard shortcuts still work and also skip the workspace', () => {
+  test('keyboard shortcuts still work and also skip the workspace', async () => {
     const handles = createShellHandles();
     const tree = mountTree(h(ShellProbe, { handles }));
     const press = (init: KeyboardEventInit) =>
@@ -125,6 +138,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
 
     // Alt+B opens the barcode scanner (a shell modal).
     press({ key: 'b', altKey: true });
+    await waitFor(() => text(tree.container).includes('Barcode & Serial Scanner'), 'the lazy barcode scanner');
     assert.ok(text(tree.container).includes('Barcode & Serial Scanner'), 'Alt+B must open the scanner');
     assert.equal(handles.tabRenders, 1, 'Alt+B must not re-render the tab tree');
 
@@ -136,6 +150,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
 
     // Ctrl+K toggles the global search overlay on, then off again.
     press({ key: 'k', ctrlKey: true });
+    await waitFor(() => searchOverlayOpen(tree.container), 'the lazy search overlay');
     assert.equal(searchOverlayOpen(tree.container), true, 'Ctrl+K must open the search overlay');
     assert.equal(handles.tabRenders, 1);
 
@@ -146,7 +161,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     tree.unmount();
   });
 
-  test('Escape closes the overlay on top — search, drawer, profile and scanner', () => {
+  test('Escape closes the overlay on top — search, drawer, profile and scanner', async () => {
     const handles = createShellHandles();
     const tree = mountTree(h(ShellProbe, { handles }));
     const press = (init: KeyboardEventInit) =>
@@ -160,6 +175,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
 
     // Search overlay: Escape closes it (the newest opened overlay).
     press({ key: 'k', ctrlKey: true });
+    await waitFor(() => searchOverlayOpen(tree.container), 'the lazy search overlay');
     assert.equal(searchOverlayOpen(tree.container), true);
     press({ key: 'Escape' });
     assert.equal(searchOverlayOpen(tree.container), false, 'Escape must close the search overlay');
@@ -171,8 +187,10 @@ describe('A2 — shell state stays out of the tab tree', () => {
 
     // Drawer first, search on top of it: the dialog goes, the drawer stays.
     inAct(() => buttonByTitle(tree.container, 'Notifications')!.click());
+    await waitFor(() => text(tree.container).includes('Notification Center'), 'the lazy notification panel');
     assert.ok(text(tree.container).includes('Notification Center'));
     press({ key: 'k', ctrlKey: true });
+    await waitFor(() => searchOverlayOpen(tree.container), 'the lazy search overlay');
     assert.equal(searchOverlayOpen(tree.container), true);
     press({ key: 'Escape' });
     assert.equal(searchOverlayOpen(tree.container), false, 'Escape closes the top overlay first');
@@ -204,6 +222,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     // Profile modal, opened from the header's account menu.
     inAct(() => query(tree.container, 'button[title^="Click to expand switch user menu"]').click());
     inAct(() => buttonByText(tree.container, 'Account Settings').click());
+    await waitFor(() => text(tree.container).includes('Switch Profile'), 'the lazy profile modal');
     assert.ok(text(tree.container).includes('Switch Profile'), 'the profile modal must open');
     press({ key: 'Escape' });
     assert.equal(
@@ -215,6 +234,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     // Barcode scanner (Alt+B).
     inAct(() => (document.activeElement as HTMLElement | null)?.blur());
     press({ key: 'b', altKey: true });
+    await waitFor(() => text(tree.container).includes('Barcode & Serial Scanner'), 'the lazy barcode scanner');
     assert.ok(text(tree.container).includes('Barcode & Serial Scanner'));
     press({ key: 'Escape' });
     assert.equal(
@@ -228,6 +248,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     inAct(() => query(tree.container, '[data-shell-trigger="profile"]').click());
     assert.ok(text(tree.container).includes('Switch User Account'));
     press({ key: 'k', ctrlKey: true });
+    await waitFor(() => searchOverlayOpen(tree.container), 'the lazy search overlay');
     assert.equal(searchOverlayOpen(tree.container), true, 'precondition: search over the menu');
     press({ key: 'Escape' });
     assert.equal(searchOverlayOpen(tree.container), false, 'the overlay on top goes first');
@@ -246,7 +267,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     tree.unmount();
   });
 
-  test('closing an overlay hands focus back to the control that opened it', () => {
+  test('closing an overlay hands focus back to the control that opened it', async () => {
     const handles = createShellHandles();
     const tree = mountTree(h(ShellProbe, { handles }));
     const press = (init: KeyboardEventInit) =>
@@ -262,6 +283,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     const searchInput = query(tree.container, 'input[data-shell-trigger="search"]');
     inAct(() => searchInput.focus());
     inAct(() => (searchInput.parentElement as HTMLElement).click());
+    await waitFor(() => searchOverlayOpen(tree.container), 'the lazy search overlay');
     assert.equal(searchOverlayOpen(tree.container), true, 'precondition: search is open');
     press({ key: 'Escape' });
     assert.equal(searchOverlayOpen(tree.container), false);
@@ -273,6 +295,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     assert.ok(bell, 'the header notification bell must be rendered');
     inAct(() => bell.focus());
     inAct(() => bell.click());
+    await waitFor(() => text(tree.container).includes('Notification Center'), 'the lazy notification panel');
     assert.ok(text(tree.container).includes('Notification Center'));
     inAct(() => window.dispatchEvent(new Event(NAVIGATE_TAB_EVENT)));
     assert.equal(text(tree.container).includes('Notification Center'), false);
@@ -285,6 +308,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     inAct(() => chip.click());
     inAct(() => (document.activeElement as HTMLElement | null)?.blur());
     inAct(() => buttonByText(tree.container, 'Account Settings').click());
+    await waitFor(() => text(tree.container).includes('Switch Profile'), 'the lazy profile modal');
     assert.ok(text(tree.container).includes('Switch Profile'), 'precondition: profile modal open');
     press({ key: 'Escape' });
     assert.equal(text(tree.container).includes('Switch Profile'), false);
@@ -294,6 +318,7 @@ describe('A2 — shell state stays out of the tab tree', () => {
     // button is the standing trigger, so that is where focus goes.
     inAct(() => (document.activeElement as HTMLElement | null)?.blur());
     press({ key: 'b', altKey: true });
+    await waitFor(() => text(tree.container).includes('Barcode & Serial Scanner'), 'the lazy barcode scanner');
     assert.ok(text(tree.container).includes('Barcode & Serial Scanner'));
     press({ key: 'Escape' });
     assert.equal(

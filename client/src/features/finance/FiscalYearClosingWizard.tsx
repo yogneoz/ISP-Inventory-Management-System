@@ -15,7 +15,7 @@ import { filterFiscalYears } from '../../utils/permissions';
 import { FiscalYearSelect } from '../../components/common/FiscalYearSelect';
 import { useDialog } from '../../components/common/DialogProvider';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
-import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
+import { useActivationKey, useDeferredKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import { useFixedAssetOverview } from '../../services/useFixedAssetOverview';
 import type { NavTab } from '../../components/layout/Sidebar';
@@ -95,9 +95,9 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
   onInitializeOpeningStock,
   onRollForwardVendorOpenings,
   dateMode,
-  refreshToken = 0,
+  refreshToken: rawRefreshToken = 0,
   branchId,
-  sseRefreshKey,
+  sseRefreshKey: rawSseRefreshKey,
   currentUser,
   onRefreshData,
   selectedFiscalYearId,
@@ -106,6 +106,8 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { approvalRequests, companyProfile, financialSummary, products, stock } = useBootstrapData();
+  const refreshToken = useDeferredKey('fiscal-year-closing', rawRefreshToken);
+  const sseRefreshKey = useDeferredKey('fiscal-year-closing', rawSseRefreshKey);
   const { confirm: confirmDialog } = useDialog();
   const defaultFiscalYear: FiscalYear | undefined = fiscalYears.find((fy) => fy.isCurrent) || fiscalYears[0];
   const [selectedFyId, setSelectedFyId] = useState<string>(defaultFiscalYear?.id || '');

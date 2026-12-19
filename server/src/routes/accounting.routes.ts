@@ -16,6 +16,7 @@ import {
   get_balanceSheet,
   get_balanceSheetMovement,
   get_branchBalanceSheet,
+  get_branchComparison,
   get_branchProfitAndLoss,
   get_cashFlow,
   get_cashFlowForecast,
@@ -571,6 +572,9 @@ export function registerAccountingRoutes(app: Express) {
   // the point-in-time statement above, which must keep rejecting `from`.
   app.get('/api/accounting/statements/balance-sheet-movement', requirePermission('gl-view'), async (req, res, next) => {
     get_balanceSheetMovement(req as any, res as any).catch(next);
+  });
+  app.get('/api/accounting/statements/branch-comparison', requirePermission('gl-view'), async (req, res, next) => {
+    get_branchComparison(req as any, res as any).catch(next);
   });
   app.get('/api/accounting/statements/branch-profit-and-loss', requirePermission('gl-view'), async (req, res, next) => {
     get_branchProfitAndLoss(req as any, res as any).catch(next);

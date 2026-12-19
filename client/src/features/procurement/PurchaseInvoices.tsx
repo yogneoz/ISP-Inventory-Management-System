@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useAnyTabActive } from '../../components/common/KeepMounted';
 import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import {
@@ -137,6 +138,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
   // The header bar owns the fiscal year; this controller seeds the bill-date
   // window from it, follows header changes and offers that year's BS presets.
   const period = useRegisterPeriodFilter();
+  const tabActive = useAnyTabActive([activeTab as any]);
   // Suppliers list strictly sourced from master supplier directory
   const availableSuppliers = suppliers && suppliers.length > 0 ? suppliers : [];
 
@@ -249,6 +251,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
       piRefreshKey,
       sseRefreshKey,
     ].join('|'),
+    active: tabActive,
     // Wait for the header year before the first read. Until it resolves there
     // is no `from` bound, so the first request would carry `dateToAD` only and
     // the server would refuse it as an unbounded read. With the wait, the

@@ -58,6 +58,7 @@ import {
   buildBalanceSheet,
   buildBalanceSheetMovement,
   buildBranchBalanceSheetMatrix,
+  buildBranchComparison,
   buildBranchProfitAndLossMatrix,
   buildBsLedgerSummary,
   buildCashFlow,
@@ -812,14 +813,15 @@ export async function get_fiscalYearBalances(req: any, res: Response): Promise<a
   // Both reads answer the same snapshot; a concurrent month-partition create
   // can abort either of them, so they replay together as one bounded read.
   const snapshot = await withReadReplay(async () => {
-    const header = (await pgPool.query(FISCAL_YEAR_BALANCE_HEADER_SQL, [fiscalYearId])).rows[0];
-    let list: any[] = [];
-    if (header && !scope.empty) {
-      list = (
-        await pgPool.query(FISCAL_YEAR_BALANCES_LIST_SQL, [fiscalYearId, scope.branchId ?? null])
-      ).rows;
-    }
-    return { header, list };
+    // The list read needs only the fiscal-year id and scope, not header data:
+    // run both queries together; an unknown year simply returns zero rows.
+    const [headerResult, listResult] = await Promise.all([
+      pgPool.query(FISCAL_YEAR_BALANCE_HEADER_SQL, [fiscalYearId]),
+      scope.empty
+        ? Promise.resolve({ rows: [] as any[] })
+        : pgPool.query(FISCAL_YEAR_BALANCES_LIST_SQL, [fiscalYearId, scope.branchId ?? null]),
+    ]);
+    return { header: headerResult.rows[0], list: listResult.rows };
   });
   const fiscalYear = snapshot.header;
   if (!fiscalYear) return res.status(404).json({ message: 'Fiscal year not found.' });
@@ -902,6 +904,35 @@ export async function get_balanceSheetMovement(req: any, res: Response): Promise
   if (!window) return;
   return res.json(
     withStatementWindow(await withReadReplay(() => buildBalanceSheetMovement(pgPool, window)), window)
+  );
+}
+
+/**
+ * GET /api/accounting/statements/branch-comparison — one consolidated read
+ * for the Finance Dashboard branch comparison: posted P&L and Balance Sheet
+ * per branch in the session's ledger scope, built by the same per-branch
+ * statement services. One request replaces the client's 2 x N requests.
+ */
+export async function get_branchComparison(req: any, res: Response): Promise<any> {
+  if (!getPgConnected()) throw new ApiError(503, 'PostgreSQL is unavailable.');
+  const scope = resolveBranchScope(req, res);
+  if (!scope) return;
+  const window = await resolveStatementWindow(pgPool, req.query || {}, 'PROFIT_AND_LOSS', {
+    branchId: scope.branchId || null,
+    empty: Boolean(scope.empty),
+  });
+  const branches = await loadStatementBranches(pgPool, scope.allowed);
+  return res.json(
+    withStatementWindow(
+      await withReadReplay(() =>
+        buildBranchComparison(
+          pgPool,
+          { ...window, branchId: null, empty: Boolean(scope.empty) },
+          branches
+        )
+      ),
+      window
+    )
   );
 }
 

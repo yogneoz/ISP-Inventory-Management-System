@@ -43,6 +43,7 @@ import {
   CalendarClock,
 } from 'lucide-react';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 const DashboardBudgetAlerts = React.lazy(() =>
   import('./DashboardBudgetAlerts').then((module) => ({ default: module.DashboardBudgetAlerts }))
@@ -78,7 +79,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   fiscalYearId,
   fiscalYearStartAD,
   fiscalYearEndAD,
-  sseRefreshKey = 0,
+  sseRefreshKey: rawSseRefreshKey = 0,
   dateMode,
   asOfDateAD,
   onNavigateTab,
@@ -88,6 +89,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   bsCalendarCoverage = null,
   bsCalendarSeedTab = 'bs-calendar',
 }) => {
+  // Hidden-tab guard: SSE counters stay held while another tab is open.
+  const sseRefreshKey = useDeferredKey('dashboard', rawSseRefreshKey);
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, categories, financialSummary, products, stock } = useBootstrapData();
   // The fixed-asset KPI is a finance read; the overview endpoint enforces the
@@ -152,7 +155,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [adjustReason, setAdjustReason] = useState('Physical Stock Audit');
 
   // Special Hardware Table State — dynamic tabs derived from categories with isSpecialTracked
-  const specialTrackedCategories = categories.filter((c) => c.isSpecialTracked);
+  const specialTrackedCategories = useMemo(
+    () => categories.filter((c) => c.isSpecialTracked),
+    [categories]
+  );
   const [specialCategoryTab, setSpecialCategoryTab] = useState<string>('ALL');
   const [specialSearchQuery, setSpecialSearchQuery] = useState('');
   const [expandedSpecialProductIds, setExpandedSpecialProductIds] = useState<Set<string>>(
@@ -200,58 +206,79 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setIsAdjustModalOpen(false);
   };
 
-  const allowedBranches = getAllowedBranches(currentUser, branches);
-  const allowedBranchIds = getAllowedBranchIds(currentUser, branches);
+  const allowedBranches = useMemo(() => getAllowedBranches(currentUser, branches), [currentUser, branches]);
+  const allowedBranchIds = useMemo(() => getAllowedBranchIds(currentUser, branches), [currentUser, branches]);
   const canSeeAll = canUserSeeAllBranches(currentUser);
 
   // STOCK-1: one index per stock array. The dashboard's per-branch reads below
   // (low-stock list + the two expandable breakdowns) are O(1) instead of a
   // products × branches × stock scan on every render.
   const stockIndex = useMemo(() => indexStockByProductBranch(stock), [stock]);
+  // One id -> product map for valuation and per-row lookups. The old
+  // `products.find()` inside each stock reduce was O(stock x products).
+  const productsById = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const product of products) map.set(product.id, product);
+    return map;
+  }, [products]);
 
-  const activeBranches =
-    selectedBranchId === 'ALL'
-      ? allowedBranches
-      : allowedBranches.filter((b) => b.id === selectedBranchId);
+  const activeBranches = useMemo(
+    () =>
+      selectedBranchId === 'ALL'
+        ? allowedBranches
+        : allowedBranches.filter((b) => b.id === selectedBranchId),
+    [allowedBranches, selectedBranchId]
+  );
 
   // Filter stock by branch if selected
-  const filteredStock =
-    selectedBranchId === 'ALL'
-      ? stock.filter((s) => canSeeAll || allowedBranchIds.includes(s.branchId))
-      : stock.filter((s) => s.branchId === selectedBranchId);
+  const filteredStock = useMemo(
+    () =>
+      selectedBranchId === 'ALL'
+        ? stock.filter((s) => canSeeAll || allowedBranchIds.includes(s.branchId))
+        : stock.filter((s) => s.branchId === selectedBranchId),
+    [stock, selectedBranchId, canSeeAll, allowedBranchIds]
+  );
 
   // Compute total inventory value
-  const totalStockValuation = filteredStock.reduce((sum, item) => {
-    const prod = products.find((p) => p.id === item.productId);
-    return sum + (prod ? prod.costPrice * item.quantityOnHand : 0);
-  }, 0);
+  const totalStockValuation = useMemo(
+    () =>
+      filteredStock.reduce((sum, item) => {
+        const prod = productsById.get(item.productId);
+        return sum + (prod ? prod.costPrice * item.quantityOnHand : 0);
+      }, 0),
+    [filteredStock, productsById]
+  );
 
   // Consolidated Low Stock Products across active branches (per-branch reorder threshold evaluation)
-  const consolidatedLowStockProducts = products.filter((prod) => {
-    let totalOnHand = 0;
-    let totalConsolidatedReorder = 0;
-    let isAnyBranchLow = false;
+  const consolidatedLowStockProducts = useMemo(
+    () =>
+      products.filter((prod) => {
+        let totalOnHand = 0;
+        let totalConsolidatedReorder = 0;
+        let isAnyBranchLow = false;
 
-    activeBranches.forEach((b) => {
-      const item = stockRowAt(stockIndex, prod.id, b.id);
-      const onHand = item ? item.quantityOnHand : 0;
-      totalOnHand += onHand;
+        activeBranches.forEach((b) => {
+          const item = stockRowAt(stockIndex, prod.id, b.id);
+          const onHand = item ? item.quantityOnHand : 0;
+          totalOnHand += onHand;
 
-      const threshold =
-        item?.minReorderLevel !== undefined && item?.minReorderLevel !== null
-          ? item.minReorderLevel
-          : prod.minReorderLevel;
-      totalConsolidatedReorder += threshold;
+          const threshold =
+            item?.minReorderLevel !== undefined && item?.minReorderLevel !== null
+              ? item.minReorderLevel
+              : prod.minReorderLevel;
+          totalConsolidatedReorder += threshold;
 
-      if (threshold > 0 && onHand <= threshold) {
-        isAnyBranchLow = true;
-      } else if (threshold === 0 && onHand <= 0) {
-        isAnyBranchLow = true;
-      }
-    });
+          if (threshold > 0 && onHand <= threshold) {
+            isAnyBranchLow = true;
+          } else if (threshold === 0 && onHand <= 0) {
+            isAnyBranchLow = true;
+          }
+        });
 
-    return isAnyBranchLow || (totalConsolidatedReorder > 0 && totalOnHand <= totalConsolidatedReorder);
-  });
+        return isAnyBranchLow || (totalConsolidatedReorder > 0 && totalOnHand <= totalConsolidatedReorder);
+      }),
+    [products, activeBranches, stockIndex]
+  );
 
   // Pending POs filtered by branch context
   const filteredPOs =
@@ -285,34 +312,37 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // where isSpecialTracked=true. Only serial / MAC / PON tracked products
   // (i.e. requiresSerialTracking !== false and trackingType !== QUANTITY_ONLY)
   // are shown in the table.
-  const specialTrackedCatNames = new Set(
-    specialTrackedCategories.map((c) => c.name.toLowerCase().trim())
-  );
-
-  const specialProducts = products.filter((p) => {
-    const prodCat = (p.category || '').toLowerCase().trim();
-    const isSpecial = specialTrackedCatNames.has(prodCat);
-    if (!isSpecial) return false;
-    // Serial Track enable check — the table only lists serial-tracked hardware
-    const isSerialized =
-      p.requiresSerialTracking !== false && p.trackingType !== 'QUANTITY_ONLY';
-    if (!isSerialized) return false;
-    if (specialCategoryTab !== 'ALL') {
-      // Match the selected tab's category id to the product's category name
-      const tabCat = specialTrackedCategories.find((c) => c.id === specialCategoryTab);
-      if (!tabCat) return false;
-      if (prodCat !== tabCat.name.toLowerCase().trim()) return false;
-    }
-    if (specialSearchQuery.trim()) {
-      const q = specialSearchQuery.toLowerCase();
-      return (
-        (p?.name || '').toLowerCase().includes(q) ||
-        (p?.sku || '').toLowerCase().includes(q) ||
-        prodCat.includes(q)
-      );
-    }
-    return true;
-  });
+  const specialProducts = useMemo(() => {
+    const specialTrackedCatNames = new Set(
+      specialTrackedCategories.map((c) => c.name.toLowerCase().trim())
+    );
+    const activeTabCat =
+      specialCategoryTab !== 'ALL'
+        ? specialTrackedCategories.find((c) => c.id === specialCategoryTab)
+        : null;
+    const search = specialSearchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      const prodCat = (p.category || '').toLowerCase().trim();
+      const isSpecial = specialTrackedCatNames.has(prodCat);
+      if (!isSpecial) return false;
+      // Serial Track enable check — the table only lists serial-tracked hardware
+      const isSerialized =
+        p.requiresSerialTracking !== false && p.trackingType !== 'QUANTITY_ONLY';
+      if (!isSerialized) return false;
+      if (specialCategoryTab !== 'ALL') {
+        if (!activeTabCat) return false;
+        if (prodCat !== activeTabCat.name.toLowerCase().trim()) return false;
+      }
+      if (search) {
+        return (
+          (p?.name || '').toLowerCase().includes(search) ||
+          (p?.sku || '').toLowerCase().includes(search) ||
+          prodCat.includes(search)
+        );
+      }
+      return true;
+    });
+  }, [products, specialTrackedCategories, specialCategoryTab, specialSearchQuery]);
 
   // Card container class helper
   const cardBg = 'bg-white border-slate-200 text-slate-800 shadow-xs dark:bg-[#0f1218] dark:border-slate-800 dark:text-slate-300';
@@ -1089,7 +1119,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 const branchStock = stock.filter((s) => s.branchId === b.id);
                 const totalBranchQty = branchStock.reduce((s, item) => s + item.quantityOnHand, 0);
                 const totalBranchVal = branchStock.reduce((sum, item) => {
-                  const p = products.find((pr) => pr.id === item.productId);
+                  const p = productsById.get(item.productId);
                   return sum + (p ? p.costPrice * item.quantityOnHand : 0);
                 }, 0);
 
@@ -1244,7 +1274,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 >
                   <option value="" className="bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100">-- Choose Stock Record --</option>
                   {stock.map((st) => {
-                    const prod = products.find((p) => p.id === st.productId);
+                    const prod = productsById.get(st.productId);
                     const br = branches.find((b) => b.id === st.branchId);
                     return (
                       <option key={st.id} value={st.id} className="bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100">

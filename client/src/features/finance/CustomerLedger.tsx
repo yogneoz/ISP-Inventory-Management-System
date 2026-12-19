@@ -11,7 +11,7 @@
  * healthy when positive) — and owns the api.getCustomerLedger call.
  */
 import React, { useCallback, useState, useEffect } from 'react';
-import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
+import { useActivationKey, useDeferredKey, useTabActive } from '../../components/common/KeepMounted';
 import {
   LedgerView,
   ledgerExportColumns,
@@ -59,11 +59,13 @@ interface CustomerLedgerProps {
 export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
   dateMode,
   focusRequest,
-  sseRefreshKey,
-  returnsRefreshKey,
+  sseRefreshKey: rawSseRefreshKey,
+  returnsRefreshKey: rawReturnsRefreshKey,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
+  const sseRefreshKey = useDeferredKey('customer-ledger', rawSseRefreshKey);
+  const returnsRefreshKey = useDeferredKey('customer-ledger', rawReturnsRefreshKey);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [selectedCustomerLabel, setSelectedCustomerLabel] = useState<string>('');
   const period = useRegisterPeriodFilter();

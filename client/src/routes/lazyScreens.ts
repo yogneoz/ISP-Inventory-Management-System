@@ -297,6 +297,20 @@ export const ProductAnalysisRegister = React.lazy(() =>
 export const ProductManagement = React.lazy(() =>
   import('../features/inventory/ProductManagement').then((m) => ({ default: m.ProductManagement }))
 );
+// Non-landing screens that used to be static route imports. They open from the
+// sidebar or a settings click, so they stay out of the startup graph.
+export const ReceiveInboundWarehouse = React.lazy(() =>
+  import('../features/procurement/ReceiveInboundWarehouse').then((m) => ({ default: m.ReceiveInboundWarehouse }))
+);
+export const SuppliersManagement = React.lazy(() =>
+  import('../features/procurement/SuppliersManagement').then((m) => ({ default: m.SuppliersManagement }))
+);
+export const BranchesManagement = React.lazy(() =>
+  import('../features/settings/BranchesManagement').then((m) => ({ default: m.BranchesManagement }))
+);
+export const LoginLocks = React.lazy(() =>
+  import('../features/settings/LoginLocks').then((m) => ({ default: m.LoginLocks }))
+);
 export const StockOperations = React.lazy(() =>
   import('../features/inventory/StockOperations').then((m) => ({ default: m.StockOperations }))
 );

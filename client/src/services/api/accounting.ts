@@ -389,6 +389,26 @@ export interface BranchBalanceSheetMatrixResponse {
   rows: BranchProfitAndLossMatrixRow[];
 }
 
+export interface BranchComparisonRow {
+  branchId: string;
+  code: string;
+  name: string;
+  pnl: ProfitAndLossResponse | null;
+  balance: BalanceSheetResponse | null;
+  error?: string;
+}
+
+export interface BranchComparisonResponse {
+  statement: 'BRANCH_COMPARISON';
+  /** The reporting window the read resolved from, in both calendars. */
+  window?: ReportingWindowPayload;
+  branchId: string | null;
+  from: string | null;
+  to: string;
+  branches: BranchProfitAndLossMatrixBranch[];
+  rows: BranchComparisonRow[];
+}
+
 export interface BalanceSheetResponse {
   statement: 'BALANCE_SHEET';
   /** The reporting window the read resolved from, in both calendars. */
@@ -2216,6 +2236,12 @@ export async function getBsLedgerSummary(
 
 export async function getProfitAndLoss(query: StatementQuery = {}): Promise<ProfitAndLossResponse> {
   return fetchJson(`/api/accounting/statements/profit-and-loss${statementQuery(query)}`);
+}
+
+export async function getBranchComparison(
+  query: StatementQuery = {}
+): Promise<BranchComparisonResponse> {
+  return fetchJson(`/api/accounting/statements/branch-comparison${statementQuery(query)}`);
 }
 
 export async function getBranchProfitAndLossMatrix(

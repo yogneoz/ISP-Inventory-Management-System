@@ -13,10 +13,6 @@
 import React, { type Dispatch, type SetStateAction } from 'react';
 
 import { Dashboard } from '../features/dashboard/Dashboard';
-import { ReceiveInboundWarehouse } from '../features/procurement/ReceiveInboundWarehouse';
-import { SuppliersManagement } from '../features/procurement/SuppliersManagement';
-import { BranchesManagement } from '../features/settings/BranchesManagement';
-import { LoginLocks } from '../features/settings/LoginLocks';
 import { api } from '../services/api';
 
 import {
@@ -40,7 +36,8 @@ import {
   ImportCustomers, ClearDemoDataView, DataRecalculationMaintenance, BsCalendarUtility,
   NepaliFiscalManagement, PermissionManagementLazy, ApiKeysLazy, IntegrationPartnersLazy,
   UserPermissionsLazy, UsersManagementLazy,
-  ApprovalWorkflowCenter, HelpDocumentationLazy
+  ApprovalWorkflowCenter, HelpDocumentationLazy,
+  ReceiveInboundWarehouse, SuppliersManagement, BranchesManagement, LoginLocks,
 } from './lazyScreens';
 import { screenRoute, type AppRoute } from './appRoutes';
 import type { RecordRoute } from './appPaths';

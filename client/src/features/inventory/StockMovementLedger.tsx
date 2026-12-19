@@ -7,6 +7,7 @@ import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useAnyTabActive } from '../../components/common/KeepMounted';
 import { periodSelectionParams } from '../../utils/periodSelection';
 import {
   BookOpen,
@@ -41,6 +42,23 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, products } = useBootstrapData();
+  // O(1) product lookups for log filtering and exports. The old per-row
+  // `products.find()` made filtering O(logs x products).
+  const productsById = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const product of products) map.set(product.id, product);
+    return map;
+  }, [products]);
+  const productsBySku = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const product of products) {
+      if (product.sku && !map.has(product.sku)) map.set(product.sku, product);
+    }
+    return map;
+  }, [products]);
+  const findProductForLog = (productId?: string | null, productSku?: string | null) =>
+    (productId ? productsById.get(productId) : undefined) ??
+    (productSku ? productsBySku.get(productSku) : undefined);
 
   const [activeBranchId, setActiveBranchId] = useState<string>(selectedBranchId);
 
@@ -58,6 +76,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
   const endDateAD = period.to;
 
   const [logsRetryKey, setLogsRetryKey] = useState(0);
+  const tabActive = useAnyTabActive(['stock-ledger']);
   const movementPager = useKeysetPager<TransactionLog, {
     opening: Array<{ productId: string | null; branchId: string | null; openingQty: number }>;
     totals: Array<{ productId: string | null; branchId: string | null; receivedQty: number; deliveredQty: number; damagedQty: number }>;
@@ -91,6 +110,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
       logsRetryKey,
       sseRefreshKey,
     ].join('\u0000'),
+    active: tabActive,
     // Nothing is read until both window bounds exist.
     enabled: !period.scopePending && hasPeriod,
   });
@@ -158,14 +178,14 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
       const q = searchTerm.toLowerCase().trim();
       const matchName = (log?.productName || '').toLowerCase().includes(q);
       const matchSku = (log?.productSku || '').toLowerCase().includes(q);
-      const matchedProd = products.find((p) => p.id === log.productId || p.sku === log.productSku);
+      const matchedProd = findProductForLog(log.productId, log.productSku);
       if (selectedCategory !== 'ALL' && matchedProd?.category !== selectedCategory) return false;
       const matchBarcode = matchedProd?.barcode ? (matchedProd?.barcode || '').toLowerCase().includes(q) : false;
       const matchTx = (log?.transactionNumber || '').toLowerCase().includes(q);
       const matchType = (log?.changeType || '').toLowerCase().includes(q);
       if (!matchName && !matchSku && !matchBarcode && !matchTx && !matchType) return false;
     } else if (selectedCategory !== 'ALL') {
-      const matchedProd = products.find((p) => p.id === log.productId || p.sku === log.productSku);
+      const matchedProd = findProductForLog(log.productId, log.productSku);
       if (matchedProd?.category !== selectedCategory) return false;
     }
     return true;
@@ -382,7 +402,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
       data: filterLogs(searchDraftRef.current ?? searchQuery) && exportRows.filter((row) => {
         const term = (searchDraftRef.current ?? searchQuery).toLowerCase().trim();
         if (selectedCategory !== 'ALL') {
-          const matched = products.find((p) => p.id === row.productId || p.sku === row.productSku);
+          const matched = findProductForLog(row.productId, row.productSku);
           if (matched?.category !== selectedCategory) return false;
         }
         if (!term) return true;

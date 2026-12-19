@@ -23,11 +23,22 @@ import {
 } from '../../contexts/ShellOverlayContext';
 import { Header } from './Header';
 import { Sidebar, type NavTab } from './Sidebar';
-import { BarcodeScannerModal } from '../common/BarcodeScannerModal';
-import { GlobalSearchModal } from '../common/GlobalSearchModal';
-import { NotificationCenter } from '../common/NotificationCenter';
-import { ProfileSwitchModal } from '../common/ProfileSwitchModal';
 import { ToastHost } from '../common/ToastHost';
+
+// Shell overlays open from a click, never during boot. Lazy-load each one and
+// mount it only while open so its chunk stays out of the startup graph.
+const BarcodeScannerModal = React.lazy(() =>
+  import('../common/BarcodeScannerModal').then((m) => ({ default: m.BarcodeScannerModal }))
+);
+const GlobalSearchModal = React.lazy(() =>
+  import('../common/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
+);
+const NotificationCenter = React.lazy(() =>
+  import('../common/NotificationCenter').then((m) => ({ default: m.NotificationCenter }))
+);
+const ProfileSwitchModal = React.lazy(() =>
+  import('../common/ProfileSwitchModal').then((m) => ({ default: m.ProfileSwitchModal }))
+);
 import { useBootstrapData } from '../../contexts/AppProviders';
 
 /**
@@ -635,62 +646,78 @@ export function AppShell(props: AppShellProps) {
       </div>
 
       {/* Barcode & Serial Scanner / Printable Label Modal */}
-      <BarcodeScannerModal
-        isOpen={isBarcodeModalOpen}
-        onClose={() => setIsBarcodeModalOpen(false)}
-        products={products}
-        companyProfile={companyProfile}
-      />
+      {isBarcodeModalOpen && (
+        <React.Suspense fallback={null}>
+          <BarcodeScannerModal
+            isOpen={isBarcodeModalOpen}
+            onClose={() => setIsBarcodeModalOpen(false)}
+            products={products}
+            companyProfile={companyProfile}
+          />
+        </React.Suspense>
+      )}
 
       {/* Global Quick Search Modal */}
-      <GlobalSearchModal
-        isOpen={isGlobalSearchOpen}
-        onClose={() => setIsGlobalSearchOpen(false)}
-        searchQuery={searchQuery}
-        onSearchChange={onSearchChange}
-        // TRIM-1: the growing registers are fetched by the modal from the
-        // bounded search endpoint; only the small reference tables stay local.
-        suppliers={suppliers}
-        branches={branches}
-        selectedBranchId={selectedBranchId}
-        onSelectResult={(tab, filterText) => {
-          // A picked result is an applied filter, not a launcher draft: keep
-          // the text when the dialog closes (UIX-12).
-          searchSessionRef.current.committed = true;
-          onSelectTab(tab);
-          if (filterText !== undefined) {
-            onSearchChange(filterText);
-          }
-          setIsGlobalSearchOpen(false);
-        }}
-      />
+      {isGlobalSearchOpen && (
+        <React.Suspense fallback={null}>
+          <GlobalSearchModal
+            isOpen={isGlobalSearchOpen}
+            onClose={() => setIsGlobalSearchOpen(false)}
+            searchQuery={searchQuery}
+            onSearchChange={onSearchChange}
+            // TRIM-1: the growing registers are fetched by the modal from the
+            // bounded search endpoint; only the small reference tables stay local.
+            suppliers={suppliers}
+            branches={branches}
+            selectedBranchId={selectedBranchId}
+            onSelectResult={(tab, filterText) => {
+              // A picked result is an applied filter, not a launcher draft: keep
+              // the text when the dialog closes (UIX-12).
+              searchSessionRef.current.committed = true;
+              onSelectTab(tab);
+              if (filterText !== undefined) {
+                onSearchChange(filterText);
+              }
+              setIsGlobalSearchOpen(false);
+            }}
+          />
+        </React.Suspense>
+      )}
 
       {/* Realtime Notification & Action Center Modal */}
-      <NotificationCenter
-        isOpen={isNotificationOpen}
-        onClose={() => setIsNotificationOpen(false)}
-        alerts={notificationAlerts}
-        onSelectTab={(tab) => {
-          onSelectTab(tab as NavTab);
-          setIsNotificationOpen(false);
-        }}
-        onDismiss={handleDismissNotification}
-        onClearAll={handleClearAllNotifications}
-      />
+      {isNotificationOpen && (
+        <React.Suspense fallback={null}>
+          <NotificationCenter
+            isOpen={isNotificationOpen}
+            onClose={() => setIsNotificationOpen(false)}
+            alerts={notificationAlerts}
+            onSelectTab={(tab) => {
+              onSelectTab(tab as NavTab);
+              setIsNotificationOpen(false);
+            }}
+            onDismiss={handleDismissNotification}
+            onClearAll={handleClearAllNotifications}
+          />
+        </React.Suspense>
+      )}
 
       {/* User Profile Info & Profile Switching Modal */}
-      <ProfileSwitchModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        currentUser={currentUser}
-        rootUser={rootUser}
-        onSwitchBackToRoot={onSwitchBackToRoot}
-        users={users}
-        branches={branches}
-        onSwitchProfile={onSwitchProfile}
-        onUpdateProfile={onUpdateProfile}
-        onLogout={onLogout}
-      />
+      {isProfileModalOpen && (
+        <React.Suspense fallback={null}>
+          <ProfileSwitchModal
+            isOpen={isProfileModalOpen}
+            onClose={() => setIsProfileModalOpen(false)}
+            currentUser={currentUser}
+            rootUser={rootUser}
+            onSwitchBackToRoot={onSwitchBackToRoot}
+            users={users}
+            branches={branches}
+            onSwitchProfile={onSwitchProfile}
+            onUpdateProfile={onUpdateProfile}
+            onLogout={onLogout}
+          />
+        </React.Suspense>
+      )}
 
       {/* Global API-failure toast (fetchJson broadcasts the intent) */}
       <ToastHost />

@@ -386,6 +386,84 @@ test('the register pager appends across page boundaries while newer rows are ins
   dom.window.close();
 });
 
+test('a hidden register pager defers key changes and loads once on re-activation', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/',
+  });
+  const g = globalThis as any;
+  g.window = dom.window;
+  g.document = dom.window.document;
+  Object.defineProperty(g, 'navigator', { value: dom.window.navigator, configurable: true });
+  g.HTMLElement = dom.window.HTMLElement;
+  g.Node = dom.window.Node;
+  g.Event = dom.window.Event;
+  g.MouseEvent = dom.window.MouseEvent;
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const source = makeSource([
+    { id: 'c', ts: 300 },
+    { id: 'b', ts: 200 },
+    { id: 'a', ts: 100 },
+  ]);
+  let latest: KeysetPager<Row, unknown> | null = null;
+
+  function Harness({ active, resetKey, refreshKey }: { active: boolean; resetKey: string; refreshKey: string }) {
+    const pager = useKeysetPager({
+      fetchPage: (cursor) => source.page(cursor),
+      resetKey,
+      refreshKey,
+      active,
+    });
+    latest = pager;
+    return React.createElement('span', null, String(pager.rows.length));
+  }
+
+  const container = dom.window.document.getElementById('root')!;
+  const root = createRoot(container);
+  const render = async (props: { active: boolean; resetKey: string; refreshKey: string }) => {
+    await act(async () => {
+      root.render(React.createElement(Harness, props));
+    });
+  };
+  const settle = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+  };
+
+  await render({ active: true, resetKey: 'orders', refreshKey: '0' });
+  await waitFor(() => Boolean(latest && latest.rows.length === 3 && !latest.loading), 'first page');
+  assert.equal(source.requests(), 1);
+
+  // Hidden tab: an SSE refresh tick must not fetch while the reader is away.
+  await render({ active: false, resetKey: 'orders', refreshKey: '1' });
+  await settle();
+  assert.equal(source.requests(), 1, 'a hidden pager must not fetch on a refresh tick');
+  assert.equal(latest!.rows.length, 3, 'the loaded rows stay on screen');
+
+  // Re-activation adopts the pending refresh tick exactly once.
+  await render({ active: true, resetKey: 'orders', refreshKey: '1' });
+  await waitFor(() => Boolean(latest && !latest.loading && source.requests() === 2), 'pending refresh');
+
+  // Hidden tab: a changed query is also held until the reader returns.
+  await render({ active: false, resetKey: 'orders\u0000new', refreshKey: '1' });
+  await settle();
+  assert.equal(source.requests(), 2, 'a hidden pager must not fetch on a reset-key change');
+
+  await render({ active: true, resetKey: 'orders\u0000new', refreshKey: '1' });
+  await waitFor(() => Boolean(latest && !latest.loading && source.requests() === 3), 'pending query');
+
+  // Switching away and back with unchanged keys does not refetch.
+  await render({ active: false, resetKey: 'orders\u0000new', refreshKey: '1' });
+  await settle();
+  await render({ active: true, resetKey: 'orders\u0000new', refreshKey: '1' });
+  await settle();
+  assert.equal(source.requests(), 3, 're-activation with unchanged keys reuses the loaded rows');
+
+  await act(async () => root.unmount());
+  dom.window.close();
+});
+
 test('the register pager surfaces SCOPE_REQUIRED instead of an empty success', async () => {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://localhost/',

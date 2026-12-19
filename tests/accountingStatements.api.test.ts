@@ -1005,6 +1005,67 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
     );
   });
 
+  test('branch comparison returns each scoped branch\'s posted P&L and balance sheet in one read', async () => {
+    const res = await get(
+      `/api/accounting/statements/branch-comparison?from=2026-07-01&to=${TO}`,
+      tokens.super
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.statement, 'BRANCH_COMPARISON');
+    assert.equal(res.json.branchId, 'ALL');
+    assert.equal(res.json.from, '2026-07-01');
+    assert.equal(res.json.to, TO);
+    const br = res.json.rows.find((row: any) => row.branchId === BR);
+    const other = res.json.rows.find((row: any) => row.branchId === OTHER);
+    assert.ok(br && other, 'both branches in the super admin scope must be present');
+
+    // Each row must equal the standalone posted statements minus the separate
+    // HTTP `window` wrapper (the consolidated payload carries one window).
+    const stripWindow = (value: any) => {
+      const { window: _window, ...rest } = value;
+      return rest;
+    };
+    const directBrPnl = await get(
+      `/api/accounting/statements/profit-and-loss?branchId=${BR}&from=2026-07-01&to=${TO}`,
+      tokens.super
+    );
+    const directBrBalance = await get(
+      `/api/accounting/statements/balance-sheet?branchId=${BR}&to=${TO}`,
+      tokens.super
+    );
+    assert.equal(directBrPnl.status, 200, JSON.stringify(directBrPnl.json));
+    assert.equal(directBrBalance.status, 200, JSON.stringify(directBrBalance.json));
+    assert.deepEqual(stripWindow(br.pnl), stripWindow(directBrPnl.json));
+    assert.deepEqual(stripWindow(br.balance), stripWindow(directBrBalance.json));
+    assert.equal(br.pnl.netProfit, 550);
+
+    const ownScope = await get(
+      `/api/accounting/statements/branch-comparison?from=2026-07-01&to=${TO}`,
+      tokens.accountant
+    );
+    assert.equal(ownScope.status, 200, JSON.stringify(ownScope.json));
+    assert.deepEqual(
+      ownScope.json.rows.map((row: any) => row.branchId),
+      [BR],
+      'a branch account sees only its own branch row'
+    );
+    assert.equal(
+      (await get(
+        `/api/accounting/statements/branch-comparison?from=2026-07-01&to=${TO}`,
+        tokens.noView
+      )).status,
+      403
+    );
+    assert.equal(
+      (await get(
+        `/api/accounting/statements/branch-comparison?from=2026-08-01&to=2026-07-01`,
+        tokens.super
+      )).status,
+      400,
+      'a reversed period must be refused'
+    );
+  });
+
   test('the branch-consolidated balance sheet separates closing columns from period movement', async () => {
     const closing = await get(
       `/api/accounting/statements/branch-balance-sheet?asOf=${TO}`,

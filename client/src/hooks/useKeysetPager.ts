@@ -95,6 +95,13 @@ interface UseKeysetPagerOptions<T, M> {
    * and dates belong in `resetKey` and refresh tokens belong here.
    */
   refreshKey?: string | number;
+  /**
+   * False while the owning keep-mounted tab is hidden (default true). While
+   * inactive, changes to resetKey/refreshKey are held pending and NO request
+   * runs; when the tab becomes active again the pending change re-reads once.
+   * Re-activation with unchanged keys does not refetch.
+   */
+  active?: boolean;
   onPage?: (page: KeysetPage<T, M>) => void;
 }
 
@@ -118,6 +125,7 @@ export function useKeysetPager<T extends { id: string }, M = unknown>({
   resetKey,
   enabled = true,
   refreshKey = '',
+  active = true,
   onPage,
 }: UseKeysetPagerOptions<T, M>): KeysetPager<T, M> {
   const [pages, setPages] = useState<LoadedPage<T>[]>([]);
@@ -337,6 +345,7 @@ export function useKeysetPager<T extends { id: string }, M = unknown>({
 
   const queryKeyRef = useRef(resetKey);
   const refreshKeyRef = useRef(refreshKey);
+  const previousActiveRef = useRef(active);
 
   useEffect(() => {
     if (!enabled) {
@@ -350,8 +359,17 @@ export function useKeysetPager<T extends { id: string }, M = unknown>({
       setRequestedPage(1);
       queryKeyRef.current = resetKey;
       refreshKeyRef.current = refreshKey;
+      previousActiveRef.current = active;
       return;
     }
+    if (!active) {
+      // Hidden keep-mounted tab: hold pending keys without issuing a request.
+      // The effect runs again on activation and adopts the new keys once.
+      previousActiveRef.current = false;
+      return;
+    }
+    const resumed = !previousActiveRef.current;
+    previousActiveRef.current = true;
     if (queryKeyRef.current !== resetKey) {
       // A different query starts at page 1 and makes a pending refresh moot.
       queryKeyRef.current = resetKey;
@@ -365,8 +383,13 @@ export function useKeysetPager<T extends { id: string }, M = unknown>({
       refresh();
       return;
     }
+    if (resumed) {
+      // Re-activation with unchanged keys keeps the loaded rows; the report
+      // cache already decides whether a refetch is needed.
+      return;
+    }
     void load(null, false);
-  }, [commit, enabled, load, refresh, refreshKey, resetKey]);
+  }, [active, commit, enabled, load, refresh, refreshKey, resetKey]);
 
   const reload = useCallback(() => {
     if (enabled) void load(null, false);

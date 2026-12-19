@@ -26,6 +26,7 @@ import { useServerPageClamp, TablePagination } from '../../components/common/Tab
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { api } from '../../services/api';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
+import { useAnyTabActive } from '../../components/common/KeepMounted';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
 interface AuditTrailReportsProps {
@@ -86,9 +87,11 @@ export const AuditTrailReports: React.FC<AuditTrailReportsProps> = ({
     };
   };
 
+  const tabActive = useAnyTabActive(['audit']);
   const auditPager = useKeysetPager({
     fetchPage: fetchAuditPage,
     resetKey: [selectedBranchId, fiscalYearStartAD, fiscalYearEndAD, sseRefreshKey].join('\u0000'),
+    active: tabActive,
     enabled: subTab === 'AUDIT_TRAIL' && !serialFilter,
   });
 
@@ -105,7 +108,7 @@ export const AuditTrailReports: React.FC<AuditTrailReportsProps> = ({
   const [txnRetryKey, setTxnRetryKey] = useState(0);
 
   useEffect(() => {
-    if (subTab !== 'STOCK_TRANSACTIONS') return;
+    if (!tabActive || subTab !== 'STOCK_TRANSACTIONS') return;
     let alive = true;
     setTxnLoading(true);
     setTxnError('');
@@ -129,7 +132,7 @@ export const AuditTrailReports: React.FC<AuditTrailReportsProps> = ({
         if (alive) setTxnLoading(false);
       });
     return () => { alive = false; };
-  }, [subTab, selectedBranchId, fiscalYearStartAD, fiscalYearEndAD, oldestFirst, txnPage, txnPageSize, sseRefreshKey, txnRetryKey]);
+  }, [tabActive, subTab, selectedBranchId, fiscalYearStartAD, fiscalYearEndAD, oldestFirst, txnPage, txnPageSize, sseRefreshKey, txnRetryKey]);
 
   useEffect(() => {
     setTxnPage(1);

@@ -1233,6 +1233,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     'finance/FinanceDashboard.tsx': [
       'getAging',
       'getBalanceSheet',
+      'getBranchComparison',
       'getCashBook',
       'getCashFlow',
       'getProfitAndLoss',

@@ -5,6 +5,7 @@ import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { exportToCSV } from '../../utils/exportUtils';
 import { isOperationAllowed } from '../../utils/permissions';
 import { useDialog } from '../../components/common/DialogProvider';
+import { useAnyTabActive } from '../../components/common/KeepMounted';
 import { formatNPR } from '../../utils/nprFormat';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
 import {
@@ -81,6 +82,7 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
   const { confirm: confirmDialog, alert: alertDialog } = useDialog();
   // Role-level gate: the inline create form is only reachable when the role may create POs
   const canCreatePoByRole = isOperationAllowed('po-create', currentUser?.role);
+  const tabActive = useAnyTabActive([activeTab as any]);
 
   // Navigation Tabs: 'PO_LIST' | 'CREATE_PO' | 'VIEW_PO'
   const [internalTab, setInternalTab] = useState<'PO_LIST' | 'CREATE_PO' | 'VIEW_PO'>(
@@ -173,6 +175,7 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
       poRefreshKey,
       sseRefreshKey,
     ].join('|'),
+    active: tabActive,
   });
   const {
     rows: poRows,
