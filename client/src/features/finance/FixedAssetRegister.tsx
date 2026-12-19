@@ -28,6 +28,7 @@ import { warrantyEndFieldError, warrantyEndFor } from '../../utils/warrantyCaptu
 import { getRowActivationProps, ROW_FOCUS_CLASS } from '../../utils/interactiveRow';
 import type { RecordRoute } from '../../routes/appPaths';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 const ZERO_TOTALS: FixedAssetTotals = { acquisitionCost: 0, accumulatedDepreciation: 0, netBookValue: 0 };
 
@@ -58,7 +59,7 @@ interface FixedAssetRegisterProps {
 }
 
 export const FixedAssetRegister: React.FC<FixedAssetRegisterProps> = ({
-  refreshToken = 0,
+  refreshToken: rawRefreshToken = 0,
   selectedBranchId,
   asOfDateAD,
   dateMode,
@@ -71,6 +72,7 @@ export const FixedAssetRegister: React.FC<FixedAssetRegisterProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
+  const refreshToken = useDeferredKey('fixed-assets', rawRefreshToken);
   const { alert: alertDialog } = useDialog();
   const canManageAssets = isOperationAllowed('assets-manage', currentUser?.role);
   const [search, setSearch] = useState('');

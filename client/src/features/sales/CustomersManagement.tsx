@@ -43,6 +43,7 @@ import {
 } from '../../utils/serialRefusal';
 import { normalizeMacAddress } from '../../../../shared/macAddress';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 interface CustomersManagementProps {
   selectedBranchId: string;
@@ -76,10 +77,11 @@ export const CustomersManagement: React.FC<CustomersManagementProps> = ({
   onRequestApproval,
   onCancelApproval,
   onNavigateToMaster,
-  sseRefreshKey = 0,
+  sseRefreshKey: rawSseRefreshKey = 0,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { approvalRequests, branches, products } = useBootstrapData();
+  const sseRefreshKey = useDeferredKey('customer-devices', rawSseRefreshKey);
   const { alert: alertDialog } = useDialog();
   const canManageCustomers = isOperationAllowed('customers-manage', currentUser?.role);
   const [searchQuery, setSearchQuery] = useState('');

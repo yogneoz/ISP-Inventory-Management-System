@@ -4,6 +4,7 @@ import { api, setAuthToken, setFiscalYearContext, setUserContext, setActiveBranc
 import { seedBSYearCalendar, getBsCalendarCoverage, type BsCalendarCoverageStatus } from './utils/nepaliCalendar';
 import { NAVIGATE_TAB_EVENT } from './services/api/http';
 import { saveUserSession, clearUserSession, saveRecentBootstrapCache, loadRecentBootstrapCache, clearRecentBootstrapCache, BOOTSTRAP_CACHE_MAX_AGE_MS } from './utils/sessionCache';
+import { invalidateReportCache } from './utils/reportCache';
 import { AppShell } from './components/layout/AppShell';
 import { NavTab, NAV_TABS } from './components/layout/Sidebar';
 import { canReadSerialRegister, resolveBranchSelection } from './utils/permissions';
@@ -863,6 +864,9 @@ export default function App() {
     // Shipments are a separate bounded read now (VOL-3); a full refresh must
     // re-read the overview alongside the bootstrap slices.
     invalidateShipmentOverview();
+    // Report GETs share a short-lived response cache; a full refresh must drop
+    // it so the next report view reads fresh figures.
+    invalidateReportCache();
     try {
       const data = await api.getBootstrapState(requestBranchId, requestFiscalYearId || undefined);
       // Discard stale results if the user switched branch/fiscal year in the meantime

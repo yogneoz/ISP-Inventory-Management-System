@@ -24,6 +24,7 @@ import {
 import { useClientPagination, TablePagination } from '../../components/common/TablePagination';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 import { AssetLifecycleReviewPanel } from './AssetLifecycleReviewPanel';
 import { getAssetReviewQueue } from '../../services/api/inventory';
 
@@ -47,10 +48,11 @@ export const ApprovalWorkflowCenter: React.FC<ApprovalWorkflowCenterProps> = ({
   onProcessApproval,
   onCancelApproval,
   onNavigateToStockAudit,
-  sseRefreshKey,
+  sseRefreshKey: rawSseRefreshKey,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { approvalRequests, branches } = useBootstrapData();
+  const sseRefreshKey = useDeferredKey('approvals', rawSseRefreshKey);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [filterType, setFilterType] = useState<'ALL' | 'CUSTOMER_DEVICE_STATUS' | 'CANCEL_TRANSFER' | 'CANCEL_RECEIVE_TRANSFER' | 'STOCK_AUDIT_RECONCILIATION'>('ALL');
   const [filterBranchId, setFilterBranchId] = useState<string>('ALL');

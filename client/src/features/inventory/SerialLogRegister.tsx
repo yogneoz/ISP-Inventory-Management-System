@@ -4,6 +4,7 @@ import { formatDualDate } from '../../utils/nepaliCalendar';
 import { isOperationAllowed } from '../../utils/permissions';
 import { exportToCSV } from '../../utils/exportUtils';
 import { utilityAlert } from '../../components/common/DialogProvider';
+import { useAnyTabActive } from '../../components/common/KeepMounted';
 import { buildSerialLogExportRows, serialLogExportColumns } from '../../utils/serialLogExport';
 import { serialLogEventUse } from '../../utils/serialLogEvent';
 import { sumStatusCounts } from '../../utils/statusCounts';
@@ -130,6 +131,7 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
+  const tabActive = useAnyTabActive(['complete-serial-inventory']);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [filterBranch, setFilterBranch] = useState<string>('ALL');
   // The ONE period this register reads. The header bar owns the fiscal year,
@@ -219,6 +221,7 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
       period.to,
       refreshKey,
     ].join('\u0000'),
+    active: tabActive,
     // Nothing is read until the register has a period: wait for the header
     // year (its window is answered in the same render), and a request with no
     // period is the coded 400 the server would answer anyway.

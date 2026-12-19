@@ -121,6 +121,39 @@ export function useTabActive(tabKey: NavTab): boolean {
 }
 
 /**
+ * True while ANY of `tabKeys` is the visible tab. Also true outside the
+ * keep-mounted container (unit tests that mount a screen directly), so a
+ * deferred-refresh guard never blocks a standalone test render.
+ */
+export function useAnyTabActive(tabKeys: readonly NavTab[]): boolean {
+  const activeTab = useContext(ActiveTabContext);
+  if (activeTab === null) return true;
+  return tabKeys.includes(activeTab as NavTab);
+}
+
+/**
+ * Holds a refresh token stable while the owning keep-mounted screen is
+ * hidden, and releases the latest value once it becomes visible again. Use
+ * it for SSE-bumped refresh keys passed to effects/hooks so a hidden tab does
+ * no work until the reader returns.
+ */
+export function useDeferredKey<T>(tabKey: NavTab | readonly NavTab[], key: T): T {
+  const activeTab = useContext(ActiveTabContext);
+  const active =
+    activeTab === null ||
+    (typeof tabKey === 'string' ? activeTab === tabKey : tabKey.includes(activeTab as NavTab));
+  const visibleRef = useRef(key);
+  const pendingRef = useRef(key);
+  if (!active) {
+    pendingRef.current = key;
+  } else {
+    if (pendingRef.current !== key) pendingRef.current = key;
+    visibleRef.current = pendingRef.current;
+  }
+  return visibleRef.current;
+}
+
+/**
  * For SELF-FETCHING screens: an activation key that changes on first mount
  * AND on every re-activation after being hidden — the keep-mounted
  * replacement for "remount refetches me". An effect with `[activationKey]`

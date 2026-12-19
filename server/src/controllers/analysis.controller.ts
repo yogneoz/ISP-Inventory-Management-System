@@ -362,30 +362,33 @@ async function respondInvoiceAnalysis(req: any, res: Response, side: AnalysisSid
     productGroup,
   });
 
-  const result = emptyScope
-    ? { rows: [] as InvoiceAnalysisSqlRow[] }
-    : await withReadReplay(() => pgPool.query(query.sql, query.params as any[]));
+  const compare = comparisonWindow(req);
+  const compareQuery = compare
+    ? buildInvoiceAnalysisQuery({
+        side,
+        groupBy,
+        fromDateAD: compare.from,
+        toDateAD: compare.to,
+        branchId: branchId || undefined,
+        productGroup,
+      })
+    : null;
+  // The comparison window is independent of the main window; ask both in
+  // parallel instead of awaiting the second query after the first finishes.
+  const [result, compareResult] = await Promise.all([
+    emptyScope
+      ? Promise.resolve({ rows: [] as InvoiceAnalysisSqlRow[] })
+      : withReadReplay(() => pgPool.query(query.sql, query.params as any[])),
+    compareQuery && !emptyScope
+      ? withReadReplay(() => pgPool.query(compareQuery.sql, compareQuery.params as any[]))
+      : Promise.resolve({ rows: [] as InvoiceAnalysisSqlRow[] }),
+  ]);
 
   const rows = assembleInvoiceAnalysis(result.rows as InvoiceAnalysisSqlRow[], includeProducts, groupBy);
 
-  const compare = comparisonWindow(req);
   let comparison: InvoiceAnalysisResponse['comparison'] = null;
   if (compare) {
-    const compareQuery = buildInvoiceAnalysisQuery({
-      side,
-      groupBy,
-      fromDateAD: compare.from,
-      toDateAD: compare.to,
-      branchId: branchId || undefined,
-      productGroup,
-    });
-    const compareRows = emptyScope
-      ? ([] as InvoiceAnalysisSqlRow[])
-      : ((
-          await withReadReplay(() =>
-            pgPool.query(compareQuery.sql, compareQuery.params as any[])
-          )
-        ).rows as InvoiceAnalysisSqlRow[]);
+    const compareRows = compareResult.rows as InvoiceAnalysisSqlRow[];
     comparison = {
       from: compare.from,
       to: compare.to,

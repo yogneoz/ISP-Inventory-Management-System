@@ -32,6 +32,7 @@ import { invalidateExchangeDevices } from '../services/exchangeDeviceCache';
 import { invalidateAvailableFixedAssets } from '../services/availableAssetsCache';
 import { invalidateProcurementPending } from '../services/procurementPendingCache';
 import { invalidateShipmentOverview } from '../services/shipmentOverviewCache';
+import { invalidateReportCache } from '../utils/reportCache';
 
 /**
  * Map an SSE domain to the single bootstrap slice it invalidates. A known
@@ -142,6 +143,10 @@ export function useSyncStream(options: SyncStreamOptions): {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         const plan = burst.flush((d) => Boolean(DOMAIN_STATE_KEYS[d]));
+        // Any mutation event makes cached report responses unsafe. Clear the
+        // shared report cache in both targeted and full plans; the next report
+        // activation reads fresh data.
+        invalidateReportCache(plan.mode === 'targeted' ? plan.domains : undefined);
         if (plan.mode === 'targeted') {
           const domains = plan.domains;
           // A calendar seed/repair changes the AD<->BS mapping every screen

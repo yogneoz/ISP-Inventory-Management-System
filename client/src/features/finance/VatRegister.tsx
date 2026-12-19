@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 interface VatRegisterProps {
   selectedBranchId: string;
@@ -52,8 +53,10 @@ type VatTypeFilter = 'ALL' | 'TAXABLE' | '0%';
 export const VatRegister: React.FC<VatRegisterProps> = ({
   selectedBranchId,
   dateMode,
-  sseRefreshKey = 0,
+  sseRefreshKey: rawSseRefreshKey = 0,
 }) => {
+  // Hidden-tab guard: SSE counters stay held while another tab is open.
+  const sseRefreshKey = useDeferredKey('vat-register', rawSseRefreshKey);
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { companyProfile, suppliers } = useBootstrapData();
   // The supplier PAN is the master record's, never the vendor's bill number and

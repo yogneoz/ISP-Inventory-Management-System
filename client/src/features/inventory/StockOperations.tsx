@@ -43,6 +43,7 @@ import { CreatePulloutPanel } from './stockops/CreatePulloutPanel';
 import { LabelDamagePanel } from './stockops/LabelDamagePanel';
 import { LogsPanel } from './stockops/LogsPanel';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 interface StockOperationsProps {
   operations: StockOperation[];
@@ -129,13 +130,28 @@ export const StockOperations: React.FC<StockOperationsProps> = ({
   onReverseConsumableIssue,
   onUpdateAssetStatus,
   onRefreshData,
-  sseRefreshKey,
+  sseRefreshKey: rawSseRefreshKey,
   recordRoute = null,
   onRecordRouteChange,
   onFindShipment,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { approvalRequests, branches, locations, products, stock } = useBootstrapData();
+  const sseRefreshKey = useDeferredKey(
+    [
+      'create-transfer',
+      'receive-branch-transfer',
+      'pullout',
+      'damage',
+      'pullout-report',
+      'damage-report',
+      'assign-asset',
+      'consumable-issue',
+      'consumables-register',
+      'device-exchange',
+    ] as any,
+    rawSseRefreshKey
+  );
   const { confirm: confirmDialog, prompt: promptDialog, alert: alertDialog } = useDialog();
 
   // The serial register (`serial_log`) is the authority for IN_STOCK units: the

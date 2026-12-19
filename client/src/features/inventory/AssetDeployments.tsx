@@ -16,6 +16,7 @@ import { getAllowedBranches, isOperationAllowed } from '../../utils/permissions'
 import { useDialog } from '../../components/common/DialogProvider';
 import { api } from '../../services/api';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 interface AssetDeploymentsProps {
   /** ASSET-1: rows page through GET /api/fixed-assets/page?assigned=1. */
@@ -35,13 +36,14 @@ interface AssetDeploymentsProps {
  * are invisible there, but fully tracked here once assigned.
  */
 export const AssetDeployments: React.FC<AssetDeploymentsProps> = ({
-  refreshToken = 0,
+  refreshToken: rawRefreshToken = 0,
   currentUser,
   dateMode,
   onUnassignAsset,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, locations } = useBootstrapData();
+  const refreshToken = useDeferredKey('asset-deployments', rawRefreshToken);
   const { alert: alertDialog, confirm: confirmDialog, prompt: promptDialog } = useDialog();
   const [appliedSearch, setAppliedSearch] = useState('');
   // FilterCard owns the keystroke draft; an export clicked before the debounce

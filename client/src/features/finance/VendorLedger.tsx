@@ -11,7 +11,7 @@
  * the api.getVendorLedger call.
  */
 import React, { useState, useEffect, useRef } from 'react';
-import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
+import { useActivationKey, useDeferredKey, useTabActive } from '../../components/common/KeepMounted';
 import {
   LedgerView,
   ledgerExportColumns,
@@ -43,10 +43,11 @@ interface VendorLedgerProps {
 export const VendorLedger: React.FC<VendorLedgerProps> = ({
   dateMode,
   focusRequest,
-  sseRefreshKey,
+  sseRefreshKey: rawSseRefreshKey,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, suppliers } = useBootstrapData();
+  const sseRefreshKey = useDeferredKey('vendor-ledger', rawSseRefreshKey);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
   const [branchId, setBranchId] = useState('ALL');
   const period = useRegisterPeriodFilter();

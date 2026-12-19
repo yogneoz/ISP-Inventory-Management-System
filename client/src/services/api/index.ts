@@ -804,6 +804,7 @@ export const api = {
   deleteNarrationTemplate: accounting.deleteNarrationTemplate,
   getTrialBalance: accounting.getTrialBalance,
   getProfitAndLoss: accounting.getProfitAndLoss,
+  getBranchComparison: accounting.getBranchComparison,
   getBranchProfitAndLossMatrix: accounting.getBranchProfitAndLossMatrix,
   getBranchBalanceSheetMatrix: accounting.getBranchBalanceSheetMatrix,
   getBalanceSheet: accounting.getBalanceSheet,

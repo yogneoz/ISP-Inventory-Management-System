@@ -22,6 +22,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
+import { useAnyTabActive } from '../../components/common/KeepMounted';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
 import { formCardClass } from '../../components/common/FormCard';
@@ -317,6 +318,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile, inventorySerials, products, stock } = useBootstrapData();
+  const tabActive = useAnyTabActive([activeTab as any]);
   const { isDarkMode } = useDarkMode();
   const { confirm: confirmDialog, alert: alertDialog } = useDialog();
   const [internalTab, setInternalTab] = useState<'LIST' | 'CREATE'>(
@@ -441,6 +443,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
   const siPager = useKeysetPager({
     fetchPage: fetchSiPage,
     resetKey: [branchFilter, query, invoiceRange.from, invoiceRange.to, siRefreshKey, sseRefreshKey].join('\u0000'),
+    active: tabActive,
   });
   const siRows = siPager.rows;
   const siLoading = siPager.loading;

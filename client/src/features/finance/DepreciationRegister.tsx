@@ -27,6 +27,7 @@ import { RegisterLoadError } from '../../components/common/RegisterLoadError';
 import { useDialog } from '../../components/common/DialogProvider';
 import { getRowActivationProps, ROW_FOCUS_CLASS } from '../../utils/interactiveRow';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { useDeferredKey } from '../../components/common/KeepMounted';
 
 const ZERO_TOTALS: FixedAssetTotals = { acquisitionCost: 0, accumulatedDepreciation: 0, netBookValue: 0 };
 
@@ -39,13 +40,14 @@ interface DepreciationRegisterProps {
 }
 
 export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
-  refreshToken = 0,
+  refreshToken: rawRefreshToken = 0,
   selectedBranchId,
   asOfDateAD,
   dateMode,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile } = useBootstrapData();
+  const refreshToken = useDeferredKey('depreciation-register', rawRefreshToken);
   const { alert: alertDialog } = useDialog();
   const [activeTab, setActiveTab] = useState<'SUMMARY' | 'DATE_WISE'>('SUMMARY');
   const [searchQuery, setSearchQuery] = useState('');
