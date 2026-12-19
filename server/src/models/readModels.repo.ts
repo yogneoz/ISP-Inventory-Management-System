@@ -163,6 +163,52 @@ LEFT JOIN balances b ON b.account_id = a.id
 ORDER BY g.sort_order ASC, a.code ASC`;
 
 /**
+ * Period balances grouped by branch for the branch comparison. Same semantics
+ * as PERIOD_BALANCE_ACCOUNT_ROWS_SQL, but `$3` is the requested branch list and
+ * each row carries its branch so one query serves every branch column.
+ */
+export const PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL = `WITH covered AS (
+  SELECT m.branch_id, m.account_id, m.period_debit, m.period_credit, p.end_date_ad
+  FROM gl_period_balances m
+  JOIN gl_periods p ON p.id = m.period_id
+  WHERE m.branch_id = ANY($3::varchar[])
+    AND p.end_date_ad <= $2::date
+), balances AS (
+  SELECT branch_id, account_id,
+    COALESCE(SUM(CASE WHEN $1::date IS NULL OR end_date_ad < $1::date
+      THEN period_debit - period_credit ELSE 0 END), 0) AS opening_balance,
+    COALESCE(SUM(CASE WHEN $1::date IS NULL OR end_date_ad >= $1::date
+      THEN period_debit ELSE 0 END), 0) AS period_debit,
+    COALESCE(SUM(CASE WHEN $1::date IS NULL OR end_date_ad >= $1::date
+      THEN period_credit ELSE 0 END), 0) AS period_credit
+  FROM covered
+  GROUP BY branch_id, account_id
+)
+SELECT b.branch_id AS "branchId",
+  a.id AS "accountId",
+  a.code,
+  a.name,
+  a.is_active AS "isActive",
+  a.subledger_type AS "subledgerType",
+  a.posting_role AS "postingRole",
+  a.account_kind AS "accountKind",
+  g.id AS "groupId",
+  g.parent_id AS "parentGroupId",
+  g.code AS "groupCode",
+  g.name AS "groupName",
+  g.account_type AS "accountType",
+  g.statement_group AS "statementGroup",
+  g.normal_balance AS "normalBalance",
+  g.sort_order AS "groupSortOrder",
+  COALESCE(b.opening_balance, 0)::numeric AS "openingBalance",
+  COALESCE(b.period_debit, 0)::numeric AS "periodDebit",
+  COALESCE(b.period_credit, 0)::numeric AS "periodCredit"
+FROM balances b
+JOIN gl_accounts a ON a.id = b.account_id
+JOIN gl_account_groups g ON g.id = a.group_id
+ORDER BY g.sort_order ASC, a.code ASC, b.branch_id ASC`;
+
+/**
  * Party balances for one branch: the AR/AP aging read. `$2` is the subledger
  * type, `$3` one party and `$4` one period; NULL means every value at that
  * position. Never a client-supplied branch — the caller passes its session scope.

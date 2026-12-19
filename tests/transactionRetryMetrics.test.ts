@@ -1,8 +1,9 @@
 /**
  * Transaction-retry counters — the monitoring half of the deadlock replay.
  *
- * The runner replays deadlock (40P01) and serialization-failure (40001)
- * victims, so a retry is expected behaviour; the counters make a rising rate
+ * The runner replays deadlock (40P01), serialization-failure (40001), and
+ * duplicate-partition-table (42P07) victims, so a retry is expected behaviour;
+ * the counters make a rising rate
  * visible on `GET /api/health` without reading the log. These tests drive the
  * real `withTransaction` over a fake pooled connection, so no database is
  * needed (the health route is registered before the auth/DB gates).
@@ -80,6 +81,25 @@ describe('transaction-retry counters', () => {
     assert.equal(metrics.lastCode, '40001');
   });
 
+  test('a duplicate-table race from concurrent partition creation is replayed', async () => {
+    let attempts = 0;
+    const result = await withTransaction(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw abort('42P07', 'relation "stock_operations_202612" already exists');
+      }
+      return 'committed';
+    });
+
+    assert.equal(result, 'committed');
+    assert.equal(attempts, 2, 'the duplicate-table loser must replay exactly once');
+    const metrics = transactionRetryMetrics();
+    assert.equal(metrics.total, 1);
+    assert.equal(metrics.deadlock, 0);
+    assert.equal(metrics.serializationFailure, 0);
+    assert.equal(metrics.lastCode, '42P07');
+  });
+
   test('a statement read replays a deadlock victim through the same loop', async () => {
     let attempts = 0;
     const statement = await withReadReplay(async () => {
@@ -107,7 +127,7 @@ describe('transaction-retry counters', () => {
       /duplicate key value/
     );
 
-    assert.equal(attempts, 1, 'only deadlocks and serialization failures are replayable');
+    assert.equal(attempts, 1, 'only contention aborts are replayable');
     const metrics = transactionRetryMetrics();
     assert.equal(metrics.total, 0);
     assert.equal(metrics.lastRetryAt, null);

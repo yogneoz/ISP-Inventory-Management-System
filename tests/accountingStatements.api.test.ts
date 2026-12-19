@@ -1066,6 +1066,75 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
     );
   });
 
+  test('branch comparison uses grouped balance queries and keeps per-branch fallback', async () => {
+    const { buildBranchComparison } = await import('../server/src/services/accountingStatements.service');
+    const {
+      ACCOUNT_BALANCE_ROWS_SQL,
+      ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL,
+      ACCOUNT_GROUP_LIST_SQL,
+      FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
+    } = await import('../server/src/models/accounting.repo');
+    const { PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL } = await import('../server/src/models/readModels.repo');
+    const branches = [
+      { branchId: 'BR-A', code: 'A', name: 'Branch A' },
+      { branchId: 'BR-B', code: 'B', name: 'Branch B' },
+    ];
+    const baseWindow = { from: '2026-07-01', to: '2026-07-31', branchId: null, empty: false, periodWindow: null as any };
+
+    const seen: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        seen.push(String(sql));
+        return { rows: [] };
+      },
+    } as any;
+    const grouped = await buildBranchComparison(client, baseWindow, branches);
+    assert.equal(grouped.rows.length, 2);
+    assert.equal(seen.length, 3, 'group rows + grouped P&L + grouped balance sheet');
+    assert.equal(seen.filter((sql) => sql === ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL).length, 2);
+    assert.equal(seen.includes(ACCOUNT_GROUP_LIST_SQL), true);
+
+    const periodSeen: string[] = [];
+    await buildBranchComparison(
+      { query: async (sql: string) => { periodSeen.push(String(sql)); return { rows: [] }; } } as any,
+      { ...baseWindow, periodBalances: true },
+      branches
+    );
+    assert.equal(periodSeen.includes(PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL), true);
+
+    const snapshotSeen: string[] = [];
+    await buildBranchComparison(
+      { query: async (sql: string) => { snapshotSeen.push(String(sql)); return { rows: [] }; } } as any,
+      { ...baseWindow, snapshotFiscalYearId: 'FY-1' },
+      branches
+    );
+    assert.equal(snapshotSeen.includes(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL), true);
+
+    const none: string[] = [];
+    const empty = await buildBranchComparison(
+      { query: async (sql: string) => { none.push(String(sql)); return { rows: [] }; } } as any,
+      baseWindow,
+      []
+    );
+    assert.equal(empty.rows.length, 0);
+    assert.equal(none.length, 0, 'no branch means no query');
+
+    const fallbackSeen: string[] = [];
+    const failing = {
+      query: async (sql: string) => {
+        const text = String(sql);
+        fallbackSeen.push(text);
+        if (text === ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL) throw new Error('grouped read failed');
+        return { rows: [] };
+      },
+    } as any;
+    const fallback = await buildBranchComparison(failing, baseWindow, branches);
+    assert.equal(fallback.rows.length, 2);
+    assert.equal(fallback.rows.every((row: any) => row.pnl && row.balance && !row.error), true);
+    assert.equal(fallbackSeen.filter((sql) => sql === ACCOUNT_BALANCE_ROWS_SQL).length, 4);
+    assert.equal(fallbackSeen.filter((sql) => sql === ACCOUNT_GROUP_LIST_SQL).length, 5);
+  });
+
   test('the branch-consolidated balance sheet separates closing columns from period movement', async () => {
     const closing = await get(
       `/api/accounting/statements/branch-balance-sheet?asOf=${TO}`,

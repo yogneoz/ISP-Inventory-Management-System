@@ -925,6 +925,45 @@ JOIN gl_account_groups g ON g.id = a.group_id
 LEFT JOIN snapshot s ON s.account_id = a.id
 ORDER BY g.sort_order ASC, a.code ASC`;
 
+/**
+ * Closed-year snapshot balances grouped by branch for the branch comparison.
+ * Same semantics as FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL; `$2` is the requested
+ * branch list and each row carries its branch.
+ */
+export const FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL = `WITH snapshot AS (
+  SELECT branch_id, account_id,
+    SUM(opening_balance) AS opening_balance,
+    SUM(period_debit) AS period_debit,
+    SUM(period_credit) AS period_credit
+  FROM fiscal_year_balances
+  WHERE fiscal_year_id = $1
+    AND branch_id = ANY($2::varchar[])
+  GROUP BY branch_id, account_id
+)
+SELECT s.branch_id AS "branchId",
+  a.id AS "accountId",
+  a.code,
+  a.name,
+  a.is_active AS "isActive",
+  a.subledger_type AS "subledgerType",
+  a.posting_role AS "postingRole",
+  a.account_kind AS "accountKind",
+  g.id AS "groupId",
+  g.parent_id AS "parentGroupId",
+  g.code AS "groupCode",
+  g.name AS "groupName",
+  g.account_type AS "accountType",
+  g.statement_group AS "statementGroup",
+  g.normal_balance AS "normalBalance",
+  g.sort_order AS "groupSortOrder",
+  COALESCE(s.opening_balance, 0)::numeric AS "openingBalance",
+  COALESCE(s.period_debit, 0)::numeric AS "periodDebit",
+  COALESCE(s.period_credit, 0)::numeric AS "periodCredit"
+FROM snapshot s
+JOIN gl_accounts a ON a.id = s.account_id
+JOIN gl_account_groups g ON g.id = a.group_id
+ORDER BY g.sort_order ASC, a.code ASC, s.branch_id ASC`;
+
 /** One fiscal year's snapshot, optionally narrowed to one branch. */
 export const FISCAL_YEAR_BALANCES_LIST_SQL = `SELECT
   branch_id AS "branchId",
@@ -1347,6 +1386,53 @@ FROM gl_accounts a
 JOIN gl_account_groups g ON g.id = a.group_id
 LEFT JOIN balances b ON b.account_id = a.id
 ORDER BY g.sort_order ASC, a.code ASC`;
+
+/**
+ * Ledger balances grouped by branch for the branch comparison. Same semantics
+ * as ACCOUNT_BALANCE_ROWS_SQL; `$3` is the requested branch list and each row
+ * carries its branch so one query serves every branch column.
+ */
+export const ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL = `WITH scoped_lines AS (
+  SELECT l.branch_id, l.account_id, l.debit, l.credit, j.journal_date_ad
+  FROM gl_journal_lines l
+  JOIN gl_journals j ON j.id = l.journal_id
+  WHERE j.status = 'POSTED'
+    AND j.journal_date_ad <= $2::date
+    AND l.branch_id = ANY($3::varchar[])
+), balances AS (
+  SELECT branch_id, account_id,
+    COALESCE(SUM(CASE WHEN $1::date IS NOT NULL AND journal_date_ad < $1::date
+      THEN debit - credit ELSE 0 END), 0) AS opening_balance,
+    COALESCE(SUM(CASE WHEN ($1::date IS NULL OR journal_date_ad >= $1::date)
+      AND journal_date_ad <= $2::date THEN debit ELSE 0 END), 0) AS period_debit,
+    COALESCE(SUM(CASE WHEN ($1::date IS NULL OR journal_date_ad >= $1::date)
+      AND journal_date_ad <= $2::date THEN credit ELSE 0 END), 0) AS period_credit
+  FROM scoped_lines
+  GROUP BY branch_id, account_id
+)
+SELECT b.branch_id AS "branchId",
+  a.id AS "accountId",
+  a.code,
+  a.name,
+  a.is_active AS "isActive",
+  a.subledger_type AS "subledgerType",
+  a.posting_role AS "postingRole",
+  a.account_kind AS "accountKind",
+  g.id AS "groupId",
+  g.parent_id AS "parentGroupId",
+  g.code AS "groupCode",
+  g.name AS "groupName",
+  g.account_type AS "accountType",
+  g.statement_group AS "statementGroup",
+  g.normal_balance AS "normalBalance",
+  g.sort_order AS "groupSortOrder",
+  COALESCE(b.opening_balance, 0)::numeric AS "openingBalance",
+  COALESCE(b.period_debit, 0)::numeric AS "periodDebit",
+  COALESCE(b.period_credit, 0)::numeric AS "periodCredit"
+FROM balances b
+JOIN gl_accounts a ON a.id = b.account_id
+JOIN gl_account_groups g ON g.id = a.group_id
+ORDER BY g.sort_order ASC, a.code ASC, b.branch_id ASC`;
 
 /**
  * Drill-down for a profit-and-loss or balance-sheet group: every POSTED line

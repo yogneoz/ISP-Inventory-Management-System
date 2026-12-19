@@ -63,9 +63,14 @@ async function runTransactionOnce<T>(callback: (client: any) => Promise<T>): Pro
 
 /**
  * SQLSTATEs PostgreSQL aborts one participant of, rather than failing the
- * statement: a deadlock (40P01) and a serialization failure (40001).
+ * statement: a deadlock (40P01), a serialization failure (40001), and
+ * duplicate_table (42P07) when two transactions provision the same monthly
+ * partition at once. `CREATE TABLE IF NOT EXISTS ... PARTITION OF` still
+ * checks the catalog against its snapshot, so the loser sees "relation already
+ * exists"; replaying the transaction lets it see the committed child and skip
+ * the DDL.
  */
-const RETRYABLE_TRANSACTION_CODES = new Set(['40P01', '40001']);
+const RETRYABLE_TRANSACTION_CODES = new Set(['40P01', '40001', '42P07']);
 const TRANSACTION_ATTEMPTS = 3;
 
 /**
@@ -81,7 +86,7 @@ const TRANSACTION_ATTEMPTS = 3;
  * DDL directly: the partition suites create a fixture month with
  * `ensure_*_month_partition()` on their own pool, and without this loop a
  * sibling suite provisioning a neighbouring month at the same moment aborted
- * them with 40P01.
+ * them with 40P01 or 42P07.
  */
 export async function replayOnContention<T>(label: string, run: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
