@@ -13,6 +13,7 @@ import { PeriodRangeField } from '../common/PeriodRangeField';
 import { BsPeriodPicker } from '../common/BsPeriodPicker';
 import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { periodSelectionParams } from '../../utils/periodSelection';
+import { invalidateReportCache } from '../../utils/reportCache';
 import {
   getLenderTdsWorklist,
   recordLenderTdsEvidence,
@@ -168,7 +169,10 @@ export const LenderTdsWorklist: React.FC<LenderTdsWorklistProps> = ({ currentUse
           </button>
           <button
             type="button"
-            onClick={() => void load(periodParams)}
+            onClick={() => {
+              invalidateReportCache();
+              void load(periodParams);
+            }}
             disabled={loading}
             className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >

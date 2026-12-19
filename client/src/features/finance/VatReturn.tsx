@@ -27,6 +27,7 @@ import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { periodSelectionParams } from '../../utils/periodSelection';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
+import { invalidateReportCache } from '../../utils/reportCache';
 import { isOperationAllowed } from '../../utils/permissions';
 
 interface VatReturnProps {
@@ -248,7 +249,10 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
           <button
             type="button"
             className="rounded border border-slate-300 px-3 py-1 text-sm disabled:opacity-50 dark:border-slate-600"
-            onClick={() => void load()}
+            onClick={() => {
+              invalidateReportCache();
+              void load();
+            }}
             disabled={loading || period.scopePending || !hasPeriod}
           >
             {loading ? 'Loading…' : 'Refresh'}

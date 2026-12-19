@@ -42,6 +42,7 @@ import { useKeysetPager } from '../../hooks/useKeysetPager';
 import { normalizeChartHealth } from '../../utils/chartHealth';
 import { buildSubledgerGroups } from './subledgerGroups';
 import { getScopedBranches, hasGlobalBranchScope, isOperationAllowed } from '../../utils/permissions';
+import { invalidateReportCache } from '../../utils/reportCache';
 import type { Branch, User } from '../../types';
 import type {
   AccountingAccount,
@@ -456,7 +457,10 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => {
+                invalidateReportCache();
+                void load();
+              }}
               disabled={loading}
               className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >

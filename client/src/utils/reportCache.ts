@@ -14,9 +14,11 @@
  *  - The cache key is the full request identity (see `http.ts`): URL including
  *    query + user id + role + branch scope + fiscal year. Scope setters clear
  *    the cache when any of those change.
- *  - Any mutation (non-GET request) clears the cache, as does every SSE
- *    invalidation and `refreshAllData`. This is deliberately conservative:
- *    clearing too much costs one refetch; keeping stale financial data is a bug.
+ *  - Any data mutation (non-GET request) clears the cache, as does every SSE
+ *    invalidation, `refreshAllData` and an explicit Refresh button. UI
+ *    preference writes (`/api/preferences`, overview card order) move no
+ *    figure and are exempt. Clearing too much costs one refetch; keeping stale
+ *    financial data is a bug.
  *  - A generation guard stops a GET that was already in flight when a mutation
  *    landed from writing pre-mutation data back into the cache.
  *
@@ -56,6 +58,14 @@ function endpointPath(endpoint: string): string {
   const q = withoutOrigin.indexOf('?');
   const path = q >= 0 ? withoutOrigin.slice(0, q) : withoutOrigin;
   return path.replace(/^\/+/, '/');
+}
+
+/** UI-only preference writes: they move no ledger, stock or report figure. */
+const UI_PREFERENCE_WRITE_PATHS = ['/api/preferences', '/api/company-overview/card-order'];
+
+/** True when a non-GET request only saves a caller-visible UI preference. */
+export function isUiPreferenceWrite(endpoint: string): boolean {
+  return UI_PREFERENCE_WRITE_PATHS.includes(endpointPath(endpoint));
 }
 
 /** True when a GET to this endpoint is a report/statement read. */

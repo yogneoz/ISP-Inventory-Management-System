@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
+import { invalidateReportCache } from '../../utils/reportCache';
 import { FilterCard } from '../../components/common/FilterCard';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
 import { ModalPanel } from '../../components/common/ModalPanel';
@@ -883,6 +884,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    invalidateReportCache();
                     void loadLenders(true);
                     void loadDetail(selectedId);
                   }}
@@ -1295,6 +1297,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        invalidateReportCache();
                         if (period.pending) {
                           period.applyPeriod();
                           return;

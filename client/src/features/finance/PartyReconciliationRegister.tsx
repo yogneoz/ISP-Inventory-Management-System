@@ -28,6 +28,7 @@ import { useActivationKey, useTabActive } from '../../components/common/KeepMoun
 import { useBootstrapData } from '../../contexts/AppProviders';
 import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 import { formatNPR } from '../../utils/nprFormat';
+import { invalidateReportCache } from '../../utils/reportCache';
 import { isOperationAllowed } from '../../utils/permissions';
 import { inputClass, labelClass, btnPrimary } from '../../components/common/styleConstants';
 
@@ -294,7 +295,10 @@ export const PartyReconciliationRegister: React.FC<AccountingScreenProps> = ({
             <span>Sessions</span>
             <button
               type="button"
-              onClick={() => setReloadKey((key) => key + 1)}
+              onClick={() => {
+                invalidateReportCache();
+                setReloadKey((key) => key + 1);
+              }}
               className="print:hidden text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               aria-label="Refresh sessions"
             >

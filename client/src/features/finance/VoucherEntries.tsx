@@ -24,6 +24,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
+import { invalidateReportCache } from '../../utils/reportCache';
 import { useActivationKey } from '../../components/common/KeepMounted';
 import { CustomerPicker } from '../../components/common/CustomerPicker';
 import { SearchPicker } from '../../components/common/SearchPicker';
@@ -684,7 +685,7 @@ export const VoucherEntryScreen: React.FC<VoucherEntryProps & { mode: VoucherMod
         icon={isCash ? <Wallet className="h-5 w-5 text-indigo-500" /> : <BookOpen className="h-5 w-5 text-indigo-500" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => void load()} disabled={loading} className={btnGhost}>
+            <button type="button" onClick={() => { invalidateReportCache(); void load(); }} disabled={loading} className={btnGhost}>
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <button type="button" onClick={() => resetEntry()} className={btnGhost}>

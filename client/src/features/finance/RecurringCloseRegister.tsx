@@ -27,6 +27,7 @@ import { useDialog } from '../../components/common/DialogProvider';
 import { useActivationKey } from '../../components/common/KeepMounted';
 import { btnGhost, btnPrimary, inputClass, labelClass } from '../../components/common/styleConstants';
 import { api, getActiveBranchId } from '../../services/api';
+import { invalidateReportCache } from '../../utils/reportCache';
 import type { AccountingAccount } from '../../services/api/accounting';
 import type {
   AccountingPeriod,
@@ -473,7 +474,7 @@ export const RecurringCloseRegister: React.FC<RecurringCloseRegisterProps> = ({
                 </p>
               </div>
               <div className="flex gap-2">
-                <button className={btnGhost} onClick={() => void loadTemplates()} aria-label="Refresh recurring templates">
+                <button className={btnGhost} onClick={() => { invalidateReportCache(); void loadTemplates(); }} aria-label="Refresh recurring templates">
                   <RefreshCw size={14} /> Refresh
                 </button>
                 {canPost && (

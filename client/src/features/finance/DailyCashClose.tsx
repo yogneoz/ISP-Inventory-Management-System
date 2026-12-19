@@ -28,6 +28,7 @@ import type {
 } from '../../services/api/accounting';
 import type { Branch, User } from '../../types';
 import { formatDualDate } from '../../utils/nepaliCalendar';
+import { invalidateReportCache } from '../../utils/reportCache';
 import { formatNPR } from '../../utils/nprFormat';
 import {
   getScopedBranches,
@@ -254,7 +255,10 @@ export const DailyCashClose: React.FC<DailyCashCloseProps> = ({
         actions={
           <button
             type="button"
-            onClick={() => setReloadKey((key) => key + 1)}
+            onClick={() => {
+              invalidateReportCache();
+              setReloadKey((key) => key + 1);
+            }}
             disabled={loading}
             className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >

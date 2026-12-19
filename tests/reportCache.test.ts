@@ -8,13 +8,19 @@
  *     calls and returns the cached body.
  *  3. User / branch / fiscal-year scope changes do not reuse another scope's
  *     cached report.
- *  4. Any successful mutation clears the cache, so the next report GET
+ *  4. Any successful data mutation clears the cache, so the next report GET
  *     refetches fresh data.
- *  5. The generation guard rejects an in-flight response that started before
+ *  5. UI preference writes (activeTab/theme and overview card order) do not
+ *     clear the cache or bump its generation.
+ *  6. Manual Refresh controls clear the cache before reloading, so Refresh
+ *     always reads fresh figures.
+ *  7. The generation guard rejects an in-flight response that started before
  *     an invalidation.
  */
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 (globalThis as any).window = { dispatchEvent: () => true };
 (globalThis as any).CustomEvent = class {
@@ -36,6 +42,7 @@ const {
   setCachedReport,
   invalidateReportCache,
   getReportCacheGeneration,
+  isUiPreferenceWrite,
   reportCacheSize,
 } = await import('../client/src/utils/reportCache');
 
@@ -118,6 +125,85 @@ describe('report response cache', () => {
     assert.equal(calls.length, 2, 'mutation request');
     await fetchJson('/api/accounting/statements/balance-sheet?to=2026-03-31');
     assert.equal(calls.length, 3, 'mutation must force a fresh report GET');
+  });
+
+  test('UI preference writes keep cached reports', async () => {
+    await fetchJson('/api/accounting/statements/balance-sheet?to=2026-03-31');
+    await fetchJson('/api/accounting/statements/balance-sheet?to=2026-03-31');
+    assert.equal(calls.length, 1, 'report GET is cached before the preference write');
+
+    const generation = getReportCacheGeneration();
+    await fetchJson('/api/preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ activeTab: 'dashboard' }),
+    });
+    assert.equal(calls.length, 2, 'preference PUT is the second request');
+    assert.equal(
+      getReportCacheGeneration(),
+      generation,
+      'a UI preference write must not bump the cache generation'
+    );
+    await fetchJson('/api/accounting/statements/balance-sheet?to=2026-03-31');
+    assert.equal(calls.length, 2, 'activeTab preference write must leave the cached report usable');
+
+    await fetchJson('/api/company-overview/card-order', { method: 'PUT', body: '{}' });
+    assert.equal(calls.length, 3, 'card-order PUT is the third request');
+    await fetchJson('/api/accounting/statements/balance-sheet?to=2026-03-31');
+    assert.equal(calls.length, 3, 'card-order preference write must leave the cached report usable');
+
+    assert.equal(isUiPreferenceWrite('/api/preferences'), true);
+    assert.equal(isUiPreferenceWrite('/api/company-overview/card-order'), true);
+    assert.equal(isUiPreferenceWrite('/api/accounting/journals'), false);
+    assert.equal(isUiPreferenceWrite('/api/preferences/bulk'), false);
+  });
+
+  test('manual Refresh controls clear cached reports before reloading', async () => {
+    const reportUrl = '/api/accounting/statements/balance-sheet?manual-refresh=1';
+    await fetchJson(reportUrl);
+    await fetchJson(reportUrl);
+    assert.equal(calls.length, 1, 'report GET is cached before the manual refresh');
+
+    invalidateReportCache();
+    await fetchJson(reportUrl);
+    assert.equal(calls.length, 2, 'manual refresh invalidation must force a fresh GET');
+
+    const manualRefreshFiles = [
+      'client/src/components/accounting/AccountingRegisterShell.tsx',
+      'client/src/components/accounting/BankReconciliationPanel.tsx',
+      'client/src/components/accounting/WalletReconciliationPanel.tsx',
+      'client/src/components/accounting/LenderTdsWorklist.tsx',
+      'client/src/features/finance/DailyCashClose.tsx',
+      'client/src/features/finance/SubledgersManagement.tsx',
+      'client/src/features/finance/VatReturn.tsx',
+      'client/src/features/finance/RecurringCloseRegister.tsx',
+      'client/src/features/finance/LendersManagement.tsx',
+      'client/src/features/finance/PartyReconciliationRegister.tsx',
+      'client/src/features/finance/DayBookRegister.tsx',
+      'client/src/features/finance/VoucherEntries.tsx',
+      'client/src/features/hr/HrReports.tsx',
+    ];
+    for (const rel of manualRefreshFiles) {
+      const source = fs.readFileSync(path.resolve(rel), 'utf8');
+      assert.ok(
+        source.includes("import { invalidateReportCache } from '../../utils/reportCache';"),
+        `${rel} must import report-cache invalidation for manual Refresh`
+      );
+      assert.match(
+        source,
+        /invalidateReportCache\(\)/,
+        `${rel} must clear the report cache on manual Refresh`
+      );
+    }
+
+    const shell = fs.readFileSync(
+      path.resolve('client/src/components/accounting/AccountingRegisterShell.tsx'),
+      'utf8'
+    );
+    assert.match(
+      shell,
+      /invalidateReportCache\(\);\s*onRefresh\(\);/,
+      'the shared Refresh button must clear the cache before calling onRefresh'
+    );
   });
 
   test('direct cache API respects TTL and generation guard', () => {
