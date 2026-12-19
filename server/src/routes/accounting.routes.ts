@@ -5,6 +5,7 @@
  */
 import type { Express } from 'express';
 import { requirePermission, requirePermissionAny } from '../middleware';
+import { reportResponseCache } from '../state/reportResponseCache';
 import {
   delete_account,
   delete_accountGroup,
@@ -559,27 +560,27 @@ export function registerAccountingRoutes(app: Express) {
 
   // Financial statements, read from the posted journal lines. Same gl-view
   // gate as every other ledger read; the controller resolves branch scope.
-  app.get('/api/accounting/statements/trial-balance', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/trial-balance', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_trialBalance(req as any, res as any).catch(next);
   });
-  app.get('/api/accounting/statements/profit-and-loss', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/profit-and-loss', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_profitAndLoss(req as any, res as any).catch(next);
   });
-  app.get('/api/accounting/statements/balance-sheet', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/balance-sheet', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_balanceSheet(req as any, res as any).catch(next);
   });
   // Opening/period/closing movement view. It is intentionally separate from
   // the point-in-time statement above, which must keep rejecting `from`.
-  app.get('/api/accounting/statements/balance-sheet-movement', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/balance-sheet-movement', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_balanceSheetMovement(req as any, res as any).catch(next);
   });
-  app.get('/api/accounting/statements/branch-comparison', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/branch-comparison', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_branchComparison(req as any, res as any).catch(next);
   });
-  app.get('/api/accounting/statements/branch-profit-and-loss', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/branch-profit-and-loss', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_branchProfitAndLoss(req as any, res as any).catch(next);
   });
-  app.get('/api/accounting/statements/branch-balance-sheet', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/branch-balance-sheet', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_branchBalanceSheet(req as any, res as any).catch(next);
   });
   // Party reconciliation: statement-vs-ledger working papers with a
@@ -641,10 +642,10 @@ export function registerAccountingRoutes(app: Express) {
   app.get('/api/accounting/analysis/products', requirePermission('gl-view'), async (req, res, next) => {
     get_productAnalysis(req as any, res as any).catch(next);
   });
-  app.get('/api/accounting/statements/bs-summary', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/bs-summary', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_bsLedgerSummary(req as any, res as any).catch(next);
   });
-  app.get('/api/accounting/statements/cash-flow', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/cash-flow', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_cashFlow(req as any, res as any).catch(next);
   });
   // Forward weekly cash-flow forecast and its CSV export. Same gl-view gate
@@ -659,6 +660,7 @@ export function registerAccountingRoutes(app: Express) {
   app.get(
     '/api/accounting/statements/cash-flow/forecast',
     requirePermission('gl-view'),
+    reportResponseCache(),
     async (req, res, next) => {
       get_cashFlowForecast(req as any, res as any).catch(next);
     }
@@ -696,12 +698,12 @@ export function registerAccountingRoutes(app: Express) {
   );
   // Drill-down behind one group subtotal: same gl-view gate, same branch/date
   // resolution, and the same POSTED lines the statement was built from.
-  app.get('/api/accounting/statements/group-lines', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/group-lines', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_statementGroupLines(req as any, res as any).catch(next);
   });
   // Drill-down behind one account row: same gate and scope, plus a
   // debit-positive running balance on each POSTED line.
-  app.get('/api/accounting/statements/account-lines', requirePermission('gl-view'), async (req, res, next) => {
+  app.get('/api/accounting/statements/account-lines', requirePermission('gl-view'), reportResponseCache(), async (req, res, next) => {
     get_statementAccountLines(req as any, res as any).catch(next);
   });
 

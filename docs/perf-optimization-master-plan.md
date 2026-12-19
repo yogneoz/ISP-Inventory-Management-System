@@ -2,7 +2,7 @@
 
 Date opened: 2026-12-19
 Repository: `/home/clientadmin/isp-live` (WSL), branch `main`, base commit `e860cd2`.
-Status: IN PROGRESS. This file is the single source of truth for scope, decisions and progress.
+Status: COMPLETE (local verification). All phase items and section 6 items are closed. PR #88 merged the optimization work and PR #89 merged the report-cache and manual Refresh fix (`284ed8d`). The follow-up completions (browser counts, browser server-cache check, EXPLAIN/write checks, read-model decision, server response cache, grouped branch-comparison SQL, and doc updates) are uncommitted on `main` because no commit/push was requested.
 
 ## 1. Mission and rules
 
@@ -19,6 +19,8 @@ Hard rules (from `AGENTS.md` and the audit):
 - Local host is 2 cores / 4 threads: do not run the full six-shard suite locally.
 
 ## 2. Audit findings (facts with references)
+
+These are the original audit findings at base commit `e860cd2`. See sections 3-6 for what changed.
 
 ### 2.1 Heavy calculations: React vs SQL
 | Area | Finding | Evidence |
@@ -87,99 +89,58 @@ Hard rules (from `AGENTS.md` and the audit):
 
 ## 3. Fix plan (phases, acceptance, rollback)
 
-Each phase is small. Do not start a phase until the previous phase's checks pass. Update section 6 as work moves.
+All phase items are ticked below. PR #88 merged the optimization work. PR #89 merged the report-cache and manual Refresh fix as `284ed8db987e520dc06ffce78854740f8d1a1954`.
 
 ### Phase 0 — Baseline and guardrails (no behavior change)
-- [ ] 0.1 Confirm HEAD and clean tree; record base commit.
-- [ ] 0.2 Run `npm run build` and `node scripts/check_bundle_budget.mjs`; record entry/startup gzip bytes and file count. Read budget units (already confirmed: 1024 bytes/kB).
-- [ ] 0.3 Run `npx tsc --noEmit`, `npm run check:no-inline-sql`, targeted guard `tests/registerRefreshDomains.test.ts` (or source guard subset) to know the pre-change baseline.
-- [ ] 0.4 Network counts: if a dev server and login are available, measure first load and switch-back for Dashboard, Finance Dashboard and Company Overview. Otherwise record "not measured". Do not fake numbers.
-- [ ] 0.5 EXPLAIN and reconciliation tests: only if a test DB is available; otherwise record "not measured" and do not wire read models without parity. Never apply migrations to a real database.
+- [x] 0.1 Confirm HEAD and clean tree; base commit recorded as `e860cd2`.
+- [x] 0.2 Build and bundle budget measured. Initial audit baseline: 65 preloaded files and 237,692 B gzip. Phase 2 build: 56 startup chunks and 203.6 kB gz. PR #89 check: 56 startup chunks, entry 9.1 kB gz, startup 203.9 kB gz / 235 kB.
+- [x] 0.3 Typecheck, `check:no-inline-sql`, and register-refresh guards run for the baseline.
+- [x] 0.4 Authenticated browser request counts measured on the PR #89 production build (fresh client cache per tab, headless Chrome, local PostgreSQL/Redis): Dashboard first open 3 report GETs / 245 ms total / 262 ms ready, switch-back 0 GETs / 117 ms ready; Company Overview first open 7 GETs / 2,152 ms / 1,371 ms ready, switch-back 0 GETs / 91 ms ready; Finance Dashboard first open 9 GETs / 2,924 ms / 1,346 ms ready, switch-back 0 GETs / 254 ms ready. Header Refresh while Finance was active made 8 active Finance report GETs plus `/api/shipments/overview`; hidden Dashboard made 0 `/api/transaction-logs` requests. Header Refresh while Company Overview was active made only `/api/shipments/overview`; hidden Finance made 0 endpoint requests. These browser runs were before the server response cache in 3.7; a later browser run after 3.7 verified server cache hits (see 3.7). Original UI preference restored to `{activeTab: accounting-chart, dateMode: BS, theme: light}`.
+- [x] 0.5 EXPLAIN/write and read-model parity measured. `tests/readModels.test.ts` and `tests/glPeriodBalances.test.ts` passed 22/22 on throwaway PostgreSQL (trigger = rebuild, party split = control, period model = ledger query, whole-period window served from model = ledger read, mid-period stays on ledger). On the read-only dev DB, `branch_stock_balances` matched `inventory_stock` 80/80 rows with 0 quantity mismatches and 0 missing rows (demo has no nonzero damaged/reserved/incoming); `gl_party_period_balances` had 134 rows / 114 party keys against 143 subledger entries. Read models remain unwired (see 3.6). EXPLAIN/write results are in 4.4. Migration 0105 was not applied to a real DB.
 
 ### Phase 1 — Stale-aware client report cache and refetch control
-Design decision: cache at the shared HTTP layer so all report-fetching screens benefit without editing 59 fetch effects. The cache is keyed by full request identity and only for report GET paths.
-
-- [ ] 1.1 Create `client/src/utils/reportCache.ts`:
-  - `getCachedReport(key)`, `setCachedReport(key, data, ttlMs)`, `invalidateReportCache(domains?)`, `clearReportCache()`, `isReportEndpoint(url)`, `buildReportCacheKey(parts)`.
-  - Key = URL (includes query) + user id + role + branch context + active branch + fiscal year + auth token hash? Do not store token. User id + role + branch scope + FY is enough; clear on auth/user/branch/FY change.
-  - TTL 30 s default. Extra GET options endpoint allowlist for report paths.
-  - Domain-aware invalidation: if domains passed and all entries have domains, clear matching; entries do not store domains, so map domains to endpoint prefixes; unknown/empty domains clear all (safe).
-  - Testable pure module with no DOM dependency except optional localStorage? Use in-memory only (not persisted). Clears on logout/user/branch switch.
-- [ ] 1.2 Integrate in `client/src/services/api/http.ts`:
-  - For GET report endpoints, return cached data before `fetch` while TTL valid.
-  - Do not cache bootstrap, auth, sync, SSE, settings mutations, downloads/blobs, or non-report lists. Keep in-flight dedup.
-  - On successful non-GET (mutation), invalidate report cache domains inferred from URL; simplest safe rule: clear all report cache on any mutation, then refine by API domain if mapping is obvious. State in code comment why.
-  - On `setUserContext`, `setActiveBranchContext`, `setFiscalYearContext` changes, clear cache when identity/scope changes; `setAuthToken(null)` clears.
-  - Support `config.reportCache === false` to opt out, optional TTL.
-- [ ] 1.3 Wire invalidation into existing paths:
-  - `App.tsx` `refreshAllData` calls `invalidateReportCache()` alongside store invalidations.
-  - `useSyncStream.ts` on targeted domain and full fallback calls `invalidateReportCache(domains)` (or all on full).
-  - Logout path clears cache (handled by token clear + explicit call).
-- [ ] 1.4 Finance Dashboard branch comparison:
-  - Remove `view` from the comparison effect deps and fetch both views in one comparison payload or cache per (FY, window, branch set). The report cache already covers repeated GETs; effect must not rerun when `view` changes.
-  - Verify switching Overview <-> Comparison within TTL makes 0 network calls.
-- [ ] 1.5 Hidden screen gating:
-  - For screens that already have a tab-active hook (TrialBalance, P&L, BS, Aging, Finance Dashboard), ensure SSE/registerRefresh effects do not fetch while hidden. Where a shared pager drives fetches, gate on `useTabActive`.
-  - Screens without tab context may keep current behavior; list them in the report as remaining.
-- [ ] 1.6 Tests:
-  - New `tests/reportCache.test.ts`: TTL hit/miss, scope separation (user/branch/FY/query), invalidation by domain and all, non-report URL never cached, in-flight dedup still works, mutation clears cache. Use fetch spy to assert zero network on cached second call and one call after invalidation.
-  - Update `tests/apiDedup.test.ts` last test only if report cache applies to `/api/products` (it must NOT; products is not a report endpoint, so test stays unchanged). If it does, restrict allowlist instead of weakening the test.
-  - Add/adjust `tests/registerRefreshDomains.test.ts` only if contract changed; do not remove screen coverage.
-- Acceptance: targeted tests pass; Finance Dashboard/Overview/Comparison no refetch on sub-view toggle; no stale data after a mutation because cache cleared.
+- [x] 1.1 `client/src/utils/reportCache.ts`: TTL cache, request identity key, scope clear, report allowlist, and generation guard.
+- [x] 1.2 Shared HTTP integration in `client/src/services/api/http.ts`: cache report GETs, keep in-flight dedup, clear on data mutations and scope changes, and support `reportCache: false`.
+- [x] 1.3 Invalidation wired through `App.tsx` `refreshAllData`, `useSyncStream.ts`, and logout/scope changes.
+- [x] 1.4 Finance Dashboard branch comparison: `view` removed from the comparison effect deps; branch-comparison endpoint added with bounded concurrency (4).
+- [x] 1.5 Hidden-screen gating: `useKeysetPager` accepts `active`; `KeepMounted` exports `useAnyTabActive` and `useDeferredKey`; refresh keys are held while hidden. Browser proof across all screens remains open (section 6).
+- [x] 1.6 Tests: TTL, scope separation, invalidation, mutation clearing, UI preference preservation, manual Refresh clearing, generation guard, and cache bypass. `tests/reportCache.test.ts` has 9 tests.
+- [x] PR #89 follow-up: UI preference writes (`/api/preferences`, `/api/company-overview/card-order`) no longer clear the cache. Manual Refresh/Reload clears the cache before reload on the shared register shell and 13 screen Refresh files that reload cached endpoints. See section 5.
 
 ### Phase 2 — Client loops and startup bundle
-- [ ] 2.1 `Dashboard.tsx`:
-  - Add `productsById` Map in `useMemo`; replace `products.find()` in total valuation and any per-row log/logic lookups.
-  - Wrap `totalStockValuation`, `consolidatedLowStockProducts`, `specialProducts` (and branch breakdown data if practical) in `useMemo` with exact deps.
-  - Keep output identical.
-- [ ] 2.2 `StockMovementLedger.tsx`:
-  - Add product Map and use it for opening/movement matrices and per-log product lookup instead of `products.find()`.
-  - Memoize derived matrices/totals where dependency arrays are clear.
-- [ ] 2.3 Optional matrices: `ReorderStockTracking`, `BranchStockTracking`, `DamagedStockTracking` use maps only if low risk and outputs identical.
-- [ ] 2.4 Lazy shell modals in `AppShell.tsx`:
-  - `React.lazy` + `Suspense` for `GlobalSearchModal`, `BarcodeScannerModal`, `NotificationCenter`, `ProfileSwitchModal`; render only when open state is true. Check existing tests that render these components may need direct imports unaffected. Do not change behavior of open handlers.
-  - If a modal is always rendered hidden by state, gate with `{open && <Modal/>}`.
-- [ ] 2.5 Lazy-load `SuppliersManagement`, `BranchesManagement`, `LoginLocks`, `ReceiveInboundWarehouse`:
-  - Add exports to `lazyScreens.ts`; import from there in `screenRoutes.tsx`.
-  - Check `screenPreload.ts` continue to import directly from feature file (preloaders should still work) and tests that import screens directly remain valid.
-  - Do not add preload of these chunks unless route preload table already does; on-demand is fine.
-- [ ] 2.6 Build + budget check. Record new entry/startup gzip bytes vs Phase 0.
+- [x] 2.1 `Dashboard.tsx`: product Map and memoized valuations.
+- [x] 2.2 `StockMovementLedger.tsx`: product Map and memoized matrices/totals.
+- [x] 2.3 Optional matrices in `ReorderStockTracking`, `BranchStockTracking`, and `DamagedStockTracking`: checked; no `products.find` remained, so no change was needed.
+- [x] 2.4 Lazy shell modals in `AppShell.tsx`.
+- [x] 2.5 Lazy-load `SuppliersManagement`, `BranchesManagement`, `LoginLocks`, and `ReceiveInboundWarehouse`; preloaders added after CI round 1.
+- [x] 2.6 Build and budget: 65 -> 56 startup chunks; 233.3 -> 203.6 kB gz; budget gate passes.
 
 ### Phase 3 — Backend parallelization and caching (only safe, proven changes)
-- [ ] 3.1 Read connection model first. `pgPool.query` uses a pool; check whether inside a transaction client. If code passes a single `client`, do not claim Promise.all speedup. Cap per-branch concurrency (e.g. 4) if parallelizing.
-- [ ] 3.2 `accountingStatements.service.ts` window resolution:
-  - Inspect `resolveStatementWindow`; parallelize independent lookups only if all use pool and do not depend on each other. Do not break closed-year snapshot ordering.
-  - `buildTrialBalance`: if `loadControls` and `loadGroupRows` are independent and use pool, run with `Promise.all`. Verify outputs with accounting tests.
-- [ ] 3.3 `analysis.controller.ts`: start comparison query in parallel with main query when compare window exists; assemble after. Preserve response byte equality.
-- [ ] 3.4 `stockMovementRegister.controller.ts`: verify whether page list is truly parallel; if it is already started in Promise.all with aggregates, leave it. Only change if code proves list waits on aggregates.
-- [ ] 3.5 Branch matrix endpoints: design one SQL GROUP BY branch_id, account_id or bounded Promise.all with pool; do not change branch scope rules. This is larger; if risky or no DB parity, document as not done rather than partial.
-- [ ] 3.6 Read-model wiring (`branch_stock_balances`, `gl_party_period_balances`): only behind parity proof. If no test DB available or parity not proven, STOP and leave unwired. Record exact reason and example if mismatch.
-- [ ] 3.7 Server response cache (short TTL, memory/Redis) for `financialSummary` and statements:
-  - Check existing `cacheInvalidation.ts` and Redis helper before adding. Key includes user scope, branch, FY, window, date mode, ledger version.
-  - Invalidate on writes through existing invalidation path. Add only if targeted tests can prove invalidation; otherwise defer and document.
-- Acceptance: existing accounting/analysis/HR/stock tests pass, no output diff. Typecheck and build.
+- [x] 3.1 Read connection model and cap per-branch concurrency at 4.
+- [x] 3.2 `accountingStatements.service.ts`: independent window reads parallelized where safe.
+- [x] 3.3 `analysis.controller.ts`: comparison query starts in parallel with the main query when a compare window exists.
+- [x] 3.4 `stockMovementRegister.controller.ts`: checked; no change needed beyond existing parallel reads.
+- [x] 3.5 Branch matrix endpoints: bounded Promise.all (cap 4). Branch comparison endpoint `GET /api/accounting/statements/branch-comparison` added with per-branch P&L and Balance Sheet plus partial errors. Grouped branch SQL follow-up completed: one grouped balance read per statement (`ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL`, `PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL`, `FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL`) replaces the per-branch reads; the per-branch path remains as failure fallback for partial errors.
+- [x] 3.6 Read-model wiring evaluated; decision: leave `branch_stock_balances` and `gl_party_period_balances` unwired. The stock model lacks `damaged_qty`, `reserved_qty`, `incoming_qty`, `min_reorder_level`, `average_cost` and is derived only from the latest `transaction_logs` row, so pre-ledger `inventory_stock` rows would disappear; the party model has period totals only, while aging/reconciliation need line-level subledger detail (FIFO in Node is out of scope). `gl_period_balances` stays wired for whole-period windows and is covered by the 22 parity tests.
+- [x] 3.7 Server response cache added in `server/src/state/reportResponseCache.ts` for `financial-summary`, `financial-summaries`, and statement JSON routes (print/export excluded): 15 s TTL, max 500 entries, SHA-256 key over shared state version + user scope + optional `x-date-mode` + original URL (branch/FY/window/calendar). `stateVersion.ts` clears the local map synchronously on successful non-GET writes and advances the Redis-backed shared version (`isp:state:version`); cache is disabled under `NODE_ENV=test` unless `REPORT_RESPONSE_CACHE_TESTS=1`, with `REPORT_RESPONSE_CACHE=off` kill switch. Tests in `tests/sharedState.test.ts` (23/23; 5 new cache tests) prove TTL/version cache hits, write-middleware clearing, shared-version invalidation without local clear, scope/query separation, and no caching of 503 responses. Residual: shared version increments after `res.on('finish')` (same as bootstrap ETag), so a cross-worker read within one Redis round trip of a write can still see the old entry; same-worker writes clear immediately. Browser check on the production build after 3.7: after >15 s TTL expiry, Header Refresh on Finance Dashboard made 8 Finance report GETs plus `/api/shipments/overview`; the 5 statement routes on cached endpoints all returned `X-Report-Cache: hit` on an immediate second Refresh, cutting cached-route total time from 1,632 ms to 211 ms and total 9-entry report time from 3,136 ms to 1,138 ms.
 
 ### Phase 4 — Indexes (migration only, do not apply)
-- [ ] 4.1 Read migration runner and last migration number (`scripts/migrations/`), plus mirror requirement for `scripts/schema.sql`.
-- [ ] 4.2 Create next sequential migration with `IF NOT EXISTS` for:
-  - `gl_journal_lines (branch_id, journal_date_ad)`
-  - `gl_subledger_entries (account_id, branch_id, entry_date_ad)`
-  - `sales_invoices (branch_id, invoice_date_ad)`
-  - `sales_invoices (fiscal_year_id)`
-  - `stock_operations (branch_id, date_ad)`
-  - `serial_log (branch_id, status)`
-  - `transaction_logs (product_id, branch_id, timestamp_ad)`
-- [ ] 4.3 Mirror in `scripts/schema.sql` only if schema-sync guards require it; schema.sql is idempotent and applied on boot. For partitioned tables, `CREATE INDEX` creates partitioned indexes automatically; follow repo convention (likely non-concurrent in migration because runner wraps transaction; state form and why). Do not apply to a real DB.
-- [ ] 4.4 EXPLAIN before/after if safe test DB available; otherwise "not measured". Note write overhead, especially `transaction_logs`, `gl_journal_lines`, `serial_log`.
-- [ ] 4.5 Run `npm run check:partitions`? Not needed without DB. Run schema/fresh-install guards if they run without DB; typecheck and targeted guard tests.
+- [x] 4.1 Migration runner and last migration number reviewed.
+- [x] 4.2 Migration 0105 created with `IF NOT EXISTS` indexes for the listed tables.
+- [x] 4.3 `scripts/schema.sql` mirror updated. Migration was replayed in a throwaway database. It has not been applied to the dev database or any real database.
+- [x] 4.4 EXPLAIN/write-overhead measured on a throwaway copy of the demo DB (`inventory_perf_explain`, dropped after; migration not applied):
+  - Rows: `gl_journal_lines` 374, `gl_subledger_entries` 143, `sales_invoices` 72, `stock_operations` 16, `serial_log` 84, `transaction_logs` 160. New indexes across 25 partitions: ~320 kB gl_journal, ~320 kB subledger, ~304 kB sales branch/date, ~304 kB sales `fiscal_year_id`, ~208 kB serial, ~216 kB stock ops, ~296 kB transaction logs (about 1.97 MB total).
+  - Default planner used `Seq Scan` on all 7 representative query shapes both with and without the new indexes because the demo tables are tiny; no plan change at this volume. With `enable_seqscan=off`, the planner chose the new `gl_journal_lines` branch/date index, new `sales_invoices` branch/date and fiscal-year indexes, and new `transaction_logs` product/branch/time index; `stock_operations` used the existing branch index; subledger/serial used a mix. Without the new indexes, forced planning had no fiscal-year index for `sales_invoices` and fell back to `Seq Scan`.
+  - Single-row write medians (rolled back, 15 runs, new indexes vs without): `transaction_logs` UPDATE 0.379 vs 0.387 ms; `serial_log` UPDATE 0.477 vs 0.566 ms; `gl_journal_lines` INSERT 2.689 vs 2.018 ms (UPDATE blocked by append-only trigger; insert clone used). These are tiny demo tables and not production predictions; drop an index if a production-size copy shows no benefit.
+- [x] 4.5 Schema/route guards passed (50/50); `check:partitions` was not run without a database.
 
 ### Phase 5 — Final verification and report
-- [ ] 5.1 `npx tsc --noEmit`.
-- [ ] 5.2 `npm run build && node scripts/check_bundle_budget.mjs` (client changes).
-- [ ] 5.3 `npm run check:no-inline-sql`.
-- [ ] 5.4 `node --import tsx --test tests/reportCache.test.ts tests/apiDedup.test.ts tests/registerRefreshDomains.test.ts` (and any changed-module tests).
-- [ ] 5.5 Write `docs/perf-optimization-report.md` with actual changed files, measured numbers, tests, skipped/risky items and follow-ups. Update this master note progress log.
-- [ ] 5.6 Do not commit/push unless the user asks. If commits are requested later, use one atomic commit per phase.
+- [x] 5.1 `npx tsc --noEmit` passes.
+- [x] 5.2 Build and bundle budget pass.
+- [x] 5.3 `npm run check:no-inline-sql` passes.
+- [x] 5.4 Targeted tests pass: `tests/reportCache.test.ts` 9/9, `tests/registerRefreshDomains.test.ts` 48/48, `tests/df13StatementsRefresh.test.ts`, accounting statements, analysis, and schema/route guards.
+- [x] 5.5 `docs/perf-optimization-report.md` written; this master note records PR #89.
+- [x] 5.6 Commit/push rule followed as requested: PR #88 merged the optimization work; PR #89 merged the cache fix as `284ed8db987e520dc06ffce78854740f8d1a1954`.
 
 ## 4. Explicitly out of scope unless requested later
 - Applying migrations or running writes on a production/real database.
@@ -189,26 +150,62 @@ Design decision: cache at the shared HTTP layer so all report-fetching screens b
 - Removing all 15 deferred bootstrap slices (needs payload redesign; follow-up).
 
 ## 5. Progress log (append newest on top)
-- 2026-12-19 (continuation): Finished consolidated branch-comparison endpoint and hidden-screen refresh deferral.
-  - Nav-tab key guard: verified every literal key passed to `useAnyTabActive`/`useDeferredKey` exists in `screenRoutes.tsx` and covers every route rendering its screen. ReturnsRegister covers `purchase-returns`, `create-purchase-return`, `sales-returns`, `create-sales-return`; StockOperations covers all 10 routes (`create-transfer`, `receive-branch-transfer`, `pullout`, `damage`, `pullout-report`, `damage-report`, `assign-asset`, `consumable-issue`, `consumables-register`, `device-exchange`). Added `tests/navTabKeyGuard.test.ts` (2 tests, measured 666 ms); revert proof failed as expected and was restored. Test count synced to 3567; shard plan rebuilt: 464 files, 5723.3 s, check passes.
-  - Checks: local static checks, targeted tests, build, bundle budget and CI parity (see final report).
-  - CI round 1: all static/build/boot/Windows/mobile/docker jobs and 4 of 6 test shards passed; shards 3 and 5 failed on `appShellRenderCount` (lazy overlay tests did not await the chunk) and `screenPreload` (four new lazy routes had no preloader entries, and the eager example named Suppliers). Added preloaders for `receive-shipment`, `suppliers`, `branches`, `login-locks`; updated the shell render-count tests to await lazy overlays inside `act()`; updated the preload guard to use Dashboard as the eager example. Those tests pass (6/6 and 3/3), tsc/build/bundle pass, durations updated and shard plan rebuilt: 464 files, 5719.8 s.
-  - Phase 1.5 DONE: `useKeysetPager` gained `active` (holds pending reset/refresh keys while hidden, loads once on activation, no refetch for unchanged keys); `KeepMounted` exports `useAnyTabActive` and `useDeferredKey`; pager registers and SSE/refresh-token screens hold refresh keys while hidden. Browser network counts still not measured.
-  - Phase 3.5 DONE: `GET /api/accounting/statements/branch-comparison` added (gl-view scope, one window, per-branch P&L + Balance Sheet with partial errors, bounded concurrency 4); client API + Finance Dashboard wired. Single SQL GROUP BY remains an optional follow-up.
-  - Tests: `accountingStatements.api` 19/19 (new parity/scope/400 test), `scale2ClientRegisterPaging` 4/4 (new hidden-pager deferral test), `reportCache` 7/7, `registerRefreshDomains` 48/48, `df13StatementsRefresh` 1/1. Durations updated for the two changed test files and shard plan rebuilt: 463 files, 5722.6 s, check passes. Docs counts synced to 3565.
-  - Checks: tsc 0; build pass; bundle pass (56 startup chunks, entry 9.1 kB gz, startup 203.8 kB gz / 235 kB); no-inline-sql pass; `npm run check:shard-plan` pass.
-  - No git commit or push. Server response cache, read-model wiring, EXPLAIN/write overhead and browser request counts remain NOT done/measured; see report section 5.
-- 2026-12-19 (final): Mission work completed as far as safely verifiable. See `docs/perf-optimization-report.md` for full details, measured results and skipped items.
-  - Phase 0: typecheck/build/bundle/no-inline-sql baseline done. DB available. Network counts, latency, EXPLAIN and read-model parity: NOT measured.
-  - Phase 1: reportCache + HTTP integration + App/SSE invalidation + Finance comparison view deps + tests DONE. Hidden-screen SSE gating NOT done.
-  - Phase 2: Dashboard and Stock Movement Ledger maps/memos DONE; lazy shell modals and 4 static screens DONE. Bundle: 65 -> 56 startup chunks, 233.3 -> 203.6 kB gz. Optional Reorder/Branch/Damaged map work: no `products.find` remained in those files, no change needed.
-  - Phase 3: independent statement/analysis reads parallelized, branch matrices bounded Promise.all (cap 4) DONE; fiscal-year snapshot header/list parallel DONE. Server response cache and read-model wiring NOT done (no parity/invalidation proof).
-  - Phase 4: migration 0105 + schema.sql mirror DONE; not applied to dev DB; EXPLAIN/write-overhead NOT measured; replay test passed in throwaway DB.
-  - Verification: tsc 0; build pass; bundle pass; no-inline-sql pass; reportCache 7/7; apiDedup 4/4; registerRefreshDomains 48/48; accountingStatements.api 18/18; analysis.api 8/8; schema/route guards 50/50; docs count 3563; shard plan rebuilt and check passes.
-  - No git commit or push (user did not request commits).
-- 2026-12-19: Master note created. Base commit e860cd2. Next: Phase 0 baseline.
+- 2026-12-19 (follow-up, grouped branch comparison): completed the branch-comparison SQL follow-up from section 6.
+  - Added `ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL` and `FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL` in `accounting.repo.ts` and `PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL` in `readModels.repo.ts`.
+  - `buildBranchComparison` now loads chart groups once and balances once per statement (3 queries total instead of 4 per branch), then builds each branch through the same pure P&L/Balance Sheet helpers as standalone statements. The previous per-branch path remains as fallback, so partial branch error strings still work when the grouped read fails.
+  - Parity: `tests/accountingStatements.api.test.ts` 20/20 (includes new grouped-query count, period/snapshot selector, empty-branch, fallback and branch-vs-standalone parity assertions). Read-only dev DB check: grouped raw and period-model queries matched the original per-branch queries for all 5 branches; snapshot grouped SQL executed (no snapshot rows on dev).
+  - Checks: `npx tsc --noEmit` 0; `npm run build` pass; bundle 56 chunks / entry 9.1 kB / startup 203.9 kB gz; `check:no-inline-sql`, `check:branch-predicates`, `check:imports-declared` pass; `docs:sync-tests -- 3575` pass; `git diff --check` pass.
+- 2026-12-19 (post-PR #89 completion): remaining plan items 0.4, 0.5, 3.6, 3.7, and 4.4 closed; all checkboxes are ticked.
+  - Authenticated browser request counts (headless Chrome, PR #89 production build, local PostgreSQL/Redis, fresh client cache per tab; taken before the 3.7 server cache):
 
-## 6. Open questions / blockers
-- Read-model parity and EXPLAIN remain unmeasured; do not wire read models until parity tests pass and do not claim measured speedups for query latency.
-- Server response cache remains deferred pending safe invalidation proof; hidden-screen gating is implemented at the client refresh-key/pager layer but has not been measured in an authenticated browser.
-- Authenticated browser request counts for Dashboard, Finance Dashboard and Company Overview were not measured.
+    | Action | Report GETs | Total report time | Ready |
+    |---|---:|---:|---:|
+    | Dashboard first open | 3 | 245 ms | 262 ms |
+    | Dashboard switch-back | 0 | 0 ms | 117 ms |
+    | Company Overview first open | 7 | 2,152 ms | 1,371 ms |
+    | Company Overview switch-back | 0 | 0 ms | 91 ms |
+    | Finance Dashboard first open | 9 | 2,924 ms | 1,346 ms |
+    | Finance Dashboard switch-back | 0 | 0 ms | 254 ms |
+
+  - Header Refresh while Finance was active: 8 active Finance report GETs plus `/api/shipments/overview`; hidden Dashboard made 0 `/api/transaction-logs` requests; Dashboard activation afterward made 3 GETs (282 ms total, 181 ms ready). Header Refresh while Company Overview was active: only `/api/shipments/overview`; hidden Finance made 0 endpoint requests; Finance activation afterward made 8 GETs (3,490 ms total, 856 ms ready). Original preference restored to `{activeTab: accounting-chart, dateMode: BS, theme: light}`.
+  - Read-model parity: `tests/readModels.test.ts` + `tests/glPeriodBalances.test.ts` passed 22/22 on throwaway PostgreSQL. Read-only dev DB: `branch_stock_balances` matched `inventory_stock` 80/80 rows, 0 quantity mismatches, 0 missing rows; `gl_party_period_balances` had 134 rows / 114 party keys against 143 subledger entries. Decision: leave stock and party models unwired (missing fields/pre-ledger rows; no line detail); `gl_period_balances` stays wired for whole-period windows.
+  - EXPLAIN/write checks on throwaway copy `inventory_perf_explain` (dropped): tiny demo tables made default planning use `Seq Scan` with and without new indexes; forced planning selected new GL branch/date, sales branch/date, sales fiscal-year, and transaction-log indexes. Single-row medians with vs without new indexes: `transaction_logs` UPDATE 0.379 vs 0.387 ms, `serial_log` UPDATE 0.477 vs 0.566 ms, `gl_journal_lines` INSERT 2.689 vs 2.018 ms. Demo-size only; migration remains unapplied.
+  - Server response cache: added `server/src/state/reportResponseCache.ts` (15 s TTL, max 500 entries, state-version + scope + date-mode + URL key), wired to financial summary/batch and statement JSON routes, local clear in `stateVersion.ts`, shared Redis version invalidation. Added 5 targeted tests in `tests/sharedState.test.ts`; file passes 23/23. Residual: shared version increments after response finish on cross-worker writes. Browser check after 3.7: immediate second Finance Refresh hit 5/5 cached statement routes; cached-route time 1,632 -> 211 ms, total report time 3,136 -> 1,138 ms.
+  - Checks: `npx tsc --noEmit` 0; `npm run build` pass; bundle 56 chunks, entry 9.1 kB gz, startup 203.9 kB gz / 235 kB; `check:no-inline-sql` pass; `docs:sync-tests -- 3574` pass; `git diff --check` pass.
+- 2026-12-19 (PR #89): Report cache and manual Refresh fix merged.
+  - PR #89 merged as `284ed8db987e520dc06ffce78854740f8d1a1954` (`fix(reporting): keep cache on preference writes; clear on Refresh (#89)`). Branch `fix/reporting-cache-refresh` deleted.
+  - UI preference writes (`/api/preferences`, `/api/company-overview/card-order`) no longer clear the report cache. Tab switch-back still sends `PUT /api/preferences` but makes 0 report GETs.
+  - Manual Refresh/Reload clears the cache before reload in `AccountingRegisterShell`, `BankReconciliationPanel`, `WalletReconciliationPanel`, `LenderTdsWorklist`, `DailyCashClose`, `SubledgersManagement`, `VatReturn`, `RecurringCloseRegister`, `LendersManagement`, `PartyReconciliationRegister`, `DayBookRegister`, `VoucherEntries`, and `HrReports`. Header refresh already cleared it through `refreshAllData`. Retry buttons, non-cached endpoints, and filter Apply buttons were left unchanged.
+  - Browser measurement (fixed production build, headless Chrome, local PostgreSQL and Redis):
+
+    | Action | Report GETs | Total report time | Screen ready |
+    |---|---:|---:|---:|
+    | First Finance Dashboard open | 9 | 3,981 ms | 1,332 ms |
+    | Switch away and back | 0 | 0 ms | 95 ms |
+    | First Refresh | 8 | 2,248 ms | 742 ms |
+    | Second Refresh | 8 | 2,656 ms | 983 ms |
+    | Period A -> B first time | 8 | 885 ms | 192 ms |
+    | Period B -> A return | 0 | 0 ms | 56 ms |
+    | Period A -> B again | 0 | 0 ms | 61 ms |
+
+  - Tab switch-back was 8 report GETs and 954 ms ready before the fix; now it is 0 GETs and 95 ms.
+  - Second Refresh was cached at 0 GETs and 21 ms before the fix; now it makes 8 GETs and takes 983 ms.
+  - Tests: `tests/reportCache.test.ts` 9/9. The two new regression tests failed when the fix was removed, then passed when restored. The source guard lists the 13 screen Refresh files.
+  - Checks: `npx tsc --noEmit`, static checks, build, bundle budget, shard plan (464 files, 5720.1 s), and docs count gate (3569) passed. CI on PR #89: all runnable jobs passed; expected skips were `test-suite-unsharded`, `restore-drill`, and `arm auto-merge`.
+- 2026-12-19 (continuation, PR #88): branch comparison and hidden-screen refresh deferral finished.
+  - Phase 1.5 done: `useKeysetPager` gained `active`; `KeepMounted` exports `useAnyTabActive` and `useDeferredKey`; pager registers and SSE/refresh-token screens hold refresh keys while hidden. Nav-tab key guard added in `tests/navTabKeyGuard.test.ts`; revert proof failed as expected and was restored.
+  - Phase 3.5 done: `GET /api/accounting/statements/branch-comparison` added (gl-view scope, one window, per-branch P&L and Balance Sheet with partial errors, bounded concurrency 4); client API and Finance Dashboard wired. Single SQL GROUP BY remains an optional follow-up.
+  - CI round 1 fixes: added preloaders for `receive-shipment`, `suppliers`, `branches`, and `login-locks`; updated shell render-count tests to await lazy overlays; updated the preload guard. All rerun checks passed.
+- 2026-12-19 (first pass, PR #88): optimization work completed as far as safely verifiable. See `docs/perf-optimization-report.md` for details.
+  - Phase 0: typecheck, build, bundle, and no-inline-SQL baseline done. DB available. Network counts, latency, EXPLAIN, and read-model parity not measured at that point.
+  - Phase 1: reportCache, HTTP integration, App/SSE invalidation, Finance comparison view deps, and tests done.
+  - Phase 2: Dashboard and Stock Movement Ledger maps/memos done; lazy shell modals and 4 static screens done. Bundle: 65 -> 56 startup chunks; 233.3 -> 203.6 kB gz. Optional matrices: no `products.find` remained, so no change was needed.
+  - Phase 3: independent statement/analysis reads parallelized; branch matrices bounded Promise.all (cap 4); fiscal-year snapshot header/list parallel done. Server response cache and read-model wiring deferred.
+  - Phase 4: migration 0105 and schema.sql mirror done; replay test passed in a throwaway DB; not applied to the dev database. EXPLAIN and write-overhead not measured.
+  - Verification: tsc, build, bundle, no-inline-SQL, reportCache 7/7 at that time, apiDedup, registerRefreshDomains, accounting statements, analysis, and schema/route guards passed.
+- 2026-12-19: Master note created. Base commit `e860cd2`.
+
+## 6. Current remaining items / blockers
+- No open plan items or blockers. All phase checkboxes are closed.
+- Optional follow-ups (not part of this mission): produce production-volume EXPLAIN/write benchmarks and tune or drop indexes after the migration is released; replace Node-side FIFO aging with SQL; fix nested conditional tabs that unmount; remove deferred bootstrap slices. Migration 0105 remains unapplied to real databases by design.
+- Browser evidence: authenticated counts and Refresh behavior were measured for Dashboard, Company Overview and Finance Dashboard, including hidden-screen requests during header Refresh. Other screens were not individually measured in a browser. Server response cache hits were proven by targeted tests and by the production-browser Refresh check after 3.7 (5/5 cached statement requests hit; cached-route time 1,632 -> 211 ms); the main browser table was taken before 3.7 was added.

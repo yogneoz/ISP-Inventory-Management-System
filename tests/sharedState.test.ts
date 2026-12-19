@@ -34,6 +34,15 @@ import {
   STATE_VERSION_KEY,
 } from '../server/src/state/bootstrapVersion';
 import { getStateVersion, setStateVersion } from '../server/src/state/runtimeState';
+import http from 'node:http';
+import express from 'express';
+import type { Express } from 'express';
+import { bumpStateVersionOnWrite } from '../server/src/middleware/stateVersion';
+import {
+  clearReportResponseCache,
+  reportResponseCache,
+  reportResponseCacheSize,
+} from '../server/src/state/reportResponseCache';
 
 let store: MemorySharedStore;
 
@@ -316,5 +325,175 @@ describe('SCALE-4 shared bootstrap payload version', () => {
     const before = getStateVersion();
     assert.equal(await recordWriteStateVersion(), before + 1, 'the write path never rejects');
     assert.equal(await adoptSharedStateVersion(), before + 1, 'the local counter remains the validator');
+  });
+});
+
+
+describe('SCALE-1 server report response cache', () => {
+  const USER_A = {
+    id: 'cache-user-a',
+    email: 'cache-a@example.com',
+    role: 'ACCOUNTANT',
+    branchId: 'BR-A',
+    allowedBranchIds: ['BR-A'],
+  } as any;
+  const USER_B = {
+    id: 'cache-user-b',
+    email: 'cache-b@example.com',
+    role: 'ACCOUNTANT',
+    branchId: 'BR-B',
+    allowedBranchIds: ['BR-B'],
+  } as any;
+  let savedFlag: string | undefined;
+
+  beforeEach(() => {
+    savedFlag = process.env.REPORT_RESPONSE_CACHE_TESTS;
+    process.env.REPORT_RESPONSE_CACHE_TESTS = '1';
+    clearReportResponseCache();
+  });
+
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env.REPORT_RESPONSE_CACHE_TESTS;
+    else process.env.REPORT_RESPONSE_CACHE_TESTS = savedFlag;
+    clearReportResponseCache();
+  });
+
+  async function withApp(app: Express, run: (base: string) => Promise<void>): Promise<void> {
+    const server = http.createServer(app);
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const address = server.address();
+    try {
+      if (!address || typeof address === 'string') throw new Error('test server has no TCP port');
+      await run(`http://127.0.0.1:${address.port}`);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeAllConnections();
+      });
+    }
+  }
+
+  test('a repeated statement GET is served from cache while the version is unchanged', async () => {
+    let calls = 0;
+    const app = express();
+    app.use((req, _res, next) => {
+      (req as any).user = USER_A;
+      next();
+    });
+    app.get('/api/accounting/statements/profit-and-loss', reportResponseCache(), (_req, res) => {
+      calls += 1;
+      res.json({ calls });
+    });
+    await withApp(app, async (base) => {
+      const url = `${base}/api/accounting/statements/profit-and-loss?branchId=BR-A&to=2026-12-19`;
+      const first = await fetch(url);
+      assert.equal(first.status, 200);
+      assert.deepEqual(await first.json(), { calls: 1 });
+      const second = await fetch(url);
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get('x-report-cache'), 'hit');
+      assert.deepEqual(await second.json(), { calls: 1 });
+      assert.equal(calls, 1);
+      assert.equal(reportResponseCacheSize(), 1);
+    });
+  });
+
+  test('a successful write clears cached reports through the write middleware', async () => {
+    let calls = 0;
+    const app = express();
+    app.use('/api', bumpStateVersionOnWrite);
+    app.use((req, _res, next) => {
+      (req as any).user = USER_A;
+      next();
+    });
+    app.get('/api/accounting/statements/balance-sheet', reportResponseCache(), (_req, res) => {
+      calls += 1;
+      res.json({ calls });
+    });
+    app.post('/api/test-journal', (_req, res) => {
+      res.json({ ok: true });
+    });
+    await withApp(app, async (base) => {
+      const url = `${base}/api/accounting/statements/balance-sheet?branchId=BR-A&to=2026-12-19`;
+      assert.deepEqual(await (await fetch(url)).json(), { calls: 1 });
+      assert.deepEqual(await (await fetch(url)).json(), { calls: 1 });
+      assert.equal(calls, 1);
+      const write = await fetch(`${base}/api/test-journal`, { method: 'POST' });
+      assert.equal(write.status, 200);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(reportResponseCacheSize(), 0, 'write must clear cached reports on this worker');
+      assert.deepEqual(await (await fetch(url)).json(), { calls: 2 });
+      assert.equal(calls, 2);
+    });
+  });
+
+  test('a shared version change invalidates cached reports without a local clear', async () => {
+    let calls = 0;
+    const app = express();
+    app.use((req, _res, next) => {
+      (req as any).user = USER_A;
+      next();
+    });
+    app.get('/api/reports/financial-summary', reportResponseCache(), (_req, res) => {
+      calls += 1;
+      res.json({ calls });
+    });
+    await withApp(app, async (base) => {
+      const url = `${base}/api/reports/financial-summary?branchId=BR-A&fiscalYearId=FY-1`;
+      assert.deepEqual(await (await fetch(url)).json(), { calls: 1 });
+      assert.deepEqual(await (await fetch(url)).json(), { calls: 1 });
+      await recordWriteStateVersion();
+      assert.deepEqual(await (await fetch(url)).json(), { calls: 2 });
+      assert.equal(calls, 2);
+    });
+  });
+
+  test('cache entries stay separate per user scope and query window', async () => {
+    let calls = 0;
+    const app = express();
+    app.use((req, _res, next) => {
+      (req as any).user = req.headers['x-test-user'] === 'B' ? USER_B : USER_A;
+      next();
+    });
+    app.get('/api/accounting/statements/trial-balance', reportResponseCache(), (_req, res) => {
+      calls += 1;
+      res.json({ calls });
+    });
+    await withApp(app, async (base) => {
+      const urlA = `${base}/api/accounting/statements/trial-balance?branchId=BR-A&to=2026-12-19`;
+      const urlA2 = `${base}/api/accounting/statements/trial-balance?branchId=BR-A&to=2026-12-20`;
+      assert.deepEqual(await (await fetch(urlA)).json(), { calls: 1 });
+      assert.deepEqual(await (await fetch(urlA)).json(), { calls: 1 });
+      assert.deepEqual(await (await fetch(urlA2)).json(), { calls: 2 });
+      const asB = await fetch(urlA, { headers: { 'x-test-user': 'B' } });
+      assert.deepEqual(await asB.json(), { calls: 3 });
+      assert.deepEqual(await (await fetch(urlA)).json(), { calls: 1 });
+      assert.equal(calls, 3);
+    });
+  });
+
+  test('failed responses are not cached', async () => {
+    let calls = 0;
+    const app = express();
+    app.use((req, _res, next) => {
+      (req as any).user = USER_A;
+      next();
+    });
+    app.get('/api/accounting/statements/cash-flow', reportResponseCache(), (_req, res) => {
+      calls += 1;
+      res.status(calls === 1 ? 503 : 200).json({ calls });
+    });
+    await withApp(app, async (base) => {
+      const url = `${base}/api/accounting/statements/cash-flow?branchId=BR-A&to=2026-12-19`;
+      assert.equal((await fetch(url)).status, 503);
+      const retry = await fetch(url);
+      assert.equal(retry.status, 200);
+      assert.deepEqual(await retry.json(), { calls: 2 });
+      assert.deepEqual(await (await fetch(url)).json(), { calls: 2 });
+      assert.equal(calls, 2);
+    });
   });
 });

@@ -35,6 +35,7 @@ import { ApiError } from '../errors/ApiError';
 import { roundMoney } from '../utils/money';
 import {
   ACCOUNT_BALANCE_ROWS_SQL,
+  ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL,
   ACCOUNT_BY_ID_SQL,
   BS_LEDGER_SUMMARY_SQL,
   LEDGER_RANGE_TOTALS_SQL,
@@ -47,6 +48,7 @@ import {
   STATEMENT_GROUPS,
   STATEMENT_BRANCHES_SQL,
   FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL,
+  FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
   TRIAL_BALANCE_ACCOUNT_LINES_SQL,
   TRIAL_BALANCE_GROUP_LINES_SQL,
   type AccountType,
@@ -55,6 +57,7 @@ import {
 import {
   PERIOD_ALIGNED_WINDOW_SQL,
   PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
+  PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
 } from '../models/readModels.repo';
 import { isAccountingDate, type AccountingClient } from './accounting.service';
 import {
@@ -751,26 +754,8 @@ export function presented(accountType: AccountType, signed: number): number {
   return roundMoney(accountType === 'ASSET' || accountType === 'EXPENSE' ? signed : -signed);
 }
 
-async function loadAccountBalances(
-  client: AccountingClient,
-  window: StatementWindow
-): Promise<AccountBalanceRow[]> {
-  if (window.empty) return [];
-  const rows = (
-    window.snapshotFiscalYearId
-      ? await client.query(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL, [
-          window.snapshotFiscalYearId,
-          window.branchId,
-        ])
-      : window.periodBalances === true
-        ? await client.query(PERIOD_BALANCE_ACCOUNT_ROWS_SQL, [
-            window.from,
-            window.to,
-            window.branchId,
-          ])
-        : await client.query(ACCOUNT_BALANCE_ROWS_SQL, [window.from, window.to, window.branchId])
-  ).rows;
-  return rows.map((row: any) => ({
+function mapAccountBalanceRow(row: any): AccountBalanceRow {
+  return {
     accountId: String(row.accountId),
     code: String(row.code),
     name: String(row.name),
@@ -791,7 +776,64 @@ async function loadAccountBalances(
     openingBalance: money(row.openingBalance),
     periodDebit: money(row.periodDebit),
     periodCredit: money(row.periodCredit),
-  }));
+  };
+}
+
+async function loadAccountBalances(
+  client: AccountingClient,
+  window: StatementWindow
+): Promise<AccountBalanceRow[]> {
+  if (window.empty) return [];
+  const rows = (
+    window.snapshotFiscalYearId
+      ? await client.query(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL, [
+          window.snapshotFiscalYearId,
+          window.branchId,
+        ])
+      : window.periodBalances === true
+        ? await client.query(PERIOD_BALANCE_ACCOUNT_ROWS_SQL, [
+            window.from,
+            window.to,
+            window.branchId,
+          ])
+        : await client.query(ACCOUNT_BALANCE_ROWS_SQL, [window.from, window.to, window.branchId])
+  ).rows;
+  return rows.map(mapAccountBalanceRow);
+}
+
+/**
+ * Same balance read as `loadAccountBalances`, grouped by branch in one query.
+ * The branch comparison passes the scoped branch list so each branch column
+ * comes from the same balance definition as its standalone statement.
+ */
+async function loadBranchAccountBalances(
+  client: AccountingClient,
+  window: StatementWindow,
+  branchIds: readonly string[]
+): Promise<Map<string, AccountBalanceRow[]>> {
+  const byBranch = new Map<string, AccountBalanceRow[]>();
+  for (const branchId of branchIds) byBranch.set(branchId, []);
+  if (window.empty || branchIds.length === 0) return byBranch;
+  const ids = [...branchIds];
+  const rows = (
+    window.snapshotFiscalYearId
+      ? await client.query(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL, [
+          window.snapshotFiscalYearId,
+          ids,
+        ])
+      : window.periodBalances === true
+        ? await client.query(PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL, [
+            window.from,
+            window.to,
+            ids,
+          ])
+        : await client.query(ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL, [window.from, window.to, ids])
+  ).rows;
+  for (const row of rows) {
+    const bucket = byBranch.get(String(row.branchId));
+    if (bucket) bucket.push(mapAccountBalanceRow(row));
+  }
+  return byBranch;
 }
 
 /**
@@ -1177,11 +1219,11 @@ export async function buildBsLedgerSummary(client: AccountingClient, window: Sta
  * Profit and loss for `from`..`to`: turnover only, grouped by statement group
  * and account group. Contingent on the range — never on an opening balance.
  */
-export async function buildProfitAndLoss(client: AccountingClient, window: StatementWindow) {
-  const [balanceRows, groupRows] = await Promise.all([
-    loadAccountBalances(client, window),
-    loadGroupRows(client, window),
-  ]);
+function buildProfitAndLossFromBalances(
+  window: StatementWindow,
+  balanceRows: readonly AccountBalanceRow[],
+  groupRows: readonly any[]
+) {
   const rows = balanceRows.filter(
     (row) =>
       (row.accountType === 'INCOME' || row.accountType === 'EXPENSE') &&
@@ -1221,6 +1263,14 @@ export async function buildProfitAndLoss(client: AccountingClient, window: State
   };
 }
 
+
+export async function buildProfitAndLoss(client: AccountingClient, window: StatementWindow) {
+  const [balanceRows, groupRows] = await Promise.all([
+    loadAccountBalances(client, window),
+    loadGroupRows(client, window),
+  ]);
+  return buildProfitAndLossFromBalances(window, balanceRows, groupRows);
+}
 /** Active branches available as columns, narrowed by the session's branch scope. */
 export async function loadStatementBranches(
   client: AccountingClient,
@@ -1282,10 +1332,47 @@ export interface BranchComparisonResponse {
 /**
  * One consolidated branch-comparison read for the Finance Dashboard: each
  * branch's posted P&L (window `from`..`to`) and posted Balance Sheet (as of
- * `to`), built by the same per-branch statement services as the standalone
- * endpoints. One HTTP request replaces 2 x N branch requests; the per-branch
- * work runs with the same bounded concurrency as the branch matrices.
+ * `to`). The balances are read once with a branch dimension (one grouped query
+ * for P&L and one for the balance sheet), then the same pure statement builders
+ * as the standalone endpoints produce each branch row. Empty branches still get
+ * an empty statement built from the shared chart, never a missing row.
  */
+async function buildBranchComparisonPerBranch(
+  client: AccountingClient,
+  window: StatementWindow,
+  balanceWindow: StatementWindow,
+  branches: readonly BranchStatementMatrixBranch[]
+): Promise<BranchComparisonRow[]> {
+  return mapWithConcurrency(branches, 4, async (branch): Promise<BranchComparisonRow> => {
+    const [pnlResult, balanceResult] = await Promise.allSettled([
+      buildProfitAndLoss(client, {
+        ...window,
+        branchId: branch.branchId,
+        empty: false,
+      }),
+      buildBalanceSheet(client, {
+        ...balanceWindow,
+        branchId: branch.branchId,
+        empty: false,
+      }),
+    ]);
+    const pnl = pnlResult.status === 'fulfilled' ? pnlResult.value : null;
+    const balance = balanceResult.status === 'fulfilled' ? balanceResult.value : null;
+    const failures = [
+      pnlResult.status === 'rejected' ? 'P&L' : '',
+      balanceResult.status === 'rejected' ? 'balance sheet' : '',
+    ].filter(Boolean);
+    return {
+      branchId: branch.branchId,
+      code: branch.code,
+      name: branch.name,
+      pnl,
+      balance,
+      ...(failures.length ? { error: `Could not load ${failures.join(' and ')}` } : {}),
+    };
+  });
+}
+
 export async function buildBranchComparison(
   client: AccountingClient,
   window: StatementWindow,
@@ -1301,46 +1388,50 @@ export async function buildBranchComparison(
     empty: window.empty,
     periodWindow: window.periodWindow,
   };
-  const rows = await mapWithConcurrency(
-    branches,
-    4,
-    async (branch): Promise<BranchComparisonRow> => {
-      const [pnlResult, balanceResult] = await Promise.allSettled([
-        buildProfitAndLoss(client, {
-          ...window,
-          branchId: branch.branchId,
-          empty: false,
-        }),
-        buildBalanceSheet(client, {
-          ...balanceWindow,
-          branchId: branch.branchId,
-          empty: false,
-        }),
-      ]);
-      const pnl = pnlResult.status === 'fulfilled' ? pnlResult.value : null;
-      const balance = balanceResult.status === 'fulfilled' ? balanceResult.value : null;
-      const failures = [
-        pnlResult.status === 'rejected' ? 'P&L' : '',
-        balanceResult.status === 'rejected' ? 'balance sheet' : '',
-      ].filter(Boolean);
-      return {
-        branchId: branch.branchId,
-        code: branch.code,
-        name: branch.name,
-        pnl,
-        balance,
-        ...(failures.length ? { error: `Could not load ${failures.join(' and ')}` } : {}),
-      };
-    }
-  );
-  return {
+  const emptyResponse: BranchComparisonResponse = {
     statement: 'BRANCH_COMPARISON',
     branchId: statementBranchLabel(window),
     from: window.from,
     to: window.to,
     branches: [...branches],
-    rows,
+    rows: [],
   };
+  if (branches.length === 0) return emptyResponse;
+
+  const branchIds = branches.map((branch) => branch.branchId);
+  const grouped = await Promise.all([
+    loadGroupRows(client, { ...window, empty: false }),
+    loadBranchAccountBalances(client, { ...window, branchId: null, empty: false }, branchIds),
+    loadBranchAccountBalances(client, { ...balanceWindow, empty: false }, branchIds),
+  ]).catch(() => null);
+
+  if (!grouped) {
+    const rows = await buildBranchComparisonPerBranch(client, window, balanceWindow, branches);
+    return { ...emptyResponse, rows };
+  }
+
+  const [groupRows, pnlBalances, balanceBalances] = grouped;
+  const rows = branches.map((branch): BranchComparisonRow => {
+    const pnl = buildProfitAndLossFromBalances(
+      { ...window, branchId: branch.branchId, empty: false },
+      pnlBalances.get(branch.branchId) ?? [],
+      groupRows
+    );
+    const balance = buildBalanceSheetFromBalances(
+      { ...balanceWindow, branchId: branch.branchId, empty: false },
+      balanceBalances.get(branch.branchId) ?? [],
+      groupRows
+    );
+    return {
+      branchId: branch.branchId,
+      code: branch.code,
+      name: branch.name,
+      pnl,
+      balance,
+    };
+  });
+
+  return { ...emptyResponse, rows };
 }
 
 /**
@@ -1674,11 +1765,11 @@ export async function buildBranchBalanceSheetMatrix(
  * head-office custody sides even though they are already inside assets and
  * liabilities (it is a breakdown, never an addition).
  */
-export async function buildBalanceSheet(client: AccountingClient, window: StatementWindow) {
-  const [balanceRows, groupRows] = await Promise.all([
-    loadAccountBalances(client, window),
-    loadGroupRows(client, window),
-  ]);
+function buildBalanceSheetFromBalances(
+  window: StatementWindow,
+  balanceRows: readonly AccountBalanceRow[],
+  groupRows: readonly any[]
+) {
   const rows = balanceRows.filter(
     (row) => closingSigned(row) !== 0
   );
@@ -1768,6 +1859,14 @@ export async function buildBalanceSheet(client: AccountingClient, window: Statem
   };
 }
 
+
+export async function buildBalanceSheet(client: AccountingClient, window: StatementWindow) {
+  const [balanceRows, groupRows] = await Promise.all([
+    loadAccountBalances(client, window),
+    loadGroupRows(client, window),
+  ]);
+  return buildBalanceSheetFromBalances(window, balanceRows, groupRows);
+}
 /**
  * One movement triple. The `period` figure is the posted turnover inside the
  * window; `change` is computed from the two balances instead of trusting a

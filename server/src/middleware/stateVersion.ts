@@ -24,6 +24,7 @@
  */
 import type { Request, Response, NextFunction } from 'express';
 import { recordWriteStateVersion } from '../state/bootstrapVersion';
+import { clearReportResponseCache } from '../state/reportResponseCache';
 
 const NON_DATA_WRITES = new Set([
   '/auth/login',
@@ -45,7 +46,10 @@ export function bumpStateVersionOnWrite(req: Request, res: Response, next: NextF
   res.on('finish', () => {
     // Fire-and-forget: the response is already sent, and a shared-store failure
     // falls back to the local bump instead of failing the write.
-    if (res.statusCode >= 200 && res.statusCode < 400) void recordWriteStateVersion();
+    if (res.statusCode >= 200 && res.statusCode < 400) {
+      clearReportResponseCache();
+      void recordWriteStateVersion();
+    }
   });
   next();
 }
