@@ -18,6 +18,7 @@
  *        [--json] [--keep-scratch] [--boot]
  */
 import { resolveDbTarget, testDatabaseConnectionString, withDatabase } from './dbTarget.mjs';
+import { hrIntegrityFailures } from './hrIntegrityChecks.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -486,6 +487,11 @@ async function run() {
       );
     }
 
+    // Payroll/HR subledger checks on the restored copy: run totals, TDS/SSF
+    // payable control lines, loan balances and final settlements.
+    const hrFailures = await hrIntegrityFailures(target);
+    for (const failure of hrFailures) problems.push(failure);
+
     let boot = null;
     if (args.boot) {
       boot = await bootAgainstRestored(target, scratch);
@@ -512,6 +518,7 @@ async function run() {
         periodMismatches,
         controlFirstMismatch: gl.control_first_mismatch || null,
         periodFirstMismatch: gl.period_first_mismatch || null,
+        hrIntegrityFailures: hrFailures,
       },
       boot,
       problems: problems.slice(0, 10),
@@ -520,10 +527,11 @@ async function run() {
     if (args.json) console.log(JSON.stringify(payload));
     else {
       console.log(
-        `[drill] ${scratch}: ${tableComparison === 'matched' ? `${actualTables.size}/${manifest.table_count} tables` : 'table comparison skipped'}; ` +
+                  `[drill] ${scratch}: ${tableComparison === 'matched' ? `${actualTables.size}/${manifest.table_count} tables` : 'table comparison skipped'}; ` +
           `GL debit=${gl.debit} credit=${gl.credit} net=${gl.net} ` +
           `imbalances=${gl.imbalance_journals} posted-imbalances=${gl.posted_imbalance_journals} ` +
-          `control-mismatches=${controlMismatches} period-mismatches=${periodMismatches}` +
+          `control-mismatches=${controlMismatches} period-mismatches=${periodMismatches} ` +
+          `hr-integrity-failures=${hrFailures.length}` +
           (boot ? `; boot health=${boot.healthStatus} schema=${boot.schemaVersion || '?'}` : '')
       );
       for (const problem of payload.problems) console.error(`[drill] MISMATCH: ${problem}`);

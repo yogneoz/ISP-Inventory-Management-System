@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString, resolveDbTarget } from './dbTarget.mjs';
+import { hrIntegrityFailures } from './hrIntegrityChecks.mjs';
 import dotenv from 'dotenv';
 import pg from 'pg';
 
@@ -85,12 +86,16 @@ try {
     'trg_stock_operations_fiscal_year', 'trg_customer_devices_fiscal_year',
   ]) check(names.has(name), `Required database integrity object is missing: ${name}.`);
 
+  // Payroll/HR subledger checks: run totals, TDS/SSF payable journals, loan
+  // balances and final settlements. Shared with the restore drill.
+  failures.push(...(await hrIntegrityFailures(pool)));
+
   if (failures.length) {
     console.error('Integrity check failed:');
     for (const failure of failures) console.error(`- ${failure}`);
     process.exitCode = 1;
   } else {
-    console.log('Integrity check passed: stock quantities, device identifiers, fiscal-year ownership, and database safeguards are healthy.');
+    console.log('Integrity check passed: stock quantities, device identifiers, fiscal-year ownership, HR/payroll subledgers, and database safeguards are healthy.');
   }
 } catch (error) {
   console.error(`Integrity check could not run: ${error.message}`);

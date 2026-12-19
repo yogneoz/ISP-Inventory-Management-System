@@ -820,6 +820,28 @@ CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_employee
 CREATE INDEX IF NOT EXISTS idx_hr_sensitive_access_logs_time
   ON hr_sensitive_access_logs(accessed_at DESC, id DESC);
 
+-- Scheduled HR jobs (migration 0103): append-only attempt log with one SUCCESS
+-- per job/scope/period so retries are safe and failures stay visible.
+CREATE TABLE IF NOT EXISTS hr_job_runs (
+  id VARCHAR(60) PRIMARY KEY,
+  job_key VARCHAR(60) NOT NULL,
+  scope_key VARCHAR(60) NOT NULL,
+  period_key VARCHAR(20) NOT NULL,
+  status VARCHAR(10) NOT NULL CHECK (status IN ('SUCCESS', 'FAILED')),
+  summary TEXT,
+  error_message TEXT,
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+  triggered_by VARCHAR(150),
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_hr_job_runs_success
+  ON hr_job_runs(job_key, scope_key, period_key)
+  WHERE status = 'SUCCESS';
+CREATE INDEX IF NOT EXISTS idx_hr_job_runs_recent
+  ON hr_job_runs(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_hr_job_runs_job
+  ON hr_job_runs(job_key, created_at DESC);
+
 -- ==========================================
 -- 14a. Accounting deletion archive
 -- ==========================================
@@ -3067,6 +3089,10 @@ CREATE TABLE IF NOT EXISTS employees (
     monthly_salary NUMERIC(12, 2),
     ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE,
     tds_applicable BOOLEAN NOT NULL DEFAULT TRUE,
+    anonymised_at TIMESTAMP WITH TIME ZONE,
+    anonymised_by VARCHAR(150),
+    purged_at TIMESTAMP WITH TIME ZONE,
+    purged_by VARCHAR(150),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_by VARCHAR(150),
@@ -3109,6 +3135,14 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS monthly_salary NUMERIC(12, 2);
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS profile_photo TEXT;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS ssf_eligible BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS tds_applicable BOOLEAN NOT NULL DEFAULT TRUE;
+-- Post-exit retention (migration 0104): anonymisation and purge marks.
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS anonymised_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS anonymised_by VARCHAR(150);
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS purged_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS purged_by VARCHAR(150);
+CREATE INDEX IF NOT EXISTS idx_employees_retention_separation
+  ON employees(separation_date_ad)
+  WHERE is_active = FALSE;
 -- F1 Employee Profile scalar answers (the repeating blocks are the four
 -- hr_employee_* tables below). Master dates stay AD-only, like the other
 -- employee dates; the declaration date is the form's own signature date.
@@ -4398,6 +4432,10 @@ CREATE TABLE IF NOT EXISTS payroll_run_lines (
     incentive_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     arrears_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     gross_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    -- Gross less non-taxable earnings and employee SSF: the TDS base. Null on
+    -- rows written before the column existed; the YTD query falls back to
+    -- gross less SSF for those.
+    taxable_amount NUMERIC(14, 2),
     tds_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     ssf_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
     employer_ssf_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
@@ -4441,6 +4479,7 @@ ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employer_ssf_amount NUMER
 ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employee_ssf_percent NUMERIC(5, 2);
 ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS employer_ssf_percent NUMERIC(5, 2);
 ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS other_deduction NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE payroll_run_lines ADD COLUMN IF NOT EXISTS taxable_amount NUMERIC(14, 2);
 ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS other_deduction_total NUMERIC(14, 2) NOT NULL DEFAULT 0;
 
 -- Bank details are part of the run-line snapshot, not a live employee read:
@@ -5064,6 +5103,9 @@ CREATE OR REPLACE TRIGGER trg_audit_logs_append_only
   BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation();
 CREATE OR REPLACE TRIGGER trg_hr_sensitive_access_logs_append_only
   BEFORE UPDATE OR DELETE ON hr_sensitive_access_logs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation();
+
+CREATE OR REPLACE TRIGGER trg_hr_job_runs_append_only
+  BEFORE UPDATE OR DELETE ON hr_job_runs FOR EACH ROW EXECUTE FUNCTION reject_audit_log_mutation();
 
 -- A child-level trigger does not fire from the parent and vice versa, so every
 -- audit child carries the guard too.

@@ -163,6 +163,110 @@ describe('annualised salary TDS', () => {
     });
   });
 
+  describe('year-to-date true-up', () => {
+    test('year-to-date income and TDS keep a constant salary on the same monthly figure', () => {
+      const monthly = 91866.67;
+      // Six months already paid at the same salary, with the exact annual
+      // liability spread over those months (80,240 / 12 = 6,686.67 each).
+      const result = annualisedTds({
+        monthlyTaxableRecurring: monthly,
+        slabs: SLABS,
+        ytdTaxable: monthly * 6,
+        ytdTds: 40120,
+        periodIndex: 7,
+        periodsInYear: 12,
+      });
+      assert.equal(result.remainingMonths, 6);
+      assert.equal(result.annualRecurringTds, 80240);
+      assert.equal(result.monthlyTds, 6686.67);
+    });
+
+    test('a mid-year raise catches up the earlier under-withholding', () => {
+      // Six months at 50,000 taxable (annual liability 12,000 -> 1,000/month,
+      // 6,000 withheld), then the salary rises to 91,866.67 for six months.
+      const result = annualisedTds({
+        monthlyTaxableRecurring: 91866.67,
+        slabs: SLABS,
+        ytdTaxable: 300000,
+        ytdTds: 6000,
+        periodIndex: 7,
+        periodsInYear: 12,
+      });
+      // Projected year: 300,000 + 6 × 91,866.67 = 851,200.02 -> annual tax
+      // 30,000 + 25,120.00 = 55,120.00. Remaining 49,120.00 over six months.
+      assert.equal(result.annualRecurringTds, 55120);
+      assert.equal(result.monthlyTds, 8186.67);
+      assert.ok(
+        result.monthlyTds > 6686.67,
+        'the raise must recover the tax the lower-paid months did not withhold'
+      );
+    });
+
+    test('a one-off with year-to-date pay is still taxed at its marginal annual rate', () => {
+      const base = annualisedTds({
+        monthlyTaxableRecurring: 91866.67,
+        slabs: SLABS,
+        ytdTaxable: 550000,
+        ytdTds: 40000,
+        periodIndex: 7,
+        periodsInYear: 12,
+      });
+      const bonus = annualisedTds({
+        monthlyTaxableRecurring: 91866.67,
+        oneOffTaxable: 7500,
+        slabs: SLABS,
+        ytdTaxable: 550000,
+        ytdTds: 40000,
+        periodIndex: 7,
+        periodsInYear: 12,
+      });
+      // The annual projection moves from 1,101,200.02 to 1,108,700.02; the
+      // extra 7,500 sits in the 10% band.
+      assert.equal(bonus.oneOffTds, 750);
+      assert.equal(bonus.monthlyTds, Math.round((base.monthlyTds + 750) * 100) / 100);
+      assert.equal(bonus.annualTds, Math.round((base.annualTds + 750) * 100) / 100);
+    });
+
+    test('earlier over-withholding brings the remaining months down without a refund', () => {
+      const result = annualisedTds({
+        monthlyTaxableRecurring: 91866.67,
+        slabs: SLABS,
+        ytdTaxable: 551200.02,
+        ytdTds: 60000,
+        periodIndex: 7,
+        periodsInYear: 12,
+      });
+      // Remaining annual liability is 20,240 over six months, not negative.
+      assert.equal(result.monthlyTds, 3373.33);
+      const overpaid = annualisedTds({
+        monthlyTaxableRecurring: 0,
+        slabs: SLABS,
+        ytdTaxable: 2000000,
+        ytdTds: 999999,
+        periodIndex: 12,
+        periodsInYear: 12,
+      });
+      assert.equal(overpaid.monthlyTds, 0);
+    });
+
+    test('calculateStatutory passes year-to-date fields through', () => {
+      const result = calculateStatutory({
+        monthlyGross: 91866.67,
+        basicAmount: 58000,
+        ssfEligible: false,
+        employeeSsfPercent: 10,
+        employerSsfPercent: 20,
+        slabs: SLABS,
+        ytdTaxable: 300000,
+        ytdTds: 6000,
+        periodIndex: 7,
+        periodsInYear: 12,
+      });
+      assert.equal(result.monthlyTds, 8186.67);
+      assert.equal(result.taxableGross, 91866.67);
+    });
+  });
+
   describe('degenerate input', () => {
     test('no income means no withholding', () => {
       const result = annualisedTds({ monthlyTaxableRecurring: 0, oneOffTaxable: 0, slabs: SLABS });

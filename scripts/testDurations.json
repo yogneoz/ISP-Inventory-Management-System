@@ -802,6 +802,10 @@
       "durationMs": 4000
     },
     {
+      "file": "tests/hrJobsRetention.api.test.ts",
+      "durationMs": 12000
+    },
+    {
       "file": "tests/hrLeavePolicy.api.test.ts",
       "durationMs": 35000
     },
@@ -875,7 +879,7 @@
     },
     {
       "file": "tests/hrReports.ui.test.ts",
-      "durationMs": 6622
+      "durationMs": 8000
     },
     {
       "file": "tests/hrSalaryStructure.api.test.ts",

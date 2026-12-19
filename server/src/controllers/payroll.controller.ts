@@ -77,6 +77,7 @@ import {
   PAYROLL_RUN_SET_JOURNAL_SQL,
   PAYROLL_RUN_SET_PAID_SQL,
   PAYROLL_RUN_SET_POSTED_SQL,
+  PAYROLL_YTD_EMPLOYEE_TOTALS_SQL,
   BRANCH_NAME_BY_ID_SQL,
   buildEmployeeListQuery,
   buildEmployeePickerQuery,
@@ -1913,6 +1914,19 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
     const slabs = (
       await client.query(HR_STATUTORY_SLABS_BY_CONFIG_IDS_SQL, [[String(config.id)]])
     ).rows;
+    // Position of this period in the fiscal year, for the year-to-date TDS
+    // true-up. A fiscal year that starts mid-month still counts that month as
+    // period 1, so July 2026 is period 1 of FY 2026-07-17..2027-07-16.
+    const [periodYear, periodMonth] = periodKey.split('-').map(Number);
+    const [fyStartYear, fyStartMonth] = String(fiscalYear.startDateAD).split('-').map(Number);
+    // Salary TDS is always annualised over twelve months, even when a fiscal
+    // year is shorter in a test fixture. Only the period position comes from
+    // the fiscal year start.
+    const periodsInYear = 12;
+    const periodIndex = Math.min(
+      periodsInYear,
+      Math.max(1, (periodYear - fyStartYear) * 12 + (periodMonth - fyStartMonth) + 1)
+    );
     const statutoryConfig = {
       id: String(config.id),
       fiscalYearCode: String(fiscalYear.code),
@@ -1923,6 +1937,27 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
         upperBound: slab.upperBound === null ? null : Number(slab.upperBound),
         ratePercent: Number(slab.ratePercent),
       })),
+      periodIndex,
+      periodsInYear,
+    };
+    const ytdByEmployee = async (employeeIds: string[]) => {
+      if (employeeIds.length === 0) return new Map<string, { ytdTaxable: number; ytdTds: number }>();
+      const rows = (
+        await client.query(PAYROLL_YTD_EMPLOYEE_TOTALS_SQL, [
+          employeeIds,
+          fiscalYear.startDateAD,
+          fiscalYear.endDateAD,
+          periodKey,
+        ])
+      ).rows;
+      const totals = new Map<string, { ytdTaxable: number; ytdTds: number }>();
+      for (const row of rows as any[]) {
+        totals.set(String(row.employeeId), {
+          ytdTaxable: Number(row.ytdTaxable ?? 0),
+          ytdTds: Number(row.ytdTds ?? 0),
+        });
+      }
+      return totals;
     };
 
     const policyRow = (
@@ -1966,6 +2001,7 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
       const employeeById = new Map<string, any>(
         employeeRows.map((employee: any) => [String(employee.id), employee])
       );
+      const ytdTotals = await ytdByEmployee(employeeIds);
       const offInputs = employeeIds.map((employeeId) => {
         const employee = employeeById.get(employeeId);
         if (!employee) {
@@ -1994,6 +2030,8 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           tdsApplicable: !Boolean(employee.ssfEligible) && Boolean(employee.tdsApplicable),
           bonus: entry.bonus,
           arrears: entry.arrears,
+          ytdTaxable: ytdTotals.get(employeeId)?.ytdTaxable ?? 0,
+          ytdTds: ytdTotals.get(employeeId)?.ytdTds ?? 0,
         };
       });
       draft = buildOffCycleDraft({
@@ -2015,6 +2053,7 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
       ).rows;
       const inputEmployeeIds = inputRows.map((row: any) => String(row.employeeId));
       const inputEmployeeSet = new Set(inputEmployeeIds);
+      const ytdTotals = await ytdByEmployee(inputEmployeeIds);
       const employeeBankRows = inputEmployeeIds.length
         ? (await client.query(EMPLOYEES_BY_IDS_SQL, [inputEmployeeIds])).rows
         : [];
@@ -2071,6 +2110,8 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           loanAmount: loanInstallments.has(String(row.employeeId))
             ? loanInstallments.get(String(row.employeeId))!
             : roundMoney(Number(adjustment?.loanAmount ?? 0)),
+          ytdTaxable: ytdTotals.get(String(row.employeeId))?.ytdTaxable ?? 0,
+          ytdTds: ytdTotals.get(String(row.employeeId))?.ytdTds ?? 0,
         };
       });
       const salaryRows = (
@@ -2162,6 +2203,7 @@ export async function post_payrollRunDraft(req: any, res: Response): Promise<any
           incentive: line.incentive,
           arrears: line.arrears,
           gross: line.gross,
+          taxableAmount: line.taxableAmount,
           tds: line.tds,
           ssf: line.ssf,
           employerSsf: line.employerSsf,

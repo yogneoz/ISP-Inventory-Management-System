@@ -17,6 +17,8 @@ import { BootstrapDataProvider } from '../client/src/contexts/AppProviders';
 import type { BsMonthRow } from '../shared/bsReporting';
 import type {
   HrAlertsResponse,
+  HrEmployeeRetentionResponse,
+  HrJobsResponse,
   HrPayrollReport,
   HrSensitiveAccessLogResponse,
   HrWorkforceReport,
@@ -202,6 +204,170 @@ const emptyAccessLog: HrSensitiveAccessLogResponse = {
   scope: { branchId: null },
   limit: 100,
   rows: [],
+};
+
+const jobsResponse: HrJobsResponse = {
+  asOfAD: '2026-11-09',
+  scope: { branchId: null },
+  warning: true,
+  failureCount: 1,
+  jobs: [
+    {
+      key: 'LEAVE_ACCRUAL',
+      name: 'Monthly leave accrual',
+      description: 'Adds the monthly accrual grant for active employees on monthly-accrual leave types.',
+      periodFormat: 'YYYY-MM',
+      schedule: 'Monthly — run for the current month after the attendance month closes.',
+      suggestedPeriodKey: '2026-11',
+      lastRun: {
+        id: 'job-run-accrual-1',
+        jobKey: 'LEAVE_ACCRUAL',
+        scopeKey: 'ALL',
+        periodKey: '2026-11',
+        status: 'SUCCESS',
+        summary: '6 balance row(s) accrued for 2026-11',
+        errorMessage: null,
+        durationMs: 42,
+        triggeredBy: 'hr@example.com',
+        createdAt: '2026-11-09T09:15:00.000Z',
+      },
+      recentRuns: [
+        {
+          id: 'job-run-accrual-1',
+          jobKey: 'LEAVE_ACCRUAL',
+          scopeKey: 'ALL',
+          periodKey: '2026-11',
+          status: 'SUCCESS',
+          summary: '6 balance row(s) accrued for 2026-11',
+          errorMessage: null,
+          durationMs: 42,
+          triggeredBy: 'hr@example.com',
+          createdAt: '2026-11-09T09:15:00.000Z',
+        },
+      ],
+      warning: false,
+    },
+    {
+      key: 'LEAVE_CARRY_FORWARD',
+      name: 'Year-end leave carry-forward',
+      description: 'Carries unused capped leave days from one year into the next and sets their expiry.',
+      periodFormat: 'YYYY',
+      schedule: 'Yearly — in January, with the previous year as the period.',
+      suggestedPeriodKey: '2026',
+      lastRun: {
+        id: 'job-run-carry-1',
+        jobKey: 'LEAVE_CARRY_FORWARD',
+        scopeKey: 'ALL',
+        periodKey: '2026',
+        status: 'FAILED',
+        summary: null,
+        errorMessage: 'Carry-forward could not resolve the BS expiry date.',
+        durationMs: 31,
+        triggeredBy: 'hr@example.com',
+        createdAt: '2026-11-09T09:20:00.000Z',
+      },
+      recentRuns: [
+        {
+          id: 'job-run-carry-1',
+          jobKey: 'LEAVE_CARRY_FORWARD',
+          scopeKey: 'ALL',
+          periodKey: '2026',
+          status: 'FAILED',
+          summary: null,
+          errorMessage: 'Carry-forward could not resolve the BS expiry date.',
+          durationMs: 31,
+          triggeredBy: 'hr@example.com',
+          createdAt: '2026-11-09T09:20:00.000Z',
+        },
+      ],
+      warning: true,
+    },
+  ],
+};
+
+const emptyJobsResponse: HrJobsResponse = {
+  ...jobsResponse,
+  warning: false,
+  failureCount: 0,
+  jobs: [],
+};
+
+const retentionResponse: HrEmployeeRetentionResponse = {
+  asOfAD: '2026-11-09',
+  policy: { anonymiseAfterYears: 7, purgeAfterYears: 10 },
+  scope: { branchId: null },
+  summary: {
+    total: 2,
+    retained: 0,
+    eligibleForAnonymisation: 1,
+    anonymised: 1,
+    eligibleForPurge: 1,
+    purged: 0,
+  },
+  rows: [
+    {
+      id: 'hr-rpt-ret-old',
+      employeeCode: 'RPT-OLD',
+      name: 'Old Exit',
+      branchId: 'hr-rpt-br-a',
+      branchName: 'Report Branch A',
+      separationDateAD: '2019-01-01',
+      retentionUntilAD: '2026-01-01',
+      purgeEligibleOnAD: '2029-01-01',
+      anonymised: false,
+      purged: false,
+      eligibleForAnonymisation: true,
+      eligibleForPurge: false,
+      status: 'ELIGIBLE_FOR_ANONYMISATION',
+      anonymisedAt: null,
+      anonymisedBy: null,
+      purgedAt: null,
+      purgedBy: null,
+      isActive: false,
+    },
+    {
+      id: 'hr-rpt-ret-purge',
+      employeeCode: 'RPT-PURGE',
+      name: 'Anonymised Exit',
+      branchId: 'hr-rpt-br-b',
+      branchName: 'Report Branch B',
+      separationDateAD: '2015-01-01',
+      retentionUntilAD: '2022-01-01',
+      purgeEligibleOnAD: '2025-01-01',
+      anonymised: true,
+      purged: false,
+      eligibleForAnonymisation: false,
+      eligibleForPurge: true,
+      status: 'ELIGIBLE_FOR_PURGE',
+      anonymisedAt: '2022-01-02T00:00:00.000Z',
+      anonymisedBy: 'hr@example.com',
+      purgedAt: null,
+      purgedBy: null,
+      isActive: false,
+    },
+  ],
+};
+
+const emptyRetentionResponse: HrEmployeeRetentionResponse = {
+  ...retentionResponse,
+  summary: {
+    total: 0,
+    retained: 0,
+    eligibleForAnonymisation: 0,
+    anonymised: 0,
+    eligibleForPurge: 0,
+    purged: 0,
+  },
+  rows: [],
+};
+
+const setInputValue = (input: HTMLInputElement, value: string): void => {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+  inAct(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 };
 
 const payrollReport: HrPayrollReport = {
@@ -538,6 +704,14 @@ test('HR Reports is route/nav/preload wired and renders payroll and statutory re
   assert.match(screen, /getHrPayrollReport/);
   assert.match(screen, /getHrAlerts/);
   assert.match(screen, /getHrSensitiveAccessLog/);
+  assert.match(screen, /getHrJobs/);
+  assert.match(screen, /runHrJob/);
+  assert.match(screen, /getHrEmployeeRetention/);
+  assert.match(screen, /anonymiseHrEmployee/);
+  assert.match(screen, /purgeHrEmployee/);
+  assert.match(screen, /Scheduled HR jobs/);
+  assert.match(screen, /Employee data retention/);
+  assert.match(screen, /href="#hr-jobs"/);
   assert.match(screen, /Sensitive access log/);
   assert.match(screen, /isOperationAllowed\('hr-employee-view'/);
   assert.match(screen, /useActivationKey\('hr-reports'\)/);
@@ -574,6 +748,8 @@ test('the real /people/reports route renders all report families and refetches b
   const payrollCalls: any[] = [];
   const alertCalls: any[] = [];
   const accessCalls: any[] = [];
+  const jobsCalls: any[] = [];
+  const retentionCalls: any[] = [];
   clearRecentBootstrapCache();
   window.history.replaceState({}, '', '/');
   seedSession('hr-reports');
@@ -596,6 +772,14 @@ test('the real /people/reports route renders all report families and refetches b
     getHrSensitiveAccessLog: async () => {
       accessCalls.push(true);
       return accessLogReport;
+    },
+    getHrJobs: async () => {
+      jobsCalls.push(true);
+      return jobsResponse;
+    },
+    getHrEmployeeRetention: async () => {
+      retentionCalls.push(true);
+      return retentionResponse;
     },
   });
   const tree = mountAppRouteTree();
@@ -657,6 +841,34 @@ test('the real /people/reports route renders all report families and refetches b
     assert.match(text, /Report Alice/);
     assert.match(text, /panNumber/);
     assert.match(text, /GET \/api\/employees\/:id/);
+    assert.match(text, /Scheduled HR jobs/);
+    assert.match(text, /Monthly leave accrual/);
+    assert.match(text, /Year-end leave carry-forward/);
+    assert.match(text, /6 balance row\(s\) accrued for 2026-11/);
+    assert.match(text, /Carry-forward could not resolve the BS expiry date/);
+    assert.match(text, /SUCCESS/);
+    assert.match(text, /FAILED/);
+    assert.match(text, /Last run failed/);
+    assert.match(text, /Employee data retention/);
+    assert.match(text, /Old Exit/);
+    assert.match(text, /RPT-OLD/);
+    assert.match(text, /Anonymised Exit/);
+    assert.match(text, /RPT-PURGE/);
+    assert.match(text, /2019-01-01/);
+    assert.match(text, /2026-01-01/);
+    assert.match(text, /2029-01-01/);
+    assert.match(text, /Eligible for anonymisation/);
+    assert.match(text, /Eligible for purge/);
+    assert.equal(
+      jobsCalls.length,
+      1,
+      'the screen must read the scheduled jobs exactly once on mount'
+    );
+    assert.equal(
+      retentionCalls.length,
+      1,
+      'the screen must read the retention list exactly once on mount'
+    );
     assert.equal(
       accessCalls.length,
       1,
@@ -704,9 +916,11 @@ test('the real /people/reports route renders all report families and refetches b
         workforceCalls.length === 2 &&
         payrollCalls.length === 2 &&
         alertCalls.length === 2 &&
-        accessCalls.length === 2
+        accessCalls.length === 2 &&
+        jobsCalls.length === 2 &&
+        retentionCalls.length === 2
       ),
-      'selecting a BS month must refetch both reports, alerts and the access log'
+      'selecting a BS month must refetch both reports, alerts, the access log, jobs and retention'
     );
     assert.equal(workforceCalls[1].calendar, 'BS');
     assert.equal(workforceCalls[1].bsMonth, '2083-04');
@@ -720,9 +934,11 @@ test('the real /people/reports route renders all report families and refetches b
         workforceCalls.length === 3 &&
         payrollCalls.length === 3 &&
         alertCalls.length === 3 &&
-        accessCalls.length === 3
+        accessCalls.length === 3 &&
+        jobsCalls.length === 3 &&
+        retentionCalls.length === 3
       ),
-      'Refresh must re-read both aggregates, alerts and the access log'
+      'Refresh must re-read both aggregates, alerts, the access log, jobs and retention'
     );
   } finally {
     tree.unmount();
@@ -738,6 +954,8 @@ test('an empty scope renders explicit empty states for every report family', asy
     getHrPayrollReport: async () => emptyPayrollReport,
     getHrAlerts: async () => emptyAlerts,
     getHrSensitiveAccessLog: async () => emptyAccessLog,
+    getHrJobs: async () => emptyJobsResponse,
+    getHrEmployeeRetention: async () => emptyRetentionResponse,
   });
   const tree = mountTree(
     createElement(
@@ -761,6 +979,8 @@ test('an empty scope renders explicit empty states for every report family', asy
     assert.match(text, /No posted payroll runs in this reporting period/);
     assert.match(text, /No overtime was recorded on posted payroll runs/);
     assert.match(text, /No SSF or TDS was withheld on posted payroll runs/);
+    assert.match(text, /No scheduled HR jobs are available/);
+    assert.match(text, /No exited employees are in the retention flow for this scope/);
     assert.match(text, /No employees are in this reporting scope/);
     assert.match(
       text,
@@ -791,6 +1011,8 @@ test('an empty scope renders explicit empty states for every report family', asy
     getHrPayrollReport: async () => payrollReport,
     getHrAlerts: async () => emptyAlerts,
     getHrSensitiveAccessLog: async () => emptyAccessLog,
+    getHrJobs: async () => emptyJobsResponse,
+    getHrEmployeeRetention: async () => emptyRetentionResponse,
   });
   const noSeparationsTree = mountTree(
     createElement(
@@ -821,6 +1043,8 @@ test('a role without the HR read grant gets the refusal without calling the endp
   let payrollReads = 0;
   let alertReads = 0;
   let accessReads = 0;
+  let jobReads = 0;
+  let retentionReads = 0;
   const restoreApi = installApiStubs({
     getHrWorkforceReport: async () => {
       reads += 1;
@@ -837,6 +1061,14 @@ test('a role without the HR read grant gets the refusal without calling the endp
     getHrSensitiveAccessLog: async () => {
       accessReads += 1;
       return accessLogReport;
+    },
+    getHrJobs: async () => {
+      jobReads += 1;
+      return jobsResponse;
+    },
+    getHrEmployeeRetention: async () => {
+      retentionReads += 1;
+      return retentionResponse;
     },
   });
   const frontDesk = {
@@ -858,6 +1090,231 @@ test('a role without the HR read grant gets the refusal without calling the endp
     assert.equal(payrollReads, 0, 'the refusal must not call the payroll report endpoint');
     assert.equal(alertReads, 0, 'the refusal must not call the alerts endpoint');
     assert.equal(accessReads, 0, 'the refusal must not call the access-log endpoint');
+    assert.equal(jobReads, 0, 'the refusal must not call the jobs endpoint');
+    assert.equal(retentionReads, 0, 'the refusal must not call the retention endpoint');
+  } finally {
+    tree.unmount();
+    restoreApi();
+    applyEffectivePermissions(null);
+  }
+});
+
+test('scheduled jobs panel runs a job with the entered period, refreshes and shows errors', async () => {
+  let jobsReads = 0;
+  let failRun = false;
+  const runCalls: Array<{ jobKey: string; input: { periodKey?: string; branchId?: string } }> = [];
+  const restoreApi = installApiStubs({
+    getHrWorkforceReport: async () => report,
+    getHrPayrollReport: async () => payrollReport,
+    getHrAlerts: async () => ({
+      ...alertsReport,
+      jobFailureWarning: {
+        warning: true,
+        failureCount: 1,
+        jobs: [
+          {
+            key: 'LEAVE_CARRY_FORWARD',
+            name: 'Year-end leave carry-forward',
+            periodKey: '2026',
+            errorMessage: 'Carry-forward could not resolve the BS expiry date.',
+            failedAt: '2026-11-09T09:20:00.000Z',
+          },
+        ],
+      },
+    }),
+    getHrSensitiveAccessLog: async () => accessLogReport,
+    getHrJobs: async () => {
+      jobsReads += 1;
+      return jobsResponse;
+    },
+    getHrEmployeeRetention: async () => retentionResponse,
+    runHrJob: async (jobKey: unknown, input: unknown) => {
+      const typedKey = String(jobKey);
+      const typedInput = (input || {}) as { periodKey?: string; branchId?: string };
+      runCalls.push({ jobKey: typedKey, input: typedInput });
+      if (failRun) throw new Error('HR job LEAVE_ACCRUAL failed: database unavailable');
+      return {
+        jobKey: typedKey,
+        periodKey: typedInput.periodKey || '2026-11',
+        branchId: null,
+        skipped: false,
+        run: {
+          ...jobsResponse.jobs[0].recentRuns[0],
+          id: 'job-run-accrual-2',
+          periodKey: typedInput.periodKey || '2026-11',
+        },
+      };
+    },
+  });
+  const tree = mountTree(
+    createElement(
+      BootstrapDataProvider,
+      { initial: { branches: [] } },
+      createElement(HrReports, { currentUser: smokeUser, dateMode: 'AD' })
+    )
+  );
+  try {
+    assert.ok(
+      await settleUntil(() => (tree.container.textContent || '').includes('Scheduled HR jobs')),
+      'the scheduled jobs panel must render'
+    );
+    const text = tree.container.textContent || '';
+    assert.match(text, /Scheduled HR job failure/);
+    assert.ok(
+      tree.container.querySelector('a[href="#hr-jobs"]'),
+      'the failure warning must link to the jobs panel'
+    );
+    assert.match(text, /Last run failed/);
+    assert.match(text, /Carry-forward could not resolve the BS expiry date/);
+
+    const periodInput = tree.container.querySelector(
+      'input[aria-label="Monthly leave accrual period"]'
+    ) as HTMLInputElement | null;
+    assert.ok(periodInput, 'the accrual period input must render');
+    setInputValue(periodInput, '2026-12');
+    const runButton = tree.container.querySelector(
+      'button[aria-label="Run Monthly leave accrual"]'
+    ) as HTMLButtonElement | null;
+    assert.ok(runButton, 'the accrual run button must render');
+    inAct(() => runButton.click());
+    assert.ok(
+      await settleUntil(() => runCalls.length === 1 && jobsReads === 2),
+      'running a job must call the endpoint and refresh the jobs panel'
+    );
+    assert.deepEqual(runCalls[0], { jobKey: 'LEAVE_ACCRUAL', input: { periodKey: '2026-12' } });
+    assert.match(tree.container.textContent || '', /Monthly leave accrual completed for 2026-12/);
+
+    failRun = true;
+    const rerunButton = tree.container.querySelector(
+      'button[aria-label="Run Monthly leave accrual"]'
+    ) as HTMLButtonElement | null;
+    assert.ok(rerunButton);
+    inAct(() => rerunButton.click());
+    assert.ok(
+      await settleUntil(() =>
+        (tree.container.textContent || '').includes('HR job LEAVE_ACCRUAL failed: database unavailable')
+      ),
+      'a failed run must show the server error message'
+    );
+    assert.equal(runCalls.length, 2);
+    assert.equal(jobsReads, 2, 'a failed run must not refresh as if it succeeded');
+  } finally {
+    tree.unmount();
+    restoreApi();
+    applyEffectivePermissions(null);
+  }
+});
+
+test('retention panel sends confirmation codes and shows validation and refusal errors', async () => {
+  let retentionReads = 0;
+  let refuseAnonymise = false;
+  const anonymiseCalls: Array<[string, string]> = [];
+  const purgeCalls: Array<[string, string]> = [];
+  const restoreApi = installApiStubs({
+    getHrWorkforceReport: async () => report,
+    getHrPayrollReport: async () => payrollReport,
+    getHrAlerts: async () => alertsReport,
+    getHrSensitiveAccessLog: async () => accessLogReport,
+    getHrJobs: async () => jobsResponse,
+    getHrEmployeeRetention: async () => {
+      retentionReads += 1;
+      return retentionResponse;
+    },
+    anonymiseHrEmployee: async (id: unknown, code: unknown) => {
+      anonymiseCalls.push([String(id), String(code)]);
+      if (refuseAnonymise) throw new Error('Active employees cannot be anonymised or purged.');
+      return { employee: retentionResponse.rows[0] };
+    },
+    purgeHrEmployee: async (id: unknown, code: unknown) => {
+      purgeCalls.push([String(id), String(code)]);
+      return { employee: retentionResponse.rows[1] };
+    },
+  });
+  const tree = mountTree(
+    createElement(
+      BootstrapDataProvider,
+      { initial: { branches: [] } },
+      createElement(HrReports, { currentUser: smokeUser, dateMode: 'AD' })
+    )
+  );
+  try {
+    assert.ok(
+      await settleUntil(() => (tree.container.textContent || '').includes('Employee data retention')),
+      'the retention panel must render'
+    );
+    const text = tree.container.textContent || '';
+    assert.match(text, /Anonymise 7 years after separation/);
+    assert.match(text, /purge 10 years after separation/);
+    assert.match(text, /Old Exit/);
+    assert.match(text, /RPT-OLD/);
+    assert.match(text, /2019-01-01/);
+    assert.match(text, /2026-01-01/);
+    assert.match(text, /2029-01-01/);
+    assert.match(text, /Eligible for anonymisation/);
+    assert.match(text, /Anonymised Exit/);
+    assert.match(text, /Eligible for purge/);
+    assert.equal(retentionReads, 1);
+
+    const anonymiseButton = tree.container.querySelector(
+      'button[aria-label="Anonymise RPT-OLD"]'
+    ) as HTMLButtonElement | null;
+    assert.ok(anonymiseButton, 'the anonymise action must render');
+    inAct(() => anonymiseButton.click());
+    assert.ok(
+      await settleUntil(() =>
+        (tree.container.textContent || '').includes('Type the employee code to confirm anonymisation')
+      ),
+      'an empty confirmation code must show a readable validation message'
+    );
+    assert.equal(anonymiseCalls.length, 0, 'an empty code must not call the endpoint');
+
+    const oldCodeInput = tree.container.querySelector(
+      'input[aria-label="Confirm employee code for RPT-OLD"]'
+    ) as HTMLInputElement | null;
+    assert.ok(oldCodeInput);
+    setInputValue(oldCodeInput, 'RPT-OLD');
+    inAct(() => anonymiseButton.click());
+    assert.ok(
+      await settleUntil(() => anonymiseCalls.length === 1 && retentionReads === 2),
+      'anonymise must send the confirmation code and refresh the list'
+    );
+    assert.deepEqual(anonymiseCalls[0], ['hr-rpt-ret-old', 'RPT-OLD']);
+    assert.match(tree.container.textContent || '', /RPT-OLD was anonymised/);
+
+    const purgeCodeInput = tree.container.querySelector(
+      'input[aria-label="Confirm employee code for RPT-PURGE"]'
+    ) as HTMLInputElement | null;
+    assert.ok(purgeCodeInput);
+    setInputValue(purgeCodeInput, 'RPT-PURGE');
+    const purgeButton = tree.container.querySelector(
+      'button[aria-label="Purge RPT-PURGE"]'
+    ) as HTMLButtonElement | null;
+    assert.ok(purgeButton, 'the purge action must render');
+    inAct(() => purgeButton.click());
+    assert.ok(
+      await settleUntil(() => purgeCalls.length === 1 && retentionReads === 3),
+      'purge must send the confirmation code and refresh the list'
+    );
+    assert.deepEqual(purgeCalls[0], ['hr-rpt-ret-purge', 'RPT-PURGE']);
+    assert.match(tree.container.textContent || '', /RPT-PURGE was purged/);
+
+    refuseAnonymise = true;
+    const retryInput = tree.container.querySelector(
+      'input[aria-label="Confirm employee code for RPT-OLD"]'
+    ) as HTMLInputElement | null;
+    const retryButton = tree.container.querySelector(
+      'button[aria-label="Anonymise RPT-OLD"]'
+    ) as HTMLButtonElement | null;
+    assert.ok(retryInput && retryButton);
+    setInputValue(retryInput, 'RPT-OLD');
+    inAct(() => retryButton.click());
+    assert.ok(
+      await settleUntil(() =>
+        (tree.container.textContent || '').includes('Active employees cannot be anonymised or purged.')
+      ),
+      'an active-staff refusal from the API must be readable on screen'
+    );
+    assert.equal(anonymiseCalls.length, 2);
   } finally {
     tree.unmount();
     restoreApi();

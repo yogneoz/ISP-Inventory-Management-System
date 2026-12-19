@@ -623,6 +623,7 @@ export const PAYROLL_LINE_COLUMNS = `id,
   incentive_amount::numeric AS "incentive",
   arrears_amount::numeric AS "arrears",
   gross_amount::numeric AS "gross",
+  taxable_amount::numeric AS "taxableAmount",
   tds_amount::numeric AS "tds",
   ssf_amount::numeric AS "ssf",
   employer_ssf_amount::numeric AS "employerSsf",
@@ -809,6 +810,26 @@ export function buildPayrollPostingsQuery(opts: PayrollPostingsListOptions = {})
 export const PAYROLL_RUN_BY_ID_SQL = `SELECT ${PAYROLL_RUN_COLUMNS}
 FROM payroll_runs WHERE id = $1`;
 
+/**
+ * Year-to-date taxable pay and TDS already withheld per employee for the fiscal
+ * year, before the period being prepared. Approved, posted and paid runs count:
+ * they are committed payroll. A DRAFT is excluded so discarding one cannot
+ * change later withholding. Lines written before `taxable_amount` existed fall
+ * back to gross less employee SSF (no non-taxable component was stored then).
+ */
+export const PAYROLL_YTD_EMPLOYEE_TOTALS_SQL = `SELECT
+  l.employee_id AS "employeeId",
+  COALESCE(SUM(COALESCE(l.taxable_amount, GREATEST(0, l.gross_amount - l.ssf_amount))), 0)::numeric AS "ytdTaxable",
+  COALESCE(SUM(l.tds_amount), 0)::numeric AS "ytdTds"
+FROM payroll_run_lines l
+JOIN payroll_runs r ON r.id = l.run_id
+WHERE l.employee_id = ANY($1::varchar[])
+  AND r.status IN ('APPROVED', 'POSTED', 'PAID')
+  AND r.run_date_ad >= $2::date
+  AND r.run_date_ad <= $3::date
+  AND l.period_key <= $4
+GROUP BY l.employee_id`;
+
 /** Row lock for a payment retry; also returns the current status. */
 export const PAYROLL_RUN_LOCK_ROW_SQL = `SELECT ${PAYROLL_RUN_COLUMNS}
 FROM payroll_runs WHERE id = $1 FOR UPDATE`;
@@ -952,12 +973,12 @@ export function payrollRunInsertParams(input: PayrollRunInsertInput): unknown[] 
 export const PAYROLL_LINE_INSERT_SQL = `INSERT INTO payroll_run_lines (
   id, run_id, employee_id, employee_code, employee_name, period_key,
   salary_id, basic_amount, payable_days, lop_days, lop_deduction, overtime_hours,
-  overtime_amount, incentive_amount, arrears_amount, gross_amount, tds_amount,
-  ssf_amount, employer_ssf_amount, advance_deduction, loan_deduction, net_amount,
-  employee_ssf_percent, employer_ssf_percent,
+  overtime_amount, incentive_amount, arrears_amount, gross_amount, taxable_amount,
+  tds_amount, ssf_amount, employer_ssf_amount, advance_deduction, loan_deduction,
+  net_amount, employee_ssf_percent, employer_ssf_percent,
   bank_name, bank_account, other_deduction
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-  $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+  $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
 RETURNING ${PAYROLL_LINE_COLUMNS}`;
 
 export interface PayrollLineInsertInput {
@@ -977,6 +998,8 @@ export interface PayrollLineInsertInput {
   incentive?: number;
   arrears?: number;
   gross: number;
+  /** Gross less non-taxable earnings and employee SSF; null keeps the old fallback row. */
+  taxableAmount?: number | null;
   tds: number;
   ssf: number;
   employerSsf?: number;
@@ -1009,6 +1032,7 @@ export function payrollLineInsertParams(input: PayrollLineInsertInput): unknown[
     input.incentive ?? 0,
     input.arrears ?? 0,
     input.gross,
+    input.taxableAmount ?? input.gross,
     input.tds,
     input.ssf,
     input.employerSsf ?? 0,

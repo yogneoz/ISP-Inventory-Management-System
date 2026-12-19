@@ -13,6 +13,7 @@ import { ApiError } from '../errors/ApiError';
 import { getUserFromReq } from '../middleware/auth';
 import { allowedBranchScope } from '../middleware/branchScope';
 import { HR_ALERTS_SQL } from '../models/hrAlerts.repo';
+import { listHrJobs } from '../services/hrJobs.service';
 
 const ALERT_FILTERS = new Set(['branchId', 'withinDays', 'category']);
 const ALERT_CATEGORIES = [
@@ -151,11 +152,14 @@ export async function get_hrAlerts(req: any, res: Response): Promise<any> {
   const filters = readFilters(req);
   const scope = readScope(req, filters.branchId);
   const asOf = businessDateAD();
-  const result = await pgPool.query(HR_ALERTS_SQL, [
-    asOf,
-    filters.withinDays,
-    scope.branchIds,
-    filters.category,
+  const [result, jobs] = await Promise.all([
+    pgPool.query(HR_ALERTS_SQL, [
+      asOf,
+      filters.withinDays,
+      scope.branchIds,
+      filters.category,
+    ]),
+    listHrJobs(pgPool, scope.branchIds, asOf),
   ]);
 
   const alerts = result.rows.map((row: any) => {
@@ -198,6 +202,21 @@ export async function get_hrAlerts(req: any, res: Response): Promise<any> {
       due: alerts.filter((alert: any) => alert.severity === 'DUE').length,
       missing: alerts.filter((alert: any) => alert.severity === 'MISSING').length,
       byCategory,
+    },
+    // Scheduled HR job failures are a compliance reminder too: the HR Reports
+    // screen renders this as a warning banner with the failed job and reason.
+    jobFailureWarning: {
+      warning: jobs.warning,
+      failureCount: jobs.failureCount,
+      jobs: jobs.jobs
+        .filter((job) => job.warning)
+        .map((job) => ({
+          key: job.key,
+          name: job.name,
+          periodKey: job.lastRun?.periodKey || null,
+          errorMessage: job.lastRun?.errorMessage || null,
+          failedAt: job.lastRun?.createdAt || null,
+        })),
     },
     alerts,
   });

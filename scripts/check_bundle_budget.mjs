@@ -169,9 +169,15 @@ const ASSETS = path.join(DIST, 'assets');
 // leak. The 235 kB gate was a few dozen bytes short, so the total gate moves
 // 235 -> 237.5 kB, keeping the same ~1 % headroom (2.4 kB). The entry gate is
 // unchanged at 23.375 kB — this change did not grow the shell.
+// 2026-12-18 (HR follow-ups, item 8): measured entry 9.3 kB, startup total
+// 232.9 kB. `services/api/index.ts` now lazy-loads the HR API module through a
+// Proxy instead of statically importing it for the `api` barrel, so the HR
+// payroll/leave/recruitment runtime lives in an on-demand chunk and the small
+// HR constants moved to `hrConstants.ts`. The total gate returns 237.5 ->
+// 235 kB (2.1 kB / ~0.9 % headroom); the entry gate is unchanged at 23.375 kB.
 const BUDGETS = {
   entryGz: 23.375 * 1024, // entry chunk alone
-  startupTotalGz: 237.5 * 1024, // entry + all statically-imported chunks
+  startupTotalGz: 235 * 1024, // entry + all statically-imported chunks
 };
 
 /** Budget labels keep fractional kB (20.125) instead of truncating to 20. */

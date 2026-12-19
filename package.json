@@ -37,6 +37,7 @@
     "check:contract-parity": "tsx scripts/check_contract_parity.ts",
     "check:imports-declared": "tsx scripts/check_imports_declared.ts",
     "check:test-fixtures": "tsx scripts/check_test_fixtures.ts",
+    "check:test-isolation": "tsx scripts/check_test_isolation.ts",
     "check:overrides": "tsx scripts/check_overrides.ts",
     "check:toolchain": "tsx scripts/check_toolchain_agreement.ts",
     "check:ci-parity": "tsx scripts/check_ci_parity.ts",

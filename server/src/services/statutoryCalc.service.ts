@@ -45,6 +45,14 @@ export interface StatutoryCalculationInput {
   employeeSsfPercent: number;
   employerSsfPercent: number;
   slabs: StatutorySlabInput[];
+  /** Taxable pay already earned in this fiscal year, before this period. */
+  ytdTaxable?: number;
+  /** TDS already withheld in this fiscal year, before this period. */
+  ytdTds?: number;
+  /** This period's position in the fiscal year, 1-based. Defaults to 1. */
+  periodIndex?: number;
+  /** Number of payroll months in the fiscal year. Defaults to 12. */
+  periodsInYear?: number;
 }
 
 export interface StatutorySlabResult extends StatutorySlabInput {
@@ -118,6 +126,14 @@ export interface AnnualisedTdsInput {
   /** Taxable income earned only in this period (incentive + arrears). */
   oneOffTaxable?: number;
   slabs: StatutorySlabInput[];
+  /** Taxable pay already earned earlier in this fiscal year. */
+  ytdTaxable?: number;
+  /** TDS already withheld earlier in this fiscal year. */
+  ytdTds?: number;
+  /** This period's position in the fiscal year, 1-based. Defaults to 1. */
+  periodIndex?: number;
+  /** Number of payroll months in the fiscal year. Defaults to 12. */
+  periodsInYear?: number;
 }
 
 export interface AnnualisedTdsResult {
@@ -129,6 +145,8 @@ export interface AnnualisedTdsResult {
   annualRecurringTds: number;
   /** The marginal tax the one-off income itself causes. */
   oneOffTds: number;
+  /** Payroll months left in the fiscal year including this one. */
+  remainingMonths: number;
   /** Annual bands with the one-off income included (the marginal view). */
   appliedAnnualSlabs: StatutorySlabResult[];
   /** Monthly-band breakdown of the recurring salary, for display. */
@@ -145,18 +163,41 @@ export function annualisedTds(input: AnnualisedTdsInput): AnnualisedTdsResult {
   const oneOffTaxable = Math.max(0, round2(Number(input.oneOffTaxable) || 0));
   const slabs = input.slabs || [];
   const annualSlabs = annualiseSlabs(slabs);
+  const periodsInYear = Math.max(
+    1,
+    Math.trunc(Number(input.periodsInYear) || TDS_ANNUALISATION_MONTHS)
+  );
+  const rawPeriodIndex = Number(input.periodIndex);
+  const periodIndex = Number.isFinite(rawPeriodIndex)
+    ? Math.min(periodsInYear, Math.max(1, Math.trunc(rawPeriodIndex)))
+    : 1;
+  const remainingMonths = periodsInYear - periodIndex + 1;
+  const ytdTaxable = Math.max(0, round2(Number(input.ytdTaxable) || 0));
+  const ytdTds = Math.max(0, round2(Number(input.ytdTds) || 0));
 
-  const annualRecurringIncome = round2(monthlyTaxableRecurring * TDS_ANNUALISATION_MONTHS);
+  // The year's projected recurring income is what was actually earned so far
+  // plus this month's recurring salary repeated for the remaining months.
+  // With no year-to-date figures in period 1 this is the old 12x annualisation.
+  const annualRecurringIncome = round2(
+    ytdTaxable + monthlyTaxableRecurring * remainingMonths
+  );
   const recurring = progressiveTds(annualRecurringIncome, annualSlabs);
   const withOneOff = progressiveTds(round2(annualRecurringIncome + oneOffTaxable), annualSlabs);
+  // One-off earnings are withheld now at the marginal annual rate they cause.
   const oneOffTds = round2(withOneOff.total - recurring.total);
-  const monthlyTds = round2(recurring.total / TDS_ANNUALISATION_MONTHS + oneOffTds);
+  // The rest of the year's recurring liability, after what was already
+  // withheld, is spread over the months that remain. A mid-year raise or
+  // bonus therefore catches up or eases off instead of drifting all year.
+  const remainingRecurringTds = Math.max(0, round2(recurring.total - ytdTds));
+  const regularMonthlyTds = round2(remainingRecurringTds / remainingMonths);
+  const monthlyTds = round2(regularMonthlyTds + oneOffTds);
 
   return {
     monthlyTds,
     annualTds: round2(withOneOff.total),
     annualRecurringTds: recurring.total,
     oneOffTds,
+    remainingMonths,
     appliedAnnualSlabs: withOneOff.applied,
     appliedMonthlySlabs: progressiveTds(monthlyTaxableRecurring, slabs).applied,
   };
@@ -204,6 +245,10 @@ export function calculateStatutory(input: StatutoryCalculationInput): StatutoryC
         monthlyTaxableRecurring,
         oneOffTaxable: oneOffEarnings,
         slabs: input.slabs,
+        ytdTaxable: input.ytdTaxable,
+        ytdTds: input.ytdTds,
+        periodIndex: input.periodIndex,
+        periodsInYear: input.periodsInYear,
       })
     : null;
   const monthlyTds = tds?.monthlyTds ?? 0;

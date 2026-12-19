@@ -101,6 +101,89 @@ describe('payroll draft component flags', () => {
   });
 });
 
+describe('payroll draft year-to-date TDS and taxable snapshot', () => {
+  test('year-to-date fields reach the statutory calculation and the line stores its taxable base', () => {
+    const draft = buildPayrollDraft({
+      periodKey: '2026-01',
+      inputs: [
+        {
+          employeeId: 'emp-ytd-1',
+          employeeCode: 'YTD-1',
+          employeeName: 'YTD Employee',
+          branchId: 'br-1',
+          payableDays: 30,
+          lopDays: 0,
+          overtimeHours: 0,
+          ytdTaxable: 300000,
+          ytdTds: 6000,
+        },
+      ],
+      structures: new Map([
+        [
+          'emp-ytd-1',
+          {
+            id: 'sal-ytd-1',
+            employeeId: 'emp-ytd-1',
+            ssfEligible: false,
+            tdsApplicable: true,
+            overtimeRate: 0,
+            components: [
+              { componentCode: 'BASIC', kind: 'EARNING', amount: 91866.67, isTaxable: true },
+            ],
+          },
+        ],
+      ]),
+      config: {
+        id: 'cfg-ytd',
+        fiscalYearCode: '2083-84',
+        employeeSsfPercent: 10,
+        employerSsfPercent: 20,
+        slabs: SLABS,
+        periodIndex: 7,
+        periodsInYear: 12,
+      },
+    });
+    const line = draft.lines[0];
+    assert.equal(line.tds, 8186.67, 'the raised salary catches up six low months');
+    assert.equal(line.taxableAmount, 91866.67);
+    assert.equal(line.net, 91866.67 - 8186.67);
+  });
+
+  test('off-cycle bonus uses the same year-to-date true-up', () => {
+    const draft = buildOffCycleDraft({
+      periodKey: '2026-01',
+      inputs: [
+        {
+          employeeId: 'emp-ytd-2',
+          employeeCode: 'YTD-2',
+          employeeName: 'Off Cycle YTD',
+          ssfEligible: false,
+          tdsApplicable: true,
+          bonus: 100000,
+          arrears: 0,
+          ytdTaxable: 550000,
+          ytdTds: 40000,
+        },
+      ],
+      config: {
+        id: 'cfg-ytd',
+        fiscalYearCode: '2083-84',
+        employeeSsfPercent: 10,
+        employerSsfPercent: 20,
+        slabs: SLABS,
+        periodIndex: 7,
+        periodsInYear: 12,
+      },
+    });
+    const line = draft.lines[0];
+    // Projected recurring income is the 550,000 already earned (annual tax
+    // 27,500); the one-off 100,000 lifts it to 650,000 (tax 35,000), so the
+    // marginal tax is 7,500.
+    assert.equal(line.tds, 7500);
+    assert.equal(line.taxableAmount, 100000);
+  });
+});
+
 describe('payroll rules engine draft calculations', () => {
   const components = [
     { componentCode: 'BASIC', kind: 'EARNING', amount: 30000, isTaxable: true, isSsfApplicable: false },

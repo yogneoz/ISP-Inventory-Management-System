@@ -25,7 +25,7 @@ import type {
   EmployeeLoginHandoff,
   HrEmployeeBranchTransfer,
 } from '../../services/api';
-import { HR_BLOOD_GROUPS, HR_PROFILE_MAX_ROWS } from '../../services/api/hr';
+import { HR_BLOOD_GROUPS, HR_PROFILE_MAX_ROWS } from '../../services/api/hrConstants';
 import { APP_ROLE_LABELS } from '../../utils/permissionMatrixData';
 import { EmployeeSelfServicePhotoDialog } from './EmployeeSelfServicePhotoDialog';
 import { EmployeeStockPanel } from '../inventory/EmployeeStockPanel';
