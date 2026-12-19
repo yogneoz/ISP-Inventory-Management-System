@@ -8,12 +8,14 @@ import {
   Eye,
   EyeOff,
   Building2,
-  Crown,
   UserCheck,
   KeyRound,
   CheckCircle2,
   ArrowLeft,
   Sparkles,
+  Boxes,
+  Network,
+  ShieldCheck,
 } from 'lucide-react';
 import { Branch } from '../../types';
 import { api } from '../../services/api';
@@ -227,50 +229,95 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-in fade-in duration-200 overflow-y-auto">
-      <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200/80 dark:border-slate-800 transition-all my-8">
-        {/* Modern Enterprise Header */}
-        <div className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-950 p-6 text-white relative overflow-hidden text-center">
-          {/* Subtle Ambient Background Lighting Glow */}
-          <div className="absolute -top-12 -right-12 h-36 w-36 rounded-full bg-indigo-500/20 blur-2xl pointer-events-none" />
-          <div className="absolute -bottom-12 -left-12 h-36 w-36 rounded-full bg-blue-500/20 blur-2xl pointer-events-none" />
-
-          <div className="relative z-10 flex flex-col items-center">
-            <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-white font-serif font-extrabold text-xl shadow-xl">
-              IN
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-gradient-to-br from-blue-800 via-blue-950 to-slate-950 animate-in fade-in duration-200">
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.07]"
+        style={{ backgroundImage: 'radial-gradient(circle, #ffffff 1px, transparent 1px)', backgroundSize: '28px 28px' }}
+      />
+      <div className="relative flex min-h-full flex-col px-4 py-5 sm:px-8 lg:px-14">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 border border-white/20 text-white font-extrabold text-sm">
+              ISP
             </div>
-            <h2 className="text-lg font-extrabold tracking-tight text-white font-serif">
-              Inventory Management System
-            </h2>
-            <p className="text-[11px] text-indigo-200/90 mt-0.5 max-w-xs font-medium">
-              Multi-Branch Inventory & Financial Control Portal
-            </p>
-
-            <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-indigo-500/20 px-3 py-0.5 text-[10px] font-semibold text-indigo-200 border border-indigo-400/30">
-              {mode === 'FIRST_TIME_SETUP' ? (
-                <>
-                  <Crown className="h-3 w-3 text-amber-300" />
-                  <span>Initial Super Admin Setup</span>
-                </>
-              ) : mode === 'FORGOT_PASSWORD' ? (
-                <>
-                  <KeyRound className="h-3 w-3 text-amber-300" />
-                  <span>Credential Reset Help</span>
-                </>
-              ) : (
-                <>
-                  <Building2 className="h-3 w-3 text-indigo-300" />
-                  <span>Enterprise Single Sign-On</span>
-                </>
-              )}
-            </div>
+            <span className="text-sm font-extrabold tracking-tight text-white">Inventory System</span>
+          </div>
+          <div className="ml-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-50 backdrop-blur-sm">
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+            Secure sign-in
           </div>
         </div>
+
+        <div className="flex flex-1 items-center py-4">
+          <div className="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,430px)] lg:gap-16">
+            {/* Brand panel */}
+            <div className="hidden text-white lg:block">
+              <div className="mb-8 inline-flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 border border-white/20 text-white font-extrabold text-lg shadow-lg backdrop-blur-sm">
+                  ISP
+                </div>
+                <div>
+                  <p className="text-xl font-extrabold tracking-tight">ISP Inventory</p>
+                  <p className="text-[11px] font-medium text-blue-100/85">Multi-Branch Control Portal</p>
+                </div>
+              </div>
+              <h1 className="max-w-lg text-3xl xl:text-4xl font-extrabold leading-tight tracking-tight">
+                ISP Inventory Management System
+              </h1>
+              <p className="mt-4 max-w-md text-sm leading-relaxed text-blue-100/85">
+                One secure workspace for internet service providers. Manage branches, stock, devices, customers, billing, and finance from a single portal.
+              </p>
+              <ul className="mt-7 space-y-3.5 text-sm text-blue-50/90">
+                <li className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15">
+                    <Boxes className="h-4 w-4" />
+                  </span>
+                  <span>Multi-branch stock, serials, and device tracking</span>
+                </li>
+                <li className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15">
+                    <Network className="h-4 w-4" />
+                  </span>
+                  <span>Customers, subscriptions, and network operations</span>
+                </li>
+                <li className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15">
+                    <ShieldCheck className="h-4 w-4" />
+                  </span>
+                  <span>Invoicing, VAT, payroll, and financial control</span>
+                </li>
+              </ul>
+            </div>
+
+            {/* Sign-in card */}
+            <div className="w-full max-w-md justify-self-center overflow-hidden rounded-3xl bg-white dark:bg-slate-900 shadow-2xl border border-white/20 dark:border-slate-800 transition-all lg:max-w-none">
+              <div className="px-6 pt-6 pb-1 sm:px-7">
+                <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                  {mode === 'FIRST_TIME_SETUP'
+                    ? 'Set up your workspace'
+                    : mode === 'FORGOT_PASSWORD'
+                      ? 'Reset your password'
+                      : 'Welcome back'}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {mode === 'FIRST_TIME_SETUP'
+                    ? 'Create the first Super Admin account to activate the portal.'
+                    : mode === 'FORGOT_PASSWORD'
+                      ? 'Enter your account email to register a reset request.'
+                      : 'Sign in to continue to ISP Inventory Management System.'}
+                </p>
+                {mode === 'LOGIN' && (
+                  <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-900">
+                    <Building2 className="h-3 w-3" />
+                    <span>Multi-Branch Inventory &amp; Financial Control Portal</span>
+                  </div>
+                )}
+              </div>
 
         {/* Why they were signed out (e.g. their demo account was cleared) —
             shown before the first-launch banner, because it explains it. */}
         {notice && (
-          <div className="bg-rose-500/10 border-b border-rose-500/20 px-6 py-3 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200">
+          <div className="mx-6 mt-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-4 py-3 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200">
             <AlertTriangle className="h-4 w-4 text-rose-500 flex-shrink-0 mt-0.5" />
             <p className="text-[11px] leading-relaxed">{notice}</p>
           </div>
@@ -278,7 +325,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
         {/* First Time Launch Banner Alert */}
         {isFirstLaunch && mode === 'FIRST_TIME_SETUP' && (
-          <div className="bg-amber-500/10 border-b border-amber-500/20 px-6 py-3 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <div className="mx-6 mt-4 rounded-xl bg-amber-500/10 border border-amber-500/20 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
             <Sparkles className="h-4 w-4 text-amber-500 flex-shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">First Time System Setup</p>
@@ -291,7 +338,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
         {/* MODE 1: LOGIN FORM */}
         {mode === 'LOGIN' && (
-          <form onSubmit={handleLoginSubmit} className="p-6 space-y-4">
+          <form onSubmit={handleLoginSubmit} className="px-6 pb-6 pt-4 space-y-4">
             {error && (
               <div
                 id="login-error"
@@ -463,7 +510,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
         {/* MODE 2: FIRST TIME SETUP (CREATE SUPER ADMIN) */}
         {mode === 'FIRST_TIME_SETUP' && (
-          <form onSubmit={handleSetupSubmit} className="p-6 space-y-3.5">
+          <form onSubmit={handleSetupSubmit} className="px-6 pb-6 pt-4 space-y-3.5">
             {/* The endpoint is public because the first account has to come
                 from somewhere; this token is what proves the caller can reach
                 the server. It is consumed by the first successful claim. */}
@@ -488,16 +535,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 pl-10 pr-3.5 py-2.5 text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 />
               </div>
-              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                 Printed once in the server log at startup, or set <code>SETUP_TOKEN</code> in <code>.env</code>.
                 Only someone with server access can read it.
               </p>
             </div>
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                <Crown className="h-4 w-4 text-amber-500" />
-                <span>Create Super Admin Account</span>
-              </div>
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => {
@@ -602,7 +645,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </div>
 
             <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-[11px] text-purple-900 dark:text-purple-300">
-              ✨ <strong>Super Admin Credentials</strong> grant full system privileges across all branches, financial statement approval, user management, and stock audit overrides.
+              <strong>Super Admin Credentials</strong> grant full system privileges across all branches, financial statement approval, user management, and stock audit overrides.
             </div>
 
             <button
@@ -640,12 +683,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
         {/* MODE 3: FORGOT PASSWORD */}
         {mode === 'FORGOT_PASSWORD' && (
-          <form onSubmit={handleForgotPasswordSubmit} className="p-6 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                <KeyRound className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <span>Forgot / Reset Password Support</span>
-              </div>
+          <form onSubmit={handleForgotPasswordSubmit} className="px-6 pb-6 pt-4 space-y-4">
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => {
@@ -679,7 +718,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </div>
                 <p className="text-[11px] leading-relaxed">{forgotMsg.text}</p>
                 <div className="pt-2 border-t border-emerald-200/60 dark:border-emerald-800/60 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                  💡 <strong>System Tip:</strong> System Administrators and Managers can instantly issue a new password for your account inside the <em>User & Staff Management</em> control panel.
+                  <strong>Tip:</strong> System Administrators and Managers can instantly issue a new password for your account inside the <em>User & Staff Management</em> control panel.
                 </div>
               </div>
             )}
@@ -720,6 +759,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </button>
           </form>
         )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1 pb-1 text-[11px] text-blue-100/80 sm:flex-row sm:items-center sm:justify-between">
+          <span>Multi-Branch Inventory &amp; Financial Control Portal · v1.0.0</span>
+          <span>© 2026 ISP Inventory Management System</span>
+        </div>
       </div>
     </div>
   );
