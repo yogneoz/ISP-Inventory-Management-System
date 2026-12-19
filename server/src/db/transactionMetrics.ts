@@ -1,9 +1,10 @@
 /**
  * Transaction-retry counters for monitoring.
  *
- * The transaction runner replays deadlock (40P01) and serialization-failure
- * (40001) victims, so a retry is the system working — but a rising rate means
- * real contention between requests. Keeping the counters here (not only in the
+ * The transaction runner replays deadlock (40P01), serialization-failure
+ * (40001), and concurrent partition-provisioning duplicate_table (42P07)
+ * victims, so a retry is the system working — but a rising rate means real
+ * contention between requests. Keeping the counters here (not only in the
  * log line) lets `GET /api/health` report them during an incident, where
  * monitoring already looks. Counters are process-local and reset on restart;
  * they are a rate signal, not a durable audit trail.

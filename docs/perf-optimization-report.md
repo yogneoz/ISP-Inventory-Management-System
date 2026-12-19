@@ -113,7 +113,8 @@ All commands run from `/root/isp-live`.
 | Guards: `schemaSource.parity`, `schema.drift.guard`, `schemaMigrations`, `docsTruth.guard`, `docsCounts.guard`, `appRouteRegistry`, `appRouteTree`, `globalSearchContract`, `profileEditReseed` | PASS: 50/50 |
 | `node --import tsx --test tests/sharedState.test.ts` | PASS: 23/23 (18 existing + 5 new server response cache tests) |
 | `node --import tsx --test tests/readModels.test.ts tests/glPeriodBalances.test.ts` | PASS: 22/22 (throwaway PostgreSQL) |
-| `npm run docs:sync-tests -- 3575` | PASS: 5 current-state claims set to 3575 |
+| `npm run docs:sync-tests -- 3576` | PASS: 5 current-state claims set to 3576 |
+| `tests/transactionRetryMetrics.test.ts` (with seller warranty + stock partition API suites) | PASS: 21/21 combined; includes new 42P07 duplicate-table replay test |
 | Authenticated browser server-cache check after 3.7 | PASS: immediate second Finance Refresh hit 5/5 cached statement routes; cached-route time 1,632 -> 211 ms; total report time 3,136 -> 1,138 ms |
 | `npm run shards:build` + `npm run check:shard-plan` | PASS: 464 files, 5719.8 s measured plan |
 
