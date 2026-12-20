@@ -17,6 +17,7 @@ the rest of this folder is dated evidence unless listed under **Current**.
 | [performance/](performance/) | Measured baselines and phase notes. |
 | [organisation-boundary.md](organisation-boundary.md) | The HR/auth/accounting ownership contract; still cited by tests. |
 | [accounting-upgrade-rollout.md](accounting-upgrade-rollout.md) | Operator guide for upgrading an existing install, not a historical audit. |
+| [migration-0106-rollout.md](migration-0106-rollout.md) | Prepared production rollout steps for migration 0106: backup, restore drill, pre-checks, deployment, verification and rollback. Not applied to production. |
 | [adr/0001-fixed-asset-phase3-rulings.md](adr/0001-fixed-asset-phase3-rulings.md) | The owner rulings on inter-branch transfers, GRN idempotency and the direct posting path; the posting unification is tracked as FD-1 in the backlog. |
 | [fixed-assets-phase4-plan.md](fixed-assets-phase4-plan.md) | Proposed Phase 4 schema and API plan for field custody and staged mobile asset events; not implemented. |
 | [registers.md](registers.md) | The register contract: one header-owned branch/fiscal-year/calendar controller, 12 BS months and 4 quarters per year, taxable and VAT columns on every money row, the leaked-VAT-branch post-mortem, and the NFRS/IRD checklist to follow before adding a register. |
