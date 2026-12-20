@@ -224,7 +224,8 @@ describe('bootstrap user list', () => {
     const source = read('server/src/controllers/bootstrap.controller.ts');
     assert.match(source, /function gateUserSlice\(key: string, value: unknown, req: any\)/, 'the slice gate must exist');
     const wrapped = source.match(/gateUserSlice\(key, /g) || [];
-    assert.equal(wrapped.length, 3, 'the live, operational and cache slice returns must all pass through the gate');
+    assert.equal(wrapped.length, 4, 'the live, operational, cache and batch slice returns must all pass through the gate');
+    assert.match(source, /slices\[key\] = gateUserSlice\(key, slice, req\)/, 'the batch slice return must pass through the gate');
   });
 });
 
