@@ -25,12 +25,18 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { createThrowawayDatabase, dropThrowawayDatabase } from './fixtures/throwawayDatabase';
 import { ACCOUNT_BALANCE_ROWS_SQL } from '../server/src/models/accounting.repo';
-import { buildTrialBalance, resolveStatementWindow } from '../server/src/services/accountingStatements.service';
+import {
+  buildBalanceSheet,
+  buildBranchBalanceSheetMatrix,
+  buildTrialBalance,
+  resolveStatementWindow,
+} from '../server/src/services/accountingStatements.service';
 import {
   GL_PARTY_PERIOD_BALANCES_REBUILD_SQL,
   GL_PARTY_PERIOD_BALANCES_SQL,
   GL_PERIOD_BALANCES_REBUILD_SQL,
   GL_PERIOD_BALANCES_SQL,
+  PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
   READ_MODEL_FLUSH_SQL,
   READ_MODEL_PENDING_COUNT_SQL,
 } from '../server/src/models/readModels.repo';
@@ -578,5 +584,132 @@ describe('period and party balances (throwaway PostgreSQL)', { skip: skipNoDb },
     assert.equal(midMonth.from, '2026-01-01');
     assert.equal(midMonth.periodBalances, false);
     assert.ok((await buildTrialBalance(pool!, midMonth)).accounts.length > 0, 'the ledger still answers it');
+
+    const midBalance = await resolveStatementWindow(
+      pool!,
+      { asOf: '2026-03-15' },
+      'BALANCE_SHEET',
+      { branchId: BRANCH, empty: false }
+    );
+    assert.equal(midBalance.from, null);
+    assert.equal(midBalance.snapshotFiscalYearId, null);
+    assert.equal(midBalance.periodBalances, false, 'a mid-period as-of date is not a period end');
+
+    const seen: string[] = [];
+    const client = {
+      query: async (sql: string, params?: any[]) => {
+        seen.push(String(sql));
+        return pool!.query(sql, params);
+      },
+    } as any;
+    const balanceFromLedger = await buildBalanceSheet(client, midBalance);
+    assert.equal(seen.includes(ACCOUNT_BALANCE_ROWS_SQL), true, 'Balance Sheet stays on gl_journal_lines');
+    assert.equal(
+      seen.includes(PERIOD_BALANCE_ACCOUNT_ROWS_SQL),
+      false,
+      'Balance Sheet must not read partial period rows'
+    );
+
+    const branches = [
+      { branchId: BRANCH, code: BRANCH, name: 'Period Balance Branch' },
+      { branchId: OTHER_BRANCH, code: OTHER_BRANCH, name: 'Period Balance Branch 2' },
+    ];
+    const matrixSeen: string[] = [];
+    const matrixClient = {
+      query: async (sql: string, params?: any[]) => {
+        matrixSeen.push(String(sql));
+        return pool!.query(sql, params);
+      },
+    } as any;
+    const matrixFromLedger = await buildBranchBalanceSheetMatrix(
+      matrixClient,
+      { ...midBalance, branchId: null },
+      branches,
+      'CLOSING'
+    );
+    assert.equal(
+      matrixSeen.filter((sql) => sql === ACCOUNT_BALANCE_ROWS_SQL).length,
+      branches.length,
+      'Branch Balance Sheet stays on gl_journal_lines for each branch column'
+    );
+    assert.equal(
+      matrixSeen.includes(PERIOD_BALANCE_ACCOUNT_ROWS_SQL),
+      false,
+      'Branch Balance Sheet must not read partial period rows'
+    );
+    const assets = matrixFromLedger.rows.find((row) => row.key === 'total:assets');
+    assert.equal(
+      Number(assets?.amounts[BRANCH]),
+      balanceFromLedger.totalAssets,
+      'the Branch Balance Sheet column matches the standalone ledger read'
+    );
+    assert.ok(balanceFromLedger.totalAssets !== 0, 'the raw ledger has amounts to compare');
+  });
+
+  test('Balance Sheet and Branch Balance Sheet read the period model at a period end', async () => {
+    const branches = [
+      { branchId: BRANCH, code: BRANCH, name: 'Period Balance Branch' },
+      { branchId: OTHER_BRANCH, code: OTHER_BRANCH, name: 'Period Balance Branch 2' },
+    ];
+    const window = await resolveStatementWindow(
+      pool!,
+      { asOf: '2026-03-31' },
+      'BALANCE_SHEET',
+      { branchId: BRANCH, empty: false }
+    );
+    assert.equal(window.from, null);
+    assert.equal(window.periodBalances, true, 'a period-end as-of date reads gl_period_balances');
+    assert.equal(window.snapshotFiscalYearId, null, 'the open year has no snapshot');
+
+    const seen: string[] = [];
+    const client = {
+      query: async (sql: string, params?: any[]) => {
+        seen.push(String(sql));
+        return pool!.query(sql, params);
+      },
+    } as any;
+    const fromModel = await buildBalanceSheet(client, window);
+    assert.equal(seen.includes(PERIOD_BALANCE_ACCOUNT_ROWS_SQL), true);
+    const fromLedger = await buildBalanceSheet(pool!, { ...window, periodBalances: false });
+    assert.deepEqual(fromModel, fromLedger, 'the balance sheet model read equals the ledger read');
+
+    const matrixSeen: string[] = [];
+    const matrixClient = {
+      query: async (sql: string, params?: any[]) => {
+        matrixSeen.push(String(sql));
+        return pool!.query(sql, params);
+      },
+    } as any;
+    const matrixWindow = { ...window, branchId: null };
+    const matrixFromModel = await buildBranchBalanceSheetMatrix(
+      matrixClient,
+      matrixWindow,
+      branches,
+      'CLOSING'
+    );
+    assert.equal(
+      matrixSeen.filter((sql) => sql === PERIOD_BALANCE_ACCOUNT_ROWS_SQL).length,
+      branches.length,
+      'both branch columns read gl_period_balances'
+    );
+    const matrixFromLedger = await buildBranchBalanceSheetMatrix(
+      pool!,
+      { ...matrixWindow, periodBalances: false },
+      branches,
+      'CLOSING'
+    );
+    assert.deepEqual(
+      matrixFromModel,
+      matrixFromLedger,
+      'the Branch Balance Sheet closing matrix equals the ledger read'
+    );
+
+    const midPeriod = await resolveStatementWindow(
+      pool!,
+      { asOf: '2026-03-15' },
+      'BALANCE_SHEET',
+      { branchId: BRANCH, empty: false }
+    );
+    assert.equal(midPeriod.periodBalances, false, 'a mid-period as-of date stays on the ledger');
   });
 });

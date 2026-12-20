@@ -572,6 +572,8 @@ export function buildDemoHrFixtures(dataset: VerificationDataset): DemoHrFixture
   ];
 
   const ssfOf = (person: PayrollPersona) => (person.ssf ? Math.round(person.basic * 0.11) : 0);
+  const employerSsfOf = (person: PayrollPersona) =>
+    person.ssf ? Math.round(person.basic * 0.2) : 0;
   const grossOf = (person: PayrollPersona) => person.basic + person.allowance + person.incentive;
   const netOf = (person: PayrollPersona) => grossOf(person) - person.tds - ssfOf(person);
 
@@ -592,7 +594,7 @@ export function buildDemoHrFixtures(dataset: VerificationDataset): DemoHrFixture
     id: journalIdFor(branchId), journal_no: journalNoFor(branchId),
     journal_date_ad: PAYROLL_DATE, journal_date_bs: bsOn(PAYROLL_DATE),
     fiscal_year_id: 'fy-2083', period_id: payrollPeriodId,
-    branch_id: branchId, source_type: 'PAYROLL', source_id: runIdFor(branchId),
+    branch_id: branchId, source_type: 'PAYROLL_RUN', source_id: runIdFor(branchId),
     memo: `Demo November 2026 payroll posting — ${branchId}`,
     status: 'POSTED', posted_at: `${PAYROLL_DATE}T12:00:00Z`, posted_by: 'superadmin@example.com',
     voucher_type: 'PAYROLL', currency: 'NPR', exchange_rate: 1, is_demo: true,
@@ -608,6 +610,7 @@ export function buildDemoHrFixtures(dataset: VerificationDataset): DemoHrFixture
     const gross = people.reduce((sum, person) => sum + grossOf(person), 0);
     const tds = people.reduce((sum, person) => sum + person.tds, 0);
     const ssf = people.reduce((sum, person) => sum + ssfOf(person), 0);
+    const employerSsf = people.reduce((sum, person) => sum + employerSsfOf(person), 0);
     const net = people.reduce((sum, person) => sum + netOf(person), 0);
     const journalId = journalIdFor(branchId);
     const line = (lineNo: number, accountId: string, costCenterId: string | null, debit: number, credit: number, memo: string): Row => ({
@@ -616,15 +619,15 @@ export function buildDemoHrFixtures(dataset: VerificationDataset): DemoHrFixture
       account_id: accountId, branch_id: branchId, cost_center_id: costCenterId,
       debit, credit, memo,
     });
-    const rows: Row[] = [line(1, 'gla-7110', 'cc-demo-ops', gross, 0, 'Salaries and wages')];
+    const rows: Row[] = [line(1, 'gla-7110', 'cc-demo-ops', gross + employerSsf, 0, 'Salaries and wages')];
     let lineNo = 1;
     if (tds > 0) {
       lineNo += 1;
       rows.push(line(lineNo, 'gla-5220', null, 0, tds, 'TDS payable'));
     }
-    if (ssf > 0) {
+    if (ssf + employerSsf > 0) {
       lineNo += 1;
-      rows.push(line(lineNo, 'gla-5250', null, 0, ssf, 'SSF payable'));
+      rows.push(line(lineNo, 'gla-5250', null, 0, ssf + employerSsf, 'SSF payable'));
     }
     lineNo += 1;
     rows.push(line(lineNo, 'gla-5270', null, 0, net, 'Net salaries payable'));
@@ -653,8 +656,8 @@ export function buildDemoHrFixtures(dataset: VerificationDataset): DemoHrFixture
   });
 
   const payrollSubledgerEntries: Row[] = PAYROLL_PEOPLE.flatMap((person) => {
-    const entry = (accountId: string, credit: number): Row => ({
-      id: `gls-demo-payroll-${person.code}-${accountId}`,
+    const entry = (accountId: string, credit: number, idSuffix = ''): Row => ({
+      id: `gls-demo-payroll-${person.code}-${accountId}${idSuffix}`,
       journal_id: journalIdFor(person.branchId), journal_line_id: lineIdFor(person.branchId, accountId),
       account_id: accountId, subledger_id: `gls-demo-${bookSuffix[accountId] === '20' ? '2320' : bookSuffix[accountId] === '30' ? '2330' : '2340'}-${person.code.toLowerCase()}`,
       subledger_type: 'EMPLOYEE', party_id: person.id, party_name: person.name, branch_id: person.branchId,
@@ -663,6 +666,8 @@ export function buildDemoHrFixtures(dataset: VerificationDataset): DemoHrFixture
     const rows: Row[] = [entry('gla-5270', netOf(person))];
     if (person.tds > 0) rows.push(entry('gla-5220', person.tds));
     if (ssfOf(person) > 0) rows.push(entry('gla-5250', ssfOf(person)));
+    const employerSsf = employerSsfOf(person);
+    if (employerSsf > 0) rows.push(entry('gla-5250', employerSsf, '-employer-ssf'));
     return rows;
   });
 
@@ -693,7 +698,7 @@ export function buildDemoHrFixtures(dataset: VerificationDataset): DemoHrFixture
     advance_deduction: 0, loan_deduction: 0, net_amount: netOf(person), salary_id: person.salaryId,
     basic_amount: person.basic, payable_days: 30, lop_days: 0, lop_deduction: 0,
     overtime_hours: 0, overtime_amount: 0,
-    employer_ssf_amount: person.ssf ? Math.round(person.basic * 0.2) : 0,
+    employer_ssf_amount: employerSsfOf(person),
     incentive_amount: person.incentive, arrears_amount: 0,
     bank_name: person.bank, bank_account: person.account,
   }));
