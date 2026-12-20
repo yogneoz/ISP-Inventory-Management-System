@@ -70,8 +70,9 @@ describe('verification dataset', () => {
     assert.equal(modules.hr.payrollLines.length, 9);
     const payrollDebit = modules.hr.journalLines.reduce((sum, line) => sum + Number(line.debit), 0);
     const payrollCredit = modules.hr.journalLines.reduce((sum, line) => sum + Number(line.credit), 0);
-    assert.equal(payrollDebit, 744_000, 'demo payroll journal debits');
-    assert.equal(payrollCredit, 744_000, 'demo payroll journals must balance');
+    // 744,000 employee gross earnings plus 76,040 employer SSF contribution.
+    assert.equal(payrollDebit, 820_040, 'demo payroll journal debits');
+    assert.equal(payrollCredit, 820_040, 'demo payroll journals must balance');
     // One posted cycle per payroll branch, each carrying its own employees.
     assert.equal(modules.hr.payrollRuns.length, 4);
     for (const run of modules.hr.payrollRuns) {
