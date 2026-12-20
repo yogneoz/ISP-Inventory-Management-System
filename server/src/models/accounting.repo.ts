@@ -880,6 +880,11 @@ export const FISCAL_YEAR_BALANCE_INSERT_SQL = `INSERT INTO fiscal_year_balances 
   close_debit, close_credit, post_close_balance
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`;
 
+/** Seal a closed-year snapshot with the number of rows the close/rebuild wrote. */
+export const FISCAL_YEAR_BALANCE_SEAL_SQL = `UPDATE fiscal_years
+SET snapshot_row_count = $2
+WHERE id = $1`;
+
 /**
  * A closed year's statement rows, read from the snapshot instead of the ledger.
  *

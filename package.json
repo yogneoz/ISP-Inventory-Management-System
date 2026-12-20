@@ -53,6 +53,7 @@
     "read-models:pending": "tsx scripts/read_models.ts pending",
     "read-models:flush": "tsx scripts/read_models.ts flush",
     "read-models:rebuild": "tsx scripts/read_models.ts rebuild",
+    "read-models:reconcile": "tsx scripts/read_models.ts reconcile",
     "verify:pgbouncer": "tsx scripts/verify_pgbouncer_pooling.ts",
     "verify:redis-invalidation": "tsx scripts/verify_redis_invalidation.ts",
     "verify:permissions-fanout": "tsx scripts/verify_permission_fanout.ts",

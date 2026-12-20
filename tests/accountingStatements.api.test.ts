@@ -1174,6 +1174,7 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
     const {
       FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
       FISCAL_YEAR_BALANCE_INSERT_SQL,
+      FISCAL_YEAR_BALANCE_SEAL_SQL,
     } = await import('../server/src/models/accounting.repo');
 
     // [branch, accountId, code, name, type, opening, periodDebit, periodCredit,
@@ -1203,6 +1204,7 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
           closeDebit, closeCredit, preCloseDebit - preCloseCredit + closeDebit - closeCredit,
         ]);
       }
+      await pool!.query(FISCAL_YEAR_BALANCE_SEAL_SQL, [SNAPSHOT_FY_ID, snapshotRows.length]);
 
       const groupedSnapshotReads: Array<{ ok: boolean; rowCount: number; branchIds: string[] }> = [];
       const originalQuery = pgPool.query;

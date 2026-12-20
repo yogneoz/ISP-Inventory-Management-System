@@ -39,6 +39,7 @@ import {
   EARLIEST_OPEN_PERIOD_SQL,
   FISCAL_YEAR_BALANCES_EXISTS_SQL,
   FISCAL_YEAR_BALANCE_INSERT_SQL,
+  FISCAL_YEAR_BALANCE_SEAL_SQL,
   FISCAL_YEAR_CLOSE_LOCK_SQL,
   FISCAL_YEAR_PNL_BALANCE_ROWS_SQL,
   FISCAL_YEAR_TRIAL_BALANCE_ROWS_SQL,
@@ -636,6 +637,7 @@ export async function closeFiscalYear(
     ]);
     snapshotRowCount += 1;
   }
+  await client.query(FISCAL_YEAR_BALANCE_SEAL_SQL, [fiscalYearId, snapshotRowCount]);
 
   // One atomic outcome: the closing journals, the balance snapshot and this
   // flag either all commit or all roll back. The SQL keeps the existing
