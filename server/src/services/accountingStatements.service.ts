@@ -49,12 +49,14 @@ import {
   STATEMENT_BRANCHES_SQL,
   FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL,
   FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
+  FISCAL_YEAR_BALANCES_EXISTS_SQL,
   TRIAL_BALANCE_ACCOUNT_LINES_SQL,
   TRIAL_BALANCE_GROUP_LINES_SQL,
   type AccountType,
   type StatementGroup,
 } from '../models/accounting.repo';
 import {
+  PERIOD_ALIGNED_ASOF_SQL,
   PERIOD_ALIGNED_WINDOW_SQL,
   PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
   PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
@@ -686,15 +688,12 @@ export async function resolveStatementWindow(
     periodWindow = resolveReportingWindow({ from: from ?? to, to }, []);
   }
 
-  if (mode === 'BALANCE_SHEET') {
-    return { from: null, to, branchId: scope.branchId, empty: Boolean(scope.empty), periodWindow };
-  }
-
   // Both reads are independent once the window is known: run them together
-  // instead of one round trip after the other.
+  // instead of one round trip after the other. A balance sheet has `from =
+  // null`, so its period-model check uses the from-inception as-of shape.
   const [snapshotFiscalYearId, periodBalances] = await Promise.all([
-    closedYearSnapshotFor(client, from as string, to),
-    isPeriodAlignedWindow(client, from as string, to),
+    closedYearSnapshotFor(client, from, to),
+    from === null ? isPeriodAlignedAsOf(client, to) : isPeriodAlignedWindow(client, from, to),
   ]);
   return {
     from,
@@ -723,21 +722,33 @@ async function isPeriodAlignedWindow(
 }
 
 /**
+ * Whether a balance-sheet as-of date (`from = NULL`) lands exactly on the end
+ * of a contiguous run of whole periods, so `gl_period_balances` can answer the
+ * point-in-time read without scanning the ledger.
+ */
+async function isPeriodAlignedAsOf(client: AccountingClient, to: string): Promise<boolean> {
+  const row = (await client.query(PERIOD_ALIGNED_ASOF_SQL, [to])).rows[0];
+  return row?.aligned === true;
+}
+
+/**
  * The fiscal-year id whose immutable snapshot can serve this exact window, or
  * null. A snapshot covers one whole year (its opening is "before the year", its
  * turnover is "inside the year"), so a partial window must stay on the ledger;
- * only a closed year with a snapshot is eligible.
+ * only a closed year with snapshot rows is eligible. A balance sheet passes
+ * `from = null` and accepts a closed year whose end date is `to`.
  */
 async function closedYearSnapshotFor(
   client: AccountingClient,
-  from: string,
+  from: string | null,
   to: string
 ): Promise<string | null> {
   const fiscalYear = (await client.query(FISCAL_YEAR_BOUNDS_SQL, [to])).rows[0];
   if (!fiscalYear || fiscalYear.isClosed !== true) return null;
   if (String(fiscalYear.endDateAD).slice(0, 10) !== to) return null;
-  if (String(fiscalYear.startDateAD).slice(0, 10) !== from) return null;
-  return String(fiscalYear.id);
+  if (from !== null && String(fiscalYear.startDateAD).slice(0, 10) !== from) return null;
+  const snapshot = (await client.query(FISCAL_YEAR_BALANCES_EXISTS_SQL, [fiscalYear.id])).rows[0];
+  return snapshot?.present ? String(fiscalYear.id) : null;
 }
 
 /** Signed balance: positive means the account is net-debited. */
@@ -1376,17 +1387,21 @@ async function buildBranchComparisonPerBranch(
 export async function buildBranchComparison(
   client: AccountingClient,
   window: StatementWindow,
-  branches: readonly BranchStatementMatrixBranch[]
+  branches: readonly BranchStatementMatrixBranch[],
+  balanceReadWindow?: StatementWindow
 ): Promise<BranchComparisonResponse> {
-  // The balance sheet is a point-in-time read: it must not reuse a closed-year
-  // or period-balances flag resolved for the P&L window (standalone balance
-  // sheet requests never carry those flags).
+  // The balance sheet is a point-in-time read: it never reuses the P&L
+  // window's closed-year or period-balances flags. The caller may pass the
+  // read path resolved separately for `window.to`; otherwise it stays on the
+  // ledger.
   const balanceWindow: StatementWindow = {
     from: null,
     to: window.to,
     branchId: null,
     empty: window.empty,
     periodWindow: window.periodWindow,
+    snapshotFiscalYearId: balanceReadWindow?.snapshotFiscalYearId ?? null,
+    periodBalances: balanceReadWindow?.periodBalances === true,
   };
   const emptyResponse: BranchComparisonResponse = {
     statement: 'BRANCH_COMPARISON',

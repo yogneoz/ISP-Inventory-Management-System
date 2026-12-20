@@ -110,6 +110,23 @@ WHERE p.start_date_ad >= $1::date
   AND p.end_date_ad <= $2::date`;
 
 /**
+ * True when `$1` is the end date of a run of whole, contiguous periods that
+ * covers every period from the earliest one through that date. This is the
+ * balance-sheet shape (`from = NULL`): a point-in-time read through a period
+ * end can sum `gl_period_balances` without touching `gl_journal_lines`.
+ */
+export const PERIOD_ALIGNED_ASOF_SQL = `WITH covered AS (
+  SELECT p.start_date_ad, p.end_date_ad
+  FROM gl_periods p
+  WHERE p.end_date_ad <= $1::date
+)
+SELECT COUNT(*) > 0
+  AND MAX(end_date_ad) = $1::date
+  AND SUM((end_date_ad - start_date_ad) + 1) = ($1::date - MIN(start_date_ad)) + 1
+  AS aligned
+FROM covered`;
+
+/**
  * The trial balance's account rows, read from `gl_period_balances` instead of
  * scanning `gl_journal_lines`. The columns, the join to the chart and the
  * debit-positive sign convention are `ACCOUNT_BALANCE_ROWS_SQL`'s, so every
@@ -117,10 +134,11 @@ WHERE p.start_date_ad >= $1::date
  * "from inception", the balance-sheet shape), `$2` the closing date and `$3`
  * the caller's branch scope (NULL rolls every branch up).
  *
- * Opening is the sum of every period ending before `$1`; turnover is the sum of
- * the periods inside the window. The two sides cannot drift apart in rounding:
- * ledger amounts are `NUMERIC(14, 2)` and the model's are `NUMERIC(16, 2)`, so
- * summing per-period cents and summing the lines both land on exact cents.
+ * Opening is the sum of every period ending before `$1` (zero when `$1` is
+ * NULL); turnover is the sum of the periods inside the window. The two sides
+ * cannot drift apart in rounding: ledger amounts are `NUMERIC(14, 2)` and the
+ * model's are `NUMERIC(16, 2)`, so summing per-period cents and summing the
+ * lines both land on exact cents.
  */
 export const PERIOD_BALANCE_ACCOUNT_ROWS_SQL = `WITH covered AS (
   SELECT m.account_id, m.period_debit, m.period_credit, p.end_date_ad
@@ -130,7 +148,7 @@ export const PERIOD_BALANCE_ACCOUNT_ROWS_SQL = `WITH covered AS (
     AND p.end_date_ad <= $2::date
 ), balances AS (
   SELECT account_id,
-    COALESCE(SUM(CASE WHEN $1::date IS NULL OR end_date_ad < $1::date
+    COALESCE(SUM(CASE WHEN $1::date IS NOT NULL AND end_date_ad < $1::date
       THEN period_debit - period_credit ELSE 0 END), 0) AS opening_balance,
     COALESCE(SUM(CASE WHEN $1::date IS NULL OR end_date_ad >= $1::date
       THEN period_debit ELSE 0 END), 0) AS period_debit,
@@ -175,7 +193,7 @@ export const PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL = `WITH covered AS (
     AND p.end_date_ad <= $2::date
 ), balances AS (
   SELECT branch_id, account_id,
-    COALESCE(SUM(CASE WHEN $1::date IS NULL OR end_date_ad < $1::date
+    COALESCE(SUM(CASE WHEN $1::date IS NOT NULL AND end_date_ad < $1::date
       THEN period_debit - period_credit ELSE 0 END), 0) AS opening_balance,
     COALESCE(SUM(CASE WHEN $1::date IS NULL OR end_date_ad >= $1::date
       THEN period_debit ELSE 0 END), 0) AS period_debit,

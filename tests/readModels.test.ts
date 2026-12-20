@@ -27,6 +27,8 @@ import {
   FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL,
 } from '../server/src/models/accounting.repo';
 import {
+  buildBalanceSheet,
+  buildBranchBalanceSheetMatrix,
   buildTrialBalance,
   resolveStatementWindow,
 } from '../server/src/services/accountingStatements.service';
@@ -34,6 +36,7 @@ import {
   BRANCH_STOCK_BALANCES_SQL,
   BRANCH_STOCK_VALUE_SQL,
   FISCAL_YEAR_BALANCES_REBUILD_SQL,
+  PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
   READ_MODEL_FLUSH_SQL,
   READ_MODEL_PENDING_COUNT_SQL,
   STOCK_BALANCE_REBUILD_SQL,
@@ -406,11 +409,211 @@ describe('read models (throwaway PostgreSQL)', { skip: skipNoDb }, () => {
           { branchId: null, empty: false }
         );
         assert.equal(partial.snapshotFiscalYearId, null, 'a partial window stays on the ledger');
+
+        const balanceWindow = await resolveStatementWindow(
+          client as any,
+          { asOf: fy.end },
+          'BALANCE_SHEET',
+          { branchId: null, empty: false }
+        );
+        assert.equal(balanceWindow.from, null);
+        assert.equal(balanceWindow.snapshotFiscalYearId, FY);
+        const balanceViaSnapshot = await buildBalanceSheet(client as any, balanceWindow);
+        const balanceViaLedger = await buildBalanceSheet(client as any, {
+          ...balanceWindow,
+          snapshotFiscalYearId: null,
+          periodBalances: false,
+        });
+        assert.deepEqual(
+          balanceViaSnapshot,
+          balanceViaLedger,
+          'the closed-year balance sheet matches the ledger'
+        );
+
+        const branches = [{ branchId: BRANCH, code: BRANCH, name: 'Read Model Branch' }];
+        const branchViaSnapshot = await buildBranchBalanceSheetMatrix(
+          client as any,
+          balanceWindow,
+          branches,
+          'CLOSING'
+        );
+        const branchViaLedger = await buildBranchBalanceSheetMatrix(
+          client as any,
+          { ...balanceWindow, snapshotFiscalYearId: null, periodBalances: false },
+          branches,
+          'CLOSING'
+        );
+        assert.deepEqual(
+          branchViaSnapshot,
+          branchViaLedger,
+          'the Branch Balance Sheet snapshot path matches the ledger'
+        );
       } finally {
         client.release();
       }
     } finally {
       await pool!.query('UPDATE fiscal_years SET is_closed = FALSE WHERE id = $1', [FY]);
+    }
+  });
+
+  test('a closed year with no snapshot rows falls back to raw ledger for Balance Sheet reads', async () => {
+    const noSnapshotFy = 'fy-rm-nosnap';
+    await pool!.query(
+      `INSERT INTO fiscal_years (id, code, start_date_ad, end_date_ad, start_date_bs, end_date_bs, is_current, is_closed)
+       VALUES ($1, 'RM-NOSNAP', '2024-07-16', '2025-07-15', '2081-04-01', '2082-03-31', FALSE, TRUE)`,
+      [noSnapshotFy]
+    );
+    try {
+      const fy = (
+        await pool!.query(
+          `SELECT end_date_ad::text AS "end" FROM fiscal_years WHERE id = $1`,
+          [noSnapshotFy]
+        )
+      ).rows[0];
+      assert.ok(fy, 'the no-snapshot fiscal year exists');
+      const snapshotCount = (
+        await pool!.query(
+          'SELECT count(*)::int AS n FROM fiscal_year_balances WHERE fiscal_year_id = $1',
+          [noSnapshotFy]
+        )
+      ).rows[0].n;
+      assert.equal(snapshotCount, 0, 'the fixture must have no snapshot rows');
+
+      const client = await pool!.connect();
+      try {
+        const window = await resolveStatementWindow(
+          client as any,
+          { asOf: fy.end },
+          'BALANCE_SHEET',
+          { branchId: BRANCH, empty: false }
+        );
+        assert.equal(window.from, null);
+        assert.equal(
+          window.snapshotFiscalYearId,
+          null,
+          'a closed year without snapshot rows must not use the snapshot path'
+        );
+        assert.equal(
+          window.periodBalances,
+          false,
+          'the fixture has no aligned periods, so the period model cannot serve it'
+        );
+
+        const seen: string[] = [];
+        const spyClient = {
+          query: async (sql: string, params?: any[]) => {
+            seen.push(String(sql));
+            return client.query(sql, params);
+          },
+        } as any;
+        const balance = await buildBalanceSheet(spyClient, window);
+        assert.equal(
+          seen.includes(ACCOUNT_BALANCE_ROWS_SQL),
+          true,
+          'Balance Sheet must fall back to gl_journal_lines'
+        );
+        assert.equal(
+          seen.includes(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL),
+          false,
+          'Balance Sheet must not read an empty snapshot'
+        );
+        assert.equal(balance.totalAssets, 1000, 'the raw ledger gives the posted asset balance');
+
+        const branches = [{ branchId: BRANCH, code: BRANCH, name: 'Read Model Branch' }];
+        const branchSeen: string[] = [];
+        const branchSpyClient = {
+          query: async (sql: string, params?: any[]) => {
+            branchSeen.push(String(sql));
+            return client.query(sql, params);
+          },
+        } as any;
+        const matrix = await buildBranchBalanceSheetMatrix(
+          branchSpyClient,
+          { ...window, branchId: null },
+          branches,
+          'CLOSING'
+        );
+        assert.equal(
+          branchSeen.filter((sql) => sql === ACCOUNT_BALANCE_ROWS_SQL).length,
+          branches.length,
+          'Branch Balance Sheet must read raw ledger rows for each branch column'
+        );
+        assert.equal(
+          branchSeen.includes(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL),
+          false,
+          'Branch Balance Sheet must not read an empty snapshot'
+        );
+        const totalAssets = matrix.rows.find((row) => row.key === 'total:assets');
+        assert.equal(
+          Number(totalAssets?.amounts[BRANCH]),
+          1000,
+          'the Branch Balance Sheet column reports the raw ledger asset total'
+        );
+
+        // Add a period contiguous with the prior fixture period. The snapshot
+        // is still missing, so the aligned period range must serve both reads.
+        await pool!.query(
+          `INSERT INTO gl_periods (id, fiscal_year_id, period_key, start_date_ad, start_date_bs, end_date_ad, end_date_bs, status)
+           VALUES ('per-rm-nosnap', $1, '2025-07', '2024-07-16', '2081-04-01', '2025-07-15', '2082-03-31', 'CLOSED')`,
+          [noSnapshotFy]
+        );
+        const alignedWindow = await resolveStatementWindow(
+          client as any,
+          { asOf: fy.end },
+          'BALANCE_SHEET',
+          { branchId: BRANCH, empty: false }
+        );
+        assert.equal(
+          alignedWindow.snapshotFiscalYearId,
+          null,
+          'the closed year still has no snapshot rows'
+        );
+        assert.equal(
+          alignedWindow.periodBalances,
+          true,
+          'without a snapshot, an aligned period range serves the closed-year balance sheet'
+        );
+
+        const periodSeen: string[] = [];
+        const periodSpyClient = {
+          query: async (sql: string, params?: any[]) => {
+            periodSeen.push(String(sql));
+            return client.query(sql, params);
+          },
+        } as any;
+        const balanceFromPeriod = await buildBalanceSheet(periodSpyClient, alignedWindow);
+        assert.equal(periodSeen.includes(PERIOD_BALANCE_ACCOUNT_ROWS_SQL), true);
+        assert.equal(periodSeen.includes(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL), false);
+        assert.equal(periodSeen.includes(ACCOUNT_BALANCE_ROWS_SQL), false);
+        assert.equal(balanceFromPeriod.totalAssets, 1000);
+
+        const branchPeriodSeen: string[] = [];
+        const branchPeriodSpyClient = {
+          query: async (sql: string, params?: any[]) => {
+            branchPeriodSeen.push(String(sql));
+            return client.query(sql, params);
+          },
+        } as any;
+        const matrixFromPeriod = await buildBranchBalanceSheetMatrix(
+          branchPeriodSpyClient,
+          { ...alignedWindow, branchId: null },
+          branches,
+          'CLOSING'
+        );
+        assert.equal(
+          branchPeriodSeen.filter((sql) => sql === PERIOD_BALANCE_ACCOUNT_ROWS_SQL).length,
+          branches.length
+        );
+        assert.equal(branchPeriodSeen.includes(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL), false);
+        assert.equal(branchPeriodSeen.includes(ACCOUNT_BALANCE_ROWS_SQL), false);
+        const periodAssets = matrixFromPeriod.rows.find((row) => row.key === 'total:assets');
+        assert.equal(Number(periodAssets?.amounts[BRANCH]), 1000);
+      } finally {
+        client.release();
+      }
+    } finally {
+      await pool!.query("DELETE FROM gl_periods WHERE id = 'per-rm-nosnap'").catch(() => undefined);
+      await pool!.query('DELETE FROM fiscal_years WHERE id = $1', [noSnapshotFy]);
     }
   });
 });

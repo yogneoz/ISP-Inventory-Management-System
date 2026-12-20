@@ -1113,6 +1113,33 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
     );
     assert.equal(snapshotSeen.includes(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL), true);
 
+    const balanceSnapshotSeen: string[] = [];
+    await buildBranchComparison(
+      { query: async (sql: string) => { balanceSnapshotSeen.push(String(sql)); return { rows: [] }; } } as any,
+      baseWindow,
+      branches,
+      { ...baseWindow, from: null, snapshotFiscalYearId: 'FY-1' }
+    );
+    assert.equal(
+      balanceSnapshotSeen.includes(FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL),
+      true,
+      'the balance-sheet columns read the closed-year snapshot when that path is resolved for the as-of date'
+    );
+    assert.equal(
+      balanceSnapshotSeen.includes(ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL),
+      true,
+      'the P&L columns stay on the ledger when only the balance-sheet path uses the snapshot'
+    );
+
+    const balancePeriodSeen: string[] = [];
+    await buildBranchComparison(
+      { query: async (sql: string) => { balancePeriodSeen.push(String(sql)); return { rows: [] }; } } as any,
+      baseWindow,
+      branches,
+      { ...baseWindow, from: null, periodBalances: true }
+    );
+    assert.equal(balancePeriodSeen.includes(PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL), true);
+
     const none: string[] = [];
     const empty = await buildBranchComparison(
       { query: async (sql: string) => { none.push(String(sql)); return { rows: [] }; } } as any,
@@ -1215,11 +1242,18 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
       assert.equal(comparison.json.statement, 'BRANCH_COMPARISON');
       assert.equal(comparison.json.from, SNAPSHOT_FROM);
       assert.equal(comparison.json.to, SNAPSHOT_TO);
-      assert.deepEqual(
-        groupedSnapshotReads,
-        [{ ok: true, rowCount: snapshotRows.length, branchIds: [BR, OTHER].sort() }],
-        'the grouped snapshot read must run once and return rows for both branches'
+      assert.equal(
+        groupedSnapshotReads.length,
+        2,
+        'the P&L and Balance Sheet columns each read the grouped snapshot once'
       );
+      for (const read of groupedSnapshotReads) {
+        assert.deepEqual(
+          read,
+          { ok: true, rowCount: snapshotRows.length, branchIds: [BR, OTHER].sort() },
+          'each grouped snapshot read must return rows for both branches'
+        );
+      }
 
       const stripWindow = (value: any) => {
         const { window: _window, ...rest } = value;

@@ -921,6 +921,12 @@ export async function get_branchComparison(req: any, res: Response): Promise<any
     branchId: scope.branchId || null,
     empty: Boolean(scope.empty),
   });
+  const balanceWindow = await resolveStatementWindow(
+    pgPool,
+    { asOf: window.to },
+    'BALANCE_SHEET',
+    { branchId: null, empty: Boolean(scope.empty) }
+  );
   const branches = await loadStatementBranches(pgPool, scope.allowed);
   return res.json(
     withStatementWindow(
@@ -928,7 +934,8 @@ export async function get_branchComparison(req: any, res: Response): Promise<any
         buildBranchComparison(
           pgPool,
           { ...window, branchId: null, empty: Boolean(scope.empty) },
-          branches
+          branches,
+          balanceWindow
         )
       ),
       window
