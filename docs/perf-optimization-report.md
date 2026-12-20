@@ -2,7 +2,7 @@
 
 Base: branch `main`, commit `e860cd2`, WSL repo `/home/clientadmin/isp-live`.
 Master plan: `docs/perf-optimization-master-plan.md`.
-Status: PR #88 and PR #89 are merged. Follow-up completion work (browser counts, browser server-cache check, EXPLAIN/write checks, read-model decision, server response cache, grouped branch-comparison SQL, and report updates) is verified locally and uncommitted (no commit/push requested).
+Status: PR #88 and PR #89 are merged. Follow-up completion work (browser counts, browser server-cache check, production-volume index benchmark/tuning, read-model decision, server response cache, grouped branch-comparison SQL, SQL FIFO aging, nested conditional-tab state, batched bootstrap hydration, and report updates) is verified locally and uncommitted (no commit/push requested). On user request, migrations 0105 and 0106 were applied to local dev `inventory_db` (0105 on 2026-12-19, 0106 on 2026-12-20); production is untouched.
 
 ## 1. What changed
 
@@ -39,16 +39,16 @@ Status: PR #88 and PR #89 are merged. Follow-up completion work (browser counts,
 - `GET /api/accounting/statements/branch-comparison`: consolidated Finance Dashboard endpoint (gl-view permission, resolved branch scope, one statement window) returning every scoped branch's posted P&L and Balance Sheet plus per-branch partial error strings. Balances are read once per statement with grouped branch SQL (`ACCOUNT_BALANCE_ROWS_BY_BRANCH_SQL`, `PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL`, `FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL`) and each branch row uses the same pure P&L/Balance Sheet builders; the per-branch bounded path remains as failure fallback for partial errors. Client API `getBranchComparison` and `FinanceDashboard.tsx` now use it.
 - Added `server/src/state/reportResponseCache.ts`: 15 s server response cache (max 500 entries) for `/api/reports/financial-summary`, `/api/reports/financial-summaries`, and statement JSON routes (print/export excluded). Key = shared state version + user id/email/role/branch/allowed branches/API key + optional `x-date-mode` + original URL. `stateVersion.ts` clears the local map on successful non-GET writes and advances the shared Redis version. Disabled under `NODE_ENV=test` unless `REPORT_RESPONSE_CACHE_TESTS=1`; `REPORT_RESPONSE_CACHE=off` disables it.
 
-### Phase 4 — Index migration (not applied to the development database)
-- Added `scripts/migrations/0105_perf_report_indexes.sql` and mirrored the same indexes in `scripts/schema.sql`:
+### Phase 4 — Index migrations
+- Added `scripts/migrations/0105_perf_report_indexes.sql`; follow-up migration `0106_drop_redundant_subledger_index.sql` drops the redundant subledger index, and `scripts/schema.sql` mirrors the final six indexes:
   - `gl_journal_lines (branch_id, journal_date_ad)`
-  - `gl_subledger_entries (account_id, branch_id, entry_date_ad)`
   - `sales_invoices (branch_id, invoice_date_ad)`
   - `sales_invoices (fiscal_year_id) WHERE fiscal_year_id IS NOT NULL`
   - `stock_operations (branch_id, date_ad)`
   - `serial_log (branch_id, status)`
   - `transaction_logs (product_id, branch_id, timestamp_ad)`
-- Used plain `CREATE INDEX IF NOT EXISTS` (not `CONCURRENTLY`) because the migration runner records each migration inside a transaction, matching existing migration convention. EXPLAIN and write overhead were checked on a throwaway demo copy; see section 2.
+- Production-volume tuning added migration 0106 to drop the planned `gl_subledger_entries (account_id, branch_id, entry_date_ad)` index: the existing `(account_id, branch_id)` index plus monthly pruning already gave the same plan, and the new index was never chosen.
+- Used plain `CREATE INDEX IF NOT EXISTS` (not `CONCURRENTLY`) because the migration runner records each migration inside a transaction, matching existing migration convention. Production-volume EXPLAIN and write results are in section 2.
 
 ## 2. Measured results
 
@@ -79,13 +79,16 @@ Run on the PR #89 production build with headless Chrome, local PostgreSQL/Redis,
 - Server cache browser check after 3.7 (same production build, headless Chrome): Finance Dashboard Header Refresh after >15 s TTL expiry made 8 Finance report GETs plus `/api/shipments/overview`; the 5 requests on cached statement routes returned `X-Report-Cache: hit` on an immediate second Refresh (5/5). Cached-route time fell from 1,632 ms to 211 ms; total 9-entry report time fell from 3,136 ms to 1,138 ms.
 
 ### EXPLAIN, write overhead, and read-model parity
-- Throwaway DB `inventory_perf_explain` (copied from demo, dropped after; migration not applied): rows `gl_journal_lines` 374, `gl_subledger_entries` 143, `sales_invoices` 72, `stock_operations` 16, `serial_log` 84, `transaction_logs` 160. New indexes across 25 partitions total about 1.97 MB (`gl_journal_lines` ~320 kB, subledger ~320 kB, sales branch/date ~304 kB, sales `fiscal_year_id` ~304 kB, serial ~208 kB, stock ops ~216 kB, transaction logs ~296 kB).
-- Default planner used `Seq Scan` on all 7 query shapes with and without the new indexes at this tiny size. With `enable_seqscan=off`, it chose the new GL branch/date index, new sales branch/date and fiscal-year indexes, and new transaction-log product/branch/time index; without them the sales fiscal-year shape fell back to `Seq Scan`.
-- Single-row write medians (rolled back, 15 runs, with new indexes vs without): `transaction_logs` UPDATE 0.379 vs 0.387 ms; `serial_log` UPDATE 0.477 vs 0.566 ms; `gl_journal_lines` INSERT 2.689 vs 2.018 ms (append-only trigger blocks UPDATE; insert clone used). Demo tables are tiny; these are not production predictions.
+- Production-volume benchmark on throwaway `inventory_perf_scale_bench` (created from `scripts/schema.sql`, dropped after; migration not applied): 75,000 `gl_journals`, 300,000 `gl_journal_lines`, 200,000 `gl_subledger_entries`, 150,000 `sales_invoices`, 150,000 `stock_operations`, 150,000 `serial_log`, 300,000 `transaction_logs`, across 8 branches and 24 monthly partitions plus default.
+- Seven index families (175 child indexes) built in 2,425.5 ms with 256 MB `maintenance_work_mem`; sizes across 25 partitions per family: GL branch/date 2.68 MB, subledger 1.96 MB (dropped), sales branch/date 1.58 MB, sales `fiscal_year_id` 1.58 MB, stock ops 1.58 MB, serial 1.58 MB, transaction logs 2.68 MB. The six kept indexes total 11.68 MB.
+- Read medians (5 runs), without -> with indexes: GL lines direct 3.414 -> 2.379 ms (-30%); GL lines joined 37.197 -> 38.608 ms (join dominated by `gl_journals` partition scan); subledger direct 0.146 -> 0.056 ms with the same existing `idx_gl_subledger_account_branch` plan; sales branch/date 2.446 -> 1.452 ms (-41%); sales partial date 0.646 -> 0.360 ms (-44%); sales fiscal-year 60.085 -> 13.083 ms (-78%); stock ops branch/date 1.341 -> 1.394 ms (flat, mixed old/new plan); serial branch/status 6.761 -> 2.775 ms (-59%); transaction product/branch/time 0.426 -> 0.063 ms (-85%).
+- Tuning: migration 0106 drops `idx_gl_subledger_account_branch_date` and `scripts/schema.sql` omits it because the existing `(account_id, branch_id)` index plus monthly partition pruning gave the same plan/time and the new index was never chosen. Stock ops whole-month shape was flat; it was kept for date-narrowed branch filters (the same pattern that improved sales partial dates), but its narrow-date benefit was not measured separately.
+- Single-row write medians (rolled back, 15 runs, without -> with all 7 indexes): `gl_journal_lines` INSERT 69.494 -> 63.124 ms (trigger-heavy), `gl_subledger_entries` INSERT 10.603 -> 10.385 ms, `sales_invoices` INSERT 1.221 -> 0.742 ms, `stock_operations` INSERT 1.421 -> 0.681 ms, `serial_log` INSERT 0.703 -> 0.556 ms, `transaction_logs` INSERT 0.860 -> 0.565 ms. The with-index phase ran second on a warm buffer cache, so treat these as no clear regression, not as a speedup.
+- Earlier demo-size copy (`inventory_perf_explain`) used `Seq Scan` on all shapes and forced-plan checks; it is superseded by the production-volume run.
 - Read-model parity tests `tests/readModels.test.ts` + `tests/glPeriodBalances.test.ts`: 22/22 pass on throwaway PostgreSQL. Read-only dev DB: `branch_stock_balances` matched `inventory_stock` 80/80 rows, 0 quantity mismatches, 0 missing rows (no nonzero damaged/reserved/incoming in demo); `gl_party_period_balances` had 134 rows / 114 party keys against 143 subledger entries.
 
 Not measured / limits:
-- Production-volume EXPLAIN and index benefit: not measured (demo rows are too small).
+- The production-volume benchmark is synthetic (1.325M rows), not a copy of real production data; write medians have the warm-order caveat above. Stock ops narrow-date benefit was not measured separately.
 - Browser proof of hidden-tab deferral on screens other than Dashboard, Company Overview, and Finance Dashboard: not measured.
 - Browser hit rate of the 3.7 server response cache: measured at 5/5 cached statement requests on an immediate second Finance Refresh (see above); invalidation is covered by 5 targeted tests in `tests/sharedState.test.ts`.
 
@@ -102,7 +105,7 @@ All commands run from `/root/isp-live`.
 | `node --import tsx --test tests/reportCache.test.ts` | PASS: 9/9 after PR #89 (7 in the original pass) |
 | `node --import tsx --test tests/apiDedup.test.ts` | PASS: 4/4 |
 | `node --import tsx --test tests/registerRefreshDomains.test.ts` | PASS: 48/48 |
-| `tests/accountingStatements.api.test.ts` (real HTTP + PostgreSQL test DB) | PASS: 20/20 (includes branch-comparison parity/scope test plus grouped-query count, selector, empty-branch and fallback test) |
+| `tests/accountingStatements.api.test.ts` (real HTTP + PostgreSQL test DB) | PASS: 21/21 (includes branch-comparison real-snapshot parity/scope test plus grouped-query count, selector, empty-branch and fallback test) |
 | `tests/scale2ClientRegisterPaging.test.ts` | PASS: 4/4 (includes hidden-pager deferral test) |
 | `tests/df13StatementsRefresh.test.ts` | PASS: 1/1 |
 | `tests/navTabKeyGuard.test.ts` | PASS: 2/2 (literal keys match screenRoutes; ReturnsRegister 4/4 and StockOperations 10/10 routes covered; activeTab props match route keys) |
@@ -117,8 +120,16 @@ All commands run from `/root/isp-live`.
 | `tests/transactionRetryMetrics.test.ts` (with seller warranty + stock partition API suites) | PASS: 21/21 combined; includes new 42P07 duplicate-table replay test |
 | Authenticated browser server-cache check after 3.7 | PASS: immediate second Finance Refresh hit 5/5 cached statement routes; cached-route time 1,632 -> 211 ms; total report time 3,136 -> 1,138 ms |
 | `npm run shards:build` + `npm run check:shard-plan` | PASS: 464 files, 5719.8 s measured plan |
+| Follow-up SQL FIFO aging | `tests/accountingAging.api.test.ts` PASS: 9/9 (multi-charge/credit FIFO regression) |
+| Follow-up bootstrap batch hydration | `tests/bootstrapSlices.test.ts` + `tests/bootstrapTrim.test.ts` PASS: 31/31 (all 15 deferred keys in one HTTP batch) |
+| Follow-up client/tab guards | `keepMountedRenderCount`, `appRouteTree`, `registerRefreshDomains`, `navTabKeyGuard`, `appRouteRegistry`, `scale2ClientRegisterPaging`, `exportLiveSearchDraft`, `modalPanel`, `payrollOutputs.ui`, `registerLoadError` PASS: 101/101 |
+| Follow-up schema/docs guards | `schemaSource.parity`, `schema.drift.guard`, `schemaMigrations`, `docsTruth.guard`, `docsCounts.guard` PASS: 26/26 |
+| Follow-up static guards | `npm run check:no-inline-sql` PASS (80 controllers); `npm run check:test-fixtures` PASS |
+| Follow-up docs pins | `npm run docs:sync-tests -- 3579` PASS: 5 current-state claims set to 3579 |
+| Follow-up typecheck/build/bundle | `npx tsc --noEmit` PASS; `npm run build` PASS (built in 22.93 s); `node scripts/check_bundle_budget.mjs` PASS (run again after build) |
+| Local migration apply | `0106_drop_redundant_subledger_index` applied to `inventory_db` on 2026-12-20; `schema_migrations` current version is 0106; six kept parent indexes present, each with 25 partition children; subledger index absent |
 
-`schemaMigrations.test.ts` replayed the numbered migrations (including 0105) against its throwaway database. No migration was applied to the development/production database.
+`schemaMigrations.test.ts` replayed the numbered migrations (including 0105 and 0106) against its throwaway database. No migration was applied to production; 0105 was already applied to local dev `inventory_db` on 2026-12-19, and 0106 was applied on 2026-12-20 on user request.
 
 Tests added/updated:
 - Added `tests/reportCache.test.ts` (7 tests initially, 9 after PR #89) for allowlist, TTL hit, scope separation, mutation invalidation, TTL/generation guard and opt-out.
@@ -141,9 +152,9 @@ Tests added/updated:
 2. Server response cache: implemented in `server/src/state/reportResponseCache.ts` for financial summary and statement JSON endpoints with 15 s TTL, max 500 entries, scope/URL/version key, local clear in `stateVersion.ts`, and Redis shared-version invalidation. Five new tests in `tests/sharedState.test.ts` prove cache hit, write-middleware clear, shared-version invalidation, scope/query separation, and no caching of failed responses (file 23/23). Browser check on the production build proved 5/5 cached statement requests hit on an immediate second Finance Refresh (cached-route time 1,632 -> 211 ms). Residual: cross-worker shared increment runs after `res.on('finish')`, so a read within one Redis round trip of a write can see the old entry; TTL bounds out-of-band edits.
 3. Read-model wiring (`gl_party_period_balances`, `branch_stock_balances`): evaluated and left unwired. `tests/readModels.test.ts` + `tests/glPeriodBalances.test.ts` pass 22/22; `gl_period_balances` stays wired for whole-period windows. Wiring the other two would change behavior because of missing stock fields/pre-ledger rows and missing party line detail.
 4. Consolidated Finance Dashboard branch comparison: single endpoint ADDED and wired (one HTTP request instead of 2 x branches). It now reads balances once per statement with grouped branch SQL (3 queries total) and builds each branch with the same pure builders; per-branch reads remain only as a failure fallback for partial errors.
-5. Nested conditional tabs that unmount and lose state (`StockOperations` switch, invoice/PO internal tabs, Attendance/Leave): NOT changed.
-6. Node-side FIFO aging, 15 deferred bootstrap slice requests, Stock Valuation/Reorder/Damaged client-side matrix rework: remain follow-ups from the audit.
-7. Exact network counts and latency were measured for Dashboard, Company Overview, and Finance Dashboard on the PR #89 production build (section 2); server cache browser hit rate was measured after 3.7 (5/5 cached statement requests). Production-volume query benchmarks are still not measured.
+5. Nested conditional tabs (`StockOperations`, `PurchaseInvoices`, `PurchaseOrders`, `AttendanceLeave`): completed with `KeepMounted`; purchase forms reset only on explicit close (`createFormNonce`).
+6. Node-side FIFO aging and deferred bootstrap slices: completed (SQL FIFO allocation in `accounting.repo.ts`; one batch bootstrap request for all 15 deferred slices, single-key route kept for SSE). Stock Valuation/Reorder/Damaged client-side matrix rework remains an optional follow-up from the audit.
+7. Exact network counts and latency were measured for Dashboard, Company Overview, and Finance Dashboard on the PR #89 production build (section 2); server cache browser hit rate was measured after 3.7 (5/5 cached statement requests). Production-volume index benchmark completed on the synthetic `inventory_perf_scale_bench` database (section 2).
 
 ## 6. Risks
 - Client report cache TTL is 30 s per browser tab (memory only); mutations in the same tab clear it immediately. Server response cache TTL is 15 s with local clear on writes and Redis shared-version invalidation; a cross-worker read within one Redis round trip of a write can still see the old entry, and an out-of-band SQL edit can be stale until TTL expiry.
@@ -151,6 +162,6 @@ Tests added/updated:
 - Cached responses depend on user/role/branch/fiscal-year identity; direct manual mutation of global context setters clears the cache. `Authorization` token change clears it too.
 - AppShell overlays now mount on open, so their first open waits for the lazy chunk; direct component tests still pass.
 - Bounded branch-matrix concurrency uses up to 4 pool queries at once; on a single transaction client the driver queues them, so no parallel speedup applies in that path.
-- New indexes add write cost on hot `transaction_logs`, `gl_journal_lines`, `gl_subledger_entries` and `serial_log` tables. On the tiny throwaway demo copy, single-row medians were flat for `transaction_logs` and `serial_log`, while `gl_journal_lines` INSERT rose 2.018 -> 2.689 ms; forced-plan tests showed the new indexes are chosen, but default scans stayed `Seq Scan`. Measure on a production-size copy and drop any index that does not help.
+- The six kept indexes add about 11.68 MB across 25 partitions at the synthetic 1.325M-row benchmark scale; all seven index families built in 2.43 s. Read medians improved on representative shapes; single-row write medians showed no clear regression (with-index phase ran warm, so not proof of zero cost). Monitor production write latency after applying 0105/0106 to production; migrations 0105 and 0106 are applied to local dev `inventory_db` only.
 - Hidden-tab deferral is client-side only. Browser Refresh checks covered hidden Dashboard and hidden Finance on three screens; other screens rely on the pager test and source guards, not an end-to-end browser run. `useDeferredKey` updates refs during render.
 - Branch comparison now depends on the new route; older cached client bundles will keep calling the per-branch endpoints, which are unchanged and still pass their tests.

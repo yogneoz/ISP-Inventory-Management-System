@@ -515,3 +515,104 @@ export async function get_bootstrapLocal(req: any, res: Response): Promise<any> 
     res.status(500).json({ message: `Bootstrap local slice failed: ${err.message}` });
   }
 }
+
+/**
+ * Batched companion to GET /api/bootstrap/local: reads several mapped slices
+ * in one request (one fiscal-year lookup, one HTTP round trip) and returns
+ * `{ dataVersion, slices, errors }`. The deferred post-login hydration uses
+ * this so it does not fire fifteen separate requests. Scope, row caps, the
+ * audit-log gate and `gateUserSlice` match the single-slice endpoint.
+ */
+export async function get_bootstrapLocalBatch(req: any, res: Response): Promise<any> {
+  try {
+    const rawKeys = req.query.keys;
+    const pieces = Array.isArray(rawKeys) ? rawKeys : [rawKeys];
+    const keys = Array.from(
+      new Set(
+        pieces
+          .flatMap((value: unknown) => String(value || '').split(','))
+          .map((key: string) => key.trim())
+          .filter(Boolean)
+      )
+    );
+    if (keys.length === 0) {
+      return res.status(400).json({ message: 'Provide at least one bootstrap slice key in keys.' });
+    }
+    if (keys.length > 50) {
+      return res.status(400).json({ message: 'Bootstrap batch accepts at most 50 slice keys.' });
+    }
+
+    const { branchId, fiscalYearId } = req.query;
+    const rawBId =
+      typeof branchId === 'string' && branchId !== 'ALL' && branchId.trim() !== ''
+        ? branchId
+        : undefined;
+    const fId =
+      typeof fiscalYearId === 'string' && fiscalYearId.trim() !== '' ? fiscalYearId : undefined;
+    const sliceUser = getUserFromReq(req) as any;
+    const sliceGlobalViewer =
+      !sliceUser?.email ||
+      sliceUser.role === 'SUPER_ADMIN' ||
+      sliceUser.role === 'HEAD_OFFICE_ADMIN' ||
+      sliceUser.branchId === 'ALL';
+    let fiscalYearPromise: Promise<any> | null = null;
+    const resolveSelectedFiscalYear = () => {
+      if (!fiscalYearPromise) {
+        fiscalYearPromise = fetchFiscalYears(pgPool).then((rows: any[]) =>
+          fId ? rows.find((fy: any) => fy.id === fId) : pickCurrentFiscalYear(rows)
+        );
+      }
+      return fiscalYearPromise;
+    };
+
+    const slices: Record<string, unknown> = {};
+    const errors: Record<string, string> = {};
+    await Promise.all(
+      keys.map(async (key: string) => {
+        if (key === 'customerDevices') {
+          errors[key] =
+            'The customerDevices bootstrap slice was retired (CDR-2, 2026-10-27). ' +
+            'Read devices from GET /api/customer-devices/page (counts from /overview, warranty from /warranty).';
+          return;
+        }
+        if (key === 'auditLogs' && !canReadAuditLogs(sliceUser)) {
+          slices[key] = [];
+          return;
+        }
+        const mapping = (BOOTSTRAP_TABLES as Record<string, any>)[key];
+        if (!mapping) {
+          errors[key] = `Bootstrap slice '${key}' is not available.`;
+          return;
+        }
+        const branchScopedKey = Boolean(mapping?.scope?.branchCol || mapping?.scope?.branchOrCols);
+        let bId = rawBId;
+        if (!sliceGlobalViewer && branchScopedKey && !bId) {
+          bId = String(sliceUser.branchId || '') || undefined;
+        }
+        const scopeParams: Record<string, unknown> = { branchId: bId };
+        if (bId || fId) {
+          const selectedFiscalYear = await resolveSelectedFiscalYear();
+          if (selectedFiscalYear) {
+            scopeParams.fiscalYearId = selectedFiscalYear.id;
+            scopeParams.fiscalYearStartAD = toCalendarDate(selectedFiscalYear.startDateAD);
+            scopeParams.fiscalYearEndAD = toCalendarDate(selectedFiscalYear.endDateAD);
+          }
+        }
+        try {
+          const slice = await fetchBootstrapSlice(pgPool, key, scopeParams as any);
+          if (slice !== undefined) {
+            slices[key] = gateUserSlice(key, slice, req);
+          } else {
+            errors[key] = `Bootstrap slice '${key}' is not available.`;
+          }
+        } catch (sliceErr: any) {
+          console.warn(`bootstrap/local/batch live read failed for ${key}:`, sliceErr?.message || sliceErr);
+          errors[key] = `Could not read ${key} from PostgreSQL. Retry shortly; the rows on screen are unchanged.`;
+        }
+      })
+    );
+    return res.json({ dataVersion: getDataVersion(), slices, errors });
+  } catch (err: any) {
+    return res.status(500).json({ message: `Bootstrap local slice batch failed: ${err.message}` });
+  }
+}

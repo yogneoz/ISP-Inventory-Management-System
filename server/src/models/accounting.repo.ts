@@ -1301,38 +1301,146 @@ WHERE s.account_id = $1
   AND ($3::varchar IS NULL OR s.branch_id = $3::varchar)`;
 
 /**
- * Every posted subledger entry on the aging control account through `$2`.
- * A journal sourced from an invoice is joined back to that invoice so the
- * report can use its document number and due date; payments and other credits
- * simply carry no document and are allocated FIFO by the service.
+ * Every open aging item on the control account through `$2`, with FIFO
+ * allocation done in SQL. `$4` is the aging type (`AR` or `AP`): the
+ * natural charge side is a debit for AR and a credit for AP, and the opposite
+ * side is a credit applied FIFO against the party's charges (earliest first).
+ *
+ * The cumulative windows order rows exactly as the report always has
+ * (`entry_date_ad`, `journal_no`, then `id`) and allocate credits to charges
+ * by overlap of their cumulative ranges. A journal sourced from an invoice is
+ * joined back to that invoice so the report can use its document number and
+ * due date; payments and other credits carry no document.
  */
-export const AGING_SUBLEDGER_ROWS_SQL = `SELECT
-  s.party_id AS "partyId",
-  COALESCE(NULLIF(TRIM(s.party_name), ''), s.party_id, 'UNASSIGNED') AS "partyName",
-  s.branch_id AS "branchId",
-  s.entry_date_ad::text AS "entryDateAD",
-  s.debit,
-  s.credit,
-  j.journal_no AS "journalNo",
-  j.source_type AS "sourceType",
-  j.source_id AS "sourceId",
-  j.memo,
-  COALESCE(si.invoice_number, pi.invoice_number) AS "documentNo",
-  COALESCE(si.invoice_date_ad, pi.invoice_date_ad, j.journal_date_ad)::text AS "documentDateAD",
-  CASE WHEN si.id IS NOT NULL THEN si.due_date_ad::text
-       WHEN pi.id IS NOT NULL THEN pi.due_date_ad::text
-       ELSE NULL END AS "storedDueDateAD"
-FROM gl_subledger_entries s
-JOIN gl_journals j ON j.id = s.journal_id
-LEFT JOIN sales_invoices si
-  ON j.source_type LIKE 'SALES_INVOICE%' AND si.id = j.source_id
-LEFT JOIN purchase_invoices pi
-  ON j.source_type LIKE 'PURCHASE_INVOICE%' AND pi.id = j.source_id
-WHERE s.account_id = $1
-  AND j.status = 'POSTED'
-  AND s.entry_date_ad <= $2::date
-  AND ($3::varchar IS NULL OR s.branch_id = $3::varchar)
-ORDER BY s.party_id ASC NULLS LAST, s.entry_date_ad ASC, j.journal_no ASC, s.id ASC`;
+export const AGING_SUBLEDGER_ROWS_SQL = `WITH entries AS (
+  SELECT
+    COALESCE(NULLIF(TRIM(s.party_id), ''), 'UNASSIGNED') AS party_key,
+    COALESCE(NULLIF(TRIM(s.party_name), ''), NULLIF(TRIM(s.party_id), ''), 'UNASSIGNED') AS party_name,
+    s.branch_id,
+    s.entry_date_ad,
+    s.id AS entry_id,
+    j.journal_no,
+    j.source_type,
+    j.source_id,
+    j.memo,
+    COALESCE(NULLIF(TRIM(si.invoice_number), ''), NULLIF(TRIM(pi.invoice_number), '')) AS document_no,
+    COALESCE(si.invoice_date_ad, pi.invoice_date_ad, j.journal_date_ad)::text AS document_date_ad,
+    CASE WHEN si.id IS NOT NULL THEN si.due_date_ad::text
+         WHEN pi.id IS NOT NULL THEN pi.due_date_ad::text
+         ELSE NULL END AS stored_due_date_ad,
+    CASE
+      WHEN $4::varchar = 'AR' AND s.debit > 0 THEN s.debit
+      WHEN $4::varchar = 'AP' AND s.credit > 0 THEN s.credit
+      ELSE 0
+    END::numeric AS charge_amount,
+    CASE
+      WHEN $4::varchar = 'AR' AND s.debit <= 0 AND s.credit > 0 THEN s.credit
+      WHEN $4::varchar = 'AP' AND s.credit <= 0 AND s.debit > 0 THEN s.debit
+      ELSE 0
+    END::numeric AS credit_amount
+  FROM gl_subledger_entries s
+  JOIN gl_journals j ON j.id = s.journal_id
+  LEFT JOIN sales_invoices si
+    ON j.source_type LIKE 'SALES_INVOICE%' AND si.id = j.source_id
+  LEFT JOIN purchase_invoices pi
+    ON j.source_type LIKE 'PURCHASE_INVOICE%' AND pi.id = j.source_id
+  WHERE s.account_id = $1
+    AND j.status = 'POSTED'
+    AND s.entry_date_ad <= $2::date
+    AND ($3::varchar IS NULL OR s.branch_id = $3::varchar)
+),
+ordered AS (
+  SELECT e.*,
+    LAST_VALUE(e.party_name) OVER (
+      PARTITION BY e.party_key
+      ORDER BY e.entry_date_ad ASC, e.journal_no ASC, e.entry_id ASC
+      ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+    ) AS latest_party_name,
+    SUM(e.charge_amount) OVER (PARTITION BY e.party_key) AS total_charge,
+    SUM(e.credit_amount) OVER (PARTITION BY e.party_key) AS total_credit
+  FROM entries e
+),
+charged AS (
+  SELECT o.*,
+    COALESCE(SUM(o.charge_amount) OVER (
+      PARTITION BY o.party_key
+      ORDER BY o.entry_date_ad ASC, o.journal_no ASC, o.entry_id ASC
+      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    ), 0) AS charge_before
+  FROM ordered o
+  WHERE o.charge_amount > 0
+),
+credited AS (
+  SELECT o.*,
+    COALESCE(SUM(o.credit_amount) OVER (
+      PARTITION BY o.party_key
+      ORDER BY o.entry_date_ad ASC, o.journal_no ASC, o.entry_id ASC
+      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    ), 0) AS credit_before
+  FROM ordered o
+  WHERE o.credit_amount > 0
+),
+allocated AS (
+  SELECT
+    'CHARGE' AS item_kind,
+    c.party_key,
+    c.latest_party_name AS party_name,
+    c.branch_id,
+    c.entry_date_ad,
+    c.journal_no,
+    c.source_type,
+    c.source_id,
+    c.memo,
+    c.document_no,
+    c.document_date_ad,
+    c.stored_due_date_ad,
+    c.entry_id,
+    c.charge_amount AS original_amount,
+    ROUND(GREATEST(0::numeric, LEAST(c.charge_before + c.charge_amount, c.total_credit) - c.charge_before), 2) AS applied_amount,
+    ROUND(c.charge_amount - GREATEST(0::numeric, LEAST(c.charge_before + c.charge_amount, c.total_credit) - c.charge_before), 2) AS open_amount
+  FROM charged c
+  UNION ALL
+  SELECT
+    'CREDIT' AS item_kind,
+    c.party_key,
+    c.latest_party_name AS party_name,
+    c.branch_id,
+    c.entry_date_ad,
+    c.journal_no,
+    c.source_type,
+    c.source_id,
+    c.memo,
+    NULL::text AS document_no,
+    c.entry_date_ad::text AS document_date_ad,
+    NULL::text AS stored_due_date_ad,
+    c.entry_id,
+    c.credit_amount AS original_amount,
+    ROUND(GREATEST(0::numeric, LEAST(c.credit_before + c.credit_amount, c.total_charge) - c.credit_before), 2) AS applied_amount,
+    ROUND(c.credit_amount - GREATEST(0::numeric, LEAST(c.credit_before + c.credit_amount, c.total_charge) - c.credit_before), 2) AS open_amount
+  FROM credited c
+)
+SELECT
+  party_key AS "partyId",
+  party_name AS "partyName",
+  branch_id AS "branchId",
+  entry_date_ad::text AS "entryDateAD",
+  journal_no AS "journalNo",
+  source_type AS "sourceType",
+  source_id AS "sourceId",
+  memo,
+  document_no AS "documentNo",
+  document_date_ad AS "documentDateAD",
+  stored_due_date_ad AS "storedDueDateAD",
+  item_kind AS "itemKind",
+  original_amount::numeric AS "originalAmount",
+  applied_amount::numeric AS "appliedAmount",
+  open_amount::numeric AS "openAmount"
+FROM allocated
+WHERE open_amount > 0.004
+ORDER BY
+  party_key ASC,
+  CASE WHEN item_kind = 'CHARGE' THEN 0 ELSE 1 END,
+  entry_date_ad ASC, journal_no ASC, entry_id ASC`;
 
 /**
  * Statement read side: one row per account with its signed opening balance

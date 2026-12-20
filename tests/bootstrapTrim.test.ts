@@ -167,9 +167,13 @@ describe('bootstrap trim: ledgers, returns and audit out of the payload, deferre
       'refreshAllData must call hydrateDeferredSlices after applying the (now ledger-less) bootstrap payload'
     );
     assert.ok(
-      /api\s*\n?\s*\.getLocalFor\(key, branchId, fiscalYearId\)/.test(app) ||
-        /getLocalFor\(key, branchId, fiscalYearId\)/.test(app),
-      'deferred hydration must go through getLocalFor (the same /api/bootstrap/local endpoint the SSE refresh uses)'
+      /api\s*\n?\s*\.getLocalBatch\(keys, branchId, fiscalYearId\)/.test(app) ||
+        /getLocalBatch\(keys, branchId, fiscalYearId\)/.test(app),
+      'deferred hydration must batch all deferred keys through getLocalBatch (one request)'
+    );
+    assert.ok(
+      /api\.getLocalFor\(key, branchId, fiscalYearId\)/.test(app),
+      'the SSE targeted refresh must keep the single-slice getLocalFor path'
     );
   });
 
@@ -244,5 +248,23 @@ describe('bootstrap trim: ledgers, returns and audit out of the payload, deferre
         assert.ok(typeof json?.dataVersion === 'number', 'slice responses must carry dataVersion');
       });
     }
+
+    test('GET /api/bootstrap/local/batch serves all 15 deferred slices in one request', { skip: skipNoDb }, async () => {
+      const deferredKeys = [
+        'products', 'stock', 'suppliers', 'categories', 'productGroups', 'uom',
+        'locations', 'approvalRequests', 'damageRecords', 'stockOperations',
+        'purchaseOrders', 'purchaseInvoices', 'purchaseReturns', 'salesReturns',
+        'auditLogs',
+      ];
+      const { status, json } = await get(
+        `/api/bootstrap/local/batch?keys=${deferredKeys.join(',')}`
+      );
+      assert.equal(status, 200, JSON.stringify(json));
+      assert.ok(typeof json?.dataVersion === 'number', 'batch response must carry dataVersion');
+      assert.deepEqual(json?.errors, {}, 'all mapped deferred slices must read cleanly');
+      for (const key of deferredKeys) {
+        assert.ok(Array.isArray(json?.slices?.[key]), `batch response must carry '${key}'`);
+      }
+    });
   });
 });

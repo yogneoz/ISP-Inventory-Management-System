@@ -5,7 +5,7 @@ import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { exportToCSV } from '../../utils/exportUtils';
 import { isOperationAllowed } from '../../utils/permissions';
 import { useDialog } from '../../components/common/DialogProvider';
-import { useAnyTabActive } from '../../components/common/KeepMounted';
+import { KeepMounted, useAnyTabActive } from '../../components/common/KeepMounted';
 import { formatNPR } from '../../utils/nprFormat';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
 import {
@@ -91,6 +91,7 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
 
   const [viewingPO, setViewingPO] = useState<PurchaseOrder | null>(null);
   const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
+  const [createFormNonce, setCreateFormNonce] = useState(0);
   const recordRouteChangeRef = useRef(onRecordRouteChange);
   recordRouteChangeRef.current = onRecordRouteChange;
   // Register search: the input uses a debounced draft (FilterCard); the table
@@ -405,6 +406,7 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
 
   const closeCreateForm = () => {
     setEditingPO(null);
+    setCreateFormNonce((nonce) => nonce + 1);
     if (activeTab === 'create-po' && onNavigateTab) {
       onNavigateTab('po-list');
       return;
@@ -549,7 +551,7 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
       )}
 
       {/* TAB 1: PURCHASE ORDERS LIST / REGISTER */}
-      {internalTab === 'PO_LIST' && (
+      <KeepMounted visible={internalTab === 'PO_LIST'}>
         <div className="space-y-3" id="po-list-view">
           {/* Metrics Overview Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -866,15 +868,16 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
             />
           </div>
         </div>
-      )}
+      </KeepMounted>
 
       {/* TAB 2: INLINE PURCHASE ORDER CREATION / EDIT FORM (FULL BODY VISIBLE) */}
       {/* TAB 2: INLINE PURCHASE ORDER CREATION / EDIT FORM.
           Phase 4: the form body lives in PurchaseOrderForm.tsx; this register
           owns the edit/create entry points (handleOpenEditTab seeds editingPO)
           and the post-save navigation. */}
-      {internalTab === 'CREATE_PO' && (
+      <KeepMounted visible={internalTab === 'CREATE_PO'}>
         <PurchaseOrderForm
+          key={editingPO ? `edit:${editingPO.id}:${createFormNonce}` : `new:${createFormNonce}`}
           currentUser={currentUser}
           products={products}
           branches={branches}
@@ -892,10 +895,11 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
           }}
           onCancel={closeCreateForm}
         />
-      )}
+      </KeepMounted>
 
       {/* TAB 3: PO DETAILED VIEWER (FULL PAGE INLINE DOCUMENT) */}
-      {internalTab === 'VIEW_PO' && viewingPO && (
+      <KeepMounted visible={internalTab === 'VIEW_PO' && Boolean(viewingPO)}>
+        {viewingPO && (
         <div
           id="po-detail-view-container"
           className={`printable-document rounded-2xl border p-6 sm:p-8 shadow-lg space-y-6 bg-white border-slate-200 text-slate-800 dark:bg-[#0f1218] dark:border-slate-800 dark:text-slate-200`}
@@ -1157,7 +1161,8 @@ export const PurchaseOrders: React.FC<PurchaseOrdersProps> = ({
             </div>
           </div>
         </div>
-      )}
+        )}
+      </KeepMounted>
     </div>
   );
 };

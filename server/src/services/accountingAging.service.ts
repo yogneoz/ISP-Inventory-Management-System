@@ -91,39 +91,6 @@ export interface AgingParty {
   rows: AgingItemRow[];
 }
 
-interface ChargeItem {
-  kind: 'INVOICE' | 'ADJUSTMENT';
-  documentId: string | null;
-  documentNo: string | null;
-  documentDateAD: string;
-  dueDateAD: string;
-  branchId: string;
-  journalNo: string;
-  sourceType: string;
-  description: string;
-  originalAmount: number;
-  applied: number;
-  termsDays: number;
-}
-
-interface CreditItem {
-  documentId: string | null;
-  documentDateAD: string;
-  branchId: string;
-  journalNo: string;
-  sourceType: string;
-  description: string;
-  originalAmount: number;
-  applied: number;
-}
-
-interface PartyState {
-  partyId: string;
-  partyName: string;
-  charges: ChargeItem[];
-  credits: CreditItem[];
-}
-
 function money(value: unknown): number {
   return roundMoney(Number(value) || 0);
 }
@@ -235,11 +202,14 @@ export async function buildAging(client: AccountingClient, input: AgingInput) {
   if (input.empty) return emptyReport(type, input, account);
 
   const [rowsResult, controlResult] = await Promise.all([
-    client.query(AGING_SUBLEDGER_ROWS_SQL, [account.id, input.asOf, input.branchId]),
+    client.query(AGING_SUBLEDGER_ROWS_SQL, [account.id, input.asOf, input.branchId, type]),
     client.query(AGING_CONTROL_GL_BALANCE_SQL, [account.id, input.asOf, input.branchId]),
   ]);
 
-  const parties = new Map<string, PartyState>();
+  // Rows arrive already allocated FIFO in SQL, ordered per party with open
+  // charges first and then unapplied credits. The service only maps those
+  // rows into the presentation shape (due date, buckets, totals).
+  const parties = new Map<string, AgingParty>();
   for (const row of rowsResult.rows) {
     const partyId = text(row.partyId) || 'UNASSIGNED';
     let party = parties.get(partyId);
@@ -247,138 +217,78 @@ export async function buildAging(client: AccountingClient, input: AgingInput) {
       party = {
         partyId,
         partyName: text(row.partyName) || partyId,
-        charges: [],
-        credits: [],
+        buckets: emptyBuckets(),
+        grossTotal: 0,
+        unappliedCredit: 0,
+        total: 0,
+        rows: [],
       };
       parties.set(partyId, party);
     } else if (text(row.partyName)) {
       party.partyName = text(row.partyName);
     }
 
-    const debit = money(row.debit);
-    const credit = money(row.credit);
-    const chargeAmount = type === 'AR' ? debit : credit;
-    const creditAmount = type === 'AR' ? credit : debit;
-    if (chargeAmount > 0) {
-      const { documentDateAD, dueDateAD, termsDays } = resolveDueDate(row);
-      const documentNo = text(row.documentNo) || null;
-      party.charges.push({
-        kind: documentNo ? 'INVOICE' : 'ADJUSTMENT',
+    const originalAmount = money(row.originalAmount);
+    const allocatedAmount = money(row.appliedAmount);
+    const amount = money(row.openAmount);
+    if (amount <= 0.004) continue;
+
+    if (row.itemKind === 'CREDIT') {
+      party.unappliedCredit = roundMoney(party.unappliedCredit + amount);
+      party.rows.push({
+        kind: 'CREDIT',
         documentId: text(row.sourceId) || null,
-        documentNo,
-        documentDateAD,
-        dueDateAD,
-        branchId: text(row.branchId),
-        journalNo: text(row.journalNo),
-        sourceType: text(row.sourceType),
-        description: text(row.memo) || documentNo || 'Opening / manual item',
-        originalAmount: chargeAmount,
-        applied: 0,
-        termsDays,
-      });
-    } else if (creditAmount > 0) {
-      party.credits.push({
-        documentId: text(row.sourceId) || null,
+        documentNo: null,
         documentDateAD: dateOnly(row.entryDateAD),
+        dueDateAD: null,
+        termsDays: null,
+        daysPastDue: null,
+        bucket: null,
         branchId: text(row.branchId),
         journalNo: text(row.journalNo),
         sourceType: text(row.sourceType),
         description: text(row.memo) || 'Unapplied credit',
-        originalAmount: creditAmount,
-        applied: 0,
+        originalAmount,
+        allocatedAmount,
+        amount,
       });
+      continue;
     }
+
+    const { documentDateAD, dueDateAD, termsDays } = resolveDueDate(row);
+    const documentNo = text(row.documentNo) || null;
+    const daysPastDue = daysBetween(dueDateAD, input.asOf);
+    const bucket = agingBucketFor(daysPastDue);
+    party.buckets[bucket] = roundMoney(party.buckets[bucket] + amount);
+    party.grossTotal = roundMoney(party.grossTotal + amount);
+    party.rows.push({
+      kind: documentNo ? 'INVOICE' : 'ADJUSTMENT',
+      documentId: text(row.sourceId) || null,
+      documentNo,
+      documentDateAD,
+      dueDateAD,
+      termsDays,
+      daysPastDue,
+      bucket,
+      branchId: text(row.branchId),
+      journalNo: text(row.journalNo),
+      sourceType: text(row.sourceType),
+      description: text(row.memo) || documentNo || 'Opening / manual item',
+      originalAmount,
+      allocatedAmount,
+      amount,
+    });
   }
 
   const bucketTotals = emptyBuckets();
   const partyRows: AgingParty[] = [];
   for (const party of parties.values()) {
-    // Charges and credits are already date-ordered by the query; allocate
-    // credits FIFO so an old receipt clears the oldest invoice first.
-    let creditIndex = 0;
-    for (const charge of party.charges) {
-      let open = roundMoney(charge.originalAmount - charge.applied);
-      while (open > 0.004 && creditIndex < party.credits.length) {
-        const credit = party.credits[creditIndex];
-        const available = roundMoney(credit.originalAmount - credit.applied);
-        if (available <= 0.004) {
-          creditIndex += 1;
-          continue;
-        }
-        const applied = roundMoney(Math.min(open, available));
-        credit.applied = roundMoney(credit.applied + applied);
-        charge.applied = roundMoney(charge.applied + applied);
-        open = roundMoney(open - applied);
-        if (available - applied <= 0.004) creditIndex += 1;
-      }
-    }
-
-    const buckets = emptyBuckets();
-    const rows: AgingItemRow[] = [];
-    let grossTotal = 0;
-    for (const charge of party.charges) {
-      const open = roundMoney(charge.originalAmount - charge.applied);
-      if (open <= 0.004) continue;
-      const daysPastDue = daysBetween(charge.dueDateAD, input.asOf);
-      const bucket = agingBucketFor(daysPastDue);
-      buckets[bucket] = roundMoney(buckets[bucket] + open);
-      grossTotal = roundMoney(grossTotal + open);
-      rows.push({
-        kind: charge.kind,
-        documentId: charge.documentId,
-        documentNo: charge.documentNo,
-        documentDateAD: charge.documentDateAD,
-        dueDateAD: charge.dueDateAD,
-        termsDays: charge.termsDays,
-        daysPastDue,
-        bucket,
-        branchId: charge.branchId,
-        journalNo: charge.journalNo,
-        sourceType: charge.sourceType,
-        description: charge.description,
-        originalAmount: charge.originalAmount,
-        allocatedAmount: charge.applied,
-        amount: open,
-      });
-    }
-
-    let unappliedCredit = 0;
-    for (const credit of party.credits) {
-      const open = roundMoney(credit.originalAmount - credit.applied);
-      if (open <= 0.004) continue;
-      unappliedCredit = roundMoney(unappliedCredit + open);
-      rows.push({
-        kind: 'CREDIT',
-        documentId: credit.documentId,
-        documentNo: null,
-        documentDateAD: credit.documentDateAD,
-        dueDateAD: null,
-        termsDays: null,
-        daysPastDue: null,
-        bucket: null,
-        branchId: credit.branchId,
-        journalNo: credit.journalNo,
-        sourceType: credit.sourceType,
-        description: credit.description,
-        originalAmount: credit.originalAmount,
-        allocatedAmount: credit.applied,
-        amount: open,
-      });
-    }
-
-    if (grossTotal === 0 && unappliedCredit === 0) continue;
-    for (const [key, amount] of Object.entries(buckets) as Array<[AgingBucketKey, number]>) {
+    party.total = roundMoney(party.grossTotal - party.unappliedCredit);
+    if (party.grossTotal === 0 && party.unappliedCredit === 0) continue;
+    for (const [key, amount] of Object.entries(party.buckets) as Array<[AgingBucketKey, number]>) {
       bucketTotals[key] = roundMoney(bucketTotals[key] + amount);
     }
-    partyRows.push({
-      partyId: party.partyId,
-      partyName: party.partyName,
-      buckets,
-      grossTotal,
-      unappliedCredit,
-      total: roundMoney(grossTotal - unappliedCredit),
-      rows,
-    });
+    partyRows.push(party);
   }
 
   partyRows.sort((left, right) =>

@@ -184,6 +184,9 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
   async function cleanup() {
     // Journals first: their branch and account FKs are RESTRICT.
     await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE 'ast-%' OR memo LIKE 'AST %'");
+    // Snapshot rows and their fiscal year also reference the fixture branch/accounts.
+    await pool!.query("DELETE FROM fiscal_year_balances WHERE fiscal_year_id LIKE 'ast-%'");
+    await pool!.query("DELETE FROM fiscal_years WHERE id LIKE 'ast-%'");
     await pool!.query("DELETE FROM sales_invoices WHERE id LIKE 'ast-%'");
     await pool!.query("DELETE FROM customer_records WHERE id LIKE 'ast-%'");
     await pool!.query("DELETE FROM inventory_stock WHERE product_id LIKE 'ast-%'");
@@ -1133,6 +1136,129 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
     assert.equal(fallback.rows.every((row: any) => row.pnl && row.balance && !row.error), true);
     assert.equal(fallbackSeen.filter((sql) => sql === ACCOUNT_BALANCE_ROWS_SQL).length, 4);
     assert.equal(fallbackSeen.filter((sql) => sql === ACCOUNT_GROUP_LIST_SQL).length, 5);
+  });
+
+  test('branch comparison snapshot path matches standalone statements with seeded snapshot rows', async () => {
+    // Older year outside the seeded fiscal-year ladder: no ledger lines exist
+    // in this window, so every P&L figure must come from fiscal_year_balances.
+    const SNAPSHOT_FROM = '2020-07-17';
+    const SNAPSHOT_TO = '2021-07-15';
+    const SNAPSHOT_FY_ID = 'ast-fy-snapshot';
+    const {
+      FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
+      FISCAL_YEAR_BALANCE_INSERT_SQL,
+    } = await import('../server/src/models/accounting.repo');
+
+    // [branch, accountId, code, name, type, opening, periodDebit, periodCredit,
+    //  preCloseDebit, preCloseCredit, closeDebit, closeCredit]
+    const snapshotRows = [
+      [BR, accounts.income, 'AST-4100', 'AST Sales Revenue', 'INCOME', 1430, 0, 1430, 1430, 1430, 0, 0],
+      [BR, accounts.expense, 'AST-6100', 'AST Office Expense', 'EXPENSE', -700, 700, 0, 700, 700, 0, 0],
+      [OTHER, accounts.income, 'AST-4100', 'AST Sales Revenue', 'INCOME', 120, 0, 120, 120, 120, 0, 0],
+      [OTHER, accounts.expense, 'AST-6100', 'AST Office Expense', 'EXPENSE', -20, 20, 0, 20, 20, 0, 0],
+    ] as const;
+
+    try {
+      await pool!.query(
+        `INSERT INTO fiscal_years (id, code, start_date_ad, end_date_ad, start_date_bs, end_date_bs, is_current, is_closed)
+         VALUES ($1, 'ASTSNAP', $2, $3, '2077-04-01', '2078-03-31', FALSE, TRUE)`,
+        [SNAPSHOT_FY_ID, SNAPSHOT_FROM, SNAPSHOT_TO]
+      );
+      for (const [
+        branchId, accountId, code, name, accountType,
+        opening, periodDebit, periodCredit,
+        preCloseDebit, preCloseCredit, closeDebit, closeCredit,
+      ] of snapshotRows) {
+        await pool!.query(FISCAL_YEAR_BALANCE_INSERT_SQL, [
+          SNAPSHOT_FY_ID, branchId, accountId, code, name, accountType,
+          opening, periodDebit, periodCredit,
+          preCloseDebit, preCloseCredit, preCloseDebit - preCloseCredit,
+          closeDebit, closeCredit, preCloseDebit - preCloseCredit + closeDebit - closeCredit,
+        ]);
+      }
+
+      const groupedSnapshotReads: Array<{ ok: boolean; rowCount: number; branchIds: string[] }> = [];
+      const originalQuery = pgPool.query;
+      (pgPool as any).query = async (...args: any[]) => {
+        const isGroupedSnapshotRead =
+          String(args[0]) === FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL;
+        try {
+          const result = await (originalQuery as any).apply(pgPool, args);
+          if (isGroupedSnapshotRead) {
+            groupedSnapshotReads.push({
+              ok: true,
+              rowCount: result.rows.length,
+              branchIds: [...new Set<string>(result.rows.map((row: any) => String(row.branchId)))].sort(),
+            });
+          }
+          return result;
+        } catch (error) {
+          if (isGroupedSnapshotRead) {
+            groupedSnapshotReads.push({ ok: false, rowCount: 0, branchIds: [] });
+          }
+          throw error;
+        }
+      };
+
+      const comparison = await (async () => {
+        try {
+          return await get(
+            `/api/accounting/statements/branch-comparison?from=${SNAPSHOT_FROM}&to=${SNAPSHOT_TO}`,
+            tokens.super
+          );
+        } finally {
+          (pgPool as any).query = originalQuery;
+        }
+      })();
+
+      assert.equal(comparison.status, 200, JSON.stringify(comparison.json));
+      assert.equal(comparison.json.statement, 'BRANCH_COMPARISON');
+      assert.equal(comparison.json.from, SNAPSHOT_FROM);
+      assert.equal(comparison.json.to, SNAPSHOT_TO);
+      assert.deepEqual(
+        groupedSnapshotReads,
+        [{ ok: true, rowCount: snapshotRows.length, branchIds: [BR, OTHER].sort() }],
+        'the grouped snapshot read must run once and return rows for both branches'
+      );
+
+      const stripWindow = (value: any) => {
+        const { window: _window, ...rest } = value;
+        return rest;
+      };
+      const expectedPnl: Record<string, { revenue: number; operatingExpense: number; netProfit: number }> = {
+        [BR]: { revenue: 1430, operatingExpense: 700, netProfit: 730 },
+        [OTHER]: { revenue: 120, operatingExpense: 20, netProfit: 100 },
+      };
+
+      for (const branchId of [BR, OTHER]) {
+        const row = comparison.json.rows.find((item: any) => item.branchId === branchId);
+        assert.ok(row, `branch comparison must include ${branchId}`);
+        assert.equal(row.error, undefined, `${branchId} must not carry a partial error`);
+        assert.ok(row.pnl && row.balance, `${branchId} must include both statements`);
+        assert.equal(row.pnl.revenue, expectedPnl[branchId].revenue, 'P&L must read the seeded snapshot rows');
+        assert.equal(row.pnl.operatingExpense, expectedPnl[branchId].operatingExpense);
+        assert.equal(row.pnl.netProfit, expectedPnl[branchId].netProfit);
+
+        const standalonePnl = await get(
+          `/api/accounting/statements/profit-and-loss?branchId=${branchId}&from=${SNAPSHOT_FROM}&to=${SNAPSHOT_TO}`,
+          tokens.super
+        );
+        assert.equal(standalonePnl.status, 200, JSON.stringify(standalonePnl.json));
+        assert.equal(standalonePnl.json.from, SNAPSHOT_FROM);
+        assert.equal(standalonePnl.json.to, SNAPSHOT_TO);
+        assert.deepEqual(stripWindow(row.pnl), stripWindow(standalonePnl.json));
+
+        const standaloneBalance = await get(
+          `/api/accounting/statements/balance-sheet?branchId=${branchId}&to=${SNAPSHOT_TO}`,
+          tokens.super
+        );
+        assert.equal(standaloneBalance.status, 200, JSON.stringify(standaloneBalance.json));
+        assert.deepEqual(stripWindow(row.balance), stripWindow(standaloneBalance.json));
+      }
+    } finally {
+      await pool!.query('DELETE FROM fiscal_year_balances WHERE fiscal_year_id = $1', [SNAPSHOT_FY_ID]);
+      await pool!.query('DELETE FROM fiscal_years WHERE id = $1', [SNAPSHOT_FY_ID]);
+    }
   });
 
   test('the branch-consolidated balance sheet separates closing columns from period movement', async () => {
