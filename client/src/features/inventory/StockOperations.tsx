@@ -43,7 +43,7 @@ import { CreatePulloutPanel } from './stockops/CreatePulloutPanel';
 import { LabelDamagePanel } from './stockops/LabelDamagePanel';
 import { LogsPanel } from './stockops/LogsPanel';
 import { useBootstrapData } from '../../contexts/AppProviders';
-import { useDeferredKey } from '../../components/common/KeepMounted';
+import { KeepMounted, useDeferredKey } from '../../components/common/KeepMounted';
 
 interface StockOperationsProps {
   operations: StockOperation[];
@@ -564,28 +564,43 @@ export const StockOperations: React.FC<StockOperationsProps> = ({
       {/* ------------------------------------------------------------- */}
       {/* TAB 1: PULLOUT BINS (Warehouse Return) */}
       {/* ------------------------------------------------------------- */}
-{(() => {
-        switch (activeTab) {
-          case 'PULLOUT_BINS': return <PulloutBinsPanel />;
-          case 'DAMAGE_TRACKING': return <DamageTrackingPanel />;
-          case 'RECEIVE_TRANSFER': return (
-            <ReceiveTransferPanel
-              recordRoute={recordRoute}
-              onRecordRouteChange={onRecordRouteChange}
-              onFindShipment={onFindShipment}
-            />
-          );
-          case 'CREATE_TRANSFER': return <CreateTransferPanel />;
-          case 'ASSIGN_ASSET': return <AssignAssetPanel />;
-          case 'CONSUMABLE_ISSUE': return <ConsumableIssuePanel />;
-          case 'CONSUMABLES_REGISTER': return <ConsumablesRegisterPanel />;
-          case 'DEVICE_EXCHANGE': return <DeviceExchangePanel />;
-          case 'CREATE_PULLOUT': return <CreatePulloutPanel />;
-          case 'LABEL_DAMAGE': return <LabelDamagePanel />;
-          case 'LOGS': return <LogsPanel />;
-          default: return null;
-        }
-      })()}
+      <KeepMounted visible={activeTab === 'PULLOUT_BINS'}>
+        <PulloutBinsPanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'DAMAGE_TRACKING'}>
+        <DamageTrackingPanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'RECEIVE_TRANSFER'}>
+        <ReceiveTransferPanel
+          recordRoute={recordRoute}
+          onRecordRouteChange={onRecordRouteChange}
+          onFindShipment={onFindShipment}
+        />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'CREATE_TRANSFER'}>
+        <CreateTransferPanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'ASSIGN_ASSET'}>
+        <AssignAssetPanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'CONSUMABLE_ISSUE'}>
+        <ConsumableIssuePanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'CONSUMABLES_REGISTER'}>
+        <ConsumablesRegisterPanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'DEVICE_EXCHANGE'}>
+        <DeviceExchangePanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'CREATE_PULLOUT'}>
+        <CreatePulloutPanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'LABEL_DAMAGE'}>
+        <LabelDamagePanel />
+      </KeepMounted>
+      <KeepMounted visible={activeTab === 'LOGS'}>
+        <LogsPanel />
+      </KeepMounted>
 
       {/* Floating Toast Notification */}
       {toastMessage && (

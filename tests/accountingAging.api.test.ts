@@ -706,4 +706,58 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
     assert.match(csv.text, /AG-AP-FORECAST/);
     assert.match(csv.text, /AP tie-out/);
   });
+
+  test('FIFO allocation in SQL spans multiple charges and credits in order', async () => {
+    // CHARGE-1 100 + CHARGE-2 200; CREDIT-1 150 + CREDIT-2 100.
+    // FIFO clears CHARGE-1 (100) then applies 150 to CHARGE-2, leaving 50 open.
+    await postInvoice({
+      type: 'AR',
+      id: 'ag-ar-m1',
+      partyId: 'CUST-MULTI',
+      partyName: 'Multi Credit Customer',
+      branchId: BR_A,
+      invoiceDate: '2026-08-01',
+      dueDate: null,
+      amount: 100,
+    });
+    await postInvoice({
+      type: 'AR',
+      id: 'ag-ar-m2',
+      partyId: 'CUST-MULTI',
+      partyName: 'Multi Credit Customer',
+      branchId: BR_A,
+      invoiceDate: '2026-08-19',
+      dueDate: null,
+      amount: 200,
+    });
+    await postReceipt({
+      id: 'ag-cp-m1',
+      branchId: BR_A,
+      date: '2026-09-15',
+      amount: 150,
+      partyId: 'CUST-MULTI',
+      partyName: 'Multi Credit Customer',
+    });
+    await postReceipt({
+      id: 'ag-cp-m2',
+      branchId: BR_A,
+      date: '2026-09-30',
+      amount: 100,
+      partyId: 'CUST-MULTI',
+      partyName: 'Multi Credit Customer',
+    });
+
+    const res = await aging('AR', BR_A);
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const party = res.json.parties.find((item: any) => item.partyId === 'CUST-MULTI');
+    assert.ok(party, 'the multi-credit party must appear');
+    assert.equal(party.grossTotal, 50);
+    assert.equal(party.unappliedCredit, 0);
+    assert.equal(party.total, 50);
+    assert.equal(party.rows.length, 1, 'the fully paid first charge and both applied credits drop out');
+    assert.equal(party.rows[0].originalAmount, 200);
+    assert.equal(party.rows[0].allocatedAmount, 150);
+    assert.equal(party.rows[0].amount, 50);
+    assert.equal(party.rows[0].documentDateAD, '2026-08-19');
+  });
 });

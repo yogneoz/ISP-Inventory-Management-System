@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
-import { useAnyTabActive } from '../../components/common/KeepMounted';
+import { KeepMounted, useAnyTabActive } from '../../components/common/KeepMounted';
 import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import {
@@ -148,6 +148,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
   );
 
   const [viewingInvoice, setViewingInvoice] = useState<PurchaseInvoice | null>(null);
+  const [createFormNonce, setCreateFormNonce] = useState(0);
   const [productsModalInvoice, setProductsModalInvoice] = useState<PurchaseInvoice | null>(null);
   const recordRouteChangeRef = useRef(onRecordRouteChange);
   recordRouteChangeRef.current = onRecordRouteChange;
@@ -292,6 +293,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
     recordRouteChangeRef.current?.(null);
   };
   const closeCreateForm = () => {
+    setCreateFormNonce((nonce) => nonce + 1);
     if (activeTab === 'create-purchase' && onNavigateTab) {
       onNavigateTab('purchase-list');
       return;
@@ -806,7 +808,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
       )}
 
       {/* TAB 1: PURCHASE BILLS REGISTER & METRICS */}
-      {internalTab === 'INVOICE_LIST' && (
+      <KeepMounted visible={internalTab === 'INVOICE_LIST'}>
         <div className="space-y-3" id="pi-list-view">
           {/* Summary Metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -1106,13 +1108,14 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
             />
           </div>
         </div>
-      )}
+      </KeepMounted>
 
       {/* TAB 2: INLINE PURCHASE BILL CREATION FORM.
           Phase 4: the form body (and its PO-link dialogs) live in
           PurchaseInvoiceForm.tsx; this register owns navigation and refresh. */}
-      {internalTab === 'CREATE_INVOICE' && (
+      <KeepMounted visible={internalTab === 'CREATE_INVOICE'}>
         <PurchaseInvoiceForm
+          key={createFormNonce}
           currentUser={currentUser}
           products={products}
           branches={branches}
@@ -1126,10 +1129,11 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
           onSaved={() => setPiRefreshKey((k) => k + 1)}
           onClose={closeCreateForm}
         />
-      )}
+      </KeepMounted>
 
       {/* TAB 3: INVOICE DOCUMENT & VOUCHER VIEWER */}
-      {internalTab === 'VIEW_INVOICE' && viewingInvoice && (
+      <KeepMounted visible={internalTab === 'VIEW_INVOICE' && Boolean(viewingInvoice)}>
+        {viewingInvoice && (
         <div
           id="pi-detail-view-container"
           className={`printable-document rounded-2xl border p-6 sm:p-8 shadow-lg space-y-6 bg-white border-slate-200 text-slate-800 dark:bg-[#0f1218] dark:border-slate-800 dark:text-slate-200`}
@@ -1273,7 +1277,8 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
             )}
           </div>
         </div>
-      )}
+        )}
+      </KeepMounted>
 
       {/* Payment Modal: Record Vendor Payment */}
       {payInvoice && (

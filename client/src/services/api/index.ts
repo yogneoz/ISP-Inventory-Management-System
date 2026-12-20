@@ -415,6 +415,7 @@ export const api = {
   // Bootstrap
   getBootstrapState: bootstrap.getBootstrapState,
   getLocalFor: bootstrap.getLocalFor,
+  getLocalBatch: bootstrap.getLocalBatch,
 
   // Auth
   getSetupStatus: auth.getSetupStatus,

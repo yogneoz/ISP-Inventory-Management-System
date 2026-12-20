@@ -78,3 +78,34 @@ export async function getLocalFor<T = any>(
   const data = await fetchJson<{ dataVersion?: number; [k: string]: any }>(`/api/bootstrap/local?${params.toString()}`);
   return { dataVersion: data.dataVersion, slice: data[key] };
 }
+
+/**
+ * Fetches several domain slices of the bootstrap state in ONE request. Used
+ * for the post-login deferred hydration so a login does not fan out one HTTP
+ * request per deferred key. Accepts the same branch/fiscal-year scoping as
+ * getBootstrapState and returns `{ dataVersion, slices, errors }`; a key that
+ * fails is reported in `errors` without discarding the successful slices.
+ */
+export async function getLocalBatch<T = any>(
+  keys: readonly string[],
+  branchId?: string,
+  fiscalYearId?: string
+): Promise<{
+  dataVersion?: number;
+  slices: Record<string, T>;
+  errors: Record<string, string>;
+}> {
+  const params = new URLSearchParams({ keys: keys.join(',') });
+  if (branchId && branchId !== 'ALL') params.append('branchId', branchId);
+  if (fiscalYearId) params.append('fiscalYearId', fiscalYearId);
+  const data = await fetchJson<{
+    dataVersion?: number;
+    slices?: Record<string, T>;
+    errors?: Record<string, string>;
+  }>(`/api/bootstrap/local/batch?${params.toString()}`);
+  return {
+    dataVersion: data.dataVersion,
+    slices: data.slices || {},
+    errors: data.errors || {},
+  };
+}

@@ -118,6 +118,7 @@ const API_STUBS: AnyApi = {
   getMyPermissions: async () => ({ role: 'SUPER_ADMIN', operations: [], version: 1 }),
   getUserAccessSummaries: async () => ({ users: [], total: 46, version: 1 }),
   getLocalFor: async () => ({ slice: undefined }),
+  getLocalBatch: async () => ({ slices: {}, errors: {} }),
   getSettings: async () => ({ settings: {}, preferences: {} }),
   getBsCalendarYears: async () => [],
   getBsMonths: async () => ({ months: [] }),

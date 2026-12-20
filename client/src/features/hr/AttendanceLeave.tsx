@@ -25,7 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useActivationKey } from '../../components/common/KeepMounted';
+import { KeepMounted, useActivationKey } from '../../components/common/KeepMounted';
 import { useDialog } from '../../components/common/DialogProvider';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
 import { ModalPanel } from '../../components/common/ModalPanel';
@@ -1207,7 +1207,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
             )}
           </>
         )}
-        {activeTab === 'LEAVE_REQUESTS' && (
+        <KeepMounted visible={activeTab === 'LEAVE_REQUESTS'}>
           <label className="flex items-center gap-1.5">
             <span className="font-semibold text-slate-500 dark:text-slate-400">Status</span>
             <select
@@ -1227,8 +1227,8 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </select>
           </label>
-        )}
-        {activeTab === 'BALANCES' && (
+        </KeepMounted>
+        <KeepMounted visible={activeTab === 'BALANCES'}>
           <label className="flex items-center gap-1.5">
             <span className="font-semibold text-slate-500 dark:text-slate-400">Year</span>
             <input
@@ -1240,14 +1240,14 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               className={inputClass}
             />
           </label>
-        )}
-        {activeTab === 'PAYROLL_INPUTS' && (
+        </KeepMounted>
+        <KeepMounted visible={activeTab === 'PAYROLL_INPUTS'}>
           <span className="text-[10px] text-slate-500 dark:text-slate-400">
             Attendance is read-only · incentive, arrears and recoveries are month inputs
             {payrollInputPeriod ? ` · ${payrollInputPeriod}` : ' · choose one calendar month to edit'}
           </span>
-        )}
-        {activeTab === 'ATTENDANCE' && (
+        </KeepMounted>
+        <KeepMounted visible={activeTab === 'ATTENDANCE'}>
           <label className="flex items-center gap-1.5">
             <span className="font-semibold text-slate-500 dark:text-slate-400">Status</span>
             <select
@@ -1263,7 +1263,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               ))}
             </select>
           </label>
-        )}
+        </KeepMounted>
         <button
           type="button"
           onClick={() => void load()}
@@ -1296,7 +1296,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
       />
 
       <div className="overflow-auto rounded-xl border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-[#0f1218]">
-        {activeTab === 'ATTENDANCE' && (
+        <KeepMounted visible={activeTab === 'ATTENDANCE'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -1364,9 +1364,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
+        </KeepMounted>
 
-        {activeTab === 'REGULARIZATIONS' && (
+        <KeepMounted visible={activeTab === 'REGULARIZATIONS'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -1429,9 +1429,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
+        </KeepMounted>
 
-        {activeTab === 'SHIFTS' && (
+        <KeepMounted visible={activeTab === 'SHIFTS'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -1478,9 +1478,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
+        </KeepMounted>
 
-        {activeTab === 'HOLIDAYS' && (
+        <KeepMounted visible={activeTab === 'HOLIDAYS'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -1513,9 +1513,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
+        </KeepMounted>
 
-        {activeTab === 'LEAVE_TYPES' && (
+        <KeepMounted visible={activeTab === 'LEAVE_TYPES'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -1564,8 +1564,8 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
-        {activeTab === 'LEAVE_REQUESTS' && (
+        </KeepMounted>
+        <KeepMounted visible={activeTab === 'LEAVE_REQUESTS'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -1667,9 +1667,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
+        </KeepMounted>
 
-        {activeTab === 'BALANCES' && (
+        <KeepMounted visible={activeTab === 'BALANCES'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -1779,9 +1779,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
+        </KeepMounted>
 
-        {activeTab === 'LEAVE_POLICY' && (
+        <KeepMounted visible={activeTab === 'LEAVE_POLICY'}>
           <div className="grid gap-3 p-3 text-xs lg:grid-cols-2">
             <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
               <h3 className="font-bold text-slate-800 dark:text-slate-100">Monthly accrual run</h3>
@@ -2004,9 +2004,9 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               </table>
             </div>
           </div>
-        )}
+        </KeepMounted>
 
-        {activeTab === 'PAYROLL_INPUTS' && (
+        <KeepMounted visible={activeTab === 'PAYROLL_INPUTS'}>
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-[#12161f] dark:text-slate-400">
               <tr>
@@ -2106,7 +2106,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
               )}
             </tbody>
           </table>
-        )}
+        </KeepMounted>
       </div>
 
       {modal === 'ATTENDANCE' && (

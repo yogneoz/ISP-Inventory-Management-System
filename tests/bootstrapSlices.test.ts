@@ -247,7 +247,7 @@ describe('slice request gate (C2)', () => {
 });
 
 describe('bootstrap slice wiring (C1)', () => {
-  test('both hydration paths go through the one fetchBootstrapSlice helper', () => {
+  test('deferred slices batch through one request; SSE refresh keeps the single loader', () => {
     const app = read('client/src/App.tsx');
     assert.ok(
       app.includes("from './services/bootstrapSlices'"),
@@ -255,13 +255,23 @@ describe('bootstrap slice wiring (C1)', () => {
     );
     assert.match(
       app,
+      /fetchBootstrapSliceBatch\(DEFERRED_BOOTSTRAP_SLICES, branchId, fiscalYearId\)/,
+      'the deferred ledgers must hydrate together in one batched request'
+    );
+    assert.doesNotMatch(
+      app,
       /DEFERRED_BOOTSTRAP_SLICES\.map\(\(key\) => fetchBootstrapSlice\(/,
-      'the deferred ledgers must report through the shared loader'
+      'the deferred ledgers must not fan out one request per key again'
     );
     assert.match(
       app,
-      /\.map\(\(key\) => fetchBootstrapSlice\(key, branchId, fiscalYearId\)\)/,
-      'the SSE targeted refresh must report through the same loader'
+      /fetchSlice:\s*fetchBootstrapSlice,/,
+      'the SSE targeted refresh must still report through the single-slice loader'
+    );
+    assert.match(
+      app,
+      /api\.getLocalBatch\(keys, branchId, fiscalYearId\)/,
+      'the batched hydration must use the batch API'
     );
     assert.ok(
       !app.includes('single-slice failure must not break the others'),

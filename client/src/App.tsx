@@ -753,19 +753,91 @@ export default function App() {
     }
   };
 
+  /**
+   * Deferred post-login hydration: all deferred keys travel in ONE batched
+   * request instead of one HTTP request per key. Each key still gets its own
+   * request stamp and per-slice status so scope changes, out-of-order answers
+   * and partial failures behave like the single-slice path.
+   */
+  const fetchBootstrapSliceBatch = async (
+    keys: readonly string[],
+    branchId?: string,
+    fiscalYearId?: string
+  ) => {
+    if (keys.length === 0) return;
+    const currentScope = () =>
+      sliceScopeKey(syncScopeRef.current.branchId, syncScopeRef.current.fiscalYearId);
+    const requestScope = sliceScopeKey(branchId, fiscalYearId);
+    const requests = keys.map((key) => ({
+      key,
+      request: sliceGateRef.current.begin(key, requestScope),
+    }));
+    setSliceState((prev) => keys.reduce((next, key) => beginSliceLoad(next, key), prev));
+    try {
+      const res = await api.getLocalBatch(keys, branchId, fiscalYearId);
+      const verdictScope = currentScope();
+      const sliceErrors = res.errors || {};
+      const sliceValues = res.slices || {};
+      const applied: Record<string, unknown> = {};
+      const ready: string[] = [];
+      const discarded: string[] = [];
+      const errors: Array<[string, string]> = [];
+      for (const { key, request } of requests) {
+        const verdict = sliceGateRef.current.decide(request, verdictScope, res.dataVersion);
+        if (verdict === 'superseded') continue;
+        if (verdict !== 'apply') {
+          discarded.push(key);
+          continue;
+        }
+        if (sliceErrors[key]) {
+          errors.push([key, sliceErrors[key]]);
+          continue;
+        }
+        if (Object.prototype.hasOwnProperty.call(sliceValues, key)) {
+          applied[key] = sliceValues[key];
+          ready.push(key);
+        } else {
+          discarded.push(key);
+        }
+      }
+      if (ready.length > 0) applyBootstrapData(applied, { dataVersion: res.dataVersion });
+      if (ready.length > 0 && typeof res.dataVersion === 'number') {
+        serverDataVersionRef.current = res.dataVersion;
+      }
+      setSliceState((prev) => {
+        let next = prev;
+        for (const [key, message] of errors) next = markSliceError(next, key, message);
+        for (const key of discarded) next = settleSliceDiscarded(next, key);
+        return next;
+      });
+    } catch (err: any) {
+      const verdictScope = currentScope();
+      const discarded: string[] = [];
+      const errors: Array<[string, string]> = [];
+      for (const { key, request } of requests) {
+        const verdict = sliceGateRef.current.decide(request, verdictScope);
+        if (verdict === 'superseded') continue;
+        if (verdict !== 'apply') discarded.push(key);
+        else errors.push([key, err?.message || 'Could not refresh this data.']);
+      }
+      setSliceState((prev) => {
+        let next = prev;
+        for (const [key, message] of errors) next = markSliceError(next, key, message);
+        for (const key of discarded) next = settleSliceDiscarded(next, key);
+        return next;
+      });
+    }
+  };
+
   const hydrateDeferredSlices = (branchId?: string, fiscalYearId?: string) => {
-    Promise.all(
-      DEFERRED_BOOTSTRAP_SLICES.map((key) => fetchBootstrapSlice(key, branchId, fiscalYearId))
-    ).catch(() => undefined);
+    void fetchBootstrapSliceBatch(DEFERRED_BOOTSTRAP_SLICES, branchId, fiscalYearId);
   };
 
   // One Retry for every failed slice, for the CURRENT branch/FY (never a stale
   // captured scope).
   const retryFailedSlices = () => {
     const { branchId, fiscalYearId } = syncScopeRef.current;
-    for (const key of failedSliceKeys(sliceState)) {
-      void fetchBootstrapSlice(key, branchId, fiscalYearId);
-    }
+    void fetchBootstrapSliceBatch(failedSliceKeys(sliceState), branchId, fiscalYearId);
   };
 
   const applyCurrencyConfig = (profile: CompanyProfile) => {
