@@ -487,6 +487,10 @@ custody end state, the historical online-receipt limitation, the deterministic
 demo seed and the pre-production checks — is
 [`docs/accounting-upgrade-rollout.md`](docs/accounting-upgrade-rollout.md).
 
+Migration 0106 adds a separate production rollout runbook — backup, restore
+drill, pre-checks, verification and rollback — in
+[`docs/migration-0106-rollout.md`](docs/migration-0106-rollout.md).
+
 ## 🏭 Production Deployment Guide (Ubuntu / Debian VPS)
 
 ### 📋 Recommended Server Specifications
