@@ -94,37 +94,130 @@ WHERE branch_id = $1
   ORDER BY account_id ASC, period_start_ad ASC, period_id ASC`;
 
 /**
- * True when `[$1, $2]` is exactly a run of whole monthly periods: `from` is a
- * period start, `to` a period end, and the periods inside cover every day of
- * the window with neither a gap nor an overlap.
+ * Resolve the read path for one statement request in a single round trip:
+ * the fiscal-year bounds, the effective opening date, and whether the
+ * closed-year snapshot or the period model can serve the window.
  *
- * `gl_period_balances` is period-granular, so only such a window can be served
- * from it without reading `gl_journal_lines` at all. Summing the covered
- * periods' lengths against the window's is the check, because a gap
- * under-counts the days and an overlap over-counts them.
+ * `$1` is the closing date, `$2` the explicit opening date (NULL when the
+ * caller wants the fiscal-year default or a balance-sheet as-of read), and
+ * `$3` is TRUE for the balance-sheet shape (`from = NULL`).
+ *
+ * Both model paths stay off while an accounting read-model write is queued:
+ * a queued row means the maintained table is behind the ledger for at least one
+ * key, so the raw ledger is the only safe read until the row is replayed.
+ *
+ * A closed-year snapshot is eligible only when its sealed row count matches the
+ * rows actually present and is non-zero; a partial snapshot falls back to the
+ * ledger. The period model is eligible only when every period through `to` is
+ * a contiguous run from the earliest period with no overlaps or gaps, `to` is
+ * the last period's end, `from` is a period start (for a window), and no posted
+ * journal is dated before the first period.
  */
-export const PERIOD_ALIGNED_WINDOW_SQL = `SELECT COALESCE(SUM((p.end_date_ad - p.start_date_ad) + 1), 0)
-  = ($2::date - $1::date) + 1 AS aligned
-FROM gl_periods p
-WHERE p.start_date_ad >= $1::date
-  AND p.end_date_ad <= $2::date`;
-
-/**
- * True when `$1` is the end date of a run of whole, contiguous periods that
- * covers every period from the earliest one through that date. This is the
- * balance-sheet shape (`from = NULL`): a point-in-time read through a period
- * end can sum `gl_period_balances` without touching `gl_journal_lines`.
- */
-export const PERIOD_ALIGNED_ASOF_SQL = `WITH covered AS (
-  SELECT p.start_date_ad, p.end_date_ad
-  FROM gl_periods p
-  WHERE p.end_date_ad <= $1::date
+export const STATEMENT_READ_PATH_SQL = `WITH fy AS (
+  SELECT id, start_date_ad, end_date_ad, is_closed, snapshot_row_count
+  FROM fiscal_years
+  WHERE $1::date BETWEEN start_date_ad AND end_date_ad
+  ORDER BY start_date_ad DESC
+  LIMIT 1
+  FOR SHARE
+), dirty AS (
+  SELECT EXISTS (
+    SELECT 1
+    FROM read_model_outbox
+    WHERE applied_at IS NULL
+      AND model IN ('gl_period_balances', 'fiscal_year_balances')
+  ) AS models_dirty
+), effective AS (
+  SELECT
+    $1::date AS to_date,
+    $2::date AS explicit_from,
+    $3::boolean AS from_inception,
+    CASE
+      WHEN $3::boolean THEN NULL
+      WHEN $2::date IS NOT NULL THEN $2::date
+      ELSE (SELECT start_date_ad FROM fy)
+    END AS from_date
+), period_history AS (
+  SELECT
+    COUNT(*)::int AS period_count,
+    MIN(start_date_ad) AS first_start,
+    MAX(end_date_ad) AS last_end,
+    SUM((end_date_ad - start_date_ad) + 1)::int AS covered_days,
+    COALESCE(BOOL_AND(prev_end IS NULL OR prev_end + 1 = start_date_ad), FALSE) AS contiguous
+  FROM (
+    SELECT
+      p.start_date_ad,
+      p.end_date_ad,
+      LAG(p.end_date_ad) OVER (ORDER BY p.start_date_ad, p.id) AS prev_end
+    FROM gl_periods p
+    CROSS JOIN effective e
+    WHERE p.end_date_ad <= e.to_date
+  ) ordered
+), boundaries AS (
+  SELECT
+    EXISTS (
+      SELECT 1
+      FROM gl_periods p
+      CROSS JOIN effective e
+      WHERE p.start_date_ad <= e.to_date
+        AND p.end_date_ad > e.to_date
+    ) AS crosses_end,
+    EXISTS (
+      SELECT 1
+      FROM gl_periods p
+      CROSS JOIN effective e
+      WHERE e.from_date IS NOT NULL
+        AND p.start_date_ad = e.from_date
+        AND p.end_date_ad <= e.to_date
+    ) AS from_on_period_start,
+    EXISTS (
+      SELECT 1
+      FROM gl_journals j
+      WHERE j.status = 'POSTED'
+        AND j.journal_date_ad < (SELECT MIN(start_date_ad) FROM gl_periods)
+    ) AS early_posted
+), period_ok AS (
+  SELECT
+    (e.from_date IS NULL OR b.from_on_period_start) AS boundary_ok,
+    h.period_count > 0
+      AND h.last_end = e.to_date
+      AND h.contiguous
+      AND h.covered_days = (e.to_date - h.first_start) + 1
+      AS run_ok
+  FROM effective e
+  CROSS JOIN period_history h
+  CROSS JOIN boundaries b
 )
-SELECT COUNT(*) > 0
-  AND MAX(end_date_ad) = $1::date
-  AND SUM((end_date_ad - start_date_ad) + 1) = ($1::date - MIN(start_date_ad)) + 1
-  AS aligned
-FROM covered`;
+SELECT
+  (SELECT id FROM fy) AS "fiscalYearId",
+  (SELECT start_date_ad::text FROM fy) AS "startDateAD",
+  CASE
+    WHEN d.models_dirty THEN NULL
+    WHEN fy.id IS NULL THEN NULL
+    WHEN fy.is_closed IS NOT TRUE THEN NULL
+    WHEN fy.end_date_ad <> e.to_date THEN NULL
+    WHEN NOT e.from_inception
+      AND (e.from_date IS NULL OR fy.start_date_ad <> e.from_date)
+      THEN NULL
+    WHEN fy.snapshot_row_count IS NULL OR fy.snapshot_row_count <= 0 THEN NULL
+    WHEN fy.snapshot_row_count <> (
+      SELECT COUNT(*)::int
+      FROM fiscal_year_balances b
+      WHERE b.fiscal_year_id = fy.id
+    ) THEN NULL
+    ELSE fy.id
+  END AS "snapshotFiscalYearId",
+  CASE
+    WHEN d.models_dirty THEN FALSE
+    WHEN NOT p.run_ok OR NOT p.boundary_ok THEN FALSE
+    WHEN b.crosses_end OR b.early_posted THEN FALSE
+    ELSE TRUE
+  END AS "periodBalances"
+FROM effective e
+CROSS JOIN dirty d
+CROSS JOIN boundaries b
+CROSS JOIN period_ok p
+LEFT JOIN fy ON TRUE`;
 
 /**
  * The trial balance's account rows, read from `gl_period_balances` instead of
@@ -256,6 +349,170 @@ WHERE branch_id = $1
   AND ($3::varchar IS NULL OR party_id = $3::varchar)
   AND ($4::varchar IS NULL OR period_key = $4::varchar)
   ORDER BY subledger_type ASC, party_id ASC, account_id ASC, period_start_ad ASC, period_id ASC`;
+
+/** Accounting read-model work waiting in the durable outbox. */
+export const ACCOUNTING_READ_MODEL_PENDING_COUNT_SQL = `SELECT
+  COUNT(*)::int AS pending
+FROM read_model_outbox
+WHERE applied_at IS NULL
+  AND model IN ('gl_period_balances', 'fiscal_year_balances')`;
+
+/** Closed years whose snapshot should be reconciled against the ledger. */
+export const RECONCILE_FISCAL_YEAR_IDS_SQL = `SELECT fy.id
+FROM fiscal_years fy
+WHERE fy.is_closed = TRUE
+   OR EXISTS (
+     SELECT 1
+     FROM fiscal_year_balances b
+     WHERE b.fiscal_year_id = fy.id
+   )
+ORDER BY fy.id`;
+
+/**
+ * Compare every maintained period balance with the row function that defines
+ * it from the ledger. Read-only: no table is changed.
+ */
+export const GL_PERIOD_BALANCES_RECONCILE_SQL = `WITH expected AS (
+  SELECT branch_id, account_id, period_id, fiscal_year_id, period_key,
+         period_start_ad, opening_balance, period_debit, period_credit,
+         closing_balance, updated_at
+  FROM gl_period_balance_rows(NULL, NULL)
+), actual AS (
+  SELECT branch_id, account_id, period_id, fiscal_year_id, period_key,
+         period_start_ad, opening_balance, period_debit, period_credit,
+         closing_balance, updated_at
+  FROM gl_period_balances
+)
+SELECT
+  COUNT(*) FILTER (WHERE a.branch_id IS NULL)::int AS "missingRows",
+  COUNT(*) FILTER (WHERE e.branch_id IS NULL)::int AS "extraRows",
+  COUNT(*) FILTER (
+    WHERE a.branch_id IS NOT NULL
+      AND e.branch_id IS NOT NULL
+      AND (
+        a.fiscal_year_id, a.period_key, a.period_start_ad,
+        a.opening_balance, a.period_debit, a.period_credit,
+        a.closing_balance, a.updated_at
+      ) IS DISTINCT FROM (
+        e.fiscal_year_id, e.period_key, e.period_start_ad,
+        e.opening_balance, e.period_debit, e.period_credit,
+        e.closing_balance, e.updated_at
+      )
+  )::int AS "changedRows",
+  COUNT(*)::int AS "comparedRows"
+FROM actual a
+FULL OUTER JOIN expected e
+  ON e.branch_id = a.branch_id
+ AND e.account_id = a.account_id
+ AND e.period_id = a.period_id`;
+
+/**
+ * Compare one closed year's stored snapshot with the same definition the close
+ * and rebuild use, computed from the ledger. Read-only: no table is changed.
+ */
+export const FISCAL_YEAR_BALANCES_RECONCILE_SQL = `WITH fy AS (
+  SELECT start_date_ad, end_date_ad
+  FROM fiscal_years
+  WHERE id = $1::varchar
+), opening AS (
+  SELECT l.branch_id, l.account_id,
+         SUM(l.debit)::numeric(16, 2) AS debit,
+         SUM(l.credit)::numeric(16, 2) AS credit
+  FROM gl_journal_lines l
+  JOIN gl_journals j ON j.id = l.journal_id
+  CROSS JOIN fy
+  WHERE j.status = 'POSTED'
+    AND j.journal_date_ad < fy.start_date_ad
+  GROUP BY l.branch_id, l.account_id
+), pre AS (
+  SELECT l.branch_id, l.account_id,
+         SUM(l.debit)::numeric(16, 2) AS debit,
+         SUM(l.credit)::numeric(16, 2) AS credit
+  FROM gl_journal_lines l
+  JOIN gl_journals j ON j.id = l.journal_id
+  CROSS JOIN fy
+  WHERE j.status = 'POSTED'
+    AND j.journal_date_ad <= fy.end_date_ad
+    AND NOT (j.source_type = 'YEAR_END_CLOSE' AND j.source_id = $1::varchar)
+  GROUP BY l.branch_id, l.account_id
+), closing AS (
+  SELECT l.branch_id, l.account_id,
+         SUM(l.debit)::numeric(16, 2) AS debit,
+         SUM(l.credit)::numeric(16, 2) AS credit
+  FROM gl_journal_lines l
+  JOIN gl_journals j ON j.id = l.journal_id
+  WHERE j.status = 'POSTED'
+    AND j.source_type = 'YEAR_END_CLOSE'
+    AND j.source_id = $1::varchar
+  GROUP BY l.branch_id, l.account_id
+), keys AS (
+  SELECT branch_id, account_id FROM opening
+  UNION
+  SELECT branch_id, account_id FROM pre
+  UNION
+  SELECT branch_id, account_id FROM closing
+), expected AS (
+  SELECT k.branch_id,
+         k.account_id,
+         a.code AS account_code,
+         a.name AS account_name,
+         g.account_type,
+         round(COALESCE(op.debit, 0) - COALESCE(op.credit, 0), 2)::numeric(16, 2) AS opening_balance,
+         round(
+           COALESCE(pre.debit, 0) - COALESCE(op.debit, 0) + COALESCE(closing.debit, 0),
+           2
+         )::numeric(16, 2) AS period_debit,
+         round(
+           COALESCE(pre.credit, 0) - COALESCE(op.credit, 0) + COALESCE(closing.credit, 0),
+           2
+         )::numeric(16, 2) AS period_credit,
+         COALESCE(pre.debit, 0)::numeric(16, 2) AS pre_close_debit,
+         COALESCE(pre.credit, 0)::numeric(16, 2) AS pre_close_credit,
+         round(COALESCE(pre.debit, 0) - COALESCE(pre.credit, 0), 2)::numeric(16, 2) AS pre_close_balance,
+         COALESCE(closing.debit, 0)::numeric(16, 2) AS close_debit,
+         COALESCE(closing.credit, 0)::numeric(16, 2) AS close_credit,
+         round(
+           COALESCE(pre.debit, 0) - COALESCE(pre.credit, 0)
+           + COALESCE(closing.debit, 0) - COALESCE(closing.credit, 0),
+           2
+         )::numeric(16, 2) AS post_close_balance
+  FROM keys k
+  LEFT JOIN opening op ON op.branch_id = k.branch_id AND op.account_id = k.account_id
+  LEFT JOIN pre ON pre.branch_id = k.branch_id AND pre.account_id = k.account_id
+  LEFT JOIN closing ON closing.branch_id = k.branch_id AND closing.account_id = k.account_id
+  JOIN gl_accounts a ON a.id = k.account_id
+  JOIN gl_account_groups g ON g.id = a.group_id
+), actual AS (
+  SELECT branch_id, account_id, account_code, account_name, account_type,
+         opening_balance, period_debit, period_credit,
+         pre_close_debit, pre_close_credit, pre_close_balance,
+         close_debit, close_credit, post_close_balance
+  FROM fiscal_year_balances
+  WHERE fiscal_year_id = $1::varchar
+)
+SELECT
+  COUNT(*) FILTER (WHERE a.branch_id IS NULL)::int AS "missingRows",
+  COUNT(*) FILTER (WHERE e.branch_id IS NULL)::int AS "extraRows",
+  COUNT(*) FILTER (
+    WHERE a.branch_id IS NOT NULL
+      AND e.branch_id IS NOT NULL
+      AND (
+        a.account_code, a.account_name, a.account_type,
+        a.opening_balance, a.period_debit, a.period_credit,
+        a.pre_close_debit, a.pre_close_credit, a.pre_close_balance,
+        a.close_debit, a.close_credit, a.post_close_balance
+      ) IS DISTINCT FROM (
+        e.account_code, e.account_name, e.account_type,
+        e.opening_balance, e.period_debit, e.period_credit,
+        e.pre_close_debit, e.pre_close_credit, e.pre_close_balance,
+        e.close_debit, e.close_credit, e.post_close_balance
+      )
+  )::int AS "changedRows",
+  COUNT(*)::int AS "comparedRows"
+FROM actual a
+FULL OUTER JOIN expected e
+  ON e.branch_id = a.branch_id
+ AND e.account_id = a.account_id`;
 
 /** Recompute every period balance from the ledger (branch × account × period). */
 export const GL_PERIOD_BALANCES_REBUILD_SQL = `SELECT rebuild_gl_period_balances() AS rows`;

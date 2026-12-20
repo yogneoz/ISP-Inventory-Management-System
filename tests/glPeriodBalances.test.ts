@@ -34,6 +34,7 @@ import {
 import {
   GL_PARTY_PERIOD_BALANCES_REBUILD_SQL,
   GL_PARTY_PERIOD_BALANCES_SQL,
+  GL_PERIOD_BALANCES_RECONCILE_SQL,
   GL_PERIOD_BALANCES_REBUILD_SQL,
   GL_PERIOD_BALANCES_SQL,
   PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
@@ -556,6 +557,98 @@ describe('period and party balances (throwaway PostgreSQL)', { skip: skipNoDb },
       await buildTrialBalance(pool!, { ...allBranches, periodBalances: false }),
       'company-wide totals agree across both branches'
     );
+
+    const reconciled = (await pool!.query(GL_PERIOD_BALANCES_RECONCILE_SQL)).rows[0];
+    assert.deepEqual(
+      {
+        missingRows: Number(reconciled.missingRows),
+        extraRows: Number(reconciled.extraRows),
+        changedRows: Number(reconciled.changedRows),
+      },
+      { missingRows: 0, extraRows: 0, changedRows: 0 },
+      'the maintained period model reconciles with the ledger'
+    );
+
+    const queued = await pool!.connect();
+    try {
+      await queued.query('BEGIN');
+      await queued.query(
+        `SELECT enqueue_read_model_write(
+           'gl_period_balances',
+           jsonb_build_object('branchId', $1::text, 'accountId', $2::text),
+           '{}'::jsonb,
+           'simulated pending'
+         )`,
+        [BRANCH, CASH]
+      );
+      const dirtyWindow = await resolveStatementWindow(
+        queued as any,
+        { from: '2026-01-01', to: '2026-03-31' },
+        'TRIAL_BALANCE',
+        { branchId: BRANCH, empty: false }
+      );
+      assert.equal(
+        dirtyWindow.periodBalances,
+        false,
+        'a queued accounting write keeps statements on the ledger'
+      );
+      await queued.query('ROLLBACK');
+    } finally {
+      queued.release();
+    }
+
+    const overlapping = await pool!.connect();
+    try {
+      await overlapping.query('BEGIN');
+      await overlapping.query(
+        `INSERT INTO gl_periods (id, fiscal_year_id, period_key, start_date_ad, start_date_bs, end_date_ad, end_date_bs, status)
+         VALUES ('gp-overlap', $1, '2026-X1', '2026-01-15', '2082-10-01', '2026-02-14', '2082-11-01', 'OPEN')`,
+        [FY]
+      );
+      const overlapWindow = await resolveStatementWindow(
+        overlapping as any,
+        { from: '2026-01-01', to: '2026-03-31' },
+        'TRIAL_BALANCE',
+        { branchId: BRANCH, empty: false }
+      );
+      assert.equal(
+        overlapWindow.periodBalances,
+        false,
+        'overlapping periods fall back to the ledger'
+      );
+      await overlapping.query('ROLLBACK');
+    } finally {
+      overlapping.release();
+    }
+
+    const drifted = await pool!.connect();
+    try {
+      await drifted.query('BEGIN');
+      const victim = (
+        await drifted.query(
+          `SELECT branch_id, account_id, period_id
+             FROM gl_period_balances
+            ORDER BY branch_id, account_id, period_id
+            LIMIT 1`
+        )
+      ).rows[0];
+      assert.ok(victim, 'the period model has a row to remove');
+      const removed = await drifted.query(
+        `DELETE FROM gl_period_balances
+          WHERE branch_id = $1 AND account_id = $2 AND period_id = $3`,
+        [victim.branch_id, victim.account_id, victim.period_id]
+      );
+      assert.equal(removed.rowCount, 1, 'the victim row was removed in the transaction');
+      const drift = (await drifted.query(GL_PERIOD_BALANCES_RECONCILE_SQL)).rows[0];
+      assert.equal(
+        Number(drift.missingRows),
+        1,
+        'reconcile reports a period row missing from the ledger definition'
+      );
+      await drifted.query('ROLLBACK');
+    } finally {
+      drifted.release();
+    }
   });
 
   test('a window with a mid-period edge stays on the ledger', async () => {

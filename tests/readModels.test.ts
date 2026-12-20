@@ -35,6 +35,7 @@ import {
 import {
   BRANCH_STOCK_BALANCES_SQL,
   BRANCH_STOCK_VALUE_SQL,
+  FISCAL_YEAR_BALANCES_RECONCILE_SQL,
   FISCAL_YEAR_BALANCES_REBUILD_SQL,
   PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
   READ_MODEL_FLUSH_SQL,
@@ -448,6 +449,78 @@ describe('read models (throwaway PostgreSQL)', { skip: skipNoDb }, () => {
           branchViaLedger,
           'the Branch Balance Sheet snapshot path matches the ledger'
         );
+
+        const reconciled = (await client.query(FISCAL_YEAR_BALANCES_RECONCILE_SQL, [FY])).rows[0];
+        assert.deepEqual(
+          {
+            missingRows: Number(reconciled.missingRows),
+            extraRows: Number(reconciled.extraRows),
+            changedRows: Number(reconciled.changedRows),
+            comparedRows: Number(reconciled.comparedRows),
+          },
+          { missingRows: 0, extraRows: 0, changedRows: 0, comparedRows: 3 },
+          'the sealed snapshot reconciles with the ledger'
+        );
+
+        await client.query('BEGIN');
+        try {
+          await client.query(
+            `SELECT enqueue_read_model_write(
+               'gl_period_balances',
+               jsonb_build_object('branchId', $1::text, 'accountId', $2::text),
+               '{}'::jsonb,
+               'simulated pending'
+             )`,
+            [BRANCH, 'rm-cash']
+          );
+          const dirty = await resolveStatementWindow(
+            client as any,
+            { from: fy.start, to: fy.end },
+            'TRIAL_BALANCE',
+            { branchId: null, empty: false }
+          );
+          assert.equal(
+            dirty.snapshotFiscalYearId,
+            null,
+            'a queued accounting write disables the snapshot'
+          );
+          assert.equal(
+            dirty.periodBalances,
+            false,
+            'a queued accounting write disables the period model'
+          );
+        } finally {
+          await client.query('ROLLBACK');
+        }
+
+        await client.query('BEGIN');
+        try {
+          await client.query(`SELECT set_config('inventory.allow_ledger_purge', 'on', true)`);
+          await client.query(
+            `DELETE FROM fiscal_year_balances
+              WHERE fiscal_year_id = $1 AND account_id = 'rm-sales'`,
+            [FY]
+          );
+          const partialSnapshot = await resolveStatementWindow(
+            client as any,
+            { from: fy.start, to: fy.end },
+            'TRIAL_BALANCE',
+            { branchId: null, empty: false }
+          );
+          assert.equal(
+            partialSnapshot.snapshotFiscalYearId,
+            null,
+            'a partial snapshot falls back to the ledger'
+          );
+          const drifted = (await client.query(FISCAL_YEAR_BALANCES_RECONCILE_SQL, [FY])).rows[0];
+          assert.equal(
+            Number(drifted.missingRows),
+            1,
+            'reconcile reports a snapshot row missing from the sealed set'
+          );
+        } finally {
+          await client.query('ROLLBACK');
+        }
       } finally {
         client.release();
       }

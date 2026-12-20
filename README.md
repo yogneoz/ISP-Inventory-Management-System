@@ -698,7 +698,7 @@ each run prints the database it chose.
 | **Unit Tests** | `npm test` *(runs on the isolated test database below)* |
 | **Repo-Layer Guard (no SQL in controllers)** | `npm run check:no-inline-sql` |
 | **Branch-Predicate Guard (partitioned tables)** | `npm run check:branch-predicates` |
-| **Read-Model Queue (pending / replay / rebuild + verify)** | `npm run read-models:pending` · `npm run read-models:flush` · `npm run read-models:rebuild -- --stock --verify` |
+| **Read-Model Queue (pending / replay / reconcile / rebuild + verify)** | `npm run read-models:pending` · `npm run read-models:flush` · `npm run read-models:reconcile` · `npm run read-models:rebuild -- --stock --verify` |
 | **PgBouncer transaction-mode Proof** *(needs PgBouncer; `PGBOUNCER_BIN` overrides the default path)* | `npm run verify:pgbouncer` |
 | **Redis cross-worker invalidation Proof** *(needs a live Redis at `REDIS_URL`; runs one worker per process)* | `npm run verify:redis-invalidation` |
 | **Permission Fan-out Proof (C2)** *(needs a live Redis at `REDIS_URL` and PostgreSQL; runs one worker per process)* | `npm run verify:permissions-fanout` |

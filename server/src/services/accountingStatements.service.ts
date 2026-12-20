@@ -43,23 +43,20 @@ import {
   CASH_BANK_ACCOUNT_ROWS_SQL,
   CASH_FLOW_JOURNAL_ROWS_SQL,
   CONTROL_AGREEMENT_ROWS_SQL,
-  FISCAL_YEAR_BOUNDS_SQL,
   STATEMENT_GROUP_LINES_SQL,
   STATEMENT_GROUPS,
   STATEMENT_BRANCHES_SQL,
   FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_SQL,
   FISCAL_YEAR_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
-  FISCAL_YEAR_BALANCES_EXISTS_SQL,
   TRIAL_BALANCE_ACCOUNT_LINES_SQL,
   TRIAL_BALANCE_GROUP_LINES_SQL,
   type AccountType,
   type StatementGroup,
 } from '../models/accounting.repo';
 import {
-  PERIOD_ALIGNED_ASOF_SQL,
-  PERIOD_ALIGNED_WINDOW_SQL,
   PERIOD_BALANCE_ACCOUNT_ROWS_SQL,
   PERIOD_BALANCE_ACCOUNT_ROWS_BY_BRANCH_SQL,
+  STATEMENT_READ_PATH_SQL,
 } from '../models/readModels.repo';
 import { isAccountingDate, type AccountingClient } from './accounting.service';
 import {
@@ -651,104 +648,65 @@ export async function resolveStatementWindow(
     throw new ApiError(400, 'Use either asOf or to, not both.');
   }
 
-  let from: string | null;
-  let to: string;
-  let periodWindow: ReportingWindow;
+  const to = bsWindow ? bsWindow.adTo : requireDate(asOf || rawTo || todayAD(), 'Statement date');
+  let from: string | null = null;
+  let explicitFrom: string | null = null;
+  let fromInception = false;
 
   if (bsWindow) {
     // A balance sheet is a point in time: the period's last day. Every other
     // statement reads the period as the range its months cover.
-    from = mode === 'BALANCE_SHEET' ? null : bsWindow.adFrom;
-    to = bsWindow.adTo;
-    periodWindow = bsWindow;
-  } else {
-    to = requireDate(asOf || rawTo || todayAD(), 'Statement date');
     if (mode === 'BALANCE_SHEET') {
-      if (rawFrom) {
-        throw new ApiError(400, 'A balance sheet is as of a date; use asOf or to, not from.');
-      }
-      from = null;
-    } else if (rawFrom) {
-      from = requireDate(rawFrom, 'Statement start date');
-      if (from > to) {
-        throw new ApiError(400, 'The statement start date must not be after the end date.');
-      }
+      fromInception = true;
     } else {
-      const fiscalYear = (await client.query(FISCAL_YEAR_BOUNDS_SQL, [to])).rows[0];
-      if (!fiscalYear) {
-        throw new ApiError(
-          400,
-          `No fiscal year contains ${to}. Create the fiscal year first, or pass an explicit from date.`
-        );
-      }
-      from = String(fiscalYear.startDateAD).slice(0, 10);
+      from = bsWindow.adFrom;
+      explicitFrom = bsWindow.adFrom;
     }
-    // Pure and dimension-free: an AD window needs no month table, and the label
-    // is still worth returning so a screen prints the days it actually read.
-    periodWindow = resolveReportingWindow({ from: from ?? to, to }, []);
+  } else if (mode === 'BALANCE_SHEET') {
+    if (rawFrom) {
+      throw new ApiError(400, 'A balance sheet is as of a date; use asOf or to, not from.');
+    }
+    fromInception = true;
+  } else if (rawFrom) {
+    from = requireDate(rawFrom, 'Statement start date');
+    if (from > to) {
+      throw new ApiError(400, 'The statement start date must not be after the end date.');
+    }
+    explicitFrom = from;
   }
 
-  // Both reads are independent once the window is known: run them together
-  // instead of one round trip after the other. A balance sheet has `from =
-  // null`, so its period-model check uses the from-inception as-of shape.
-  const [snapshotFiscalYearId, periodBalances] = await Promise.all([
-    closedYearSnapshotFor(client, from, to),
-    from === null ? isPeriodAlignedAsOf(client, to) : isPeriodAlignedWindow(client, from, to),
-  ]);
+  // One query resolves the fiscal-year default, the sealed snapshot check, the
+  // contiguous-period check and the pending-write switch. Any queued accounting
+  // model write makes the resolver stay on the raw ledger.
+  const readPath = (
+    await client.query(STATEMENT_READ_PATH_SQL, [to, explicitFrom, fromInception])
+  ).rows[0];
+
+  if (!bsWindow && mode !== 'BALANCE_SHEET' && !rawFrom) {
+    if (!readPath?.fiscalYearId) {
+      throw new ApiError(
+        400,
+        `No fiscal year contains ${to}. Create the fiscal year first, or pass an explicit from date.`
+      );
+    }
+    from = String(readPath.startDateAD).slice(0, 10);
+  }
+
+  // Pure and dimension-free: an AD window needs no month table, and the label
+  // is still worth returning so a screen prints the days it actually read.
+  const periodWindow = bsWindow ?? resolveReportingWindow({ from: from ?? to, to }, []);
+
   return {
     from,
     to,
     branchId: scope.branchId,
     empty: Boolean(scope.empty),
     periodWindow,
-    snapshotFiscalYearId,
-    periodBalances,
+    snapshotFiscalYearId: readPath?.snapshotFiscalYearId
+      ? String(readPath.snapshotFiscalYearId)
+      : null,
+    periodBalances: readPath?.periodBalances === true,
   };
-}
-
-/**
- * Whether `from`..`to` is a run of whole monthly periods, which is the only
- * shape `gl_period_balances` can answer without the ledger (see
- * PERIOD_ALIGNED_WINDOW_SQL). A window that starts or ends inside a period is
- * still a valid statement; it just reads the lines.
- */
-async function isPeriodAlignedWindow(
-  client: AccountingClient,
-  from: string,
-  to: string
-): Promise<boolean> {
-  const row = (await client.query(PERIOD_ALIGNED_WINDOW_SQL, [from, to])).rows[0];
-  return row?.aligned === true;
-}
-
-/**
- * Whether a balance-sheet as-of date (`from = NULL`) lands exactly on the end
- * of a contiguous run of whole periods, so `gl_period_balances` can answer the
- * point-in-time read without scanning the ledger.
- */
-async function isPeriodAlignedAsOf(client: AccountingClient, to: string): Promise<boolean> {
-  const row = (await client.query(PERIOD_ALIGNED_ASOF_SQL, [to])).rows[0];
-  return row?.aligned === true;
-}
-
-/**
- * The fiscal-year id whose immutable snapshot can serve this exact window, or
- * null. A snapshot covers one whole year (its opening is "before the year", its
- * turnover is "inside the year"), so a partial window must stay on the ledger;
- * only a closed year with snapshot rows is eligible. A balance sheet passes
- * `from = null` and accepts a closed year whose end date is `to`.
- */
-async function closedYearSnapshotFor(
-  client: AccountingClient,
-  from: string | null,
-  to: string
-): Promise<string | null> {
-  const fiscalYear = (await client.query(FISCAL_YEAR_BOUNDS_SQL, [to])).rows[0];
-  if (!fiscalYear || fiscalYear.isClosed !== true) return null;
-  if (String(fiscalYear.endDateAD).slice(0, 10) !== to) return null;
-  if (from !== null && String(fiscalYear.startDateAD).slice(0, 10) !== from) return null;
-  const snapshot = (await client.query(FISCAL_YEAR_BALANCES_EXISTS_SQL, [fiscalYear.id])).rows[0];
-  return snapshot?.present ? String(fiscalYear.id) : null;
 }
 
 /** Signed balance: positive means the account is net-debited. */

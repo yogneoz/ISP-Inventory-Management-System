@@ -9,6 +9,7 @@
  *   npm run read-models:rebuild -- --stock --verify   # exit 1 if a rebuild differs
  *   npm run read-models:rebuild -- --period-balances --verify
  *   npm run read-models:rebuild -- --party-balances --verify
+ *   npm run read-models:reconcile                     # dry-run model vs ledger
  *
  * `--verify` is the demonstration that the incrementally maintained table and a
  * from-scratch rebuild agree: it snapshots the read model, rebuilds it, and
@@ -19,12 +20,16 @@ import { testDatabaseConnectionString } from './dbTarget.mjs';
 import 'dotenv/config';
 import pg from 'pg';
 import {
+  ACCOUNTING_READ_MODEL_PENDING_COUNT_SQL,
+  FISCAL_YEAR_BALANCES_RECONCILE_SQL,
   FISCAL_YEAR_BALANCES_REBUILD_SQL,
   GL_PARTY_PERIOD_BALANCES_REBUILD_SQL,
+  GL_PERIOD_BALANCES_RECONCILE_SQL,
   GL_PERIOD_BALANCES_REBUILD_SQL,
   READ_MODEL_FLUSH_SQL,
   READ_MODEL_PENDING_COUNT_SQL,
   READ_MODEL_PENDING_LIST_SQL,
+  RECONCILE_FISCAL_YEAR_IDS_SQL,
   STOCK_BALANCE_REBUILD_SQL,
 } from '../server/src/models/readModels.repo';
 
@@ -156,6 +161,57 @@ async function main(): Promise<void> {
       return;
     }
 
+    if (action === 'reconcile') {
+      let mismatched = false;
+      const pending = Number(
+        (await client.query(ACCOUNTING_READ_MODEL_PENDING_COUNT_SQL)).rows[0]?.pending ?? 0
+      );
+      if (pending > 0) {
+        mismatched = true;
+        console.error(`✖ ${pending} accounting read-model write(s) are still pending`);
+      } else {
+        console.log('✅ no accounting read-model writes are pending');
+      }
+
+      const period = (await client.query(GL_PERIOD_BALANCES_RECONCILE_SQL)).rows[0];
+      const periodDrift =
+        Number(period.missingRows) + Number(period.extraRows) + Number(period.changedRows);
+      if (periodDrift > 0) {
+        mismatched = true;
+        console.error(
+          `✖ gl_period_balances differs from the ledger: missing ${period.missingRows}, extra ${period.extraRows}, changed ${period.changedRows} (${period.comparedRows} compared)`
+        );
+      } else {
+        console.log(`✅ gl_period_balances matches the ledger (${period.comparedRows} row(s))`);
+      }
+
+      const years = (await client.query(RECONCILE_FISCAL_YEAR_IDS_SQL)).rows.map((row) =>
+        String(row.id)
+      );
+      for (const year of years) {
+        const snapshot = (
+          await client.query(FISCAL_YEAR_BALANCES_RECONCILE_SQL, [year])
+        ).rows[0];
+        const drift =
+          Number(snapshot.missingRows) +
+          Number(snapshot.extraRows) +
+          Number(snapshot.changedRows);
+        if (drift > 0) {
+          mismatched = true;
+          console.error(
+            `✖ fiscal_year_balances(${year}) differs from the ledger: missing ${snapshot.missingRows}, extra ${snapshot.extraRows}, changed ${snapshot.changedRows} (${snapshot.comparedRows} compared)`
+          );
+        } else {
+          console.log(
+            `✅ fiscal_year_balances(${year}) matches the ledger (${snapshot.comparedRows} row(s))`
+          );
+        }
+      }
+
+      if (mismatched) process.exitCode = 1;
+      return;
+    }
+
     if (action === 'rebuild') {
       const fiscalYearArg = argValue('--fiscal-year');
       const onlyStock = process.argv.includes('--stock');
@@ -230,7 +286,7 @@ async function main(): Promise<void> {
     }
 
     console.error(
-      'read-models — usage: pending [--limit n] | flush [--limit n] | rebuild [--stock] [--fiscal-year id] [--period-balances] [--party-balances] [--verify]'
+      'read-models — usage: pending [--limit n] | flush [--limit n] | reconcile | rebuild [--stock] [--fiscal-year id] [--period-balances] [--party-balances] [--verify]'
     );
     process.exitCode = 2;
   } finally {

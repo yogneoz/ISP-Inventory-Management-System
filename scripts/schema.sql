@@ -111,6 +111,10 @@ CREATE TABLE IF NOT EXISTS fiscal_years (
     end_date_bs VARCHAR(20) NOT NULL,
     is_current BOOLEAN DEFAULT FALSE,
     is_closed BOOLEAN DEFAULT FALSE,
+    -- Row count written with the closed-year statement snapshot; the resolver
+    -- checks it before trusting the snapshot and falls back to the ledger when
+    -- rows are missing.
+    snapshot_row_count INTEGER,
     -- TRUE while this row's BS boundary labels were derived from a PROVISIONAL
     -- calendar year (one the published patro does not cover yet, seeded by hand
     -- from the operator's own source) rather than from patro-verified data. The
@@ -131,6 +135,7 @@ CREATE INDEX IF NOT EXISTS idx_fiscal_years_demo ON fiscal_years(id) WHERE is_de
 
 -- Existing databases pick the provisional flag up on the next boot.
 ALTER TABLE fiscal_years ADD COLUMN IF NOT EXISTS is_provisional BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE fiscal_years ADD COLUMN IF NOT EXISTS snapshot_row_count INTEGER;
 
 -- ==========================================
 -- 3b. Bill Terms Table (credit days / early-payment discount)
@@ -7048,6 +7053,115 @@ CREATE INDEX IF NOT EXISTS idx_cheque_instruments_source_doc
   ON cheque_instruments (source_doc_type, source_doc_id);
 CREATE INDEX IF NOT EXISTS idx_cheque_instruments_status
   ON cheque_instruments (branch_id, status, cheque_date_ad);
+
+-- ==========================================
+-- 30b. Read-model coverage seal
+-- ==========================================
+-- A closed-year statement snapshot is immutable once written, but a manual
+-- purge or partial restore could leave only some of its rows. The close and
+-- every rebuild write the row count here in the same transaction as the rows;
+-- the statement resolver refuses a snapshot whose present row count differs.
+ALTER TABLE fiscal_years ADD COLUMN IF NOT EXISTS snapshot_row_count INTEGER;
+
+CREATE OR REPLACE FUNCTION rebuild_fiscal_year_balances(p_fiscal_year_id VARCHAR) RETURNS BIGINT AS $$
+DECLARE
+    v_start DATE;
+    v_end DATE;
+    v_count BIGINT;
+BEGIN
+    SELECT start_date_ad, end_date_ad INTO v_start, v_end
+      FROM fiscal_years WHERE id = p_fiscal_year_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'fiscal year % does not exist', p_fiscal_year_id
+            USING ERRCODE = 'no_data_found';
+    END IF;
+
+    PERFORM set_config('inventory.allow_ledger_purge', 'on', true);
+    DELETE FROM fiscal_year_balances WHERE fiscal_year_id = p_fiscal_year_id;
+
+    INSERT INTO fiscal_year_balances (
+        fiscal_year_id, branch_id, account_id, account_code, account_name, account_type,
+        opening_balance, period_debit, period_credit,
+        pre_close_debit, pre_close_credit, pre_close_balance,
+        close_debit, close_credit, post_close_balance
+    )
+    WITH opening AS (
+        SELECT l.branch_id,
+               l.account_id,
+               SUM(l.debit)::numeric(16, 2) AS debit,
+               SUM(l.credit)::numeric(16, 2) AS credit
+          FROM gl_journal_lines l
+          JOIN gl_journals j ON j.id = l.journal_id
+         WHERE j.status = 'POSTED'
+           AND j.journal_date_ad < v_start
+         GROUP BY l.branch_id, l.account_id
+    ), pre AS (
+        SELECT l.branch_id,
+               l.account_id,
+               SUM(l.debit)::numeric(16, 2) AS debit,
+               SUM(l.credit)::numeric(16, 2) AS credit
+          FROM gl_journal_lines l
+          JOIN gl_journals j ON j.id = l.journal_id
+         WHERE j.status = 'POSTED'
+           AND j.journal_date_ad <= v_end
+           AND NOT (j.source_type = 'YEAR_END_CLOSE' AND j.source_id = p_fiscal_year_id)
+         GROUP BY l.branch_id, l.account_id
+    ), closing AS (
+        SELECT l.branch_id,
+               l.account_id,
+               SUM(l.debit)::numeric(16, 2) AS debit,
+               SUM(l.credit)::numeric(16, 2) AS credit
+          FROM gl_journal_lines l
+          JOIN gl_journals j ON j.id = l.journal_id
+         WHERE j.status = 'POSTED'
+           AND j.source_type = 'YEAR_END_CLOSE'
+           AND j.source_id = p_fiscal_year_id
+         GROUP BY l.branch_id, l.account_id
+    ), keys AS (
+        SELECT branch_id, account_id FROM opening
+        UNION
+        SELECT branch_id, account_id FROM pre
+        UNION
+        SELECT branch_id, account_id FROM closing
+    )
+    SELECT p_fiscal_year_id,
+           k.branch_id,
+           k.account_id,
+           a.code,
+           a.name,
+           g.account_type,
+           round(COALESCE(op.debit, 0) - COALESCE(op.credit, 0), 2),
+           round(
+               COALESCE(pre.debit, 0) - COALESCE(op.debit, 0) + COALESCE(closing.debit, 0),
+               2
+           ),
+           round(
+               COALESCE(pre.credit, 0) - COALESCE(op.credit, 0) + COALESCE(closing.credit, 0),
+               2
+           ),
+           COALESCE(pre.debit, 0),
+           COALESCE(pre.credit, 0),
+           round(COALESCE(pre.debit, 0) - COALESCE(pre.credit, 0), 2),
+           COALESCE(closing.debit, 0),
+           COALESCE(closing.credit, 0),
+           round(
+               COALESCE(pre.debit, 0) - COALESCE(pre.credit, 0)
+               + COALESCE(closing.debit, 0) - COALESCE(closing.credit, 0),
+               2
+           )
+      FROM keys k
+      LEFT JOIN opening op ON op.branch_id = k.branch_id AND op.account_id = k.account_id
+      LEFT JOIN pre ON pre.branch_id = k.branch_id AND pre.account_id = k.account_id
+      LEFT JOIN closing ON closing.branch_id = k.branch_id AND closing.account_id = k.account_id
+      JOIN gl_accounts a ON a.id = k.account_id
+      JOIN gl_account_groups g ON g.id = a.group_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    UPDATE fiscal_years
+       SET snapshot_row_count = v_count
+     WHERE id = p_fiscal_year_id;
+    RETURN v_count;
+END;
+$$ LANGUAGE plpgsql;
 
 -- ==========================================
 -- 31. Accounting read models (period and party balances)
