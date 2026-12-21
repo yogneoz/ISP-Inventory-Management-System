@@ -21,6 +21,7 @@ interface DashboardBudgetAlertsProps {
   fiscalYearStartAD?: string;
   fiscalYearEndAD?: string;
   sseRefreshKey: number;
+  onPrewarmResult?: (ok: boolean, refreshToken: number) => void;
   onNavigateTab: (tab: any) => void;
 }
 
@@ -33,6 +34,7 @@ export const DashboardBudgetAlerts: React.FC<DashboardBudgetAlertsProps> = ({
   fiscalYearStartAD,
   fiscalYearEndAD,
   sseRefreshKey,
+  onPrewarmResult,
   onNavigateTab,
 }) => {
   const [data, setData] = useState<BudgetAlerts | null>(null);
@@ -47,6 +49,7 @@ export const DashboardBudgetAlerts: React.FC<DashboardBudgetAlertsProps> = ({
     }
 
     let alive = true;
+    const loadToken = sseRefreshKey;
     setData(null);
     setError('');
     api.getAccountingBudgetAlerts({
@@ -57,10 +60,14 @@ export const DashboardBudgetAlerts: React.FC<DashboardBudgetAlertsProps> = ({
       limit: 5,
     })
       .then((next) => {
-        if (alive) setData(next);
+        if (!alive) return;
+        setData(next);
+        onPrewarmResult?.(true, loadToken);
       })
       .catch((err: any) => {
-        if (alive) setError(err?.message || 'Budget overspend alerts could not be loaded.');
+        if (!alive) return;
+        setError(err?.message || 'Budget overspend alerts could not be loaded.');
+        onPrewarmResult?.(false, loadToken);
       });
 
     return () => {

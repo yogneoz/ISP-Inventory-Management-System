@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createScreenSlotCache, memoizeTabElement } from '../../utils/screenElementMemo';
 import type { ScreenSlotCache } from '../../utils/screenElementMemo';
 import type { NavTab } from '../layout/Sidebar';
@@ -214,4 +214,105 @@ export function useActivationKey(tabKey: NavTab): number {
     prevActive.current = false;
   }
   return activation.current;
+}
+
+/** Maximum age of a hidden prewarm read before first open refreshes it. */
+export const PREWARM_MAX_AGE_MS = 60_000;
+
+interface PrewarmSectionState {
+  failed: boolean;
+  loadedAt: number;
+  token: unknown;
+}
+
+export interface PrewarmLifecycle {
+  activationKey: number;
+  revalidateKey: number;
+  isActive: boolean;
+  markFailed: (section?: string) => void;
+  markLoaded: (token?: unknown, section?: string) => void;
+}
+
+/**
+ * Keeps a pre-mounted screen's first open fast without keeping old or failed
+ * data:
+ *   - a fresh, successful hidden prewarm read is reused on first open;
+ *   - a failed hidden read retries once when the tab first becomes visible;
+ *   - a read older than `maxAgeMs` or taken before a refresh token changed is
+ *     refreshed after first open while the prewarmed data stays on screen.
+ *
+ * Refresh tokens bumped while the tab is hidden do not fetch hidden. Screens
+ * put `activationKey` and `revalidateKey` in their fetch dependencies; the hook
+ * syncs a token change on re-activation so it does not trigger a second read.
+ */
+export function usePrewarmLifecycle(
+  tabKey: NavTab,
+  refreshToken: unknown = null,
+  maxAgeMs: number = PREWARM_MAX_AGE_MS
+): PrewarmLifecycle {
+  const activeTab = useContext(ActiveTabContext);
+  const isActive = activeTab === tabKey;
+  const activationKey = useActivationKey(tabKey);
+  const [revalidateKey, setRevalidateKey] = useState(0);
+  const sectionsRef = useRef(new Map<string, PrewarmSectionState>());
+  const openedRef = useRef(false);
+  const lastActivationRef = useRef(activationKey);
+  const lastActiveTokenRef = useRef(refreshToken);
+
+  const markFailed = useCallback((section = 'default') => {
+    const previous = sectionsRef.current.get(section);
+    sectionsRef.current.set(section, {
+      failed: true,
+      loadedAt: previous?.loadedAt ?? 0,
+      token: previous?.token ?? null,
+    });
+  }, []);
+
+  const markLoaded = useCallback((token: unknown = null, section = 'default') => {
+    sectionsRef.current.set(section, {
+      failed: false,
+      loadedAt: Date.now(),
+      token,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const activationChanged = activationKey !== lastActivationRef.current;
+    const tokenChanged = refreshToken !== lastActiveTokenRef.current;
+
+    if (!openedRef.current) {
+      openedRef.current = true;
+      lastActivationRef.current = activationKey;
+      lastActiveTokenRef.current = refreshToken;
+      const now = Date.now();
+      const sections = Array.from(sectionsRef.current.values());
+      const failed = sections.some((section) => section.failed);
+      const stale =
+        sections.length === 0
+          ? tokenChanged
+          : sections.some(
+              (section) =>
+                section.token !== refreshToken ||
+                (section.loadedAt > 0 && now - section.loadedAt >= maxAgeMs)
+            );
+      if (failed || stale) setRevalidateKey((key) => key + 1);
+      return;
+    }
+
+    if (activationChanged) {
+      // activationKey already changed the screen effect dependencies, so the
+      // re-activation read is running. Sync the token without a second read.
+      lastActivationRef.current = activationKey;
+      lastActiveTokenRef.current = refreshToken;
+      return;
+    }
+
+    if (tokenChanged) {
+      lastActiveTokenRef.current = refreshToken;
+      setRevalidateKey((key) => key + 1);
+    }
+  }, [isActive, activationKey, refreshToken, maxAgeMs]);
+
+  return { activationKey, revalidateKey, isActive, markFailed, markLoaded };
 }

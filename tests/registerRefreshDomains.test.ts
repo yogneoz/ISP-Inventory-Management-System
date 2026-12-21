@@ -2032,9 +2032,11 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       const tabKeys = Array.isArray(pinned) ? pinned : [pinned];
       const source = readFeatureSource(screen);
       const call = Array.isArray(pinned) ? 'useActivationKey(mode)' : `useActivationKey('${pinned}')`;
+      const lifecycleCall =
+        !Array.isArray(pinned) && source.includes('usePrewarmLifecycle') && source.includes(`'${pinned}'`);
       assert.ok(
-        source.includes(call),
-        `client/src/features/${screen} no longer opts in to refetch-on-reactivation via ${call} — tabs stay mounted, so without it the list is fetched once per session and goes stale`
+        source.includes(call) || lifecycleCall,
+        `client/src/features/${screen} no longer opts in to refetch-on-reactivation via ${call} or usePrewarmLifecycle — tabs stay mounted, so without it the list is fetched once per session and goes stale`
       );
       assert.ok(
         /\[[^\]]*activationKey[^\]]*\]/.test(source),

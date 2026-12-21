@@ -48,6 +48,7 @@ import {
   setInputValue,
   settle,
   settleUntil,
+  withoutCompanyOverviewPrewarm,
 } from './harness/appRouteTreeProbe';
 
 const accountant = {
@@ -2494,7 +2495,7 @@ test('aging register renders buckets and unmatched credits and switches AR/AP', 
     assert.match(text(tree.container), /Beta Supplier/);
     // Company Overview is pre-mounted and reads aging with `asOf`. Keep its
     // calls apart so this still proves the register's own query shape.
-    const registerCalls = calls.filter((call) => call.asOf === undefined);
+    const registerCalls = withoutCompanyOverviewPrewarm(calls);
     assert.equal(registerCalls.length, 2, 'the register must make one read per aging type');
     assert.ok(
       registerCalls.some((call) => call.type === 'AR') &&

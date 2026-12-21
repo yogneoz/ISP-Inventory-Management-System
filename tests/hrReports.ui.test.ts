@@ -34,6 +34,7 @@ import {
   seedSession,
   settleUntil,
   smokeUser,
+  withoutCompanyOverviewPrewarm,
 } from './harness/appRouteTreeProbe';
 
 const report: HrWorkforceReport = {
@@ -752,7 +753,8 @@ test('the real /people/reports route renders all report families and refetches b
   const retentionCalls: any[] = [];
   // Company Overview is pre-mounted and reads the HR summary with dateFrom/dateTo.
   // HR Reports uses the register period (`from`/`to` or a BS selector).
-  const reportCalls = (calls: any[]) => calls.filter((call) => !('dateFrom' in call));
+  const reportCalls = <T extends object>(calls: readonly T[]) =>
+    withoutCompanyOverviewPrewarm(calls);
   clearRecentBootstrapCache();
   window.history.replaceState({}, '', '/');
   seedSession('hr-reports');

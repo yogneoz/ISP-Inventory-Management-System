@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
-import { useActivationKey } from '../../components/common/KeepMounted';
+import { usePrewarmLifecycle } from '../../components/common/KeepMounted';
 import { useDialog } from '../../components/common/DialogProvider';
 import { api } from '../../services/api';
 import type { HrPayrollReport, HrWorkforceReport } from '../../services/api';
@@ -70,6 +70,8 @@ interface CompanyOverviewProps {
   fiscalYearId?: string;
   fiscalYearStartAD?: string;
   fiscalYearEndAD?: string;
+  /** Any register refresh (including a full refresh) re-reads the snapshots. */
+  refreshToken?: number;
   /** Saved role → card order map from app settings. */
   cardOrderByRole?: string;
   onCardOrderSaved?: (cardOrderByRole: string) => void;
@@ -346,13 +348,17 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
   fiscalYearId,
   fiscalYearStartAD,
   fiscalYearEndAD,
+  refreshToken = 0,
   cardOrderByRole,
   onCardOrderSaved,
   onNavigateTab,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { approvalRequests, branches, financialSummary, products, stock } = useBootstrapData();
-  const activationKey = useActivationKey('company-overview');
+  const { activationKey, revalidateKey, markFailed, markLoaded } = usePrewarmLifecycle(
+    'company-overview',
+    refreshToken
+  );
   const { confirm: confirmDialog } = useDialog();
   const [workforce, setWorkforce] = useState<HrWorkforceReport | null>(null);
   const [payroll, setPayroll] = useState<HrPayrollReport | null>(null);
@@ -466,6 +472,11 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
         } else if (payrollResult.status === 'rejected') {
           setHrError('Payroll cost is unavailable right now.');
         }
+        if (workforceResult.status === 'rejected' || payrollResult.status === 'rejected') {
+          markFailed('hr');
+        } else {
+          markLoaded(refreshToken, 'hr');
+        }
       })
       .finally(() => {
         if (!cancelled) setHrLoading(false);
@@ -473,7 +484,7 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activationKey, canViewHr, selectedBranchId, fiscalYearStartAD, fiscalYearEndAD]);
+  }, [activationKey, revalidateKey, canViewHr, selectedBranchId, fiscalYearStartAD, fiscalYearEndAD]);
 
   // Liquidity and budget snapshots are separate finance reads, not bootstrap
   // slices: the Overview only needs a few statement figures and must not pull
@@ -514,6 +525,8 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
         } else if (missing.length > 0) {
           setLiquidityError(`Some liquidity figures are unavailable: ${missing.join(', ')}.`);
         }
+        if (missing.length > 0) markFailed('liquidity');
+        else markLoaded(refreshToken, 'liquidity');
       })
       .finally(() => {
         if (!cancelled) setLiquidityLoading(false);
@@ -521,7 +534,7 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activationKey, canViewLiquidity, selectedBranchId, fiscalYearStartAD, fiscalYearEndAD]);
+  }, [activationKey, revalidateKey, canViewLiquidity, selectedBranchId, fiscalYearStartAD, fiscalYearEndAD]);
 
   useEffect(() => {
     if (!canViewBudgetHealth || !fiscalYearId) {
@@ -560,6 +573,8 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
         } else if (missing.length > 0) {
           setBudgetError(`Some budget figures are unavailable: ${missing.join(', ')}.`);
         }
+        if (missing.length > 0) markFailed('budget');
+        else markLoaded(refreshToken, 'budget');
       })
       .finally(() => {
         if (!cancelled) setBudgetLoading(false);
@@ -569,6 +584,7 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
     };
   }, [
     activationKey,
+    revalidateKey,
     canViewBudgetHealth,
     fiscalYearId,
     selectedBranchId,

@@ -27,7 +27,7 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
+import { usePrewarmLifecycle, useTabActive } from '../../components/common/KeepMounted';
 import StatCard from '../../components/common/StatCard';
 import {
   AccountingRegisterShell,
@@ -419,6 +419,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   // first visit reuses the prewarm read instead of clearing the figures and
   // fetching again.
   const prewarmedRef = useRef(false);
+  const lastScopeKeyRef = useRef('');
 
   const currentFy = useMemo<FiscalYear | null>(
     () => currentFiscalYear || fiscalYears.find((year) => year.isCurrent) || fiscalYears[0] || null,
@@ -445,7 +446,10 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     tab: 'financial-statements',
     ...calendarScope,
   });
-  const activationKey = useActivationKey('financial-statements');
+  const { activationKey, revalidateKey, markFailed, markLoaded } = usePrewarmLifecycle(
+    'financial-statements',
+    refreshToken
+  );
   const isActive = useTabActive('financial-statements') && scope.allowed;
 
   const priorTo = useMemo(() => {
@@ -461,13 +465,26 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     const prewarm = !prewarmedRef.current;
     if (!isActive && !prewarm) return;
     prewarmedRef.current = true;
+    const loadToken = refreshToken;
+    const scopeKey = JSON.stringify([
+      scope.rangeQuery,
+      scope.asOfQuery,
+      currentFy?.id,
+      priorFy?.id,
+      priorTo,
+    ]);
+    const scopeChanged = lastScopeKeyRef.current !== scopeKey;
+    lastScopeKeyRef.current = scopeKey;
     let live = true;
     let finished = false;
 
     const load = async () => {
       setLoading(true);
       setError('');
-      setData(null);
+      // A same-scope refresh (first open after prewarm, Retry, register
+      // refresh) keeps the figures on screen while the read runs. A scope
+      // change must not show the old scope's numbers under the new labels.
+      if (scopeChanged) setData(null);
 
       // The chosen window, not a hard-coded fiscal-year start: a BS preset has
       // to move these figures, and the plain date range stays the default. The
@@ -523,10 +540,13 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
           priorBalance: optional(priorBalanceResult, 'prior-year balance sheet'),
           partialFailures: Array.from(new Set(failures)),
         });
+        if (failures.length > 0) markFailed();
+        else markLoaded(loadToken);
       } catch (err: any) {
         if (!live) return;
-        setData(null);
+        if (scopeChanged) setData(null);
         setError(err?.message || 'Failed to load the finance dashboard.');
+        markFailed();
       } finally {
         finished = true;
         if (live) setLoading(false);
@@ -551,7 +571,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     priorTo,
     activationKey,
     reloadKey,
-    refreshToken,
+    revalidateKey,
   ]);
 
   useEffect(() => {
@@ -601,7 +621,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     activationKey,
     branchReloadKey,
     reloadKey,
-    refreshToken,
+    revalidateKey,
   ]);
 
   const asOfLabel = formatDualDate(scope.asOfDate, dateMode);

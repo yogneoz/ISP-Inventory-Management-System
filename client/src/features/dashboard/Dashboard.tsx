@@ -43,7 +43,7 @@ import {
   CalendarClock,
 } from 'lucide-react';
 import { useBootstrapData } from '../../contexts/AppProviders';
-import { useDeferredKey } from '../../components/common/KeepMounted';
+import { usePrewarmLifecycle } from '../../components/common/KeepMounted';
 
 const DashboardBudgetAlerts = React.lazy(() =>
   import('./DashboardBudgetAlerts').then((module) => ({ default: module.DashboardBudgetAlerts }))
@@ -89,8 +89,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
   bsCalendarCoverage = null,
   bsCalendarSeedTab = 'bs-calendar',
 }) => {
-  // Hidden-tab guard: SSE counters stay held while another tab is open.
-  const sseRefreshKey = useDeferredKey('dashboard', rawSseRefreshKey);
+  // One prewarm lifecycle feeds every screen-local Dashboard read. SSE
+  // counters stay held while hidden; the first open retries a failed prewarm
+  // and refreshes an old/out-of-date snapshot once, while keeping fresh data.
+  const {
+    activationKey: dashboardActivationKey,
+    revalidateKey: dashboardRevalidateKey,
+    markFailed: markDashboardFailed,
+    markLoaded: markDashboardLoaded,
+  } = usePrewarmLifecycle('dashboard', rawSseRefreshKey);
+  const dashboardRefreshKey = dashboardActivationKey + dashboardRevalidateKey;
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, categories, financialSummary, products, stock } = useBootstrapData();
   // The fixed-asset KPI is a finance read; the overview endpoint enforces the
@@ -126,6 +134,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [recentLogsRetryKey, setRecentLogsRetryKey] = useState(0);
   useEffect(() => {
     let alive = true;
+    const loadToken = rawSseRefreshKey;
     setRecentLogsLoading(true);
     setRecentLogsError('');
     api.getTransactionLogs({
@@ -136,16 +145,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
       pageSize: 8,
     })
       .then((envelope) => {
-        if (alive) setRecentTransactionLogs(Array.isArray(envelope.data) ? envelope.data : []);
+        if (!alive) return;
+        setRecentTransactionLogs(Array.isArray(envelope.data) ? envelope.data : []);
+        markDashboardLoaded(loadToken, 'recent-logs');
       })
       .catch((err: any) => {
-        if (alive) setRecentLogsError(err?.message || 'Failed to load recent stock transactions.');
+        if (!alive) return;
+        setRecentLogsError(err?.message || 'Failed to load recent stock transactions.');
+        markDashboardFailed('recent-logs');
       })
       .finally(() => {
         if (alive) setRecentLogsLoading(false);
       });
     return () => { alive = false; };
-  }, [selectedBranchId, fiscalYearStartAD, fiscalYearEndAD, sseRefreshKey, recentLogsRetryKey]);
+  }, [
+    selectedBranchId,
+    fiscalYearStartAD,
+    fiscalYearEndAD,
+    dashboardRefreshKey,
+    recentLogsRetryKey,
+    markDashboardFailed,
+    markDashboardLoaded,
+  ]);
 
   // Quick Stock Adjustment Modal State
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
@@ -302,11 +323,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // as the registers) instead of filtering a whole fixed-asset table.
   const assetOverview = useFixedAssetOverview(
     { branchId: selectedBranchId, asOf: asOfDateAD },
-    sseRefreshKey,
+    dashboardRefreshKey,
     canViewAssets
   );
   const totalAssetNBV = assetOverview.overview?.totals.netBookValue ?? 0;
   const activeAssetCount = assetOverview.overview?.total ?? 0;
+  useEffect(() => {
+    if (!canViewAssets) return;
+    if (assetOverview.error) markDashboardFailed('assets');
+    else if (!assetOverview.loading && assetOverview.overview) {
+      markDashboardLoaded(rawSseRefreshKey, 'assets');
+    }
+  }, [
+    canViewAssets,
+    assetOverview.error,
+    assetOverview.loading,
+    assetOverview.overview,
+    markDashboardFailed,
+    markDashboardLoaded,
+  ]);
 
   // Filter products for Special Hardware table — dynamic, driven by categories
   // where isSpecialTracked=true. Only serial / MAC / PON tracked products
@@ -494,7 +529,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
             fiscalYearId={fiscalYearId}
             fiscalYearStartAD={fiscalYearStartAD}
             fiscalYearEndAD={fiscalYearEndAD}
-            sseRefreshKey={sseRefreshKey}
+            sseRefreshKey={dashboardRefreshKey}
+            onPrewarmResult={(ok, token) => {
+              if (ok) markDashboardLoaded(token, 'budget-alerts');
+              else markDashboardFailed('budget-alerts');
+            }}
             onNavigateTab={onNavigateTab}
           />
         </React.Suspense>

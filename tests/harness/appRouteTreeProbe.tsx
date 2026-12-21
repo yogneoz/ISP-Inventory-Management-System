@@ -244,3 +244,21 @@ export function setInputValue(input: HTMLInputElement, value: string): void {
 export function isHidden(node: HTMLElement): boolean {
   return Boolean(node.closest('[aria-hidden="true"], [style*="display: none"]'));
 }
+
+/**
+ * Remove the Company Overview calls a real-App route test gets for free while
+ * that tab is pre-mounted hidden. Its HR summary uses dateFrom/dateTo and its
+ * aging snapshot uses asOf without the register's from/to window. Keep these
+ * out of screen-level assertions so a prewarm change cannot silently weaken
+ * the test for the screen under test.
+ */
+export function withoutCompanyOverviewPrewarm<T extends object>(
+  calls: readonly T[]
+): T[] {
+  return calls.filter((call) => {
+    const query = call as Record<string, unknown>;
+    if ('dateFrom' in query || 'dateTo' in query) return false;
+    if ('asOf' in query && !('from' in query) && !('to' in query)) return false;
+    return true;
+  });
+}
