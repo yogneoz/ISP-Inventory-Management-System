@@ -20,7 +20,12 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { inAct, mountTree } from './harness/mount';
-import { KeepMountedRoot, useTabActive } from '../client/src/components/common/KeepMounted';
+import {
+  KeepMounted,
+  KeepMountedRoot,
+  useActivationKey,
+  useTabActive,
+} from '../client/src/components/common/KeepMounted';
 import { Probe, StateProbe, createProbeHandles } from './harness/keepMountedProbe';
 import type { ProbeHandles } from './harness/keepMountedProbe';
 
@@ -163,6 +168,43 @@ describe('DF-13 — useTabActive follows the visible tab', () => {
     activeTab = 'financial-statements';
     tree.rerender(root());
     assert.equal(state(), 'true', 're-activation must flip the flag back');
+
+    tree.unmount();
+  });
+});
+
+describe('A1 — pre-mounted tabs count their mount read as the first activation', () => {
+  function ActivationProbe() {
+    const activation = useActivationKey('dashboard');
+    return h('span', { 'data-activation': String(activation) }, String(activation));
+  }
+
+  test('starts at 1 while hidden, does not tick on first open, and ticks on re-activation', () => {
+    let activeTab = 'customers';
+    const root = () =>
+      h(KeepMountedRoot, {
+        activeTab,
+        children: (flags: Record<string, boolean>) =>
+          h(KeepMounted, {
+            visible: flags.dashboard === true,
+            premount: true,
+            children: h(ActivationProbe),
+          }),
+      });
+    const tree = mountTree(root());
+    const state = () =>
+      tree.container.querySelector('[data-activation]')?.getAttribute('data-activation');
+
+    assert.equal(state(), '1', 'a hidden pre-mount must run its first read as activation 1');
+    activeTab = 'dashboard';
+    tree.rerender(root());
+    assert.equal(state(), '1', 'the first open must reuse the prewarm read, not tick');
+    activeTab = 'customers';
+    tree.rerender(root());
+    assert.equal(state(), '1', 'hiding must not tick');
+    activeTab = 'dashboard';
+    tree.rerender(root());
+    assert.equal(state(), '2', 'a later re-activation must tick so the screen reads again');
 
     tree.unmount();
   });

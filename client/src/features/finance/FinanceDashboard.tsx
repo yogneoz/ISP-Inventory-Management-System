@@ -10,7 +10,7 @@
  * retained deliberately. They are saved in navigation preferences and the RBAC
  * matrix; only the screen and its menu home changed.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -412,6 +412,13 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   const [branchError, setBranchError] = useState('');
   const [branchReloadKey, setBranchReloadKey] = useState(0);
   const [drill, setDrill] = useState<LedgerDrilldownRequest | null>(null);
+  // The dashboard is pre-mounted while hidden at workspace start. One read
+  // runs there so the figures are calculated before the first visit; after
+  // that, hidden tabs stay quiet and only activation/refresh reads again.
+  // Activation is tracked by activationKey (not an isActive dep), so the
+  // first visit reuses the prewarm read instead of clearing the figures and
+  // fetching again.
+  const prewarmedRef = useRef(false);
 
   const currentFy = useMemo<FiscalYear | null>(
     () => currentFiscalYear || fiscalYears.find((year) => year.isCurrent) || fiscalYears[0] || null,
@@ -450,8 +457,12 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   }, [currentFy, priorFy, scope.asOfDate]);
 
   useEffect(() => {
-    if (!isActive) return;
+    if (!scope.allowed) return;
+    const prewarm = !prewarmedRef.current;
+    if (!isActive && !prewarm) return;
+    prewarmedRef.current = true;
     let live = true;
+    let finished = false;
 
     const load = async () => {
       setLoading(true);
@@ -517,6 +528,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
         setData(null);
         setError(err?.message || 'Failed to load the finance dashboard.');
       } finally {
+        finished = true;
         if (live) setLoading(false);
       }
     };
@@ -524,10 +536,15 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     void load();
     return () => {
       live = false;
+      // A dependency change while the workspace is still settling cancels
+      // an unfinished prewarm before it can write data. Let the next hidden
+      // run start a fresh prewarm instead of leaving the tab empty and
+      // loading.
+      if (!finished) prewarmedRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    isActive,
+    scope.allowed,
     scope.rangeQuery,
     currentFy?.id,
     priorFy?.id,

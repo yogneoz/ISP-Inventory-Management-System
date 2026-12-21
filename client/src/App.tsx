@@ -58,7 +58,7 @@ import { useDarkMode } from './contexts/DarkModeContext';
 import { useSession } from './contexts/SessionContext';
 import { useScope } from './contexts/ScopeContext';
 import { useDialog } from './components/common/DialogProvider';
-import { AppRoutes, type AppRoute } from './routes/appRoutes';
+import { AppRoutes, DASHBOARD_PREMOUNT_TABS, type AppRoute } from './routes/appRoutes';
 import { buildScreenRoutes, type ScreenRouteProps } from './routes/screenRoutes';
 import type { UserAccessFocusRequest } from './features/settings/UserPermissions';
 import {
@@ -1645,7 +1645,7 @@ export default function App() {
             </p>
           </div>
         ) : (
-          <AppRoutes activeTab={activeTab} routes={screenRoutes} />
+          <AppRoutes activeTab={activeTab} routes={screenRoutes} premountTabs={DASHBOARD_PREMOUNT_TABS.filter((tab) => canAccessTab(tab))} />
         )}
       </main>
     </AppShell>

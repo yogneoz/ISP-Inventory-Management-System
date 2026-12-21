@@ -8,7 +8,8 @@
  *
  * The semantics are deliberately identical to the inline tree this replaced:
  *  - a tab that has never been active renders nothing (no chunk fetch, no
- *    screen mount),
+ *    screen mount), except the dashboard tabs listed in `premountTabs`,
+ *    which mount hidden at workspace start so their data is already loaded,
  *  - after its first activation it stays mounted and is only hidden, so drafts
  *    and scroll positions survive (pinned by tests/appRouteTree.test.ts),
  *  - permission metadata rides on the entry (`permission` / `superAdminOnly`)
@@ -63,18 +64,31 @@ export function screenRoute(
 }
 
 /**
+ * The three Overview dashboards. App pre-mounts the ones this account can
+ * open so their chunks and data load at workspace start; the tabs stay
+ * mounted for the session and render hidden until the reader opens them.
+ * The pre-mount only warms the first read — hidden tabs do not poll.
+ */
+export const DASHBOARD_PREMOUNT_TABS: readonly NavTab[] = [
+  'company-overview',
+  'dashboard',
+  'financial-statements',
+];
+
+/**
  * Renders the declared routes through the keep-mounted container.
  *
  * Note: permission metadata is declarative here, not a render gate — the app
  * has always mounted a tab that was once visible regardless of a later matrix
  * change, and gating the render would silently change that (a permission edit
  * would unmount a form mid-edit). Navigation is gated in App before the tab is
- * ever activated.
+ * ever activated, and `premountTabs` still comes from App's access check.
  */
-export const AppRoutes: React.FC<{ activeTab: NavTab; routes: readonly AppRoute[] }> = ({
-  activeTab,
-  routes,
-}) => (
+export const AppRoutes: React.FC<{
+  activeTab: NavTab;
+  routes: readonly AppRoute[];
+  premountTabs?: readonly NavTab[];
+}> = ({ activeTab, routes, premountTabs = [] }) => (
   <KeepMountedRoot activeTab={activeTab}>
     {(visible) => (
       <>
@@ -82,6 +96,7 @@ export const AppRoutes: React.FC<{ activeTab: NavTab; routes: readonly AppRoute[
           <KeepMounted
             key={route.key}
             visible={visible[route.key] === true && route.enabled}
+            premount={route.enabled && premountTabs.includes(route.key)}
           >
             <React.Suspense fallback={<TabLoadingFallback />}>{route.element}</React.Suspense>
           </KeepMounted>

@@ -750,6 +750,9 @@ test('the real /people/reports route renders all report families and refetches b
   const accessCalls: any[] = [];
   const jobsCalls: any[] = [];
   const retentionCalls: any[] = [];
+  // Company Overview is pre-mounted and reads the HR summary with dateFrom/dateTo.
+  // HR Reports uses the register period (`from`/`to` or a BS selector).
+  const reportCalls = (calls: any[]) => calls.filter((call) => !('dateFrom' in call));
   clearRecentBootstrapCache();
   window.history.replaceState({}, '', '/');
   seedSession('hr-reports');
@@ -874,19 +877,21 @@ test('the real /people/reports route renders all report families and refetches b
       1,
       'the screen must read the sensitive access log exactly once on mount'
     );
+    const mountedWorkforce = reportCalls(workforceCalls);
+    const mountedPayroll = reportCalls(payrollCalls);
     assert.equal(
-      workforceCalls.length,
+      mountedWorkforce.length,
       1,
       'the screen must read the workforce aggregate exactly once on mount'
     );
     assert.equal(
-      payrollCalls.length,
+      mountedPayroll.length,
       1,
       'the screen must read the payroll aggregate exactly once on mount'
     );
-    assert.match(workforceCalls[0].from, /^\d{4}-\d{2}-\d{2}$/);
-    assert.match(workforceCalls[0].to, /^\d{4}-\d{2}-\d{2}$/);
-    assert.deepEqual(payrollCalls[0], workforceCalls[0], 'both reports must use the same period');
+    assert.match(mountedWorkforce[0].from, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(mountedWorkforce[0].to, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(mountedPayroll[0], mountedWorkforce[0], 'both reports must use the same period');
     assert.equal(
       tree.container.querySelector('#hr-report-period'),
       null,
@@ -913,8 +918,8 @@ test('the real /people/reports route renders all report families and refetches b
     });
     assert.ok(
       await settleUntil(() =>
-        workforceCalls.length === 2 &&
-        payrollCalls.length === 2 &&
+        reportCalls(workforceCalls).length === 2 &&
+        reportCalls(payrollCalls).length === 2 &&
         alertCalls.length === 2 &&
         accessCalls.length === 2 &&
         jobsCalls.length === 2 &&
@@ -922,17 +927,19 @@ test('the real /people/reports route renders all report families and refetches b
       ),
       'selecting a BS month must refetch both reports, alerts, the access log, jobs and retention'
     );
-    assert.equal(workforceCalls[1].calendar, 'BS');
-    assert.equal(workforceCalls[1].bsMonth, '2083-04');
-    assert.deepEqual(payrollCalls[1], workforceCalls[1], 'both reports must follow the BS preset');
+    const monthWorkforce = reportCalls(workforceCalls);
+    const monthPayroll = reportCalls(payrollCalls);
+    assert.equal(monthWorkforce[1].calendar, 'BS');
+    assert.equal(monthWorkforce[1].bsMonth, '2083-04');
+    assert.deepEqual(monthPayroll[1], monthWorkforce[1], 'both reports must follow the BS preset');
 
     const refresh = tree.container.querySelector('button[aria-label="Refresh HR report"]');
     assert.ok(refresh, 'the screen needs its refresh control');
     inAct(() => (refresh as HTMLButtonElement).click());
     assert.ok(
       await settleUntil(() =>
-        workforceCalls.length === 3 &&
-        payrollCalls.length === 3 &&
+        reportCalls(workforceCalls).length === 3 &&
+        reportCalls(payrollCalls).length === 3 &&
         alertCalls.length === 3 &&
         accessCalls.length === 3 &&
         jobsCalls.length === 3 &&

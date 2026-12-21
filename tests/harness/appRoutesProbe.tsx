@@ -16,10 +16,16 @@ const STUB_ROUTES: AppRoute[] = [
   screenRoute('dev-statcard', <span data-testid="dev">dev-body</span>, { enabled: false }),
 ];
 
-export function stubRoutesElement(activeTab: NavTab): React.ReactElement {
-  return <AppRoutes activeTab={activeTab} routes={STUB_ROUTES} />;
+export function stubRoutesElement(
+  activeTab: NavTab,
+  premountTabs: readonly NavTab[] = []
+): React.ReactElement {
+  return <AppRoutes activeTab={activeTab} routes={STUB_ROUTES} premountTabs={premountTabs} />;
 }
 
-export function mountStubRoutes(activeTab: NavTab): MountedTree {
-  return mountTree(stubRoutesElement(activeTab));
+export function mountStubRoutes(
+  activeTab: NavTab,
+  premountTabs: readonly NavTab[] = []
+): MountedTree {
+  return mountTree(stubRoutesElement(activeTab, premountTabs));
 }

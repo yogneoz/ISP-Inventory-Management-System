@@ -37,8 +37,13 @@ test('A4: the tab tree is declared once, as a typed route table', () => {
   );
   assert.match(
     app,
-    /<AppRoutes activeTab=\{activeTab\} routes=\{screenRoutes\} \/>/,
-    'App must render the routes through AppRoutes'
+    /<AppRoutes activeTab=\{activeTab\} routes=\{screenRoutes\} premountTabs=\{DASHBOARD_PREMOUNT_TABS\.filter\(\(tab\) => canAccessTab\(tab\)\)\} \/>/,
+    'App must render the routes through AppRoutes and pre-mount only the dashboards this account can open'
+  );
+  assert.match(
+    read('client/src/routes/appRoutes.tsx'),
+    /export const DASHBOARD_PREMOUNT_TABS: readonly NavTab\[\] = \[\s*'company-overview',\s*'dashboard',\s*'financial-statements',/,
+    'AppRoutes must pin the three Overview dashboards'
   );
 
   const keys = [...table.matchAll(/screenRoute\('([^']+)'/g)].map((match) => match[1]);
@@ -124,5 +129,37 @@ test('A4: activating a route mounts it once and hides it on switch', () => {
     );
   } finally {
     tree.unmount();
+  }
+
+  // Pre-mounted dashboard tabs render hidden before first activation, never
+  // render for a disabled route, and reuse the node when activated.
+  const pre = mountStubRoutes('customers', ['dashboard', 'dev-statcard']);
+  try {
+    const hiddenDash = pre.container.querySelector('[data-testid="dash"]');
+    assert.ok(hiddenDash, 'a pre-mounted tab must render before its first activation');
+    assert.equal(
+      hiddenDash?.closest('[aria-hidden="true"]') !== null,
+      true,
+      'a pre-mounted tab must start hidden'
+    );
+    assert.ok(pre.container.querySelector('[data-testid="customers"]'), 'the active route must still show');
+    assert.equal(
+      (pre.container.textContent || '').includes('dev-body'),
+      false,
+      'a disabled route must ignore premount'
+    );
+    pre.rerender(stubRoutesElement('dashboard', ['dashboard']));
+    assert.equal(
+      pre.container.querySelector('[data-testid="dash"]'),
+      hiddenDash,
+      'activating a pre-mounted tab must reuse its mounted node'
+    );
+    assert.equal(
+      hiddenDash?.closest('[aria-hidden="true"]'),
+      null,
+      'activation must reveal the pre-mounted tab'
+    );
+  } finally {
+    pre.unmount();
   }
 });
