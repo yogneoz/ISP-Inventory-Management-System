@@ -51,8 +51,12 @@ test('DF-13: finance dashboard prewarms once, skips later hidden reads and follo
     'a cancelled prewarm must be allowed to retry while the workspace settles'
   );
   assert.ok(
-    source.includes("useActivationKey('financial-statements')"),
-    're-activation must still trigger the batch'
+    source.includes("usePrewarmLifecycle(\n    'financial-statements',\n    refreshToken\n  )"),
+    'the prewarm lifecycle must drive first-open recovery and refresh tokens'
+  );
+  assert.ok(
+    source.includes('markLoaded(loadToken);') && source.includes('markFailed();'),
+    'the batch must report its outcome so a failed prewarm retries on first open'
   );
   const postedLedger = source.slice(
     source.indexOf('const prewarm = !prewarmedRef.current;'),
@@ -62,8 +66,12 @@ test('DF-13: finance dashboard prewarms once, skips later hidden reads and follo
   assert.ok(deps, 'the posted-ledger load effect must keep its dependency list');
   assert.match(
     deps[1],
-    /activationKey,\s*reloadKey,\s*refreshToken,/,
-    'activation, retry and register-refresh keys must re-run the batch'
+    /activationKey,\s*reloadKey,\s*revalidateKey,/,
+    'activation, retry and prewarm-revalidation keys must re-run the batch'
+  );
+  assert.ok(
+    source.includes('if (scopeChanged) setData(null);'),
+    'a same-scope background refresh must keep the prewarmed figures visible'
   );
   assert.equal(
     /\bisActive\b/.test(deps[1]),

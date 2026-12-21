@@ -183,6 +183,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
    setAppSettings, setLoginNotice, setSearchQuery, setSelectedBranchId, setSelectedFiscalYearId, settingsBackfillError, settingsBackfillLoading, shipments,
    stock, stockOperations, userAccessFocus,
   ] = props;
+  const registerRefreshToken = Object.values(registerRefresh).reduce((sum, value) => sum + value, 0);
 
   return [
     screenRoute('company-overview', (
@@ -194,6 +195,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           fiscalYearId={selectedFiscalYear?.id}
           fiscalYearStartAD={selectedFiscalYear?.startDateAD}
           fiscalYearEndAD={selectedFiscalYear?.endDateAD}
+          refreshToken={registerRefreshToken}
           cardOrderByRole={appSettings.companyOverviewCardOrderByRole}
           onCardOrderSaved={(raw) =>
             setAppSettings((prev) => ({ ...prev, companyOverviewCardOrderByRole: raw }))
@@ -1261,7 +1263,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           currentUser={currentUser}
           fiscalYears={fiscalYears}
           currentFiscalYear={selectedFiscalYear || resolveDefaultFiscalYear(fiscalYears) || null}
-          refreshToken={Object.values(registerRefresh).reduce((sum, value) => sum + value, 0)}
+          refreshToken={registerRefreshToken}
           onNavigateTab={handleSelectTab}
         />
     )),

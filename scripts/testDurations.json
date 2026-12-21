@@ -498,6 +498,10 @@
       "durationMs": 4854
     },
     {
+      "file": "tests/dashboardPrewarmQuiet.test.ts",
+      "durationMs": 5077
+    },
+    {
       "file": "tests/databaseSetupBanner.test.ts",
       "durationMs": 3838
     },
@@ -1232,6 +1236,10 @@
     {
       "file": "tests/physicalAuditDirectReconcile.test.ts",
       "durationMs": 7214
+    },
+    {
+      "file": "tests/prewarmLifecycle.test.ts",
+      "durationMs": 1648
     },
     {
       "file": "tests/procurement.repo.test.ts",
