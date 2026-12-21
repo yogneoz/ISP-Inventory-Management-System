@@ -9,6 +9,7 @@
  * boot-timing gate actually consults the verdict and injects every fault it
  * claims to detect.
  */
+import './harness/dom';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,6 +18,7 @@ import {
   INPUT_FAULTS,
   diagnoseInputReadiness,
   faultInjectionSource,
+  inputReadinessProbe,
 } from '../scripts/inputReadiness.mjs';
 
 const HEALTHY_CONTROL = {
@@ -186,5 +188,50 @@ describe('input readiness wiring (A10)', () => {
     const source = faultInjectionSource('shell', 'input#x');
     assert.match(source, /Loading…/);
     assert.match(source, /aria-busy="true"/);
+  });
+});
+
+describe('input readiness DOM sample (A10)', () => {
+  test('hidden pre-mounted tabs do not consume the 40-control sample', () => {
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const originalElementFromPoint = document.elementFromPoint;
+    const globalRecord = globalThis as unknown as Record<string, unknown>;
+    const hadLocation = Object.prototype.hasOwnProperty.call(globalRecord, 'location');
+    const originalLocation = globalRecord.location;
+    try {
+      globalRecord.location = window.location;
+      const hiddenButtons = Array.from(
+        { length: 45 },
+        (_value, index) => `<button type="button">Hidden ${index}</button>`
+      ).join('');
+      document.body.innerHTML =
+        `<main><div aria-hidden="true" inert style="display:none">${hiddenButtons}</div>` +
+        '<div><input id="customer-search" type="text" style="opacity:1" /></div></main>';
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        return {
+          width: 100,
+          height: 30,
+          top: 10,
+          left: 10,
+          right: 110,
+          bottom: 40,
+          x: 10,
+          y: 10,
+          toJSON: () => ({}),
+        } as DOMRect;
+      };
+      document.elementFromPoint = () => document.querySelector('input#customer-search');
+
+      const snapshot = inputReadinessProbe();
+
+      assert.equal(snapshot.interactiveCount, 1);
+      assert.match(snapshot.targetSelector ?? '', /input#customer-search/);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      document.elementFromPoint = originalElementFromPoint;
+      if (hadLocation) globalRecord.location = originalLocation;
+      else delete globalRecord.location;
+      document.body.innerHTML = '';
+    }
   });
 });

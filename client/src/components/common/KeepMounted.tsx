@@ -11,7 +11,10 @@ import type { NavTab } from '../layout/Sidebar';
  * positions, form inputs and (for lazy tabs) the fetched code chunk all
  * survive a switch — no remount, no re-download of the same chunk, no
  * lost form state. Tabs that have never been active are still NOT rendered
- * (nothing is mounted for tabs the user never opens).
+ * (nothing is mounted for tabs the user never opens), except the dashboard
+ * tabs the app pre-mounts at workspace start (`premount`) so their first
+ * paint is already calculated. Those render hidden and inert, then open
+ * without a mount.
  *
  * The container mounts, hides, re-shows — and (since A1) refuses to hand React
  * a new element when a screen's inputs did not change. Everything about DATA
@@ -45,6 +48,9 @@ const ActiveTabContext = createContext<string | null>(null);
 /** Flags: has this tab ever been visible? Is it visible RIGHT NOW? */
 const TabMountContext = createContext<Record<string, boolean>>({});
 
+/** True inside a tab that App pre-mounted hidden at workspace start. */
+const PremountContext = createContext(false);
+
 export function KeepMountedRoot({
   activeTab,
   children,
@@ -73,23 +79,28 @@ export function KeepMountedRoot({
  * Wraps one tab's element. `visible` comes from the render site (the flags
  * object). Children are NOT rendered until the tab's FIRST activation —
  * so a never-opened tab costs nothing (no chunk fetch, no mount, no screen
- * fetch). After that first activation the element stays mounted and is
- * merely hidden (display:none + aria-hidden + inert), so hidden tabs keep
+ * fetch). A `premount` tab (the dashboards) is the one exception: it renders
+ * at workspace start while hidden so its data loads before the reader opens
+ * it (that mount read counts as its first activation — see
+ * `useActivationKey`). After that first render the element stays mounted and
+ * is merely hidden (display:none + aria-hidden + inert), so hidden tabs keep
  * rendering (and reacting to fresh props) without remounting on switch.
  */
 export function KeepMounted({
   visible,
+  premount = false,
   children,
 }: {
   visible: boolean;
+  premount?: boolean;
   children: React.ReactNode;
 }) {
-  // Once the tab has been visible once, keep its children mounted forever
-  // (until the whole app unmounts). Before that, render nothing — a lazy
-  // child would otherwise fetch its chunk and mount at startup, mounting
-  // all 70 screens on page load.
-  const everVisible = useRef(visible);
-  if (visible) everVisible.current = true;
+  // Once the tab has been visible, or explicitly pre-mounted, keep its
+  // children mounted forever (until the whole app unmounts). Before that,
+  // render nothing — a lazy child would otherwise fetch its chunk and mount
+  // at startup, mounting all 70 screens on page load.
+  const everMounted = useRef(visible || premount);
+  if (visible || premount) everMounted.current = true;
   // One slot cache per mounted tab: a stable element for this screen across
   // root renders where nothing it consumes changed (A1).
   const screenCache = useRef<ScreenSlotCache | null>(null);
@@ -106,7 +117,9 @@ export function KeepMounted({
       aria-hidden={!visible}
       inert={!visible}
     >
-      {everVisible.current ? stableChild : null}
+      <PremountContext.Provider value={premount}>
+        {everMounted.current ? stableChild : null}
+      </PremountContext.Provider>
     </div>
   );
 }
@@ -171,6 +184,10 @@ export function useDeferredKey<T>(tabKey: NavTab | readonly NavTab[], key: T): T
  * MOUNT_REFETCH_SCREENS + MOUNT_REFETCH_ACTIVATION_TABS in the test
  * guards) pass their activation key into their fetch effect's deps.
  *
+ * A tab pre-mounted hidden renders once before it is ever active. Its
+ * mount read counts as activation 1, so the first open does not tick or
+ * read again; only a later hidden -> visible switch ticks.
+ *
  * `tabKey` is a `NavTab`, not any string: a typo used to compare against a
  * tab that never becomes active, so the refetch silently never ran. The
  * refs above are written during render on purpose (the counter is derived
@@ -179,8 +196,9 @@ export function useDeferredKey<T>(tabKey: NavTab | readonly NavTab[], key: T): T
  */
 export function useActivationKey(tabKey: NavTab): number {
   const activeTab = useContext(ActiveTabContext);
+  const premounted = useContext(PremountContext);
   const wasEverVisible = useRef(false);
-  const activation = useRef(0);
+  const activation = useRef(premounted ? 1 : 0);
   const prevActive = useRef(false);
   const isActive = activeTab === tabKey;
   if (isActive && !wasEverVisible.current) {

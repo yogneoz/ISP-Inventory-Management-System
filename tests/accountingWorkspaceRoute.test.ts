@@ -2492,16 +2492,21 @@ test('aging register renders buckets and unmatched credits and switches AR/AP', 
     );
     assert.ok(text(tree.container).includes(formatNPR(400)), 'the net payable must match the endpoint');
     assert.match(text(tree.container), /Beta Supplier/);
+    // Company Overview is pre-mounted and reads aging with `asOf`. Keep its
+    // calls apart so this still proves the register's own query shape.
+    const registerCalls = calls.filter((call) => call.asOf === undefined);
+    assert.equal(registerCalls.length, 2, 'the register must make one read per aging type');
     assert.ok(
-      calls.some((call) => call.type === 'AR') && calls.some((call) => call.type === 'AP'),
-      'both aging types must come from the endpoint'
+      registerCalls.some((call) => call.type === 'AR') &&
+        registerCalls.some((call) => call.type === 'AP'),
+      'both aging types must come from the register endpoint'
     );
     assert.ok(
-      calls.every(
+      registerCalls.every(
         (call) =>
           call.to === localTodayAD() && call.asOf === undefined && call.branchId === undefined
       ),
-      `the shared branch/as-of scope must reach the aging endpoint as its window end: ${JSON.stringify(calls)}`
+      `the shared branch/as-of scope must reach the aging endpoint as its window end: ${JSON.stringify(registerCalls)}`
     );
   } finally {
     tree.unmount();

@@ -1,16 +1,20 @@
 /**
  * DF-13 — the finance landing screen follows its live tab and avoids hidden
- * reads.
+ * polling.
  *
- * The screen is keep-mounted. Its posted-ledger reads must run on first
- * activation, skip while the tab is hidden, and re-run when a register refresh
- * or the Retry action bumps its keys. The source pin covers the fetch shape
- * that keeps an open dashboard current without polling a hidden tab.
+ * The screen is keep-mounted and pre-mounted at workspace start. Its
+ * posted-ledger reads run once while hidden (the prewarm that calculates the
+ * dashboard before the first visit), then skip while hidden and re-run when a
+ * register refresh, the Retry action or re-activation bumps its keys. The
+ * source pin covers the fetch shape that keeps an open dashboard current
+ * without polling a hidden tab.
  *
  * PROVES (source pin — the screen fetches through ESM API methods and there is
  * no behavioural harness for the full dashboard; see A6):
  *   1. The screen knows whether its keep-mounted tab is visible.
- *   2. The load effect exits while the tab is hidden.
+ *   2. The load effect runs one prewarm read while hidden (retrying if the
+ *      workspace settles mid-read), skips later hidden reads, and reuses
+ *      that read on first activation.
  *   3. Re-activation/Retry/refresh keys are in the effect dependencies.
  *   4. The independent posted-ledger reads are loaded as one batch.
  */
@@ -19,7 +23,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-test('DF-13: finance dashboard skips hidden reads and follows activation/refresh', () => {
+test('DF-13: finance dashboard prewarms once, skips later hidden reads and follows activation/refresh', () => {
   const source = fs.readFileSync(
     path.resolve('client/src/features/finance/FinanceDashboard.tsx'),
     'utf8'
@@ -30,17 +34,41 @@ test('DF-13: finance dashboard skips hidden reads and follows activation/refresh
     'the screen must know whether its keep-mounted tab is visible'
   );
   assert.ok(
-    /useEffect\(\(\) => \{\s*\n\s*if \(!isActive\) return;/.test(source),
-    'the posted-ledger batch must not run while the tab is hidden'
+    /if \(!scope\.allowed\) return;\s*\n\s*const prewarm = !prewarmedRef\.current;\s*\n\s*if \(!isActive && !prewarm\) return;/.test(source),
+    'the posted-ledger batch must prewarm once while hidden, then skip while the tab is hidden'
+  );
+  assert.ok(
+    source.includes('prewarmedRef.current = true;'),
+    'the prewarm must be recorded so hidden tabs do not poll the ledger'
+  );
+  assert.match(
+    source,
+    /let finished = false;/,
+    'the prewarm must track whether it finished before a dependency change cancels it'
+  );
+  assert.ok(
+    source.includes('if (!finished) prewarmedRef.current = false;'),
+    'a cancelled prewarm must be allowed to retry while the workspace settles'
   );
   assert.ok(
     source.includes("useActivationKey('financial-statements')"),
     're-activation must still trigger the batch'
   );
+  const postedLedger = source.slice(
+    source.indexOf('const prewarm = !prewarmedRef.current;'),
+    source.indexOf('if (!isActive || !comparisonRequested')
+  );
+  const deps = postedLedger.match(/exhaustive-deps\s*\}, \[([\s\S]*?)\]\);/);
+  assert.ok(deps, 'the posted-ledger load effect must keep its dependency list');
   assert.match(
-    source,
-    /activationKey,\s*\n\s*reloadKey,\s*\n\s*refreshToken,/,
+    deps[1],
+    /activationKey,\s*reloadKey,\s*refreshToken,/,
     'activation, retry and register-refresh keys must re-run the batch'
+  );
+  assert.equal(
+    /\bisActive\b/.test(deps[1]),
+    false,
+    'the prewarm read must be the first activation read (activationKey drives it, not an isActive dep)'
   );
   assert.ok(
     source.includes('Promise.allSettled('),

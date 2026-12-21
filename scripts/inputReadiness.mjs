@@ -138,9 +138,16 @@ export function inputReadinessProbe() {
   }
 
   const main = document.querySelector('main') || document.body;
+  // Hidden keep-mounted tabs stay in <main> with aria-hidden/inert. Drop them
+  // before the 40-control sample so a pre-mounted dashboard cannot crowd the
+  // active screen's controls out of the probe.
   const all = Array.from(
     main.querySelectorAll('input, textarea, select, button, [contenteditable="true"]')
-  ).filter((el) => el.type !== 'hidden');
+  ).filter(
+    (el) =>
+      el.type !== 'hidden' &&
+      !el.closest('[aria-hidden="true"], [inert], [hidden]')
+  );
 
   const controls = [];
   const elements = [];
@@ -237,7 +244,7 @@ export function faultInjectionSource(fault, selector) {
     const pinned = main.querySelector('[data-input-readiness-target="1"]');
     if (pinned) return pinned;
     const all = Array.from(main.querySelectorAll('input, textarea, select, button, [contenteditable="true"]'))
-      .filter((el) => el.type !== 'hidden');
+      .filter((el) => el.type !== 'hidden' && !el.closest('[aria-hidden="true"], [inert], [hidden]'));
     return all.find((el) => window.__describeControl(el) === ${JSON.stringify(selector)}) || all[0] || null;
   })()`;
   const describeHelper = `window.__describeControl = (el) => {
