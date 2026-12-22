@@ -698,18 +698,31 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
   test('the customer statement reads posted opening, manual and unapplied rows and ties to AR', async () => {
     // Opening balance and a manual adjustment live only in the subledger; the
     // old statement rebuilt from invoices/payments and could not show either.
-    const opening = await post('/api/accounting/journals', {
-      journalDateAD: '2026-10-02',
-      branchId: BR,
-      sourceType: 'OPENING_BALANCE',
-      sourceId: 'pcb-open-ar',
-      memo: 'PCB customer opening receivable',
-      lines: [
-        { accountId: accounts.ar, debit: 50, credit: 0, subledgerType: 'CUSTOMER', partyId: CUSTOMER, partyName: 'PCB Customer' },
-        { accountId: accounts.revenue, debit: 0, credit: 50 },
-      ],
-    });
-    assert.equal(opening.status, 201, JSON.stringify(opening.json));
+    // The manual journal route no longer accepts a server-owned OPENING_BALANCE
+    // source, so the fixture posts it through the posting service directly.
+    const { postJournal: postSourceJournal } = await import('../server/src/services/accounting.service');
+    const openingClient = await pool!.connect();
+    try {
+      await openingClient.query('BEGIN');
+      await postSourceJournal(openingClient, {
+        journalDateAD: '2026-10-02',
+        branchId: BR,
+        sourceType: 'OPENING_BALANCE',
+        sourceId: 'pcb-open-ar',
+        memo: 'PCB customer opening receivable',
+        lines: [
+          { accountId: accounts.ar, debit: 50, credit: 0, subledgerType: 'CUSTOMER', partyId: CUSTOMER, partyName: 'PCB Customer' },
+          { accountId: accounts.revenue, debit: 0, credit: 50 },
+        ],
+        actor: 'pcb-test',
+      });
+      await openingClient.query('COMMIT');
+    } catch (error) {
+      await openingClient.query('ROLLBACK');
+      throw error;
+    } finally {
+      openingClient.release();
+    }
 
     const adjustment = await post('/api/accounting/journals', {
       journalDateAD: today,

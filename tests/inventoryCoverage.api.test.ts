@@ -279,11 +279,16 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
         { accountId: equity.id, debit: 0, credit: 10 },
       ],
     };
-    const first = await post('/api/accounting/journals', body);
-    assert.equal(first.status, 201, JSON.stringify(first.json));
-    const replay = await post('/api/accounting/journals', body);
-    assert.equal(replay.status, 409, JSON.stringify(replay.json));
-    assert.match(replay.json.message, /already has posted journal/i);
+    // The manual journal route refuses server-owned source types, so the
+    // stock-adjustment probe posts through the service that owns that source.
+    const { postJournal: postSourceJournal } = await import('../server/src/services/accounting.service');
+    const postProbe = () =>
+      postSourceJournal(pool!, { ...body, actor: ADMIN.email });
+    await postProbe();
+    await assert.rejects(
+      postProbe,
+      (error: any) => error?.status === 409 && /already has posted journal/i.test(String(error?.message))
+    );
 
     view = await report();
     assert.equal(view.totals.valuation, 700, 'the probe is a ledger-only journal; it does not move stock');

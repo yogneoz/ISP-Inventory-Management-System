@@ -3,8 +3,8 @@
  *
  * The report exists to answer one question honestly: do the aged open items
  * agree with the control account they belong to? So the suite posts real
- * invoices, receipts and supplier payments through the manual-journal route,
- * then drives `GET /api/accounting/aging` and ties its net back to the same
+ * invoices, receipts and supplier payments through the accounting posting
+ * service, then drives `GET /api/accounting/aging` and ties its net back to the same
  * control account the reconciliation route reads.
  *
  * A throwaway database (scripts/schema.sql only) is deliberate: the suite
@@ -77,6 +77,7 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
   let cashId = '';
   let salesId = '';
   let inventoryId = '';
+  let postFixture: (typeof import('../server/src/services/accounting.service'))['postJournal'] | null = null;
 
   async function request(method: 'GET' | 'POST', pathName: string, token?: string, body?: unknown) {
     const res = await fetch('http://127.0.0.1:' + port + pathName, {
@@ -120,6 +121,36 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
     return line(apId, 0, amount, { subledgerType: 'SUPPLIER', partyId, partyName });
   }
 
+  async function postSourceJournal(input: {
+    journalDateAD: string;
+    branchId: string;
+    memo: string;
+    sourceType: string;
+    sourceId: string;
+    lines: unknown[];
+  }) {
+    assert.ok(postFixture, 'the accounting posting service must be loaded before the fixture posts');
+    const client = await throwaway!.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await postFixture(client, {
+        journalDateAD: input.journalDateAD,
+        branchId: input.branchId,
+        memo: input.memo,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        lines: input.lines as any,
+        actor: USERS.super.email,
+      });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function postInvoice(input: {
     type: 'AR' | 'AP';
     id: string;
@@ -130,7 +161,7 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
     dueDate: string | null;
     amount: number;
   }) {
-    const res = await post('/api/accounting/journals', tokens.super, {
+    await postSourceJournal({
       journalDateAD: input.invoiceDate,
       branchId: input.branchId,
       memo: `${input.type} invoice ${input.id}`,
@@ -141,7 +172,6 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
           ? [customerLine(input.amount, input.partyId, input.partyName), line(salesId, 0, input.amount)]
           : [line(inventoryId, input.amount, 0), supplierLine(input.amount, input.partyId, input.partyName)],
     });
-    assert.equal(res.status, 201, `${input.id}: ${JSON.stringify(res.json)}`);
   }
 
   async function postReceipt(input: {
@@ -152,7 +182,7 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
     partyId: string;
     partyName: string;
   }) {
-    const res = await post('/api/accounting/journals', tokens.super, {
+    await postSourceJournal({
       journalDateAD: input.date,
       branchId: input.branchId,
       memo: `Receipt ${input.id}`,
@@ -164,7 +194,6 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
         partyName: input.partyName,
       })],
     });
-    assert.equal(res.status, 201, `${input.id}: ${JSON.stringify(res.json)}`);
   }
 
   async function postSupplierPayment(input: {
@@ -175,7 +204,7 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
     partyId: string;
     partyName: string;
   }) {
-    const res = await post('/api/accounting/journals', tokens.super, {
+    await postSourceJournal({
       journalDateAD: input.date,
       branchId: input.branchId,
       memo: `Supplier payment ${input.id}`,
@@ -187,7 +216,6 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
         partyName: input.partyName,
       }), line(cashId, 0, input.amount)],
     });
-    assert.equal(res.status, 201, `${input.id}: ${JSON.stringify(res.json)}`);
   }
 
   async function aging(type: 'AR' | 'AP', branchId?: string, asOf = AS_OF) {
@@ -211,6 +239,8 @@ describe('AR / AP aging API (real HTTP + throwaway PostgreSQL)', { skip: skipNoD
 
     const { ensureReferenceData, ensureBsDayRecords } = await import('./fixtures/referenceData');
     const { ensureDefaultSubledgers } = await import('../server/src/services/accountingSeed.service');
+    const { postJournal: postJournalService } = await import('../server/src/services/accounting.service');
+    postFixture = postJournalService;
     const { issueAuthToken } = await import('../server/src/middleware/auth');
     const { setPermissionMatrix } = await import('../server/src/state/runtimeState');
     const { DEFAULT_PERMISSIONS_MATRIX } = await import('../client/src/utils/permissionMatrixData');
