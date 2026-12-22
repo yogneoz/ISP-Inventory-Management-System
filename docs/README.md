@@ -9,6 +9,7 @@ the rest of this folder is dated evidence unless listed under **Current**.
 | Document | What it is |
 |---|---|
 | [audit-2026-11-28.md](audit-2026-11-28.md) | The current reliability audit: transaction edges, lock coverage, schema constraints, cache fan-out, with the corrections applied. Supersedes the 2026-11-15 report. |
+| [ledger-posting-audit-2026-12-23.md](ledger-posting-audit-2026-12-23.md) | Open ledger-posting audit of payroll, fixed assets, stock valuation, sales/purchase returns and year-end close; findings L1–L6 wait for a remediation round. |
 | [audit-2026-11-15.md](audit-2026-11-15.md) | The readiness audit that preceded it; still the record for the payload and hydration work. |
 | [architecture-backlog.md](architecture-backlog.md) | Open architectural decisions and the reasons they are parked. |
 | [database-optimization-audit-2026-11-17.md](database-optimization-audit-2026-11-17.md) | Current database audit: what is optimised, what each remaining suggestion costs, and the trigger that reopens it. |
@@ -18,6 +19,7 @@ the rest of this folder is dated evidence unless listed under **Current**.
 | [organisation-boundary.md](organisation-boundary.md) | The HR/auth/accounting ownership contract; still cited by tests. |
 | [accounting-upgrade-rollout.md](accounting-upgrade-rollout.md) | Operator guide for upgrading an existing install, not a historical audit. |
 | [migration-0106-rollout.md](migration-0106-rollout.md) | Prepared production rollout steps for migration 0106: backup, restore drill, pre-checks, deployment, verification and rollback. Not applied to production. |
+| [migration-0107-0110-rollout.md](migration-0107-0110-rollout.md) | Rollout notes and rehearsal evidence for migrations 0107–0110: what each changes, preflight checks, verification and rollback. |
 | [adr/0001-fixed-asset-phase3-rulings.md](adr/0001-fixed-asset-phase3-rulings.md) | The owner rulings on inter-branch transfers, GRN idempotency and the direct posting path; the posting unification is tracked as FD-1 in the backlog. |
 | [fixed-assets-phase4-plan.md](fixed-assets-phase4-plan.md) | Proposed Phase 4 schema and API plan for field custody and staged mobile asset events; not implemented. |
 | [registers.md](registers.md) | The register contract: one header-owned branch/fiscal-year/calendar controller, 12 BS months and 4 quarters per year, taxable and VAT columns on every money row, the leaked-VAT-branch post-mortem, and the NFRS/IRD checklist to follow before adding a register. |

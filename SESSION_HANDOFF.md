@@ -9,15 +9,32 @@ A durable map of the codebase — layout, request pipeline, layering rules,
 data model, gates, counts and the live dev state — is
 [PROJECT_MAP.md](PROJECT_MAP.md). Read it first after a chat or model change.
 
-> **Where the code lives (2026-11-27).** `/root/isp-live` in WSL (`Ubuntu-24.04`)
-> is the canonical working copy — the dev server, PostgreSQL, the suite and every
-> commit run there. `D:\inventory-dev\ISP-Inventory-Management-System` is a
-> stale duplicate: do not edit, test or commit in it. Work that landed there had
-> to be fetched and copied into the WSL clone by hand, which cost a session.
+> **Where the code lives (2026-12-23).** `/home/clientadmin/isp-live` in WSL
+> (`Ubuntu-24.04`, user `clientadmin`) is the canonical working copy — the dev
+> server, PostgreSQL, the suite and every commit run there.
+> `D:\inventory-dev\ISP-Inventory-Management-System` is a stale duplicate: do
+> not edit, test or commit in it. Work that landed there had to be fetched and
+> copied into the WSL clone by hand, which cost a session.
 
-## Where the work stands
+## Current state (2026-12-23)
 
-**2026-11-28 — the audit corrections are in the working tree, uncommitted.**
+- `main` is at `0125b46` (`feat(accounting): remediate audit findings and harden
+  posting flows (#97)`), squash-merged from PR #97 on 2026-12-22. The feature
+  branch `feat/accounting-audit-remediation` is deleted on GitHub and locally.
+- The push CI run `51075386066` on `main` passed every job that runs on push.
+  `restore-drill` and `test-suite-unsharded` are scheduled-only; the scheduled
+  CI run on 2026-12-21 passed both.
+- Open worklist:
+  [worklist/2026-12-23-post-97-followups](worklist/2026-12-23-post-97-followups/README.md)
+  tracks the post-#97 follow-ups: upgrade rehearsal and rollout notes for
+  migrations 0107–0110, the ledger-posting audit, the scheduled accounting health
+  check with a webhook alert, and the cheque party backfill (migration 0110).
+- Next named product feature with no code:
+  [worklist/2026-11-20-subscription-billing](worklist/2026-11-20-subscription-billing/README.md).
+
+## Where the work stands (history)
+
+**2026-11-28 — the audit corrections landed on `main` (historical note).**
 [docs/audit-2026-11-28.md](docs/audit-2026-11-28.md) is the record. Three
 critical defects and six high ones are fixed: a transaction's SSE broadcast and
 audit-mirror write now happen only after `COMMIT`
@@ -30,7 +47,7 @@ empty binding; `GET /api/stock` fails closed instead of serving the boot-time
 mirror; SSE `dataVersion` strictly increases; `inventory_stock` gained
 `CHECK (quantity_on_hand >= 0)` (migration `0063`, applied to the dev database);
 a sales invoice deducts its stock in one statement instead of one per line; and
-audit ids are UUIDs. Nothing is pushed.
+audit ids are UUIDs. The current tree is on `main`; this paragraph is history.
 
 C3 is no longer reasoned-only. `tests/fiscalCloseRace.concurrency.test.ts` runs
 the real close (`closeFiscalYear`) against the real posting (`postJournal`) on
@@ -110,7 +127,7 @@ Next candidate work: the field-capture remainders
 proof-of-work gallery shipped 2026-11-24), or the subscription-billing plan
 above.
 
-## Running it (WSL, `/root/isp-live`)
+## Running it (WSL, `/home/clientadmin/isp-live`)
 
 - `.env` sets `PORT=3000`: `npm run dev` (`tsx watch server/index.ts`) answers
   on `http://127.0.0.1:3000`. Check `ss -ltnp | grep :3000` before starting a
@@ -125,7 +142,7 @@ above.
   in-process store and says so only by the absence of the boot line
   `Shared state connected (Redis)`.
 - Full suite is ~20–25 min. Run it detached and read the log:
-  `setsid nohup bash -c 'cd /root/isp-live && node scripts/run_tests.mjs > /tmp/suite.log 2>&1; echo EXIT=$? >> /tmp/suite.log' &`
+  `setsid nohup bash -c 'cd /home/clientadmin/isp-live && node scripts/run_tests.mjs > /tmp/suite.log 2>&1; echo EXIT=$? >> /tmp/suite.log' &`
 - `tsx watch` respawns children, so kill the watcher too, and only ever by
   identified PID (`kill <pid>`) — never by name pattern.
 

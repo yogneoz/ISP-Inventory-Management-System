@@ -12,7 +12,7 @@
 
 ## 0. The canonical working copy (read this before touching anything)
 
-The code lives in **WSL**: `wsl.exe -d Ubuntu-24.04 -u root -- bash -lc 'cd /root/isp-live && …'`.
+The code lives in **WSL**: `wsl.exe -d Ubuntu-24.04 -u clientadmin -- bash -lc 'cd /home/clientadmin/isp-live && …'`.
 
 `D:\inventory-dev\ISP-Inventory-Management-System` is a **stale duplicate**. Only
 `.build-staging/` under it is used (the verify harness, screenshots, throwaway
@@ -22,7 +22,7 @@ session.
 
 The dev database also lives in WSL (`127.0.0.1:5432`). `localhost` on Windows
 resolves to IPv6 and does not reach it; from Windows use the distro address
-(`wsl.exe -d Ubuntu-24.04 -u root -- hostname -I`).
+(`wsl.exe -d Ubuntu-24.04 -u clientadmin -- hostname -I`).
 
 ---
 
@@ -52,7 +52,7 @@ Single repository, single `package.json`. Not a monorepo and not Next.js.
 ## 3. Repository layout
 
 ```
-/root/isp-live
+/home/clientadmin/isp-live
 ├── client/src/          React app (Vite root is client/)
 ├── server/              index.ts (boot) + src/ (app, routes, controllers, services, models, …)
 ├── shared/              code and data used by BOTH client and server

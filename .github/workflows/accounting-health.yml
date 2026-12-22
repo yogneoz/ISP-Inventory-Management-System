@@ -1,0 +1,46 @@
+name: Accounting health check
+
+# Daily production probe for the two accounting guards that otherwise need a
+# person to open a screen: control-account agreement (GL balance equals the
+# party subledger) and accounting outbox backlog (owed, failed, or parked at the
+# 10-attempt cap). A failure posts an alert to the repository's webhook secret.
+#
+# Required repository secrets:
+#   PRODUCTION_DATABASE_URL      read-only connection string to the production ledger
+#   ACCOUNTING_ALERT_WEBHOOK_URL Slack-compatible incoming webhook (or any JSON {text} endpoint)
+on:
+  schedule:
+    # 05:17 UTC daily. Off the hour on purpose: GitHub's scheduler is busiest at
+    # :00 and queues (then drops) runs it cannot start promptly.
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One check at a time; a manual run waits for the scheduled one instead of
+# cancelling it.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  accounting-health:
+    name: control accounts agree and the outbox is empty
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The script exits 1 on a mismatch or outbox backlog, 2 when the check
+      # cannot run, and 0 only when both are clean. On 1 or 2 it posts the
+      # alert itself when ALERT_WEBHOOK_URL is set and the job stays red.
+      - name: Check control accounts and outbox backlog
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ACCOUNTING_ALERT_WEBHOOK_URL }}
+        run: npm run check:accounting-health

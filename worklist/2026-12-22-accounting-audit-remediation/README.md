@@ -1,7 +1,7 @@
 # Accounting audit remediation (2026-12-22)
 
 Status: **complete**. Source: static audit of the accounting module done on
-2026-12-22 (10 findings). Work in WSL clone `/root/isp-live`.
+2026-12-22 (10 findings). Work in WSL clone `/home/clientadmin/isp-live`.
 
 ## Findings and fixes
 

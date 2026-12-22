@@ -38,6 +38,11 @@ is the plan, not a second source of truth.
   technician queue is scoped to the caller's own visits, and a visit cannot be
   dispatched to an inactive or departed employee (2026-12-11); offline capture
   and an automatic follow-up into devices/invoices remain open.
+- **Post-PR #97 follow-ups (2026-12-23) — in progress.** Upgrade rehearsal and
+  rollout notes for migrations 0107–0110, ledger-posting audit, scheduled
+  accounting health check with webhook alert, and cheque party backfill
+  (migration 0110). Plan:
+  [2026-12-23-post-97-followups/README.md](2026-12-23-post-97-followups/README.md).
 - **Subscription billing (2026-11-20) — plan opened, no code.** Plan versions,
   service accounts and lifecycle events, idempotent billing runs, subscription
   invoices numbered through `document_identity_registry`, deferred revenue and
