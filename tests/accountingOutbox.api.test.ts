@@ -23,7 +23,12 @@ import dotenv from 'dotenv';
 import { setPermissionMatrix } from '../server/src/state/runtimeState';
 import { submitClaim } from '../server/src/services/mobile.service';
 import { decideClaim } from '../server/src/services/approvalInbox.service';
-import { flushAccountingOutbox } from '../server/src/services/accountingOutbox.service';
+import {
+  accountingOutboxSummary,
+  flushAccountingOutbox,
+  listAccountingOutbox,
+  requeueAccountingOutbox,
+} from '../server/src/services/accountingOutbox.service';
 
 dotenv.config();
 
@@ -216,6 +221,113 @@ describe('accounting outbox (PostgreSQL)', { skip: skipNoDb }, () => {
     const row = await outbox(claimId);
     assert.equal(row.status, 'POSTED', output.slice(0, 600));
     assert.ok(row.journal_id, 'the CLI recorded the journal it posted');
+  });
+
+  test('two parallel flushes post each queued claim exactly once', async () => {
+    const first = await submit(111);
+    const second = await submit(222);
+    for (const claimId of [first, second]) {
+      const decided = await decideClaim(REQUEST, APPROVER_USER, employee(APPROVER, 'Outbox Approver'), claimId, {
+        approve: true,
+        note: 'Approved for concurrent flush',
+      });
+      assert.equal(decided.accountingOutboxStatus, 'QUEUED');
+    }
+
+    const results = await Promise.all([
+      flushAccountingOutbox({ limit: 10, branchId: BRANCH }),
+      flushAccountingOutbox({ limit: 10, branchId: BRANCH }),
+    ]);
+    assert.equal(
+      results.reduce((sum, result) => sum + result.posted, 0),
+      2,
+      JSON.stringify(results.map((result) => result.errors))
+    );
+    for (const claimId of [first, second]) {
+      const row = await outbox(claimId);
+      assert.equal(row.status, 'POSTED');
+      assert.ok(row.journal_id);
+      const journals = await pool!.query(
+        `SELECT count(*)::int AS n FROM gl_journals WHERE source_type = 'EXPENSE_CLAIM' AND source_id = $1`,
+        [claimId]
+      );
+      assert.equal(journals.rows[0].n, 1, 'a claim gets exactly one journal');
+    }
+  });
+
+  test('a stale queued row adopts its existing journal number instead of posting again', async () => {
+    const claimId = await submit(175);
+    const decided = await decideClaim(REQUEST, APPROVER_USER, employee(APPROVER, 'Outbox Approver'), claimId, {
+      approve: true,
+      note: 'Approved for stale-row recovery',
+    });
+    assert.equal(decided.accountingOutboxStatus, 'QUEUED');
+    const first = await flushAccountingOutbox({ limit: 10, branchId: BRANCH });
+    assert.equal(first.posted, 1, JSON.stringify(first.errors));
+    const before = await outbox(claimId);
+    const journalNo = (
+      await pool!.query('SELECT journal_no AS "journalNo" FROM gl_journals WHERE id = $1', [before.journal_id])
+    ).rows[0].journalNo;
+    assert.ok(journalNo, 'the posted journal has a number');
+
+    // Simulate a legacy crash that committed the journal but left the row queued.
+    await pool!.query(
+      `UPDATE accounting_outbox
+          SET status = 'QUEUED', journal_id = NULL, journal_no = NULL, posted_at = NULL
+        WHERE source_type = 'EXPENSE_CLAIM' AND source_id = $1`,
+      [claimId]
+    );
+    const recovered = await flushAccountingOutbox({ limit: 10, branchId: BRANCH });
+    assert.equal(recovered.posted, 1, JSON.stringify(recovered.errors));
+    const row = await outbox(claimId);
+    assert.equal(row.status, 'POSTED');
+    assert.equal(row.journal_id, before.journal_id, 'the existing journal is linked again');
+    assert.equal(row.journal_no, journalNo, 'the existing journal number is kept');
+    const count = await pool!.query(
+      `SELECT COUNT(*)::int AS n FROM gl_journals WHERE source_type = 'EXPENSE_CLAIM' AND source_id = $1`,
+      [claimId]
+    );
+    assert.equal(count.rows[0].n, 1, 'recovery does not post a second journal');
+  });
+
+  test('monitoring lists parked rows and controlled requeue resets attempts', async () => {
+    const claimId = await submit(140);
+    const decided = await decideClaim(REQUEST, APPROVER_USER, employee(APPROVER, 'Outbox Approver'), claimId, {
+      approve: true,
+      note: 'Approved for parked-row test',
+    });
+    assert.equal(decided.accountingOutboxStatus, 'QUEUED');
+    await pool!.query(
+      `UPDATE accounting_outbox
+          SET status = 'FAILED', attempts = 10, last_error = 'parked test error'
+        WHERE source_type = 'EXPENSE_CLAIM' AND source_id = $1`,
+      [claimId]
+    );
+    const summary = await accountingOutboxSummary({ branchId: BRANCH });
+    assert.ok(summary.parked >= 1, 'a row at 10 attempts is counted as parked');
+    const rows = await listAccountingOutbox({ branchId: BRANCH, status: 'FAILED', limit: 50 });
+    assert.ok(rows.some((row: any) => row.source_id === claimId && Number(row.attempts) === 10));
+
+    const rowId = (
+      await pool!.query(
+        "SELECT id FROM accounting_outbox WHERE source_type = 'EXPENSE_CLAIM' AND source_id = $1",
+        [claimId]
+      )
+    ).rows[0].id;
+    assert.equal(await requeueAccountingOutbox(rowId, 'out-other-branch'), null, 'scope blocks another branch');
+    const requeued = await requeueAccountingOutbox(rowId, BRANCH);
+    assert.ok(requeued, 'the parked row is found in its branch');
+    assert.equal(requeued.status, 'QUEUED');
+    assert.equal(Number(requeued.attempts), 0);
+    assert.equal(requeued.last_error, null);
+    const row = await outbox(claimId);
+    assert.equal(row.status, 'QUEUED');
+    assert.equal(Number(row.attempts), 0);
+    assert.equal(row.last_error, null);
+    await pool!.query(
+      "DELETE FROM accounting_outbox WHERE source_type = 'EXPENSE_CLAIM' AND source_id = $1",
+      [claimId]
+    );
   });
 
   test('a rejected claim cancels its posting instead of queueing it', async () => {

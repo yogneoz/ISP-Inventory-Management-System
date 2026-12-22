@@ -1355,7 +1355,7 @@ export async function postJournalLegs(
  * payments, payroll, depreciation, closing entries) reverse through their own
  * controllers because they must also restore the document's status.
  */
-const REVERSIBLE_MANUAL_SOURCES = new Set([
+export const MANUAL_JOURNAL_SOURCES: ReadonlySet<string> = new Set([
   'MANUAL',
   'CASH_RECEIPT',
   'CASH_PAYMENT',
@@ -1386,7 +1386,7 @@ export async function reverseJournal(
   if (!original) throw new ApiError(404, 'Journal not found.');
 
   const sourceType = String(original.sourceType || '').toUpperCase();
-  if (!REVERSIBLE_MANUAL_SOURCES.has(sourceType)) {
+  if (!MANUAL_JOURNAL_SOURCES.has(sourceType)) {
     throw new ApiError(
       409,
       `Journal ${original.journalNo} was posted by ${sourceType || 'another document'}. Reverse it from the document that created it.`

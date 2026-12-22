@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import type { OperationPermissionOverrideUser } from '../../services/api';
 import { getPermissionsMatrix, applyServerMatrix, DEFAULT_PERMISSIONS_MATRIX } from '../../utils/permissions';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import {
@@ -285,6 +286,7 @@ export const PermissionManagement: React.FC<PermissionManagementProps> = ({
         actions={
           <>
             <button
+              type="button"
               onClick={handleReset}
               disabled={!isSuperAdmin || saveBlocked}
               className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-xs transition-colors border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 disabled:opacity-50 disabled:cursor-not-allowed ${isSuperAdmin && !isSaving ? 'cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700' : ''}`}
@@ -298,6 +300,7 @@ export const PermissionManagement: React.FC<PermissionManagementProps> = ({
               </span>
             )}
             <button
+              type="button"
               onClick={handleSave}
               disabled={!isSuperAdmin || saveBlocked}
               className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-blue-600/20 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -309,22 +312,24 @@ export const PermissionManagement: React.FC<PermissionManagementProps> = ({
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
-        <Info className="h-4 w-4 shrink-0" />
-        <p className="min-w-0 flex-1">
-          These toggles apply to every account with the selected role. They do not include one person&apos;s
-          exceptions or assigned sets.
-        </p>
-        {onOpenUserAccess && (
-          <button
-            type="button"
-            onClick={() => onOpenUserAccess()}
-            className="rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
-          >
-            Open User Access &amp; Exceptions
-          </button>
-        )}
-      </div>
+      <InfoCard
+        compact
+        eyebrow="Role permissions"
+        icon={<Info className="h-3.5 w-3.5" />}
+        title="Role defaults apply to every account with this role"
+        description="These toggles do not include one person's exceptions or assigned sets."
+        actions={
+          onOpenUserAccess ? (
+            <button
+              type="button"
+              onClick={() => onOpenUserAccess()}
+              className="cursor-pointer rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+            >
+              Open User Access &amp; Exceptions
+            </button>
+          ) : undefined
+        }
+      />
 
       {saveError && (
         <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 text-xs font-semibold flex items-center gap-2.5 shadow-xs">

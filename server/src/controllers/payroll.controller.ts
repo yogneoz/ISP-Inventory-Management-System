@@ -1635,6 +1635,54 @@ export async function get_payrollRunTdsCertificate(req: any, res: Response): Pro
 }
 
 /**
+ * Shared posting side effects for both direct and approved-draft payroll runs:
+ * TDS eligibility, ledger journal and employee-loan recovery.
+ */
+async function postPayrollRunSideEffects(
+  client: any,
+  req: any,
+  input: {
+    runId: string;
+    runNo: string;
+    branchId: string;
+    periodKey: string;
+    dateAD: string;
+    lines: any[];
+    actor: string | null;
+  }
+): Promise<{ journal: any }> {
+  await assertTdsAllowedForLines(client, input.lines);
+  const journal = await postPayrollRunJournal(client, {
+    runId: input.runId,
+    runNo: input.runNo,
+    branchId: input.branchId,
+    periodKey: input.periodKey,
+    dateAD: input.dateAD,
+    lines: input.lines,
+    actor: input.actor,
+  });
+  const loanRecovery = await applyPayrollLoanRecoveries(client, {
+    runId: input.runId,
+    runNo: input.runNo,
+    branchId: input.branchId,
+    periodKey: input.periodKey,
+    lines: input.lines,
+    actor: input.actor,
+  });
+  if (loanRecovery.total > 0) {
+    await logAuditEvent(
+      req,
+      'RECOVER_HR_EMPLOYEE_LOANS',
+      'ACCOUNTING',
+      `Recovered NPR ${loanRecovery.total.toFixed(2)} from ${loanRecovery.entries} employee loan(s) on payroll run ${input.runNo}.`,
+      input.branchId,
+      client
+    );
+  }
+  return { journal };
+}
+
+/**
  * POST /api/payroll-runs
  * Body: { branchId, periodKey, runDateAD?, lines: [{ employeeId, gross, tds, ssf, advance, loan }] }
  */
@@ -1816,7 +1864,7 @@ export async function post_payrollRun(req: any, res: Response): Promise<any> {
       );
     }
 
-    const journal = await postPayrollRunJournal(client, {
+    const { journal } = await postPayrollRunSideEffects(client, req, {
       runId,
       runNo,
       branchId,
@@ -2313,14 +2361,13 @@ export async function post_payrollRunPost(req: any, res: Response): Promise<any>
     }
 
     const lines = (await client.query(PAYROLL_LINES_BY_RUN_SQL, [id])).rows;
-    await assertTdsAllowedForLines(client, lines);
     const runNo = await issueNextDocNumber(
       String(run.branchId),
       'PAYROLL_RUN',
       String(run.runDateAD),
       client
     );
-    const journal = await postPayrollRunJournal(client, {
+    const { journal } = await postPayrollRunSideEffects(client, req, {
       runId: id,
       runNo,
       branchId: String(run.branchId),
@@ -2329,27 +2376,9 @@ export async function post_payrollRunPost(req: any, res: Response): Promise<any>
       lines,
       actor: actorOf(req),
     });
-    const loanRecovery = await applyPayrollLoanRecoveries(client, {
-      runId: id,
-      runNo,
-      branchId: String(run.branchId),
-      periodKey: String(run.periodKey),
-      lines,
-      actor: actorOf(req),
-    });
     const updated = (
       await client.query(PAYROLL_RUN_SET_POSTED_SQL, [id, runNo, journal.id, actorOf(req)])
     ).rows[0];
-    if (loanRecovery.total > 0) {
-      await logAuditEvent(
-        req,
-        'RECOVER_HR_EMPLOYEE_LOANS',
-        'ACCOUNTING',
-        `Recovered NPR ${loanRecovery.total.toFixed(2)} from ${loanRecovery.entries} employee loan(s) on payroll run ${runNo}.`,
-        String(run.branchId),
-        client
-      );
-    }
     await logAuditEvent(
       req,
       'POST_PAYROLL_RUN',

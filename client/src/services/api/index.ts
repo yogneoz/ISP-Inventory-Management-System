@@ -484,6 +484,7 @@ export const api = {
   createPurchaseInvoice: procurement.createPurchaseInvoice,
   recordInvoicePayment: procurement.recordInvoicePayment,
   deletePurchaseInvoice: procurement.deletePurchaseInvoice,
+  cancelPurchaseInvoice: procurement.cancelPurchaseInvoice,
   getInvoicePayments: procurement.getInvoicePayments,
 
   // Vendor Payments Sub-ledger
@@ -791,6 +792,9 @@ export const api = {
   seedChartDefaults: accounting.seedChartDefaults,
   getSettlementAccounts: accounting.getSettlementAccounts,
   getPostingDefaults: accounting.getPostingDefaults,
+  getOpeningReadiness: accounting.getOpeningReadiness,
+  getAccountingOutbox: accounting.getAccountingOutbox,
+  requeueAccountingOutbox: accounting.requeueAccountingOutbox,
   getBillTerms: accounting.getBillTerms,
   createBillTerm: accounting.createBillTerm,
   updateBillTerm: accounting.updateBillTerm,

@@ -790,11 +790,11 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
         icon={internalTab === 'CREATE' ? <PlusCircle className="h-5 w-5" /> : <Undo2 className="h-5 w-5" />}
         actions={
           viewing ? (
-            <button className={btnGhost} onClick={closeReturnDetail}>
+            <button type="button" className={btnGhost} onClick={closeReturnDetail}>
               <ArrowLeft className="h-4 w-4" /> Back to Register
             </button>
           ) : internalTab === 'CREATE' ? (
-            <button className={btnGhost} onClick={() => setInternalTab('LIST')}>
+            <button type="button" className={btnGhost} onClick={() => setInternalTab('LIST')}>
               <ArrowLeft className="h-4 w-4" /> Back to Register
             </button>
           ) : (
@@ -818,7 +818,7 @@ export const ReturnsRegister: React.FC<ReturnsRegisterProps> = ({
                 {irdExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
                 {irdExporting ? 'Exporting…' : `Export ${isPurchase ? 'PR' : 'SR'} Excel`}
               </button>
-              <button className={btnPrimary} onClick={() => { resetForm(); setInternalTab('CREATE'); }}>
+              <button type="button" className={btnPrimary} onClick={() => { resetForm(); setInternalTab('CREATE'); }}>
                 <PlusCircle className="h-4 w-4" /> New {isPurchase ? 'Purchase' : 'Sales'} Return
               </button>
             </div>

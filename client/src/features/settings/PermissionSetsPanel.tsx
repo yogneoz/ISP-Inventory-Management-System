@@ -16,6 +16,7 @@ import type { User } from '../../types';
 import { api } from '../../services/api';
 import type { PermissionSetSummary } from '../../services/api';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
+import { InfoCard } from '../../components/common/InfoCard';
 import { useDialog } from '../../components/common/DialogProvider';
 import { DEFAULT_GROUPS } from './permissionGroups';
 import {
@@ -249,14 +250,18 @@ export const PermissionSetsPanel: React.FC<PermissionSetsPanelProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
-        <Layers className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>
-          A permission set is a reusable bundle of <strong>grants</strong>. Assign it to several
-          people in <strong>User exceptions</strong>; an individual deny on a user still wins.
-          Deleting a set removes its grants from every member immediately.
-        </p>
-      </div>
+      <InfoCard
+        compact
+        eyebrow="Permission sets"
+        icon={<Layers className="h-3.5 w-3.5" />}
+        title="Reusable bundles of grants"
+        description={
+          <>
+            Assign it to several people in <strong>User exceptions</strong>; an individual deny on a
+            user still wins. Deleting a set removes its grants from every member immediately.
+          </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
         {/* Set list */}
@@ -399,7 +404,7 @@ export const PermissionSetsPanel: React.FC<PermissionSetsPanelProps> = ({
                       type="button"
                       onClick={() => void handleDelete()}
                       disabled={saving || deleting}
-                      className="flex items-center gap-1 rounded-xl border border-rose-300 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                      className="flex items-center gap-1 rounded-xl border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-rose-800 dark:bg-[#0f1218] dark:text-rose-300 dark:hover:bg-rose-950/40"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       {deleting ? 'Deleting…' : 'Delete set'}

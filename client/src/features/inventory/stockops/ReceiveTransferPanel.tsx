@@ -9,6 +9,7 @@ import { api } from '../../../services/api';
 import { formatNPR } from '../../../utils/nprFormat';
 import { isOperationAllowed } from '../../../utils/permissions';
 import { useReceiveVerification, ReceiveVerificationModal } from '../../../components/common/ReceiveVerificationModal';
+import { InfoCard } from '../../../components/common/InfoCard';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -759,7 +760,7 @@ export const ReceiveTransferPanel: React.FC<ReceiveTransferPanelProps> = ({
                   </span>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setDirectCancelModalShipment(null)}
                 className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg cursor-pointer"
@@ -865,7 +866,7 @@ export const ReceiveTransferPanel: React.FC<ReceiveTransferPanelProps> = ({
                   </span>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setRequestCancelModalShipment(null)}
                 className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg cursor-pointer"
@@ -890,12 +891,23 @@ export const ReceiveTransferPanel: React.FC<ReceiveTransferPanelProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-[11px] text-amber-900 dark:text-amber-300">
-                <span>
-                  <strong>Workflow Approval Notice:</strong> Since you are logged in as{' '}
-                  <span className="font-bold underline">{currentUser?.role || 'Staff'}</span>, submitting this will list an official transfer cancellation order in the <strong>Workflow Approval Center</strong>. Once an authorized person approves, the in-transit transfer will be cancelled and stock will be returned to the source branch.
-                </span>
-              </div>
+              <InfoCard
+                compact
+                eyebrow="Workflow approval"
+                icon={<ShieldAlert className="h-3.5 w-3.5" />}
+                title="Cancellation needs authorized approval"
+                badges={[{ label: 'Approval required', tone: 'amber' }]}
+                description={
+                  <>
+                    Since you are logged in as{' '}
+                    <span className="font-bold underline">{currentUser?.role || 'Staff'}</span>,
+                    submitting this will list an official transfer cancellation order in the{' '}
+                    <strong>Workflow Approval Center</strong>. Once an authorized person approves,
+                    the in-transit transfer will be cancelled and stock will be returned to the
+                    source branch.
+                  </>
+                }
+              />
 
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-700 dark:text-slate-300 mb-1">

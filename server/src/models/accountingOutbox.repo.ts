@@ -58,17 +58,29 @@ export const OUTBOX_CLAIM_QUEUED_SQL = `
    ORDER BY queued_at ASC NULLS LAST, created_at ASC
    LIMIT $1`;
 
+/** Lock one still-owed row inside the same transaction that posts its journal. */
+export const OUTBOX_LOCK_ROW_SQL = `
+  SELECT ${OUTBOX_COLUMNS}
+    FROM accounting_outbox
+   WHERE id = $1
+     AND status IN ('QUEUED', 'FAILED')
+     AND attempts < 10
+   FOR UPDATE`;
+
 export const OUTBOX_MARK_POSTED_SQL = `
   UPDATE accounting_outbox
      SET status = 'POSTED', journal_id = $2, journal_no = $3,
          posted_at = COALESCE(posted_at, now()), last_error = NULL, updated_at = now()
    WHERE id = $1
+     AND status IN ('QUEUED', 'FAILED')
   RETURNING ${OUTBOX_COLUMNS}`;
 
 export const OUTBOX_MARK_FAILED_SQL = `
   UPDATE accounting_outbox
      SET status = 'FAILED', attempts = attempts + 1, last_error = $2, updated_at = now()
    WHERE id = $1
+     AND status IN ('QUEUED', 'FAILED')
+     AND attempts < 10
   RETURNING ${OUTBOX_COLUMNS}`;
 
 export const OUTBOX_PENDING_COUNT_SQL = `
@@ -81,5 +93,26 @@ export const OUTBOX_LIST_SQL = `
   SELECT ${OUTBOX_COLUMNS}
     FROM accounting_outbox
    WHERE ($1::text IS NULL OR status = $1)
+     AND ($3::text IS NULL OR branch_id = $3)
    ORDER BY created_at DESC
    LIMIT $2`;
+
+/** Monitor totals: owed work, failed rows and parked rows at the 10-attempt cap. */
+export const OUTBOX_MONITOR_COUNTS_SQL = `
+  SELECT
+    COUNT(*) FILTER (WHERE status IN ('QUEUED', 'FAILED'))::int AS owed,
+    COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed,
+    COUNT(*) FILTER (WHERE status IN ('QUEUED', 'FAILED') AND attempts >= 10)::int AS parked
+    FROM accounting_outbox
+   WHERE ($1::text IS NULL OR branch_id = $1)`;
+
+/** Controlled requeue: reset a failed row or one parked at the 10-attempt cap. */
+export const OUTBOX_REQUEUE_SQL = `
+  UPDATE accounting_outbox
+     SET status = 'QUEUED', attempts = 0, last_error = NULL,
+         queued_at = now(), updated_at = now()
+   WHERE id = $1
+     AND status IN ('QUEUED', 'FAILED')
+     AND (status = 'FAILED' OR attempts >= 10)
+     AND ($2::text IS NULL OR branch_id = $2)
+  RETURNING ${OUTBOX_COLUMNS}`;

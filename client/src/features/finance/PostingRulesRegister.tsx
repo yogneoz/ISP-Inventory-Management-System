@@ -14,20 +14,26 @@ import {
   BookOpenCheck,
   CheckCircle2,
   GitBranch,
+  Inbox,
   Layers,
+  RefreshCw,
+  RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
 import { KpiStrip, KPI_TONE_TEXT } from '../../components/common/KpiStrip';
+import { InfoCard } from '../../components/common/InfoCard';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import { normalizeChartHealth } from '../../utils/chartHealth';
 import type {
   AccountingAccount,
+  AccountingOutboxResponse,
   AccountingSubledger,
   ChartHealth,
   ControlReconciliationResponse,
   PostingDefault,
 } from '../../services/api/accounting';
+import { isOperationAllowed } from '../../utils/permissions';
 import {
   AccountingRegisterShell,
   RegisterEmpty,
@@ -62,7 +68,7 @@ const EMPTY_STATE: RulesState = {
   health: null,
 };
 
-type RulesTab = 'RULES' | 'CONTROL';
+type RulesTab = 'RULES' | 'CONTROL' | 'OUTBOX';
 
 const panel =
   'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900/40';
@@ -270,14 +276,13 @@ const RuleExplorer: React.FC<{
 
         <div className="space-y-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/20">
           {selected.note && <p className={subtle}>{selected.note}</p>}
-          <div className="flex items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 dark:border-indigo-500/30 dark:bg-indigo-950/20">
-            <BookOpenCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-            <p className="text-[11px] leading-5 text-indigo-900 dark:text-indigo-200">
-              The posting service reads the active ledger holding each role. If a required role is
-              missing, the document is refused with the missing role named — it is never posted with
-              a guessed account.
-            </p>
-          </div>
+          <InfoCard
+            compact
+            eyebrow="Posting service"
+            icon={<BookOpenCheck className="h-3.5 w-3.5" />}
+            title="Missing roles are never guessed"
+            description="The posting service reads the active ledger holding each role. If a required role is missing, the document is refused with the missing role named — it is never posted with a guessed account."
+          />
           <p className="text-[10px] text-slate-400 dark:text-slate-500">
             Change a mapping in <span className="font-semibold">Master Data &amp; Setup → Chart of Accounts</span>{' '}
             by editing the ledger and setting its <span className="font-semibold">Posting role</span>.
@@ -625,6 +630,12 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [outbox, setOutbox] = useState<AccountingOutboxResponse | null>(null);
+  const [outboxLoading, setOutboxLoading] = useState(false);
+  const [outboxError, setOutboxError] = useState('');
+  const [outboxStatus, setOutboxStatus] = useState('ALL');
+  const [outboxReloadKey, setOutboxReloadKey] = useState(0);
+  const [requeueingId, setRequeueingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -680,6 +691,48 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible, scope.branchId, activationKey, reloadKey]);
 
+  useEffect(() => {
+    if (!isVisible) return;
+    let live = true;
+    setOutboxLoading(true);
+    setOutboxError('');
+    void api
+      .getAccountingOutbox({
+        branchId: scope.branchId === 'ALL' ? undefined : scope.branchId,
+        status: outboxStatus === 'ALL' ? undefined : outboxStatus,
+        limit: 100,
+      })
+      .then((result) => {
+        if (live) setOutbox(result);
+      })
+      .catch((err: any) => {
+        if (!live) return;
+        setOutboxError(err?.message || 'The accounting outbox could not be read.');
+      })
+      .finally(() => {
+        if (live) setOutboxLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVisible, scope.branchId, activationKey, outboxReloadKey, outboxStatus]);
+
+  const canPost = isOperationAllowed('gl-post', currentUser?.role);
+
+  const handleRequeue = async (id: string) => {
+    setRequeueingId(id);
+    setOutboxError('');
+    try {
+      await api.requeueAccountingOutbox(id);
+      setOutboxReloadKey((key) => key + 1);
+    } catch (err: any) {
+      setOutboxError(err?.message || 'Could not requeue this outbox row.');
+    } finally {
+      setRequeueingId(null);
+    }
+  };
+
   const mappedRoleCount = useMemo(() => {
     const roles = uniqueRuleRoles();
     return roles.filter((role) => Boolean(state.defaults[role])).length;
@@ -693,6 +746,12 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
   const reconciled = state.reconciliations.filter(
     (row) => Math.abs(Number(row.difference)) < 0.005
   ).length;
+  const controlReady = Boolean(
+    state.health &&
+      state.health.missingPostingRoles.length === 0 &&
+      state.health.controlAccountsWithoutSubledger.length === 0 &&
+      state.health.inactiveAccountsHoldingRole.length === 0
+  );
 
   return (
     <AccountingRegisterShell
@@ -709,67 +768,52 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
     >
       {loaded ? (
         <div className="space-y-4">
-          <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 p-5 text-white shadow-lg">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="max-w-3xl">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-300">
-                  Account control contract
-                </p>
-                <h2 className="mt-1 text-lg font-bold tracking-tight">
-                  One document, one posting rule, one live ledger per role
-                </h2>
-                <p className="mt-2 text-xs leading-6 text-slate-300">
-                  Operational screens do not choose account codes. They ask the posting services for
-                  a role, the role resolves to the active ledger in the chart, and every control line
-                  writes its party or branch book in the same transaction. This screen makes that
-                  chain readable before a document is posted.
-                </p>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold ${
-                  state.health &&
-                  state.health.missingPostingRoles.length === 0 &&
-                  state.health.controlAccountsWithoutSubledger.length === 0 &&
-                  state.health.inactiveAccountsHoldingRole.length === 0
-                    ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30'
-                    : 'bg-amber-400/15 text-amber-200 ring-1 ring-amber-300/30'
-                }`}
-              >
-                {state.health &&
-                state.health.missingPostingRoles.length === 0 &&
-                state.health.controlAccountsWithoutSubledger.length === 0 &&
-                state.health.inactiveAccountsHoldingRole.length === 0 ? (
+          <InfoCard
+            eyebrow="Account control contract"
+            title="One document, one posting rule, one live ledger per role"
+            description="Operational screens do not choose account codes. They ask the posting services for a role, the role resolves to the active ledger in the chart, and every control line writes its party or branch book in the same transaction. This screen makes that chain readable before a document is posted."
+            badges={[
+              {
+                label: controlReady ? 'Role control ready' : 'Review setup',
+                tone: controlReady ? 'emerald' : 'amber',
+                icon: controlReady ? (
                   <CheckCircle2 className="h-3.5 w-3.5" />
                 ) : (
                   <AlertTriangle className="h-3.5 w-3.5" />
-                )}
-                {state.health &&
-                state.health.missingPostingRoles.length === 0 &&
-                state.health.controlAccountsWithoutSubledger.length === 0 &&
-                state.health.inactiveAccountsHoldingRole.length === 0
-                  ? 'Role control ready'
-                  : 'Review setup'}
-              </span>
-            </div>
-            <div className="mt-4 grid grid-cols-1 gap-2 text-[11px] text-slate-300 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                'Document event selects a posting rule',
-                'Rule line names a posting role',
-                'Role resolves to one active ledger',
-                'Control line writes its subledger book',
-              ].map((step, index) => (
-                <div
-                  key={step}
-                  className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-2"
-                >
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-400/20 text-[10px] font-bold text-indigo-200">
-                    {index + 1}
-                  </span>
-                  <span>{step}</span>
+                ),
+              },
+            ]}
+            items={[
+              { title: 'Document event selects a posting rule' },
+              { title: 'Rule line names a posting role' },
+              { title: 'Role resolves to one active ledger' },
+              { title: 'Control line writes its subledger book' },
+            ]}
+          />
+
+          {outbox && outbox.summary.owed > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-bold">
+                    Accounting outbox needs attention: {outbox.summary.owed} owed, {outbox.summary.failed} failed
+                    {outbox.summary.parked > 0 ? `, ${outbox.summary.parked} parked after 10 attempts` : ''}.
+                  </p>
+                  <p className="mt-0.5 text-[11px] opacity-80">
+                    Parked rows stop retrying until an operator requeues them.
+                  </p>
                 </div>
-              ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('OUTBOX')}
+                className="rounded-lg border border-amber-400/70 bg-white/70 px-3 py-1.5 text-[11px] font-bold hover:bg-white dark:border-amber-500/50 dark:bg-amber-900/30 dark:hover:bg-amber-900/50"
+              >
+                Open outbox
+              </button>
             </div>
-          </div>
+          )}
 
           <KpiStrip
             items={[
@@ -831,6 +875,22 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
             >
               <ShieldCheck className="h-3.5 w-3.5" /> Account control
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'OUTBOX'}
+              onClick={() => setTab('OUTBOX')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                tab === 'OUTBOX'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Inbox className="h-3.5 w-3.5" /> Outbox
+              {outbox && outbox.summary.owed > 0 ? (
+                <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">{outbox.summary.owed}</span>
+              ) : null}
+            </button>
           </div>
 
           {tab === 'RULES' ? (
@@ -839,8 +899,111 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
               selectedId={selectedRuleId}
               onSelect={setSelectedRuleId}
             />
-          ) : (
+          ) : tab === 'CONTROL' ? (
             <AccountControlView state={state} branchId={scope.branchId} />
+          ) : (
+            <div className={`${panel} overflow-hidden`}>
+              <div className={`${panelHeader} flex flex-wrap items-center justify-between gap-2`}>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">Accounting outbox</h3>
+                  <p className={subtle}>
+                    Claim postings waiting to flush, failed attempts and rows parked at the 10-attempt cap.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={outboxStatus}
+                    onChange={(event) => setOutboxStatus(event.target.value)}
+                    aria-label="Outbox status filter"
+                    className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="ALL">All statuses</option>
+                    <option value="QUEUED">Queued</option>
+                    <option value="FAILED">Failed</option>
+                    <option value="POSTED">Posted</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setOutboxReloadKey((key) => key + 1)}
+                    disabled={outboxLoading}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${outboxLoading ? 'animate-spin' : ''}`} /> Refresh
+                  </button>
+                </div>
+              </div>
+              {outboxError ? (
+                <p className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                  {outboxError}
+                </p>
+              ) : null}
+              {outbox && (
+                <div className="grid grid-cols-3 gap-2 border-b border-slate-200 px-4 py-2 text-[11px] dark:border-slate-800">
+                  <span>Owed: <strong>{outbox.summary.owed}</strong></span>
+                  <span>Failed: <strong>{outbox.summary.failed}</strong></span>
+                  <span>Parked (10 attempts): <strong>{outbox.summary.parked}</strong></span>
+                </div>
+              )}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                    <tr>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Source</th>
+                      <th className="px-3 py-2">Branch</th>
+                      <th className="px-3 py-2 text-right">Amount</th>
+                      <th className="px-3 py-2 text-right">Attempts</th>
+                      <th className="px-3 py-2">Last error</th>
+                      <th className="px-3 py-2">Journal</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(outbox?.rows || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                          {outboxLoading ? 'Loading outbox…' : 'No outbox rows for this filter.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      (outbox?.rows || []).map((row) => {
+                        const parked = (row.status === 'QUEUED' || row.status === 'FAILED') && Number(row.attempts) >= 10;
+                        const canRequeue = canPost && (row.status === 'FAILED' || parked);
+                        return (
+                          <tr key={row.id} className="align-top">
+                            <td className="whitespace-nowrap px-3 py-2 font-bold">
+                              <span className={`rounded-md px-1.5 py-0.5 text-[10px] ${parked ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' : row.status === 'FAILED' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+                                {row.status}{parked ? ' (parked)' : ''}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 font-mono">{row.source_type}:{row.source_id}</td>
+                            <td className="px-3 py-2">{row.branch_id}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right font-mono">{Number(row.amount).toFixed(2)} {row.currency}</td>
+                            <td className="px-3 py-2 text-right font-mono">{row.attempts}</td>
+                            <td className="max-w-[22rem] break-words px-3 py-2 text-rose-700 dark:text-rose-300">{row.last_error || '—'}</td>
+                            <td className="px-3 py-2 font-mono">{row.journal_no || '—'}</td>
+                            <td className="px-3 py-2 text-right">
+                              {canRequeue ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRequeue(row.id)}
+                                  disabled={requeueingId === row.id || outboxLoading}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 px-2 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-700 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                                >
+                                  <RotateCcw className={`h-3 w-3 ${requeueingId === row.id ? 'animate-spin' : ''}`} /> Requeue
+                                </button>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
         </div>
       ) : (

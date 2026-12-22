@@ -22,6 +22,7 @@ import {
   type VatReturnPayload,
 } from '../../services/api/accounting';
 import { BsPeriodPicker } from '../../components/common/BsPeriodPicker';
+import { DateField } from '../../components/DateField';
 import { PeriodRangeField } from '../../components/common/PeriodRangeField';
 import { useRegisterPeriodFilter } from '../../hooks/useRegisterPeriodFilter';
 import { periodSelectionParams } from '../../utils/periodSelection';
@@ -85,6 +86,7 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [acknowledgementNo, setAcknowledgementNo] = useState('');
+  const [filedOnAD, setFiledOnAD] = useState('');
   const [note, setNote] = useState('');
   const [unfileReason, setUnfileReason] = useState('');
 
@@ -134,11 +136,13 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
     try {
       const filed = await fileVatReturn(filingKey, {
         acknowledgementNo: acknowledgementNo.trim() || undefined,
+        filedOnAD: filedOnAD || undefined,
         note: note.trim() || undefined,
       });
       setPayload(filed);
       setNotice(`Filed ${filingKey}. The month cannot change while it stays filed.`);
       setNote('');
+      setFiledOnAD('');
     } catch (err: any) {
       setError(err?.message || 'The return could not be filed.');
     } finally {
@@ -248,7 +252,7 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
           />
           <button
             type="button"
-            className="rounded border border-slate-300 px-3 py-1 text-sm disabled:opacity-50 dark:border-slate-600"
+            className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800"
             onClick={() => {
               invalidateReportCache();
               void load();
@@ -259,7 +263,7 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
           </button>
           <button
             type="button"
-            className="rounded border border-slate-300 px-3 py-1 text-sm disabled:opacity-50 dark:border-slate-600"
+            className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800"
             onClick={onExport}
             disabled={!payload}
           >
@@ -267,7 +271,7 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
           </button>
           <button
             type="button"
-            className="rounded border border-slate-300 px-3 py-1 text-sm"
+            className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800"
             onClick={() => window.print()}
           >
             Print
@@ -562,6 +566,19 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
                     : 'Filing needs the Close periods (gl-close) permission.'}
                 </p>
                 <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400" htmlFor="vat-filed-on">
+                      Filing date (AD)
+                    </label>
+                    <DateField
+                      id="vat-filed-on"
+                      value={filedOnAD}
+                      onChange={setFiledOnAD}
+                      mode={dateMode}
+                      ariaLabel="VAT filing date"
+                      compact
+                    />
+                  </div>
                   <div>
                     <label className="block text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400" htmlFor="vat-ack">
                       IRD acknowledgement

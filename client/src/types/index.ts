@@ -904,6 +904,7 @@ export interface PurchaseInvoice {
   nonTaxableAmount: number;
   grandTotal: number;
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID';
+  status?: 'POSTED' | 'CANCELLED';
   amountPaid: number;
   notes?: string;
 }

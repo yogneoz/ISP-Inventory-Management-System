@@ -635,6 +635,7 @@ export const CustomersManagement: React.FC<CustomersManagementProps> = ({
             {/* Exporting the last successful rows while the current read is
                 failing would write a file as if it were this filter's answer. */}
             <button
+              type="button"
               onClick={handleExportCSV}
               disabled={Boolean(devicesFetchError)}
               title={devicesFetchError ? 'Retry the device read before exporting' : undefined}
@@ -646,6 +647,7 @@ export const CustomersManagement: React.FC<CustomersManagementProps> = ({
 
             {canManageCustomers && (
               <button
+                type="button"
                 onClick={() => {
                   setAssignType('RENTAL');
                   setCustomerCode(`CUST-${Math.floor(1000 + Math.random() * 9000)}`);
@@ -1002,6 +1004,8 @@ export const CustomersManagement: React.FC<CustomersManagementProps> = ({
                 <span>Customer Hardware Deployment Details</span>
               </h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setViewingRecord(null)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
@@ -1177,6 +1181,8 @@ export const CustomersManagement: React.FC<CustomersManagementProps> = ({
                 <span>Assign Customer Device (Device & PON Serial Entry)</span>
               </h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setIsModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
@@ -1465,7 +1471,7 @@ export const CustomersManagement: React.FC<CustomersManagementProps> = ({
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setApprovalTarget(null)}
                 className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
@@ -1611,6 +1617,7 @@ export const CustomersManagement: React.FC<CustomersManagementProps> = ({
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={() => {
                   setIsExchangeModalOpen(false);
                   setSelectedDeviceForExchange(null);

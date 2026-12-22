@@ -608,6 +608,7 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
             chequeDateBS: chequeCapture.chequeDateBS,
             direction: 'RECEIVED',
             party: chequeCapture.party,
+            partyId: newInv.customerId || null,
             bankName: chequeCapture.bankName,
             amount: chequeCapture.amount,
             memo: chequeCapture.memo || `Sales invoice ${newInv.invoiceNumber}`,

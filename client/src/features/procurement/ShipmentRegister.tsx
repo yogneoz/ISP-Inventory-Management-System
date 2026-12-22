@@ -3,6 +3,7 @@ import { Shipment, Branch, User, ApprovalRequest } from '../../types';
 import { formatDualDate, formatBSDate } from '../../utils/nepaliCalendar';
 import { DateField } from '../../components/DateField';
 import { FilterCard } from '../../components/common/FilterCard';
+import { InfoCard } from '../../components/common/InfoCard';
 import { exportToCSV } from '../../utils/exportUtils';
 import { isOperationAllowed } from '../../utils/permissions';
 import { api } from '../../services/api';
@@ -742,6 +743,8 @@ export const ShipmentRegister: React.FC<ShipmentRegisterProps> = ({
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setDirectCancelModalShipment(null)}
                 className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
               >
@@ -850,6 +853,8 @@ export const ShipmentRegister: React.FC<ShipmentRegisterProps> = ({
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setRequestCancelModalShipment(null)}
                 className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
               >
@@ -858,17 +863,18 @@ export const ShipmentRegister: React.FC<ShipmentRegisterProps> = ({
             </div>
 
             <form onSubmit={handleRequestCancelSubmit} className="p-5 space-y-4">
-              <div className={`p-3.5 rounded-xl border flex items-start gap-3 text-xs ${
-                isDarkMode ? 'bg-amber-950/30 border-amber-800/50 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800'
-              }`}>
-                <Info className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
-                <div className="space-y-1">
-                  <div className="font-bold">Workflow Approval Process</div>
-                  <p>
-                    As a branch operator, this cancellation request will be submitted to the <span className="font-bold underline">Workflow Approval Center</span> for Super Admin or Inventory Manager review and authorization.
-                  </p>
-                </div>
-              </div>
+              <InfoCard
+                compact
+                eyebrow="Approval workflow"
+                icon={<Info className="h-3.5 w-3.5" />}
+                title="Workflow Approval Process"
+                description={
+                  <>
+                    As a branch operator, this cancellation request will be submitted to the{' '}
+                    <span className="font-bold underline">Workflow Approval Center</span> for Super Admin or Inventory Manager review and authorization.
+                  </>
+                }
+              />
 
               {/* Transfer Details Card */}
               <div className={`p-3 rounded-xl border text-xs space-y-2 ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
@@ -945,6 +951,8 @@ export const ShipmentRegister: React.FC<ShipmentRegisterProps> = ({
                 <h3 className="font-bold text-sm">Withdraw Cancellation Request</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setCancelPendingRequestModal(null)}
                 className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
               >

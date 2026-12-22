@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useActivationKey } from '../../components/common/KeepMounted';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { DocumentNumberConfig } from '../../types';
 import { api } from '../../services/api';
 import {
@@ -208,24 +209,22 @@ export const DocumentNumbering: React.FC = () => {
       )}
 
       {/* Format explanation banner */}
-      <div className={`rounded-2xl border p-4 flex items-start gap-3 bg-indigo-50/70 border-indigo-200 text-indigo-900 dark:bg-indigo-950/40 dark:border-indigo-800/70 dark:text-indigo-200`}>
-        <ShieldCheck className="h-5 w-5 text-indigo-500 dark:text-indigo-400 flex-shrink-0 mt-0.5" />
-        <div className="text-xs space-y-1.5">
-          <p className="font-bold">
-            Server-issued numbering — the counter is never editable and cannot skip or repeat.
-          </p>
-          <p className="font-mono font-semibold">
-            {'{PREFIX}-{BRANCH_CODE}-{YYYYMMDD}{NNNN}'}
-            <span className="ml-2 text-indigo-500 dark:text-indigo-300 font-bold">PO-BRC01-202609150001</span>
-          </p>
-          <p className="text-indigo-700/80 dark:text-indigo-300/80 leading-relaxed">
-            Each branch gets its own daily sequence per document type. The 4-digit counter resets to 1 at midnight
-            and is claimed atomically in PostgreSQL, so two users can never receive the same number — even after a
-            server restart. The branch code, date, and counter are always derived automatically; only the leading
-            <span className="font-bold"> prefix</span> (doc-type code) is configurable below.
-          </p>
-        </div>
-      </div>
+      <InfoCard
+        eyebrow="Numbering format"
+        icon={<ShieldCheck className="h-3.5 w-3.5" />}
+        title="Server-issued numbering — the counter is never editable and cannot skip or repeat."
+        description={
+          <>
+            <p className="font-mono font-semibold text-slate-900 dark:text-slate-200">
+              {'{PREFIX}-{BRANCH_CODE}-{YYYYMMDD}{NNNN}'}
+              <span className="ml-2 font-bold text-indigo-700 dark:text-indigo-300">PO-BRC01-202609150001</span>
+            </p>
+            <p className="mt-1.5">
+              Each branch gets its own daily sequence per document type. The 4-digit counter resets to 1 at midnight and is claimed atomically in PostgreSQL, so two users can never receive the same number — even after a server restart. The branch code, date, and counter are always derived automatically; only the leading <strong className="text-slate-900 dark:text-slate-200">prefix</strong> (doc-type code) is configurable below.
+            </p>
+          </>
+        }
+      />
 
       {/* Section 2: DOCUMENT NUMBERING PENFIX CONFIGURATION */}
       <div className={`rounded-2xl border p-6 shadow-xl space-y-4 bg-white border-slate-200 shadow-xs dark:bg-[#0f1218] dark:border-indigo-900/50`}>
@@ -404,7 +403,7 @@ export const DocumentNumbering: React.FC = () => {
                   Edit Document Class: {editingDocConfig.documentType}
                 </h3>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setEditingDocConfig(null)}
                 className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400"
@@ -499,7 +498,7 @@ export const DocumentNumbering: React.FC = () => {
                 <Hash className="h-5 w-5 text-indigo-500" />
                 <h3 className="text-base font-bold">New Document Class</h3>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsCreateOpen(false)}
                 className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400"

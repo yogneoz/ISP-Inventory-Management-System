@@ -314,25 +314,29 @@ export const StockValuation: React.FC<StockValuationProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex h-8 items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-slate-900">
               <button
+                type="button"
                 onClick={() => setSubView('ITEMIZED')}
-                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'ITEMIZED' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
+                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'ITEMIZED' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white text-slate-600 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-white'}`}
               >
                 Itemized Stock
               </button>
               <button
+                type="button"
                 onClick={() => setSubView('CATEGORY')}
-                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'CATEGORY' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
+                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'CATEGORY' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white text-slate-600 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-white'}`}
               >
                 Category Share
               </button>
               <button
+                type="button"
                 onClick={() => setSubView('BRANCH')}
-                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'BRANCH' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
+                className={`h-full rounded-md px-2.5 text-[11px] font-bold transition-all cursor-pointer ${subView === 'BRANCH' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white text-slate-600 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-white'}`}
               >
                 Branch Matrix
               </button>
             </div>
             <button
+              type="button"
               onClick={exportValuationCSV}
               className="flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-500 shadow-xs transition-all cursor-pointer"
             >

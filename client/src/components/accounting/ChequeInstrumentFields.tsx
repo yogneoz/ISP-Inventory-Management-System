@@ -15,6 +15,8 @@
  */
 import React from 'react';
 import { DateField, type DateMode } from '../DateField';
+import { CustomerPicker } from '../common/CustomerPicker';
+import type { CustomerRecord } from '../../types';
 
 export type ChequeDirection = 'ISSUED' | 'RECEIVED';
 
@@ -23,9 +25,15 @@ export interface ChequeInstrumentDraft {
   chequeDateAD: string;
   direction: ChequeDirection;
   party: string;
+  partyId?: string;
   bankName: string;
   amount: string;
   memo: string;
+}
+
+export interface ChequePartyOption {
+  id: string;
+  name: string;
 }
 
 export interface ChequeBranchOption {
@@ -68,6 +76,10 @@ interface ChequeInstrumentFieldsProps {
   amountHint?: string;
   /** Caller-owned controls that sit with these fields, e.g. the register's status row. */
   extraFields?: React.ReactNode;
+  /** Supplier options for an issued cheque; received cheques use the customer picker. */
+  partyOptions?: ChequePartyOption[];
+  /** Search from the customer directory for a received cheque. */
+  customerSearch?: (query: string) => Promise<CustomerRecord[]>;
   disabled?: boolean;
 }
 
@@ -83,6 +95,8 @@ export const ChequeInstrumentFields: React.FC<ChequeInstrumentFieldsProps> = ({
   dateMode = 'AD',
   amountHint,
   extraFields,
+  partyOptions,
+  customerSearch,
   disabled = false,
 }) => (
   <div className="space-y-3">
@@ -164,6 +178,56 @@ export const ChequeInstrumentFields: React.FC<ChequeInstrumentFieldsProps> = ({
         className={fieldClass}
       />
     </div>
+
+    {value.direction === 'RECEIVED' && customerSearch ? (
+      <div>
+        <label className={labelClass}>Linked customer</label>
+        <CustomerPicker
+          value={value.partyId ? { id: value.partyId, label: value.party || value.partyId } : null}
+          onSelect={(customer) =>
+            onChange(
+              customer
+                ? { partyId: customer.id, party: customer.customerName }
+                : { partyId: '', party: value.party }
+            )
+          }
+          search={customerSearch}
+          inputId="cheque-linked-customer"
+          placeholder="Search customer name, code, phone, or address…"
+          inputClassName="h-9 text-xs font-semibold"
+          ariaLabel="Linked customer"
+          disabled={disabled}
+          portal
+        />
+        <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+          Links the ledger/subledger entry to this customer instead of matching by name.
+        </p>
+      </div>
+    ) : partyOptions ? (
+      <div>
+        <label className={labelClass}>Linked supplier</label>
+        <select
+          value={value.partyId || ''}
+          disabled={disabled}
+          onChange={(event) => {
+            const partyId = event.target.value;
+            const chosen = partyOptions.find((option) => option.id === partyId);
+            onChange(chosen ? { partyId, party: chosen.name } : { partyId: '', party: value.party });
+          }}
+          className={fieldClass}
+        >
+          <option value="">No linked party (name matching only)</option>
+          {partyOptions.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </select>
+        <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+          Links the ledger/subledger entry to this party instead of matching by name.
+        </p>
+      </div>
+    ) : null}
 
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div>

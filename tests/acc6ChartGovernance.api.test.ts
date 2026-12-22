@@ -158,8 +158,7 @@ describe('ACC-6 chart governance (real HTTP + throwaway PostgreSQL)', { skip: sk
       journalDateAD: JOURNAL_DATE,
       branchId: BRANCH,
       memo: 'ACC-6 health probe',
-      sourceType: 'SALES_INVOICE',
-      sourceId: 'acc6-health-1',
+      sourceType: 'MANUAL',
       lines: [
         { accountId: arId, debit: 50, credit: 0, subledgerType: 'CUSTOMER', partyId: PARTY_ID, partyName: 'ACC6 Customer' },
         { accountId: salesId, debit: 0, credit: 50 },

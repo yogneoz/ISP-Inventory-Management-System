@@ -6,6 +6,7 @@ import { useBsCalendarRefresh } from '../../utils/bsCalendarRefresh';
 import { bsRangeSpanRefusal } from '../../utils/bsRangeSpan';
 import { useDialog } from '../../components/common/DialogProvider';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { linkButton } from '../../components/common/styleConstants';
 import {
   convertADToBS,
@@ -468,6 +469,7 @@ export const NepaliFiscalManagement: React.FC<NepaliFiscalManagementProps> = ({
         icon={<CalendarDays className="h-5 w-5 text-indigo-500 dark:text-indigo-400" />}
         actions={
           <button
+            type="button"
             onClick={handleResetDefaults}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer w-fit bg-white hover:bg-slate-200 text-slate-700 border-slate-200 shadow-2xs dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-slate-700"
           >
@@ -502,31 +504,33 @@ export const NepaliFiscalManagement: React.FC<NepaliFiscalManagementProps> = ({
       )}
 
       {/* Database Bounds Limiter Banner */}
-      <div className={`rounded-2xl border p-3 shadow-lg flex flex-col sm:flex-row sm:items-center justify-start gap-3 bg-indigo-50/70 border-indigo-200/80 dark:bg-gradient-to-r dark:from-indigo-950/80 dark:via-slate-900 dark:to-slate-900 dark:border-indigo-800/60`}>
-        <div className="flex items-center gap-3">
-          <div className={`p-2.5 rounded-xl border bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30`}>
-            <Database className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className={`text-xs font-bold text-slate-900 dark:text-white`}>
-                Nepali Calendar Database Bounds:
+      <InfoCard
+        eyebrow="Nepali calendar"
+        icon={<Database className="h-3.5 w-3.5" />}
+        title="Nepali Calendar Database Bounds"
+        badges={[
+          {
+            label: `${(bounds.totalDaysMapped ?? 0).toLocaleString()} Days Pre-Mapped`,
+            tone: 'emerald',
+          },
+        ]}
+        description={
+          <div className="space-y-1 font-mono">
+            <p>
+              AD Range: <span className="font-bold text-amber-700 dark:text-amber-200">{bounds.minAD}</span> to{' '}
+              <span className="font-bold text-amber-700 dark:text-amber-200">{bounds.maxAD}</span>{' | '}
+              BS Range: <span className="font-bold text-indigo-700 dark:text-indigo-200">{bounds.minBS}</span> to{' '}
+              <span className="font-bold text-indigo-700 dark:text-indigo-200">{bounds.maxBS}</span>
+            </p>
+            <p className="flex items-center gap-1.5 font-sans text-slate-600 dark:text-slate-300">
+              <Layers className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" />
+              <span>
+                {bounds.mappedYearsCount} Mapped BS Years ({bounds.mappedYears.join(', ')})
               </span>
-              <span className={`text-[11px] font-mono px-2 py-0.5 rounded-full border font-bold bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-400 dark:border-emerald-500/30`}>
-                {(bounds.totalDaysMapped ?? 0).toLocaleString()} Days Pre-Mapped
-              </span>
-            </div>
-            <p className={`text-xs font-mono mt-0.5 text-slate-700 dark:text-slate-300`}>
-              AD Range: <span className="text-amber-600 dark:text-amber-300 font-bold">{bounds.minAD}</span> to <span className="text-amber-600 dark:text-amber-300 font-bold">{bounds.maxAD}</span> | BS Range: <span className="text-indigo-600 dark:text-indigo-300 font-bold">{bounds.minBS}</span> to <span className="text-indigo-600 dark:text-indigo-300 font-bold">{bounds.maxBS}</span>
             </p>
           </div>
-        </div>
-
-        <div className={`flex items-center gap-2 font-mono text-xs px-3 py-2 rounded-xl border text-slate-700 bg-white border-slate-200 shadow-2xs dark:text-slate-400 dark:bg-slate-950/60 dark:border-slate-800`}>
-          <Layers className={`h-4 w-4 text-indigo-500 dark:text-indigo-400`} />
-          <span>{bounds.mappedYearsCount} Mapped BS Years ({bounds.mappedYears.join(', ')})</span>
-        </div>
-      </div>
+        }
+      />
 
       {/* Fiscal Year Lock Cards Grid */}
       <div>
@@ -891,7 +895,7 @@ export const NepaliFiscalManagement: React.FC<NepaliFiscalManagementProps> = ({
                   Update BS Year {editingYearData.yearBS} Month Array & Start Date
                 </h3>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setEditingYearData(null)}
                 className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"

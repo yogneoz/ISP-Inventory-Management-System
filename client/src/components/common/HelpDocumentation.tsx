@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { User } from '../../types';
 import { useShellOverlays } from '../../contexts/ShellOverlayContext';
+import { InfoCard } from './InfoCard';
 
 interface HelpDocumentationProps {
   currentUser: User | null;
@@ -850,27 +851,64 @@ export const HelpDocumentation: React.FC<HelpDocumentationProps> = ({
                   It combines high-frequency stock ledger entries, MAC/PON hardware serial tracking, dual calendar (BS & AD) timestamps, and multi-tier manager approvals into a single unified workspace.
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-4">
-                  <div className={`p-4 rounded-xl border bg-slate-50 border-slate-200 dark:bg-slate-900/60 dark:border-slate-800`}>
-                    <h3 className="font-bold text-xs uppercase tracking-wider text-indigo-500 mb-2">Core Enterprise Modules</h3>
-                    <ul className="space-y-1.5 text-xs">
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Multi-Branch Inventory Matrix</li>
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> ONU / Router Serial Number Tracker</li>
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Physical Stock Count Audit</li>
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> 6-Step BS Fiscal Year Closing Wizard</li>
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Finance Dashboard (Ledger-Backed)</li>
-                    </ul>
-                  </div>
+                <div className="grid grid-cols-1 gap-4 my-4 sm:grid-cols-2">
+                  <InfoCard
+                    compact
+                    eyebrow="System overview"
+                    icon={<Layers className="h-3.5 w-3.5" />}
+                    title="Core Enterprise Modules"
+                    description={
+                      <ul className="space-y-1.5">
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          Multi-Branch Inventory Matrix
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          ONU / Router Serial Number Tracker
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          Physical Stock Count Audit
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          6-Step BS Fiscal Year Closing Wizard
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          Finance Dashboard (Ledger-Backed)
+                        </li>
+                      </ul>
+                    }
+                  />
 
-                  <div className={`p-4 rounded-xl border bg-slate-50 border-slate-200 dark:bg-slate-900/60 dark:border-slate-800`}>
-                    <h3 className="font-bold text-xs uppercase tracking-wider text-indigo-500 mb-2">Tax & Governance Standards</h3>
-                    <ul className="space-y-1.5 text-xs">
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-indigo-500" /> {getDefaultTaxRate()}% Nepali VAT Register Engine</li>
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-indigo-500" /> SLM & WDV Tax Depreciation Register</li>
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-indigo-500" /> Role-Based Approval Gateways</li>
-                      <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-indigo-500" /> Immutable System Audit Trail</li>
-                    </ul>
-                  </div>
+                  <InfoCard
+                    compact
+                    eyebrow="Compliance"
+                    icon={<ShieldCheck className="h-3.5 w-3.5" />}
+                    title="Tax & Governance Standards"
+                    description={
+                      <ul className="space-y-1.5">
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          {getDefaultTaxRate()}% Nepali VAT Register Engine
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          SLM &amp; WDV Tax Depreciation Register
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          Role-Based Approval Gateways
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          Immutable System Audit Trail
+                        </li>
+                      </ul>
+                    }
+                  />
                 </div>
               </div>
             )}
@@ -1012,23 +1050,21 @@ export const HelpDocumentation: React.FC<HelpDocumentationProps> = ({
                   Refer to the full step-by-step documentation for this module below. You can navigate directly to the respective tab or run interactive workflows.
                 </p>
 
-                <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs space-y-2">
-                  <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-2">
-                    <Zap className="h-4 w-4 text-amber-500" />
-                    <span>Quick Interactive Action</span>
-                  </div>
-                  <p className="text-slate-600 dark:text-slate-300">
-                    Would you like to open the interactive workflow for this module?
-                  </p>
-                  <div className="pt-2 flex gap-2">
+                <InfoCard
+                  compact
+                  eyebrow="Quick interactive action"
+                  icon={<Zap className="h-3.5 w-3.5" />}
+                  title="Operating workflows"
+                  description="Open the interactive workflow guide for this module."
+                  actions={
                     <button
                       onClick={() => setActiveTab('workflows')}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold text-xs hover:bg-indigo-500 transition-all cursor-pointer"
+                      className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white transition-all hover:bg-indigo-500"
                     >
                       View Operating Workflows
                     </button>
-                  </div>
-                </div>
+                  }
+                />
               </div>
             )}
           </div>

@@ -42,6 +42,7 @@ import {
 import { useClientPagination, TablePagination } from '../../components/common/TablePagination';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { indexStockByProductBranch, stockRowAt } from '../../utils/stockIndex';
 import { useDialog } from '../../components/common/DialogProvider';
 import { useDarkMode } from '../../contexts/DarkModeContext';
@@ -614,6 +615,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={() => setShowWriteOffGuide(!showWriteOffGuide)}
               className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold border transition-all cursor-pointer bg-white text-slate-700 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
             >
@@ -622,6 +624,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={handleTopDisposalClick}
               title={canDispose ? "Dispose & Write-Off Damaged Stock" : "Restricted: Requires Inventory Manager or Super Admin role"}
               className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-white shadow-md transition-all cursor-pointer ${
@@ -638,6 +641,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
             {onNavigateTab && (
               <>
                 <button
+                  type="button"
                   onClick={() => onNavigateTab('damage')}
                   className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold border transition-all cursor-pointer bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 dark:hover:bg-amber-900/60"
                 >
@@ -646,6 +650,7 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => onNavigateTab('pullout')}
                   className="flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white hover:bg-indigo-500 shadow-md transition-all cursor-pointer"
                 >
@@ -660,71 +665,53 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
 
       {/* Corporate Write-Off Accounting Guide Banner */}
       {showWriteOffGuide && (
-        <div className={`p-4 rounded-2xl border bg-indigo-50/70 border-indigo-200 text-slate-800 dark:bg-[#0f141f] dark:border-indigo-900/60 dark:text-slate-200`}>
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className={`p-2 rounded-xl bg-indigo-600 dark:bg-indigo-500 text-white`}>
-                <Scale className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className={`font-bold text-sm text-indigo-950 dark:text-indigo-200`}>
-                  How Enterprise Companies Handle Damaged Stock Disposal & Accounting Write-offs (GAAP / IFRS)
-                </h3>
-                <p className={`text-xs text-indigo-700 dark:text-indigo-300`}>
-                  Standard Operating Procedures (SOP) for inventory impairment, write-offs, scrap recovery, and balance sheet adjustments.
-                </p>
-              </div>
-            </div>
+        <InfoCard
+          eyebrow="Accounting guidance"
+          icon={<Scale className="h-3.5 w-3.5" />}
+          title="How Enterprise Companies Handle Damaged Stock Disposal & Accounting Write-offs (GAAP / IFRS)"
+          description="Standard Operating Procedures (SOP) for inventory impairment, write-offs, scrap recovery, and balance sheet adjustments."
+          actions={
             <button
+              type="button"
               onClick={() => setShowWriteOffGuide(false)}
-              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+              className="cursor-pointer rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              title="Dismiss guide"
+              aria-label="Dismiss guide"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mt-4 text-xs">
-            <div className={`p-3.5 rounded-xl border bg-white border-indigo-100 dark:bg-slate-900/80 dark:border-slate-800`}>
-              <div className={`font-bold mb-1 flex items-center gap-1.5 text-rose-600 dark:text-rose-400`}>
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>1. Scrap & Physical Destruction</span>
-              </div>
-              <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-slate-400`}>
-                When goods are beyond repair or obsolete (e.g., shattered fiber optics, burnt ONUs), they are physically destroyed. 100% of book value is debited as an <strong>Inventory Write-off Loss Expense</strong> (GL-5120).
-              </p>
-            </div>
-
-            <div className={`p-3.5 rounded-xl border bg-white border-indigo-100 dark:bg-slate-900/80 dark:border-slate-800`}>
-              <div className={`font-bold mb-1 flex items-center gap-1.5 text-amber-600 dark:text-amber-400`}>
-                <DollarSign className="h-3.5 w-3.5" />
-                <span>2. Salvage / E-Waste Recovery</span>
-              </div>
-              <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-slate-400`}>
-                Damaged copper cable or electronic housings sold to certified recyclers. Cash/Bank is debited for salvage income, offsetting the gross inventory write-off loss on the P&L statement.
-              </p>
-            </div>
-
-            <div className={`p-3.5 rounded-xl border bg-white border-indigo-100 dark:bg-slate-900/80 dark:border-slate-800`}>
-              <div className={`font-bold mb-1 flex items-center gap-1.5 text-blue-600 dark:text-blue-400`}>
-                <Receipt className="h-3.5 w-3.5" />
-                <span>3. Vendor RMA / Credit Note</span>
-              </div>
-              <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-slate-400`}>
-                Factory defects returned to OEM/vendor under warranty. A <strong>Vendor Credit Note</strong> or replacement stock is issued, transferring liability from inventory asset to vendor accounts payable.
-              </p>
-            </div>
-
-            <div className={`p-3.5 rounded-xl border bg-white border-indigo-100 dark:bg-slate-900/80 dark:border-slate-800`}>
-              <div className={`font-bold mb-1 flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400`}>
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>4. Insurance Loss Claim</span>
-              </div>
-              <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-slate-400`}>
-                Transit or disaster damage filed with commercial insurers. Loss is booked into <strong>Insurance Claims Receivable</strong> (GL-1350) pending insurer claim approval and settlement payout.
-              </p>
-            </div>
-          </div>
-        </div>
+          }
+          items={[
+            {
+              title: 'Scrap & Physical Destruction',
+              description: (
+                <>
+                  When goods are beyond repair or obsolete (e.g., shattered fiber optics, burnt ONUs), they are physically destroyed. 100% of book value is debited as an <strong className="text-slate-900 dark:text-slate-200">Inventory Write-off Loss Expense</strong> (GL-5120).
+                </>
+              ),
+            },
+            {
+              title: 'Salvage / E-Waste Recovery',
+              description: 'Damaged copper cable or electronic housings sold to certified recyclers. Cash/Bank is debited for salvage income, offsetting the gross inventory write-off loss on the P&L statement.',
+            },
+            {
+              title: 'Vendor RMA / Credit Note',
+              description: (
+                <>
+                  Factory defects returned to OEM/vendor under warranty. A <strong className="text-slate-900 dark:text-slate-200">Vendor Credit Note</strong> or replacement stock is issued, transferring liability from inventory asset to vendor accounts payable.
+                </>
+              ),
+            },
+            {
+              title: 'Insurance Loss Claim',
+              description: (
+                <>
+                  Transit or disaster damage filed with commercial insurers. Loss is booked into <strong className="text-slate-900 dark:text-slate-200">Insurance Claims Receivable</strong> (GL-1350) pending insurer claim approval and settlement payout.
+                </>
+              ),
+            },
+          ]}
+        />
       )}
 
       {/* Filter & Search Card — shared inline card */}
@@ -1039,6 +1026,8 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setEditingStock(null)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
               >
@@ -1146,6 +1135,8 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setDisposalStock(null)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
               >
@@ -1375,6 +1366,8 @@ export const DamagedStockTracking: React.FC<DamagedStockTrackingProps> = ({
                   </h3>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close"
                   onClick={() => setReversalCell(null)}
                   disabled={isReversing}
                   className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"

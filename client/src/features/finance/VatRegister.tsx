@@ -204,6 +204,7 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
         actions={
           <>
             <button
+              type="button"
               onClick={handleExportCSV}
               className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer border-slate-300 bg-white text-slate-700 hover:bg-slate-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
@@ -212,6 +213,7 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={handlePrint}
               className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer border-slate-300 bg-white text-slate-700 hover:bg-slate-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >

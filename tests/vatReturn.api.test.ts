@@ -388,16 +388,36 @@ describe('monthly VAT return API (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
     assert.equal(closed.status, 200, JSON.stringify(closed.json));
     assert.equal(closed.json.status, 'CLOSED');
 
+    const invalidDate = await post(`/api/accounting/vat-return/${PERIOD_KEY}/file`, tokens.super, {
+      filedOnAD: '2026-09-31',
+    });
+    assert.equal(invalidDate.status, 400, JSON.stringify(invalidDate.json));
+    assert.match(String(invalidDate.json.message), /real date/i);
+
+    const trailingText = await post(`/api/accounting/vat-return/${PERIOD_KEY}/file`, tokens.super, {
+      filedOnAD: '2026-09-25junk',
+    });
+    assert.equal(trailingText.status, 400, JSON.stringify(trailingText.json));
+    assert.match(String(trailingText.json.message), /real date/i);
+
     const filed = await post(`/api/accounting/vat-return/${PERIOD_KEY}/file`, tokens.super, {
       acknowledgementNo: 'ACK-' + RUN,
+      filedOnAD: '2026-09-25',
     });
     assert.equal(filed.status, 201, JSON.stringify(filed.json));
     assert.equal(filed.json.filed.status, 'FILED');
     assert.equal(filed.json.filed.returnNumber, `VAT-${PERIOD_KEY}`);
     assert.equal(filed.json.filed.acknowledgementNo, 'ACK-' + RUN);
+    assert.equal(filed.json.filed.filedOnAD, '2026-09-25', 'the actual filing date is stored, not the period end');
     assert.equal(round(filed.json.filed.outputVat - baseline.totals.outputVat), SALE_VAT, 'the snapshot is what was filed');
     assert.equal(filed.json.filed.glOutputVat, filed.json.reconciliation.glOutput);
     assert.equal(filed.json.period.status, 'CLOSED');
+    const fileAudit = await pool!.query(
+      `SELECT count(*)::int AS n FROM audit_logs
+        WHERE action = 'FILE_VAT_RETURN' AND details LIKE $1 AND details LIKE $2`,
+      [`%VAT-${PERIOD_KEY}%`, '%2026-09-25%']
+    );
+    assert.ok(Number(fileAudit.rows[0]?.n) >= 1, 'the filing audit records the chosen filing date');
 
     const again = await post(`/api/accounting/vat-return/${PERIOD_KEY}/file`, tokens.super, {});
     assert.equal(again.status, 409, JSON.stringify(again.json));
@@ -550,6 +570,45 @@ describe('monthly VAT return API (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
     await pool!.query(`UPDATE gl_periods SET status = 'OPEN', closed_at = NULL, closed_by = NULL WHERE id = $1`, [otherPeriodId]);
     await pool!.query('DELETE FROM purchase_invoices WHERE branch_id = $1 AND invoice_date_ad = $2::date', [BR, otherDate]);
     await pool!.query('DELETE FROM suppliers WHERE id = $1', [anonymous]);
+  });
+
+  test('carry-forward reads the latest filed return even when its credit is zero', async () => {
+    const fy = await pool!.query('SELECT id FROM fiscal_years ORDER BY start_date_ad DESC LIMIT 1');
+    const fyId = text(fy.rows[0]?.id);
+    assert.ok(fyId, 'the suite needs a seeded fiscal year');
+
+    const suffix = `vc-${RUN}`;
+    const p1 = `${suffix}-p1`;
+    const p2 = `${suffix}-p2`;
+    const r1 = `${suffix}-r1`;
+    const r2 = `${suffix}-r2`;
+    await pool!.query(
+      `INSERT INTO gl_periods
+         (id, fiscal_year_id, period_key, start_date_ad, start_date_bs, end_date_ad, end_date_bs, status)
+       VALUES ($1, $3, '2097-11', '2097-11-01', '2097-07-16 BS', '2097-11-30', '2097-08-15 BS', 'CLOSED'),
+              ($2, $3, '2097-12', '2097-12-01', '2097-08-16 BS', '2097-12-31', '2097-09-15 BS', 'CLOSED')`,
+      [p1, p2, fyId]
+    );
+    await pool!.query(
+      `INSERT INTO vat_returns
+         (id, return_number, fiscal_year_id, period_id, period_key, status,
+          credit_carried_forward, filed_at, filed_on_ad)
+       VALUES ($1, $2, $5, $3, '2097-11', 'FILED', 500, now(), '2097-11-15'),
+              ($6, $7, $5, $4, '2097-12', 'FILED', 0, now(), '2097-12-15')`,
+      [r1, `${suffix}-NOV`, p1, p2, fyId, r2, `${suffix}-DEC`]
+    );
+    try {
+      const res = await get('/api/accounting/vat-return?periodKey=2098-01', tokens.super);
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      assert.equal(
+        res.json.totals.creditBroughtForward,
+        0,
+        'the latest filed return had zero credit; an older credit must not revive'
+      );
+    } finally {
+      await pool!.query('DELETE FROM vat_returns WHERE id = ANY($1::varchar[])', [[r1, r2]]);
+      await pool!.query('DELETE FROM gl_periods WHERE id = ANY($1::varchar[])', [[p1, p2]]);
+    }
   });
 });
 

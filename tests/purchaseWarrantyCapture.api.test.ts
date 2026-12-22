@@ -120,6 +120,7 @@ describe('purchase warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb 
     await pool!.query("DELETE FROM warranty_coverages WHERE serial_number LIKE 'W4-%'");
     await pool!.query("DELETE FROM purchase_returns WHERE id LIKE 'w4-ret-%'");
     await pool!.query("DELETE FROM purchase_invoices WHERE id LIKE 'w4-inv-%'");
+    await pool!.query("DELETE FROM document_number_retirements WHERE branch_id = $1 OR document_id LIKE 'w4-inv-%'", [BRANCH]);
     // Invoice posting now creates journals keyed to this test branch; the
     // branch FK is RESTRICT, so the ledger rows must leave first.
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
@@ -169,11 +170,14 @@ describe('purchase warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb 
     }
   });
 
-  async function call(method: 'POST', path: string, body: unknown) {
+  async function call(method: 'POST' | 'GET', path: string, body?: unknown) {
     const res = await fetch('http://127.0.0.1:' + port + path, {
       method,
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify(body),
+      headers: {
+        authorization: 'Bearer ' + token,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     let json: any = null;
     try { json = await res.json(); } catch { /* non-JSON is itself a finding */ }
@@ -301,6 +305,75 @@ describe('purchase warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb 
     assert.deepEqual(await coverage('W4-RB1'), []);
     const inv = await pool!.query("SELECT count(*)::int AS n FROM purchase_invoices WHERE id = 'w4-inv-rb'");
     assert.equal(Number(inv.rows[0].n), 0, 'nothing from the failed bill may persist');
+  });
+
+  test('a purchase invoice can be cancelled into CANCELLED with stock and ledger reversal', async () => {
+    const stockBefore = await pool!.query(
+      'SELECT quantity_on_hand AS qty FROM inventory_stock WHERE product_id = $1 AND branch_id = $2',
+      [BULK, BRANCH]
+    );
+    const qtyBefore = Number(stockBefore.rows[0]?.qty || 0);
+    const created = await call('POST', '/api/purchase-invoices', invoiceBody('w4-inv-cancel', [
+      line({ productId: BULK, productName: bulkProduct.name, sku: bulkProduct.sku, quantity: 3 }),
+    ]));
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const stockAfterCreate = await pool!.query(
+      'SELECT quantity_on_hand AS qty FROM inventory_stock WHERE product_id = $1 AND branch_id = $2',
+      [BULK, BRANCH]
+    );
+    assert.equal(Number(stockAfterCreate.rows[0]?.qty), qtyBefore + 3);
+
+    const cancelled = await call('POST', '/api/purchase-invoices/w4-inv-cancel/cancel', {
+      reason: 'test cancellation',
+    });
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+    assert.equal(cancelled.json.status, 'CANCELLED');
+    const stored = await pool!.query(
+      "SELECT status FROM purchase_invoices WHERE id = 'w4-inv-cancel'"
+    );
+    assert.equal(stored.rows[0]?.status, 'CANCELLED', 'the invoice row is kept with CANCELLED status');
+    const stockAfterCancel = await pool!.query(
+      'SELECT quantity_on_hand AS qty FROM inventory_stock WHERE product_id = $1 AND branch_id = $2',
+      [BULK, BRANCH]
+    );
+    assert.equal(Number(stockAfterCancel.rows[0]?.qty), qtyBefore, 'received stock is reversed');
+    const compensating = await pool!.query(
+      "SELECT count(*)::int AS n FROM transaction_logs WHERE reference_doc_id = $1 AND change_type = 'PURCHASE_INVOICE_CANCELLED'",
+      [created.json.invoiceNumber]
+    );
+    assert.ok(Number(compensating.rows[0]?.n) >= 1, 'a compensating movement row is written');
+    const second = await call('POST', '/api/purchase-invoices/w4-inv-cancel/cancel', {});
+    assert.equal(second.status, 400, 'a second cancel is refused');
+    const payCancelled = await call('POST', '/api/purchase-invoices/w4-inv-cancel/pay', { amount: 50 });
+    assert.equal(payCancelled.status, 409, JSON.stringify(payCancelled.json));
+    const returnCancelled = await call('POST', '/api/purchase-returns', {
+      originalInvoiceId: 'w4-inv-cancel',
+      branchId: BRANCH,
+      returnDateAD: today,
+      reason: 'DEFECTIVE',
+      items: [line({ productId: BULK, productName: bulkProduct.name, sku: bulkProduct.sku, quantity: 1 })],
+    });
+    assert.equal(returnCancelled.status, 400, JSON.stringify(returnCancelled.json));
+    const register = await call(
+      'GET',
+      `/api/purchase-invoices?branchId=${BRANCH}&query=${encodeURIComponent(created.json.invoiceNumber)}&page=1&pageSize=10`
+    );
+    assert.equal(register.status, 200, JSON.stringify(register.json));
+    assert.ok(register.json.data.some((inv: any) => inv.id === 'w4-inv-cancel' && inv.status === 'CANCELLED'));
+    assert.equal(register.json.statusCounts.CANCELLED, 1);
+    assert.equal(register.json.sums.grand, 0, 'a cancelled bill does not count in purchase totals');
+    assert.equal(register.json.sums.unpaid, 0, 'a cancelled bill does not count as unpaid');
+
+    const paid = await call('POST', '/api/purchase-invoices', invoiceBody('w4-inv-cancel-paid', [
+      line({ productId: BULK, productName: bulkProduct.name, sku: bulkProduct.sku, quantity: 1 }),
+    ]));
+    assert.equal(paid.status, 201, JSON.stringify(paid.json));
+    await pool!.query(
+      "UPDATE purchase_invoices SET amount_paid = 10, payment_status = 'PARTIAL' WHERE id = 'w4-inv-cancel-paid'"
+    );
+    const blocked = await call('POST', '/api/purchase-invoices/w4-inv-cancel-paid/cancel', {});
+    assert.equal(blocked.status, 400, JSON.stringify(blocked.json));
+    assert.match(String(blocked.json?.message), /already been paid/i);
   });
 
   test('a purchase return supersedes that invoice\'s rows and leaves other purchases current', async () => {

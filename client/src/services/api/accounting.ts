@@ -1478,6 +1478,71 @@ export async function getPostingDefaults(): Promise<PostingDefaultsResponse> {
   return fetchJson('/api/accounting/posting-defaults');
 }
 
+export interface OpeningReadinessBranch {
+  branchId: string;
+  branchName: string;
+  present: string[];
+  missing: string[];
+  ready: boolean;
+}
+
+export interface OpeningReadinessResponse {
+  fiscalYear: { id: string; code: string; startDateAD: string; endDateAD: string; isClosed: boolean };
+  branches: OpeningReadinessBranch[];
+  ready: boolean;
+  missingCount: number;
+}
+
+/** Checks which opening-balance registers exist for a fiscal year. */
+export async function getOpeningReadiness(
+  fiscalYearId: string,
+  branchId?: string
+): Promise<OpeningReadinessResponse> {
+  const params = new URLSearchParams({ fiscalYearId });
+  if (branchId && branchId !== 'ALL') params.set('branchId', branchId);
+  return fetchJson(`/api/accounting/opening-readiness?${params.toString()}`);
+}
+
+export interface AccountingOutboxRow {
+  id: string;
+  source_type: string;
+  source_id: string;
+  branch_id: string;
+  status: 'PENDING_APPROVAL' | 'QUEUED' | 'POSTED' | 'FAILED' | 'CANCELLED';
+  amount: number;
+  currency: string;
+  attempts: number;
+  last_error: string | null;
+  journal_no: string | null;
+  queued_at: string | null;
+  posted_at: string | null;
+  created_at: string;
+}
+
+export interface AccountingOutboxResponse {
+  rows: AccountingOutboxRow[];
+  summary: { owed: number; failed: number; parked: number };
+}
+
+/** Pending/failed accounting outbox rows, with attempts and last error. */
+export async function getAccountingOutbox(params?: {
+  status?: string;
+  limit?: number;
+  branchId?: string;
+}): Promise<AccountingOutboxResponse> {
+  const search = new URLSearchParams();
+  if (params?.status && params.status !== 'ALL') search.append('status', params.status);
+  if (params?.limit) search.append('limit', String(params.limit));
+  if (params?.branchId && params.branchId !== 'ALL') search.append('branchId', params.branchId);
+  const qs = search.toString();
+  return fetchJson(`/api/accounting/outbox${qs ? `?${qs}` : ''}`);
+}
+
+/** Controlled requeue: reset attempts and last_error on one failed/parked row. */
+export async function requeueAccountingOutbox(id: string): Promise<AccountingOutboxRow> {
+  return fetchJson(`/api/accounting/outbox/${encodeURIComponent(id)}/requeue`, { method: 'POST' });
+}
+
 export interface BillTermInput {
   code: string;
   name: string;
@@ -3141,6 +3206,8 @@ export async function postAccountingJournal(
  */
 export interface OpeningBalanceInput {
   branchId: string;
+  /** The fiscal year the opening belongs to; omitted uses the earliest open year. */
+  fiscalYearId?: string;
   lines: AccountingJournalLineInput[];
   /** The Opening Balances register that owns this per-branch journal. */
   register?: 'GL' | 'CUSTOMER';
@@ -3346,7 +3413,7 @@ export async function fetchVatReturn(query: VatReturnQuery): Promise<VatReturnPa
 /** POST /api/accounting/vat-return/:periodKey/file — needs a closed period. */
 export async function fileVatReturn(
   periodKey: string,
-  input: { acknowledgementNo?: string; note?: string }
+  input: { acknowledgementNo?: string; note?: string; filedOnAD?: string }
 ): Promise<VatReturnPayload> {
   return fetchJson(`/api/accounting/vat-return/${encodeURIComponent(periodKey)}/file`, {
     method: 'POST',

@@ -859,7 +859,7 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
       assert.equal(res.json.difference, 0);
       assert.equal(res.json.reconciled, true);
     } finally {
-      await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE 'ast-cf-%'");
+      await pool!.query("DELETE FROM gl_journals WHERE memo IN ('AST cash equipment purchase', 'AST owner capital contribution')");
       await pool!.query("DELETE FROM gl_accounts WHERE code IN ('AST-1500', 'AST-3000')");
       await pool!.query("DELETE FROM gl_account_groups WHERE code IN ('AST-NCA', 'AST-EQ')");
     }
@@ -1678,7 +1678,7 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
     // Later tests read the branch as of the same date; leave their fixture
     // exactly as this test found it. The empty groups are harmless and the
     // suite-level cleanup removes them with the other AST rows.
-    await pool!.query("DELETE FROM gl_journals WHERE source_id = 'ast-h1'");
+    await pool!.query("DELETE FROM gl_journals WHERE memo = 'AST hierarchy statement journal'");
   });
 
   test('a group drill-down refuses the wrong statement side, unknown groups and foreign branches', async () => {
@@ -1882,7 +1882,7 @@ describe('financial statements API (real HTTP + PostgreSQL)', { skip: skipNoDb }
       assert.equal(accountLines.json.account.openingBalance, 70);
       assert.equal(accountLines.json.account.closingBalance, 90);
     } finally {
-      await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE 'ast-net-%'");
+      await pool!.query("DELETE FROM gl_journals WHERE memo LIKE 'AST netting %'");
       await pool!.query("DELETE FROM gl_accounts WHERE code = 'AST-NET-1'");
       await pool!.query("DELETE FROM gl_account_groups WHERE code = 'AST-NET'");
     }

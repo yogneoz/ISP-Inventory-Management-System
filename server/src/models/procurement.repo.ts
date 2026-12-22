@@ -221,7 +221,7 @@ export const PO_RELEASE_INCOMING_SQL = `UPDATE inventory_stock SET incoming_qty 
 // ---------------------------------------------------------------------------
 
 export const PI_SELECT_COLUMNS =
-  'id, invoice_number AS "invoiceNumber", po_reference_id AS "poReferenceId", vendor_bill_number AS "vendorBillNumber", vendor_bill_date_ad AS "vendorBillDateAD", vendor_bill_date_bs AS "vendorBillDateBS", supplier_id AS "supplierId", supplier_name AS "supplierName", branch_id AS "branchId", invoice_date_ad AS "invoiceDateAD", invoice_date_bs AS "invoiceDateBS", bill_terms_id AS "billTermsId", due_date_ad AS "dueDateAD", due_date_bs AS "dueDateBS", taxable_amount AS "taxableAmount", vat_amount AS "vatAmount", non_taxable_amount AS "nonTaxableAmount", grand_total AS "grandTotal", payment_status AS "paymentStatus", payment_method AS "paymentMethod", amount_paid AS "amountPaid", notes, items, created_at AS "createdAt"';
+  'id, invoice_number AS "invoiceNumber", po_reference_id AS "poReferenceId", vendor_bill_number AS "vendorBillNumber", vendor_bill_date_ad AS "vendorBillDateAD", vendor_bill_date_bs AS "vendorBillDateBS", supplier_id AS "supplierId", supplier_name AS "supplierName", branch_id AS "branchId", invoice_date_ad AS "invoiceDateAD", invoice_date_bs AS "invoiceDateBS", bill_terms_id AS "billTermsId", due_date_ad AS "dueDateAD", due_date_bs AS "dueDateBS", taxable_amount AS "taxableAmount", vat_amount AS "vatAmount", non_taxable_amount AS "nonTaxableAmount", grand_total AS "grandTotal", payment_status AS "paymentStatus", status, payment_method AS "paymentMethod", amount_paid AS "amountPaid", notes, items, created_at AS "createdAt"';
 
 export function buildPiListSql(branchId?: unknown): { sql: string; params: unknown[] } {
   const filter = branchId && branchId !== 'ALL';
@@ -263,7 +263,7 @@ export function buildPurchaseInvoiceWhere(opts: PurchaseInvoiceQueryOptions): { 
   }
   if (opts.paymentStatus && opts.paymentStatus !== 'ALL') {
     params.push(opts.paymentStatus as string);
-    whereSql += ` AND payment_status = $${params.length}`;
+    whereSql += ` AND payment_status = $${params.length} AND status <> 'CANCELLED'`;
   }
   if (opts.supplier && typeof opts.supplier === 'string' && opts.supplier.trim() && opts.supplier !== 'ALL') {
     params.push(opts.supplier.trim().toLowerCase());
@@ -298,10 +298,10 @@ export function buildPurchaseInvoiceAggregateQuery(opts: PurchaseInvoiceQueryOpt
   const { whereSql, params } = buildPurchaseInvoiceWhere(opts);
   const sql =
     'SELECT COUNT(*)::int AS count, ' +
-    'COALESCE(SUM(taxable_amount), 0)::float AS taxable_sum, ' +
-    'COALESCE(SUM(vat_amount), 0)::float AS vat_sum, ' +
-    'COALESCE(SUM(grand_total), 0)::float AS grand_sum, ' +
-    'COALESCE(SUM(grand_total - amount_paid), 0)::float AS unpaid_sum ' +
+    `COALESCE(SUM(taxable_amount) FILTER (WHERE status <> 'CANCELLED'), 0)::float AS taxable_sum, ` +
+    `COALESCE(SUM(vat_amount) FILTER (WHERE status <> 'CANCELLED'), 0)::float AS vat_sum, ` +
+    `COALESCE(SUM(grand_total) FILTER (WHERE status <> 'CANCELLED'), 0)::float AS grand_sum, ` +
+    `COALESCE(SUM(grand_total - amount_paid) FILTER (WHERE status <> 'CANCELLED'), 0)::float AS unpaid_sum ` +
     'FROM purchase_invoices' + whereSql;
   return { sql, params };
 }
@@ -309,7 +309,12 @@ export function buildPurchaseInvoiceAggregateQuery(opts: PurchaseInvoiceQueryOpt
 /** Per-payment-status counts with the same filter fragment. */
 export function buildPurchaseInvoiceStatusCountQuery(opts: PurchaseInvoiceQueryOptions): { sql: string; params: unknown[] } {
   const { whereSql, params } = buildPurchaseInvoiceWhere(opts);
-  return { sql: 'SELECT payment_status AS status, COUNT(*)::int AS count FROM purchase_invoices' + whereSql + ' GROUP BY payment_status', params };
+  return {
+    sql:
+      "SELECT CASE WHEN status = 'CANCELLED' THEN 'CANCELLED' ELSE payment_status END AS status, " +
+      'COUNT(*)::int AS count FROM purchase_invoices' + whereSql + ' GROUP BY 1',
+    params,
+  };
 }
 
 /** Paged purchase-invoices list query (1-indexed page, clamped LIMIT/OFFSET). */
@@ -441,6 +446,17 @@ export function piTxnLogParams(inv: Record<string, any>, item: Record<string, an
 
 export const PI_DELETE_SQL = 'DELETE FROM purchase_invoices WHERE id = $1';
 
+/** Locks one posted invoice for cancellation. */
+export const PI_FIND_FOR_CANCEL_SQL = `SELECT id, invoice_number AS "invoiceNumber", po_reference_id AS "poReferenceId", vendor_bill_number AS "vendorBillNumber", branch_id AS "branchId", supplier_id AS "supplierId", supplier_name AS "supplierName", grand_total AS "grandTotal", vat_amount AS "vatAmount", amount_paid AS "amountPaid", status, notes, items FROM purchase_invoices WHERE id = $1 FOR UPDATE`;
+
+/** Posted vendor payments must be reversed before cancelling the bill. */
+export const PI_BLOCKING_PAYMENTS_SQL = `SELECT count(*)::int AS count FROM vendor_payments WHERE invoice_id = $1 AND status = 'POSTED'`;
+
+/** Live purchase returns must be cancelled before cancelling the bill. */
+export const PI_BLOCKING_RETURNS_SQL = `SELECT count(*)::int AS count FROM purchase_returns WHERE original_invoice_id = $1 AND status <> 'CANCELLED'`;
+
+export const PI_CANCEL_SQL = `UPDATE purchase_invoices SET status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'POSTED' RETURNING id`;
+
 /** Records a payment against an invoice (additive amount_paid + status case). */
 export const PI_RECORD_PAYMENT_SQL = `UPDATE purchase_invoices SET
    amount_paid = amount_paid + $1,
@@ -529,7 +545,7 @@ export const CDR_IN_STOCK_DELETE_SQL =
 
 /** Locks an invoice row (FOR UPDATE) for read-modify-write payment updates. */
 export const PI_LOCK_FOR_UPDATE_SQL =
-  'SELECT amount_paid AS "amountPaid", grand_total AS "grandTotal" FROM purchase_invoices WHERE id = $1 FOR UPDATE';
+  'SELECT amount_paid AS "amountPaid", grand_total AS "grandTotal", status FROM purchase_invoices WHERE id = $1 FOR UPDATE';
 
 /** Reads the post-update balance of an invoice inside the same transaction. */
 export const PI_BALANCE_AFTER_SQL =
@@ -540,7 +556,7 @@ export const VP_LOCK_STATUS_SQL = 'SELECT status FROM vendor_payments WHERE id =
 
 export const PI_FIND_FOR_PAYMENT_SQL =
   `SELECT id, invoice_number AS "invoiceNumber", supplier_name AS "supplierName",
-          branch_id AS "branchId",
+          branch_id AS "branchId", status,
           invoice_date_ad AS "invoiceDateAD", invoice_date_bs AS "invoiceDateBS",
           grand_total AS "grandTotal", amount_paid AS "amountPaid"
    FROM purchase_invoices WHERE id = $1 OR invoice_number = $1 LIMIT 1`;
@@ -847,7 +863,7 @@ export const PR_EXISTS_SQL = 'SELECT 1 FROM purchase_returns WHERE id = $1 OR re
 
 /** Locks the original purchase-invoice row for the over-return calculation. */
 export const PR_LOCK_INVOICE_SQL =
-  'SELECT id, invoice_number AS "invoiceNumber", branch_id AS "branchId", items FROM purchase_invoices WHERE id = $1 OR invoice_number = $1 FOR UPDATE';
+  'SELECT id, invoice_number AS "invoiceNumber", branch_id AS "branchId", items, status FROM purchase_invoices WHERE id = $1 OR invoice_number = $1 FOR UPDATE';
 
 /** Total already-returned quantity for one (invoice, product) pair across POSTED returns. */
 export const PR_RETURNED_QTY_SQL =

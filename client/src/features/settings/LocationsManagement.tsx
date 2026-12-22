@@ -161,6 +161,7 @@ export const LocationsManagement: React.FC<LocationsManagementProps> = ({
         icon={<MapPin className="h-5 w-5 text-indigo-500" />}
         actions={
           <button
+            type="button"
             onClick={() => setIsModalOpen(true)}
             className="flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-md hover:bg-indigo-500 transition-all cursor-pointer"
           >
@@ -368,6 +369,7 @@ export const LocationsManagement: React.FC<LocationsManagementProps> = ({
                 <span>Add Network Location / POP</span>
               </h3>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >

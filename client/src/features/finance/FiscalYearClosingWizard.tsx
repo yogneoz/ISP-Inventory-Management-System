@@ -18,6 +18,7 @@ import { LoadStateNotice } from '../../components/common/LoadStateNotice';
 import { useActivationKey, useDeferredKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import { useFixedAssetOverview } from '../../services/useFixedAssetOverview';
+import type { OpeningReadinessResponse } from '../../services/api/accounting';
 import type { NavTab } from '../../components/layout/Sidebar';
 import {
   Lock,
@@ -112,6 +113,15 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
   const defaultFiscalYear: FiscalYear | undefined = fiscalYears.find((fy) => fy.isCurrent) || fiscalYears[0];
   const [selectedFyId, setSelectedFyId] = useState<string>(defaultFiscalYear?.id || '');
   const currentFy: FiscalYear | undefined = fiscalYears.find((fy) => fy.id === selectedFyId) || defaultFiscalYear;
+  const nextFiscalYear = useMemo(() => {
+    if (!currentFy) return undefined;
+    return [...fiscalYears]
+      .filter((fy) => fy.id !== currentFy.id && String(fy.startDateAD) > String(currentFy.startDateAD))
+      .sort((a, b) => String(a.startDateAD).localeCompare(String(b.startDateAD)))[0];
+  }, [fiscalYears, currentFy]);
+  const [openingReadiness, setOpeningReadiness] = useState<OpeningReadinessResponse | null>(null);
+  const [openingReadinessLoading, setOpeningReadinessLoading] = useState(false);
+  const [openingReadinessError, setOpeningReadinessError] = useState('');
   // ASSET-1: gross cost, annual depreciation and the missing-rate diagnostics
   // for the closing year, from the server overview (session branch scope).
   const assetOverview = useFixedAssetOverview({ asOf: currentFy?.endDateAD }, refreshToken);
@@ -202,7 +212,9 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
   const activationKey = useActivationKey('fiscal-year-closing');
   const documentsMatch = Boolean(currentFy && closeDocuments.fiscalYearId === currentFy.id);
   const purchaseOrders = documentsMatch ? closeDocuments.purchaseOrders : [];
-  const purchaseInvoices = documentsMatch ? closeDocuments.purchaseInvoices : [];
+  const purchaseInvoices = documentsMatch
+    ? closeDocuments.purchaseInvoices.filter((inv) => inv.status !== 'CANCELLED')
+    : [];
   const shipments = documentsMatch ? closeDocuments.shipments : [];
   const documentsReady = documentsMatch && !closeDocuments.loading && !closeDocuments.error;
 
@@ -263,6 +275,33 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
     };
     // The selected FY can differ from the header's, so its AD range is the scope.
   }, [isTabActive, currentFy?.id, currentFy?.startDateAD, currentFy?.endDateAD, branchId, activationKey, sseRefreshKey, documentsRetryKey]);
+
+  useEffect(() => {
+    if (!isTabActive || !nextFiscalYear?.id) {
+      setOpeningReadiness(null);
+      setOpeningReadinessError('');
+      setOpeningReadinessLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setOpeningReadinessLoading(true);
+    setOpeningReadinessError('');
+    void api.getOpeningReadiness(nextFiscalYear.id, branchId && branchId !== 'ALL' ? branchId : undefined)
+      .then((result) => {
+        if (!cancelled) setOpeningReadiness(result);
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setOpeningReadiness(null);
+        setOpeningReadinessError(err?.message || 'Opening-balance readiness could not be checked.');
+      })
+      .finally(() => {
+        if (!cancelled) setOpeningReadinessLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isTabActive, nextFiscalYear?.id, branchId, activationKey, sseRefreshKey]);
 
   useEffect(() => {
     if (!currentFy && defaultFiscalYear) setSelectedFyId(defaultFiscalYear.id);
@@ -455,7 +494,43 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
           : `Total VAT Input Tax NPR ${vatInputTax.toLocaleString()} across ${fyInvoices.length} purchase invoice(s) in ${fyCode}; reference sales revenue NPR ${salesRevenue.toLocaleString()}.`,
     };
 
-    return [poDiagnostic, stockReconDiagnostic, assetDiagnostic, vatDiagnostic];
+    const openingIncomplete = Boolean(openingReadiness && !openingReadiness.ready);
+    const missingBranches = openingIncomplete
+      ? (openingReadiness?.branches || []).filter((branch) => branch.missing.length > 0)
+      : [];
+    const openingDiagnostic = {
+      id: 'opening-readiness',
+      title: nextFiscalYear ? `Opening Balances Readiness — FY ${nextFiscalYear.code}` : 'Opening Balances Readiness',
+      status: (!nextFiscalYear ? 'ready' : openingReadinessError || openingIncomplete ? 'warning' : 'ready') as
+        | 'ready'
+        | 'warning'
+        | 'critical',
+      badge: !nextFiscalYear
+        ? 'No Next Year'
+        : openingReadinessLoading && !openingReadiness
+        ? 'Checking…'
+        : openingReadinessError
+        ? 'Check Failed'
+        : openingIncomplete
+        ? `${openingReadiness?.missingCount ?? 0} Missing`
+        : 'Ready',
+      detail: !nextFiscalYear
+        ? 'No later fiscal year exists yet. Create the next year and save its opening balances before closing this one.'
+        : openingReadinessError
+        ? `Could not check opening balances for FY ${nextFiscalYear.code}: ${openingReadinessError}`
+        : openingReadinessLoading && !openingReadiness
+        ? `Checking opening balances for FY ${nextFiscalYear.code}…`
+        : openingIncomplete
+        ? `${missingBranches
+            .slice(0, 5)
+            .map((branch) => `${branch.branchName}: ${branch.missing.join(', ')}`)
+            .join('; ')}${missingBranches.length > 5 ? '; …' : ''}. Save the missing openings before closing ${fyCode}.`
+        : openingReadiness
+        ? `All opening-balance registers (GL, customer, stock, vendor) exist for FY ${nextFiscalYear.code}.`
+        : `Checking opening balances for FY ${nextFiscalYear.code}…`,
+    };
+
+    return [poDiagnostic, stockReconDiagnostic, assetDiagnostic, vatDiagnostic, openingDiagnostic];
   }, [
     currentFy,
     documentsReady,
@@ -466,6 +541,10 @@ export const FiscalYearClosingWizard: React.FC<FiscalYearClosingWizardProps> = (
     assetOverview.overview,
     purchaseInvoices,
     financialSummary,
+    nextFiscalYear,
+    openingReadiness,
+    openingReadinessLoading,
+    openingReadinessError,
   ]);
 
   const diagnosticCounts = useMemo(() => {
@@ -700,7 +779,7 @@ filing. Consult a professional accountant for IRD submission.
     <div className="space-y-3">
       {/* HEADER BAR */}
       <div
-        className={`p-3 rounded-2xl border flex flex-col md:flex-row items-start md:items-center justify-start gap-3 bg-white border-slate-200 text-slate-800 shadow-xs dark:bg-slate-900/90 dark:border-slate-800 dark:text-slate-100`}
+        className={`p-3 rounded-2xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-3 bg-white border-slate-200 text-slate-800 shadow-xs dark:bg-[#0f1218] dark:border-slate-800 dark:text-slate-100`}
       >
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
@@ -712,7 +791,7 @@ filing. Consult a professional accountant for IRD submission.
                 <h2 className="text-lg font-serif font-bold tracking-tight">
                   Fiscal Year End Closing & Lock Wizard
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-500 font-mono text-xs font-bold">
+                <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 dark:bg-indigo-950 dark:border-indigo-800 dark:text-indigo-300 font-mono text-xs font-bold">
                   FY {currentFy?.code} BS
                 </span>
               </div>
@@ -723,7 +802,7 @@ filing. Consult a professional accountant for IRD submission.
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3 self-end md:self-auto [&_button]:!h-8 [&_button]:!whitespace-nowrap [&_button]:!rounded-lg [&_button]:!px-2.5 [&_button]:!py-0 [&_button]:!text-xs">
           <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
             Closing year
           </label>
@@ -742,8 +821,8 @@ filing. Consult a professional accountant for IRD submission.
           <div
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold border ${
               isLocked
-                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
             }`}
           >
             {isLocked ? (
@@ -761,12 +840,13 @@ filing. Consult a professional accountant for IRD submission.
 
           {isLocked && (
             <button
+              type="button"
               onClick={() => {
                 setShowUnlockAuth((prev) => !prev);
                 setAuthError('');
               }}
               disabled={isProcessingStep}
-              className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-[#0f1218] hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
             >
               Unlock Period…
             </button>

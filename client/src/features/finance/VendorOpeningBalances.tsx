@@ -728,7 +728,12 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
     setGlPosting(true);
     setGlMessage(null);
     try {
-      const journal = await api.postOpeningBalances({ branchId: glBranchId, lines, register: 'GL' });
+      const journal = await api.postOpeningBalances({
+        branchId: glBranchId,
+        fiscalYearId: selectedFyId,
+        lines,
+        register: 'GL',
+      });
       setGlMessage({
         type: 'success',
         text: `Opening balances posted as journal ${journal.journalNo} in period ${journal.periodKey}.`,
@@ -848,7 +853,12 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
     setCustomerPosting(true);
     setCustomerMessage(null);
     try {
-      const journal = await api.postOpeningBalances({ branchId: glBranchId, lines, register: 'CUSTOMER' });
+      const journal = await api.postOpeningBalances({
+        branchId: glBranchId,
+        fiscalYearId: selectedFyId,
+        lines,
+        register: 'CUSTOMER',
+      });
       setCustomerMessage({
         type: 'success',
         text: `Customer opening balances posted as journal ${journal.journalNo} in period ${journal.periodKey}.`,
@@ -1107,11 +1117,11 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
             triggerClassName="px-3 py-2 rounded-lg border text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200"
           />
           {periodLocked ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-rose-500/10 text-rose-500">
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
               <Lock className="h-3.5 w-3.5" /> Period Locked
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-500">
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" /> Period Open
             </span>
           )}
@@ -1427,7 +1437,7 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
                   type="button"
                   onClick={handleExportVendor}
                   disabled={vendorLoading || filteredVendorRows.length === 0}
-                  className="inline-flex h-8 items-center gap-1.5 px-3 rounded-lg border text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed border-slate-300 text-slate-600 hover:bg-slate-200 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="inline-flex h-8 items-center gap-1.5 px-3 rounded-lg border text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed border-slate-300 bg-white text-slate-600 hover:bg-slate-200 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   <Download className="h-3.5 w-3.5" /> Export CSV
                 </button>
@@ -1900,11 +1910,11 @@ export const VendorOpeningBalances: React.FC<VendorOpeningBalancesProps> = ({
                 ))}
               </select>
               {stockPeriodLocked ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-rose-500/10 text-rose-500">
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
                   <Lock className="h-3.5 w-3.5" /> Period Locked
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-500">
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" /> Period Open
                 </span>
               )}

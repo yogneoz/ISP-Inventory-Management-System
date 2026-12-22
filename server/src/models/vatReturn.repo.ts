@@ -54,14 +54,13 @@ FROM vat_returns r
 WHERE r.period_key = $1
 LIMIT 1`;
 
-/** The most recent filed return before this period that carried a credit. */
+/** The most recent filed return before this period, with its carry-forward (even zero). */
 export const VAT_CARRY_FORWARD_SQL = `SELECT
   r.period_key AS "periodKey",
   r.credit_carried_forward::float8 AS "credit"
 FROM vat_returns r
 WHERE r.status = 'FILED'
   AND r.period_key < $1
-  AND r.credit_carried_forward > 0
 ORDER BY r.period_key DESC
 LIMIT 1`;
 
@@ -118,7 +117,8 @@ export const VAT_PURCHASE_INVOICE_ROWS_SQL = `SELECT
   pi.branch_id AS "branchId"
 FROM purchase_invoices pi
 LEFT JOIN suppliers s ON s.id = pi.supplier_id
-WHERE pi.invoice_date_ad BETWEEN $1::date AND $2::date
+WHERE pi.status = 'POSTED'
+  AND pi.invoice_date_ad BETWEEN $1::date AND $2::date
   AND ($3::varchar IS NULL OR pi.branch_id = $3)`;
 
 export const VAT_PURCHASE_RETURN_ROWS_SQL = `SELECT

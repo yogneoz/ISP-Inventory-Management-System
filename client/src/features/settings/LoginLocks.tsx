@@ -116,6 +116,7 @@ export const LoginLocks: React.FC<LoginLocksProps> = ({ currentUser,  }) => {
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
+              type="button"
               onClick={load}
               disabled={busy}
               className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 disabled:opacity-60 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -124,6 +125,7 @@ export const LoginLocks: React.FC<LoginLocksProps> = ({ currentUser,  }) => {
               <span>Refresh</span>
             </button>
             <button
+              type="button"
               onClick={() => release({ all: true })}
               disabled={busy || blocks.length === 0}
               className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60 cursor-pointer dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"

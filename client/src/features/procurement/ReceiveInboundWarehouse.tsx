@@ -25,6 +25,7 @@ import { formatNPR } from '../../utils/nprFormat';
 import { isOperationAllowed } from '../../utils/permissions';
 import { useDialog } from '../../components/common/DialogProvider';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { InfoCard } from '../../components/common/InfoCard';
 
 interface ReceiveInboundWarehouseProps {
   currentUser: User | null;
@@ -584,6 +585,8 @@ export const ReceiveInboundWarehouse: React.FC<ReceiveInboundWarehouseProps> = (
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setSelectedPulloutToReceive(null)}
                 className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-all cursor-pointer"
               >
@@ -593,13 +596,27 @@ export const ReceiveInboundWarehouse: React.FC<ReceiveInboundWarehouseProps> = (
 
             <div className="space-y-3 text-xs">
               {/* Summary Banner */}
-              <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 text-indigo-900 dark:text-indigo-200 leading-relaxed text-[11px]">
-                <strong>Warehouse Intake Rule:</strong> Verifying this pullout bin will update its status to <strong>RECEIVED</strong> and credit stock directly into Central Warehouse (WH001).
-                <ul className="mt-0.5 list-disc list-inside text-[10px] space-y-0.5">
-                  <li><strong>Usable Overstock:</strong> Added to WH001 Usable Inventory On-Hand.</li>
-                  <li><strong>Damaged Stock:</strong> Added to WH001 Damaged / Defective Stock Bin for vendor RMA.</li>
-                </ul>
-              </div>
+              <InfoCard
+                compact
+                eyebrow="Warehouse intake"
+                icon={<Package className="h-3.5 w-3.5" />}
+                title="Warehouse Intake Rule"
+                description={
+                  <>
+                    Verifying this pullout bin will update its status to <strong>RECEIVED</strong>{' '}
+                    and credit stock directly into Central Warehouse (WH001).
+                    <ul className="mt-1 list-inside list-disc space-y-0.5">
+                      <li>
+                        <strong>Usable Overstock:</strong> Added to WH001 Usable Inventory On-Hand.
+                      </li>
+                      <li>
+                        <strong>Damaged Stock:</strong> Added to WH001 Damaged / Defective Stock Bin
+                        for vendor RMA.
+                      </li>
+                    </ul>
+                  </>
+                }
+              />
 
               {/* Source & Details */}
               <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px]">

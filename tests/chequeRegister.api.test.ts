@@ -85,6 +85,15 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
       [BR_A, BR_B]
     );
     await db.query(
+      `INSERT INTO customer_records (id, customer_id, customer_name, contact_number, branch_id, status, credit_limit)
+       VALUES ('cq-cust-1', 'cq-cust-1', 'Credit Customer', '9800000000', $1, 'ACTIVE', 0)`,
+      [BR_A]
+    );
+    await db.query(
+      `INSERT INTO suppliers (id, supplier_code, name, contact_person, phone, status)
+       VALUES ('cq-sup-1', 'CQ-SUP-1', 'Credit Supplier', 'CQ Contact', '9800000001', 'ACTIVE')`
+    );
+    await db.query(
       `INSERT INTO fiscal_years (id, code, start_date_ad, end_date_ad, start_date_bs, end_date_bs, is_current, is_closed)
        VALUES ('cq-fy', 'CQFY', '2026-07-17', '2027-07-16', '2083-04-01', '2084-03-31', TRUE, FALSE)`
     );
@@ -95,6 +104,7 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     await db.query(
       `INSERT INTO gl_account_groups (id, code, name, account_type, statement_group, normal_balance)
        VALUES ('cq-grp-asset', 'CQGA', 'CQ Cash', 'ASSET', 'CURRENT_ASSET', 'DEBIT'),
+              ('cq-grp-liab', 'CQGL', 'CQ Payables', 'LIABILITY', 'CURRENT_LIABILITY', 'CREDIT'),
               ('cq-grp-rev', 'CQGR', 'CQ Revenue', 'INCOME', 'REVENUE', 'CREDIT')`
     );
     await db.query(
@@ -107,13 +117,15 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     // subledger the credit invoice left open.
     await db.query(
       `INSERT INTO gl_accounts
-         (id, code, name, group_id, posting_role, account_kind, subledger_type, is_control, is_active)
-       VALUES ('cq-acc-bank', 'CQ-1010', 'CQ Bank', 'cq-grp-asset', 'BANK', 'BANK', 'NONE', FALSE, TRUE),
-              ('cq-acc-ar', 'CQ-1200', 'CQ Receivables', 'cq-grp-asset', 'AR_CONTROL', 'OTHER', 'CUSTOMER', TRUE, TRUE)`
+         (id, code, name, group_id, posting_role, account_kind, subledger_type, is_control, is_active, normal_balance)
+       VALUES ('cq-acc-bank', 'CQ-1010', 'CQ Bank', 'cq-grp-asset', 'BANK', 'BANK', 'NONE', FALSE, TRUE, 'D'),
+              ('cq-acc-ar', 'CQ-1200', 'CQ Receivables', 'cq-grp-asset', 'AR_CONTROL', 'OTHER', 'CUSTOMER', TRUE, TRUE, 'D'),
+              ('cq-acc-ap', 'CQ-2100', 'CQ Payables', 'cq-grp-liab', 'AP_CONTROL', 'OTHER', 'SUPPLIER', TRUE, TRUE, 'C')`
     );
     await db.query(
       `INSERT INTO gl_subledgers (id, code, name, subledger_type, main_account_id, party_id, is_active)
-       VALUES ('cq-book-ar', 'CQ-AR-BOOK', 'CQ AR Book', 'CUSTOMER', 'cq-acc-ar', NULL, TRUE)`
+       VALUES ('cq-book-ar', 'CQ-AR-BOOK', 'CQ AR Book', 'CUSTOMER', 'cq-acc-ar', NULL, TRUE),
+              ('cq-book-ap', 'CQ-AP-BOOK', 'CQ AP Book', 'SUPPLIER', 'cq-acc-ap', NULL, TRUE)`
     );
 
     const voucher = async (
@@ -413,7 +425,8 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
         chequeNo: 'CH-M-1',
         chequeDateAD: '2026-08-15',
         direction: 'ISSUED',
-        party: 'Nepal Telecom',
+        party: 'Credit Customer',
+        partyId: 'cq-cust-1',
         bankName: 'NIC Asia',
         amount: 750,
         memo: 'monthly link',
@@ -421,6 +434,7 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
       tokens.accountantA
     );
     assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.equal(created.json.partyId, 'cq-cust-1');
     assert.equal(created.json.branchId, BR_A, 'the cheque is filed under the writer\'s branch');
     assert.equal(created.json.status, 'UNCLEARED');
     assert.ok(created.json.chequeDateBS && created.json.chequeDateBS !== 'BS not seeded',
@@ -435,7 +449,8 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     assert.equal(row.journalNo, '');
     assert.equal(row.instrumentId, row.journalId);
     assert.equal(row.direction, 'ISSUED');
-    assert.equal(row.party, 'Nepal Telecom');
+    assert.equal(row.party, 'Credit Customer');
+    assert.equal(row.partyId, 'cq-cust-1', 'the stored manual party id round-trips in the register');
     assert.equal(row.bankName, 'NIC Asia');
     assert.equal(row.amount, 750);
     assert.equal(row.status, 'UNCLEARED');
@@ -874,10 +889,10 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     const db = throwaway!.pool;
     await db.query(
       `INSERT INTO sales_invoices
-         (id, invoice_number, customer_name, branch_id, invoice_date_ad, invoice_date_bs,
+         (id, invoice_number, customer_id, customer_name, branch_id, invoice_date_ad, invoice_date_bs,
           taxable_amount, vat_amount, non_taxable_amount, grand_total, payment_status,
           payment_method, amount_paid, items)
-       VALUES ('cq-si-1', 'CQ-INV-1', 'Credit Customer', $1, '2026-08-20', '2083-05-04',
+       VALUES ('cq-si-1', 'CQ-INV-1', 'cq-cust-1', 'Credit Customer', $1, '2026-08-20', '2083-05-04',
                900, 0, 0, 900, 'UNPAID', 'CREDIT', 0, '[]')`,
       [BR_A]
     );
@@ -893,6 +908,7 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
       chequeDateBS: '2083-05-04',
       direction: 'RECEIVED',
       party: 'Credit Customer',
+      partyId: 'cq-cust-1',
       bankName: 'Nabil',
       amount: 900,
       sourceDocType: 'SALES_INVOICE',
@@ -930,6 +946,16 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     assert.equal(posted.status, 200, JSON.stringify(posted.json));
     assert.equal(posted.json.settledInvoice.paymentStatus, 'PAID');
     assert.equal(posted.json.settledInvoice.amountPaid, 900);
+    const controlSubledger = (
+      await db.query(
+        `SELECT party_id AS "partyId" FROM gl_subledger_entries WHERE journal_id = $1`,
+        [posted.json.postedJournalId]
+      )
+    ).rows;
+    assert.ok(
+      controlSubledger.some((row: any) => row.partyId === 'cq-cust-1'),
+      'clearing the cheque keeps the customer id on the AR subledger row'
+    );
 
     const invoice = (
       await db.query(
@@ -946,6 +972,250 @@ describe('cheque register API (real HTTP + throwaway PostgreSQL)', { skip: skipN
     assert.equal(row.sourceDocType, 'SALES_INVOICE');
     assert.equal(row.sourceDocNo, 'CQ-INV-1');
     assert.equal(row.status, 'CLEARED');
+  });
+
+  test('refuses to clear a cheque against a cancelled, paid, overpaid or wrong-party invoice', async () => {
+    const db = throwaway!.pool;
+    await ensureBs(db, ['2026-08-20', '2026-08-22', '2026-09-05']);
+    await db.query(
+      `INSERT INTO sales_invoices
+         (id, invoice_number, customer_id, customer_name, branch_id, invoice_date_ad, invoice_date_bs,
+          taxable_amount, vat_amount, non_taxable_amount, grand_total, payment_status, status,
+          payment_method, amount_paid, items)
+       VALUES
+         ('cq-si-can', 'CQ-INV-CAN', 'cq-cust-1', 'Credit Customer', $1, '2026-08-20', '2083-05-04',
+          300, 0, 0, 300, 'UNPAID', 'CANCELLED', 'CREDIT', 0, '[]'),
+         ('cq-si-paid', 'CQ-INV-PAID', 'cq-cust-1', 'Credit Customer', $1, '2026-08-20', '2083-05-04',
+          400, 0, 0, 400, 'PAID', 'POSTED', 'CREDIT', 400, '[]'),
+         ('cq-si-open', 'CQ-INV-OPEN', 'cq-cust-1', 'Credit Customer', $1, '2026-08-20', '2083-05-04',
+          500, 0, 0, 500, 'UNPAID', 'POSTED', 'CREDIT', 0, '[]')`,
+      [BR_A]
+    );
+
+    const { recordChequeInstrument } = await import('../server/src/services/chequePosting.service');
+    const { pgPool } = await import('../server/src/app');
+    const captureClearAndPost = async (
+      chequeNo: string,
+      sourceDocId: string,
+      amount: number,
+      partyId: string
+    ) => {
+      const captured = await recordChequeInstrument(pgPool as any, {
+        branchId: BR_A,
+        chequeNo,
+        chequeDateAD: '2026-08-20',
+        chequeDateBS: '2083-05-04',
+        direction: 'RECEIVED',
+        party: 'Credit Customer',
+        partyId,
+        bankName: 'Nabil',
+        amount,
+        sourceDocType: 'SALES_INVOICE',
+        sourceDocId,
+      });
+      const cleared = await mutate(
+        `/api/accounting/cheques/${captured.id}`,
+        'PATCH',
+        { status: 'CLEARED', clearedOn: '2026-08-22' },
+        tokens.accountantA
+      );
+      assert.equal(cleared.status, 200, JSON.stringify(cleared.json));
+      return mutate(
+        `/api/accounting/cheques/${captured.id}/post`,
+        'POST',
+        { postingDateAD: '2026-09-05', settlementAccountId: 'cq-acc-bank' },
+        tokens.accountantA
+      );
+    };
+
+    const cancelled = await captureClearAndPost('CH-BAD-CAN', 'cq-si-can', 300, 'cq-cust-1');
+    assert.equal(cancelled.status, 409, JSON.stringify(cancelled.json));
+    assert.match(String(cancelled.json.message), /CANCELLED/i);
+
+    const paid = await captureClearAndPost('CH-BAD-PAID', 'cq-si-paid', 400, 'cq-cust-1');
+    assert.equal(paid.status, 409, JSON.stringify(paid.json));
+    assert.match(String(paid.json.message), /already paid/i);
+
+    const over = await captureClearAndPost('CH-BAD-OVER', 'cq-si-open', 600, 'cq-cust-1');
+    assert.equal(over.status, 400, JSON.stringify(over.json));
+    assert.match(String(over.json.message), /more than the unpaid invoice balance/i);
+
+    const wrongParty = await captureClearAndPost('CH-BAD-PARTY', 'cq-si-open', 100, 'not-the-customer');
+    assert.equal(wrongParty.status, 409, JSON.stringify(wrongParty.json));
+    assert.match(String(wrongParty.json.message), /different party/i);
+
+    const openInvoice = (
+      await db.query(
+        `SELECT amount_paid::float8 AS paid, payment_status FROM sales_invoices WHERE id = 'cq-si-open'`
+      )
+    ).rows[0];
+    assert.equal(openInvoice.paid, 0, 'no refused cheque changed the invoice');
+    assert.equal(openInvoice.payment_status, 'UNPAID');
+  });
+
+  test('clears an issued cheque against the purchase invoice it was captured with', async () => {
+    const db = throwaway!.pool;
+    await ensureBs(db, ['2026-08-20', '2026-08-22', '2026-09-05']);
+    await db.query(
+      `INSERT INTO purchase_invoices
+         (id, invoice_number, supplier_id, supplier_name, branch_id, invoice_date_ad, invoice_date_bs,
+          taxable_amount, vat_amount, non_taxable_amount, grand_total, payment_status,
+          payment_method, amount_paid, items)
+       VALUES ('cq-pi-1', 'CQ-BILL-1', 'cq-sup-1', 'Credit Supplier', $1, '2026-08-20', '2083-05-04',
+               900, 0, 0, 900, 'UNPAID', 'CREDIT', 0, '[]')`,
+      [BR_A]
+    );
+
+    const { recordChequeInstrument } = await import('../server/src/services/chequePosting.service');
+    const { pgPool } = await import('../server/src/app');
+    const captured = await recordChequeInstrument(pgPool as any, {
+      branchId: BR_A,
+      chequeNo: 'CH-BILL-1',
+      chequeDateAD: '2026-08-20',
+      chequeDateBS: '2083-05-04',
+      direction: 'ISSUED',
+      party: 'Credit Supplier',
+      partyId: 'cq-sup-1',
+      bankName: 'Nabil',
+      amount: 900,
+      sourceDocType: 'PURCHASE_INVOICE',
+      sourceDocId: 'cq-pi-1',
+      sourceDocNo: 'CQ-BILL-1',
+    });
+    const cleared = await mutate(
+      `/api/accounting/cheques/${captured.id}`,
+      'PATCH',
+      { status: 'CLEARED', clearedOn: '2026-08-22' },
+      tokens.accountantA
+    );
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.json));
+    const posted = await mutate(
+      `/api/accounting/cheques/${captured.id}/post`,
+      'POST',
+      { postingDateAD: '2026-09-05', settlementAccountId: 'cq-acc-bank' },
+      tokens.accountantA
+    );
+    assert.equal(posted.status, 200, JSON.stringify(posted.json));
+    assert.equal(posted.json.settledInvoice.paymentStatus, 'PAID');
+    assert.equal(posted.json.settledInvoice.amountPaid, 900);
+    const subledger = (
+      await db.query(
+        `SELECT party_id AS "partyId" FROM gl_subledger_entries WHERE journal_id = $1`,
+        [posted.json.postedJournalId]
+      )
+    ).rows;
+    assert.ok(
+      subledger.some((row: any) => row.partyId === 'cq-sup-1'),
+      'clearing the issued cheque keeps the supplier id on the AP subledger row'
+    );
+    const lines = (
+      await db.query(
+        `SELECT account_id, debit::float8 AS debit, credit::float8 AS credit
+           FROM gl_journal_lines WHERE journal_id = $1 ORDER BY line_no`,
+        [posted.json.postedJournalId]
+      )
+    ).rows;
+    assert.deepEqual(
+      lines.map((line: any) => [line.account_id, line.debit, line.credit]),
+      [
+        ['cq-acc-ap', 900, 0],
+        ['cq-acc-bank', 0, 900],
+      ],
+      'an issued cheque debits payables and credits the bank'
+    );
+    const invoice = (
+      await db.query(
+        `SELECT amount_paid::float8 AS paid, payment_status, payment_method
+           FROM purchase_invoices WHERE id = 'cq-pi-1'`
+      )
+    ).rows[0];
+    assert.equal(invoice.paid, 900);
+    assert.equal(invoice.payment_status, 'PAID');
+    assert.equal(invoice.payment_method, 'CHEQUE');
+    const listed = await cheques(`from=${FROM}&to=${TO}`, tokens.accountantA);
+    const row = listed.json.rows.find((entry: any) => entry.chequeNo === 'CH-BILL-1');
+    assert.equal(row.sourceDocType, 'PURCHASE_INVOICE');
+    assert.equal(row.sourceDocNo, 'CQ-BILL-1');
+    assert.equal(row.status, 'CLEARED');
+  });
+
+  test('refuses to clear an issued cheque against a cancelled, paid, overpaid or wrong-party purchase invoice', async () => {
+    const db = throwaway!.pool;
+    await ensureBs(db, ['2026-08-20', '2026-08-22', '2026-09-05']);
+    await db.query(
+      `INSERT INTO purchase_invoices
+         (id, invoice_number, supplier_id, supplier_name, branch_id, invoice_date_ad, invoice_date_bs,
+          taxable_amount, vat_amount, non_taxable_amount, grand_total, payment_status, status,
+          payment_method, amount_paid, items)
+       VALUES
+         ('cq-pi-can', 'CQ-BILL-CAN', 'cq-sup-1', 'Credit Supplier', $1, '2026-08-20', '2083-05-04',
+          300, 0, 0, 300, 'UNPAID', 'CANCELLED', 'CREDIT', 0, '[]'),
+         ('cq-pi-paid', 'CQ-BILL-PAID', 'cq-sup-1', 'Credit Supplier', $1, '2026-08-20', '2083-05-04',
+          400, 0, 0, 400, 'PAID', 'POSTED', 'CREDIT', 400, '[]'),
+         ('cq-pi-open', 'CQ-BILL-OPEN', 'cq-sup-1', 'Credit Supplier', $1, '2026-08-20', '2083-05-04',
+          500, 0, 0, 500, 'UNPAID', 'POSTED', 'CREDIT', 0, '[]')`,
+      [BR_A]
+    );
+
+    const { recordChequeInstrument } = await import('../server/src/services/chequePosting.service');
+    const { pgPool } = await import('../server/src/app');
+    const captureClearAndPostIssued = async (
+      chequeNo: string,
+      sourceDocId: string,
+      amount: number,
+      partyId: string
+    ) => {
+      const captured = await recordChequeInstrument(pgPool as any, {
+        branchId: BR_A,
+        chequeNo,
+        chequeDateAD: '2026-08-20',
+        chequeDateBS: '2083-05-04',
+        direction: 'ISSUED',
+        party: 'Credit Supplier',
+        partyId,
+        bankName: 'Nabil',
+        amount,
+        sourceDocType: 'PURCHASE_INVOICE',
+        sourceDocId,
+      });
+      const cleared = await mutate(
+        `/api/accounting/cheques/${captured.id}`,
+        'PATCH',
+        { status: 'CLEARED', clearedOn: '2026-08-22' },
+        tokens.accountantA
+      );
+      assert.equal(cleared.status, 200, JSON.stringify(cleared.json));
+      return mutate(
+        `/api/accounting/cheques/${captured.id}/post`,
+        'POST',
+        { postingDateAD: '2026-09-05', settlementAccountId: 'cq-acc-bank' },
+        tokens.accountantA
+      );
+    };
+
+    const cancelled = await captureClearAndPostIssued('CH-BILL-CAN', 'cq-pi-can', 300, 'cq-sup-1');
+    assert.equal(cancelled.status, 409, JSON.stringify(cancelled.json));
+    assert.match(String(cancelled.json.message), /CANCELLED/i);
+
+    const paid = await captureClearAndPostIssued('CH-BILL-PAID', 'cq-pi-paid', 400, 'cq-sup-1');
+    assert.equal(paid.status, 409, JSON.stringify(paid.json));
+    assert.match(String(paid.json.message), /already paid/i);
+
+    const over = await captureClearAndPostIssued('CH-BILL-OVER', 'cq-pi-open', 600, 'cq-sup-1');
+    assert.equal(over.status, 400, JSON.stringify(over.json));
+    assert.match(String(over.json.message), /more than the unpaid invoice balance/i);
+
+    const wrongParty = await captureClearAndPostIssued('CH-BILL-PARTY', 'cq-pi-open', 100, 'not-the-supplier');
+    assert.equal(wrongParty.status, 409, JSON.stringify(wrongParty.json));
+    assert.match(String(wrongParty.json.message), /different party/i);
+
+    const openInvoice = (
+      await db.query(
+        `SELECT amount_paid::float8 AS paid, payment_status FROM purchase_invoices WHERE id = 'cq-pi-open'`
+      )
+    ).rows[0];
+    assert.equal(openInvoice.paid, 0, 'no refused issued cheque changed the purchase invoice');
+    assert.equal(openInvoice.payment_status, 'UNPAID');
   });
 
   test('cancels a cheque whose settlement turned out to be cash', async () => {

@@ -42,6 +42,7 @@ import { useKeysetPager } from '../../hooks/useKeysetPager';
 import { useDialog } from '../../components/common/DialogProvider';
 import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { useBootstrapData } from '../../contexts/AppProviders';
@@ -599,6 +600,7 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
           <>
             {canExportImport && (
               <button
+                type="button"
                 onClick={() => { void handleExportCSV(); }}
                 disabled={isExporting}
                 className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer border-slate-300 bg-slate-50 hover:bg-slate-200 text-slate-700 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200`}
@@ -612,6 +614,7 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
 
             {canExportImport && (
               <button
+                type="button"
                 onClick={onNavigateToImport}
                 className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer border-slate-300 bg-slate-50 hover:bg-slate-200 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200`}
               >
@@ -622,6 +625,7 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
 
             {canAddCustomer && (
               <button
+                type="button"
                 onClick={handleOpenAddModal}
                 className="flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-indigo-700 cursor-pointer"
               >
@@ -1086,6 +1090,8 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => {
                   setIsAddModalOpen(false);
                   setEditingCustomer(null);
@@ -1097,30 +1103,37 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
             </div>
 
             {canViewLedger && (
-              <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2.5 text-[11px] dark:border-indigo-900/60 dark:bg-indigo-950/30">
-                <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                  <Wallet className="h-3.5 w-3.5" />
-                  Accounting assignment
-                </div>
-                {receivableControl ? (
-                  <>
-                    <p className="mt-1 font-semibold text-slate-800 dark:text-slate-100">
-                      {receivableControl.code} — {receivableControl.name}
-                      <span className="ml-1 font-normal text-slate-500 dark:text-slate-400">(AR control)</span>
-                    </p>
-                    <p className="text-slate-500 dark:text-slate-400">
-                      {[receivableControl.parentGroupName, receivableControl.groupName].filter(Boolean).join(' › ') ||
-                        'Chart group not set'}
-                    </p>
-                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
-                      Saving creates this customer's own subledger book under the shared control. No separate GL account is created.
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-1 text-amber-700 dark:text-amber-300">
-                    No active AR control account is configured. Set it in Finance → Chart of Accounts before posting.
-                  </p>
-                )}
+              <div className="mt-4">
+                <InfoCard
+                  compact
+                  eyebrow="Accounting assignment"
+                  icon={<Wallet className="h-3.5 w-3.5" />}
+                  title={
+                    receivableControl
+                      ? `${receivableControl.code} — ${receivableControl.name}`
+                      : 'No active AR control account'
+                  }
+                  badges={
+                    receivableControl
+                      ? [{ label: 'AR control', tone: 'slate' }]
+                      : [{ label: 'Control missing', tone: 'amber' }]
+                  }
+                  description={
+                    receivableControl ? (
+                      <>
+                        {[receivableControl.parentGroupName, receivableControl.groupName]
+                          .filter(Boolean)
+                          .join(' › ') || 'Chart group not set'}
+                        <span className="mt-1 block">
+                          Saving creates this customer&apos;s own subledger book under the shared
+                          control. No separate GL account is created.
+                        </span>
+                      </>
+                    ) : (
+                      'No active AR control account is configured. Set it in Finance → Chart of Accounts before posting.'
+                    )
+                  }
+                />
               </div>
             )}
 
@@ -1370,6 +1383,7 @@ export const CustomerMasterDirectory: React.FC<CustomerMasterDirectoryProps> = (
 
             <div className="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-slate-100 dark:border-slate-800">
               <button
+                type="button"
                 onClick={() => setDeletingCustomer(null)}
                 className="px-4 py-2 text-sm font-semibold rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
               >

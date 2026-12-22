@@ -258,6 +258,7 @@ export const AuditTrailReports: React.FC<AuditTrailReportsProps> = ({
         icon={<ShieldCheck className="h-5 w-5 text-indigo-500 dark:text-indigo-400" />}
         actions={
           <button
+            type="button"
             onClick={handlePrintReport}
             className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer border-slate-300 bg-white text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >

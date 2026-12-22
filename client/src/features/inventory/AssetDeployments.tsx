@@ -324,7 +324,7 @@ export const AssetDeployments: React.FC<AssetDeploymentsProps> = ({
         rightChildren={
           <button
             onClick={handleExport}
-            className="h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5"
+            className="h-8 px-3 rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-[#0f1218] text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Export CSV</span>

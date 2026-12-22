@@ -404,9 +404,9 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({
               : 'Installation, service and disconnection visits for this branch.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 self-end md:self-auto [&_button]:!h-8 [&_button]:!whitespace-nowrap [&_button]:!rounded-lg [&_button]:!px-2.5 [&_button]:!py-0 [&_button]:!text-xs [&_select]:!h-8 [&_select]:!rounded-lg [&_select]:!px-2 [&_select]:!py-0 [&_select]:!text-xs">
           <select
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-200"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
             aria-label="Filter work orders by status"
@@ -417,8 +417,8 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
-          <button className="rounded-lg border border-slate-200 px-3 py-2 text-sm" onClick={() => void load()}>Refresh</button>
-          <button className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-medium text-white" onClick={() => openDialog('create')}>
+          <button type="button" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-200" onClick={() => void load()}>Refresh</button>
+          <button type="button" className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-medium text-white" onClick={() => openDialog('create')}>
             New work order
           </button>
         </div>
@@ -529,7 +529,7 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({
                   {proofFor.work_order_no} · {proofFor.customer_name || proofFor.customer_id}
                 </p>
               </div>
-              <button className="text-xs font-medium text-slate-500" onClick={closeProof}>Close</button>
+              <button type="button" className="text-xs font-medium text-slate-500" onClick={closeProof}>Close</button>
             </div>
 
             {proofError && (
@@ -590,6 +590,7 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs font-semibold text-slate-600">Read back · {preview.label}</p>
                   <button
+                    type="button"
                     className="text-xs font-medium text-slate-500"
                     onClick={() => {
                       URL.revokeObjectURL(preview.url);
@@ -758,7 +759,7 @@ export const FieldWorkOrders: React.FC<FieldWorkOrdersProps> = ({
             {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
 
             <div className="flex justify-end gap-2 pt-2">
-              <button className="rounded-lg border border-slate-200 px-3 py-2 text-sm" onClick={() => setDialog(null)} disabled={busy}>Cancel</button>
+              <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-sm" onClick={() => setDialog(null)} disabled={busy}>Cancel</button>
               <button className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-medium text-white disabled:opacity-60" onClick={() => void submit()} disabled={busy}>
                 {busy ? 'Saving…' : dialog === 'complete' ? 'Complete visit' : 'Save'}
               </button>

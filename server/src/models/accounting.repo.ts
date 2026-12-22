@@ -536,7 +536,7 @@ WHERE a.is_active = TRUE AND a.subledger_type = 'INTER_BRANCH'
 ORDER BY a.code ASC`;
 
 /** Idempotency probe for a source posting: one document, one posted journal. */
-export const JOURNAL_SOURCE_EXISTS_SQL = `SELECT id
+export const JOURNAL_SOURCE_EXISTS_SQL = `SELECT id, journal_no AS "journalNo"
 FROM gl_journals
 WHERE source_type = $1 AND source_id = $2 AND status = 'POSTED'
 LIMIT 1`;
@@ -595,6 +595,7 @@ export const DEPRECIATION_RUN_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext(
 export const JOURNAL_LOCK_BY_ID_SQL = `SELECT j.id,
   j.journal_no AS "journalNo",
   j.journal_date_ad AS "journalDateAD",
+  j.journal_date_bs AS "journalDateBS",
   j.branch_id AS "branchId",
   j.source_type AS "sourceType",
   j.source_id AS "sourceId",
@@ -778,19 +779,44 @@ export const OPENING_BALANCE_SLOT_FOR_UPDATE_SQL = `SELECT s.journal_id AS "jour
   j.journal_no AS "journalNo"
 FROM gl_opening_balance_slots s
 JOIN gl_journals j ON j.id = s.journal_id
-WHERE s.branch_id = $1 AND s.source_key = $2
+WHERE s.branch_id = $1 AND s.source_key = $2 AND s.fiscal_year_id = $3
 FOR UPDATE OF s`;
 
-/** Point a branch/register slot at its current active opening journal. */
+/** Point a branch/register/fiscal-year slot at its current active opening journal. */
 export const OPENING_BALANCE_SLOT_SET_SQL = `INSERT INTO gl_opening_balance_slots
-  (branch_id, source_key, journal_id, updated_at)
-VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
-ON CONFLICT (branch_id, source_key) DO UPDATE
+  (branch_id, source_key, fiscal_year_id, journal_id, updated_at)
+VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+ON CONFLICT (branch_id, source_key, fiscal_year_id) DO UPDATE
   SET journal_id = EXCLUDED.journal_id, updated_at = CURRENT_TIMESTAMP`;
+
+/** Per-branch opening registers present for a fiscal year (readiness check). */
+export const OPENING_BALANCE_READINESS_SQL = `SELECT b.id AS "branchId", b.name AS "branchName",
+  COALESCE(array_agg(s.source_key ORDER BY s.source_key) FILTER (WHERE s.source_key IS NOT NULL), '{}'::text[]) AS "present"
+FROM branches b
+LEFT JOIN gl_opening_balance_slots s ON s.branch_id = b.id AND s.fiscal_year_id = $1
+WHERE ($2::text IS NULL OR b.id = $2)
+GROUP BY b.id, b.name
+ORDER BY b.name`;
 
 /** Free a register slot after its prior journal has been reversed. */
 export const OPENING_BALANCE_SLOT_DELETE_SQL = `DELETE FROM gl_opening_balance_slots
-WHERE branch_id = $1 AND source_key = $2`;
+WHERE branch_id = $1 AND source_key = $2 AND fiscal_year_id = $3`;
+
+/** One fiscal year for an explicit opening-balance target. */
+export const OPENING_FISCAL_YEAR_SQL = `SELECT id, code,
+  start_date_ad::text AS "startDateAD",
+  end_date_ad::text AS "endDateAD",
+  is_closed AS "isClosed"
+FROM fiscal_years
+WHERE id = $1`;
+
+/** Earliest open period inside one fiscal year (used by an explicit target). */
+export const FIRST_OPEN_PERIOD_FOR_FISCAL_YEAR_SQL = `SELECT ${PERIOD_COLUMNS},
+  fy.start_date_ad::text AS "fiscalYearStartAD"
+FROM gl_periods p JOIN fiscal_years fy ON fy.id = p.fiscal_year_id
+WHERE p.fiscal_year_id = $1 AND p.status = 'OPEN' AND fy.is_closed = FALSE
+ORDER BY p.start_date_ad ASC, p.period_key ASC
+LIMIT 1`;
 
 /** Locks the fiscal-year row while its closing journals are built and posted. */
 export const FISCAL_YEAR_CLOSE_LOCK_SQL = `SELECT id, code,

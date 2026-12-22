@@ -561,7 +561,7 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
               type="button"
               onClick={() => void seedDefaults()}
               disabled={seeding}
-              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
             >
               {seeding ? 'Seeding…' : 'Seed missing defaults'}
             </button>
@@ -906,6 +906,13 @@ export const SubledgersManagement: React.FC<SubledgersManagementProps> = ({
                   disabled={ledgerLoading}
                 >
                   {ledgerLoading ? 'Reading…' : 'Apply'}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
+                  onClick={() => setLedgerBook(null)}
+                >
+                  Close
                 </button>
               </div>
             </div>

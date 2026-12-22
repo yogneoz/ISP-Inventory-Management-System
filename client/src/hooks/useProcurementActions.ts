@@ -69,6 +69,11 @@ export function useProcurementActions({ refreshAllData, currentUser, financialSu
     await refreshAllData();
   };
 
+  const handleCancelPurchaseInvoice = async (invoiceId: string, reason?: string) => {
+    await api.cancelPurchaseInvoice(invoiceId, reason);
+    await refreshAllData();
+  };
+
   const handleRecordPayment = async (
     id: string,
     amount: number,
@@ -187,6 +192,7 @@ export function useProcurementActions({ refreshAllData, currentUser, financialSu
     handleCancelPurchaseReturn,
     handleApprovePurchaseReturn,
     handleDeleteInvoice,
+    handleCancelPurchaseInvoice,
     handleRecordPayment,
     handleReversePayment,
     handleReverseInvoicePayments,

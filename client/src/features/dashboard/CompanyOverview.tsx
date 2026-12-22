@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { usePrewarmLifecycle } from '../../components/common/KeepMounted';
 import { useDialog } from '../../components/common/DialogProvider';
 import { api } from '../../services/api';
@@ -1287,11 +1288,11 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
         icon={<LayoutDashboard className="h-5 w-5 text-indigo-500" />}
         actions={
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 dark:border-slate-800 dark:bg-[#0f1218] dark:text-slate-300">
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300">
               <Building2 className="h-3.5 w-3.5 text-indigo-500" />
               {branchLabel}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 dark:border-slate-800 dark:bg-[#0f1218] dark:text-slate-300">
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300">
               FY {financialSummary.currentFiscalYear}
             </span>
             {currentUser?.role && visibleDepartments > 0 && !arrangingCards ? (
@@ -1308,36 +1309,32 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
         }
       />
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-white p-4 shadow-xs dark:border-indigo-900/50 dark:from-indigo-950/30 dark:via-[#0f1218] dark:to-[#0f1218] sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2.5">
-          <span className="rounded-xl bg-indigo-600 p-2 text-white shadow-sm">
-            <ShieldCheck className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-xs font-bold text-slate-900 dark:text-white">
-              {visibleDepartments === 0
-                ? 'No department snapshots are available for this account'
-                : `You can see ${visibleDepartments} department snapshot${visibleDepartments === 1 ? '' : 's'}`}
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-              Cards disappear automatically when your role does not hold the matching read permission.
-            </p>
-          </div>
-        </div>
-        {canApproveWorkflow ? (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('approvals')}
-            className="inline-flex cursor-pointer items-center gap-1.5 self-start rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 sm:self-auto"
-          >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {pendingApprovals > 0
-              ? `${pendingApprovals} pending approval${pendingApprovals === 1 ? '' : 's'}`
-              : 'Open Approval Center'}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        ) : null}
-      </div>
+      <InfoCard
+        compact
+        eyebrow="Permission scope"
+        icon={<ShieldCheck className="h-3.5 w-3.5" />}
+        title={
+          visibleDepartments === 0
+            ? 'No department snapshots are available for this account'
+            : `You can see ${visibleDepartments} department snapshot${visibleDepartments === 1 ? '' : 's'}`
+        }
+        description="Cards disappear automatically when your role does not hold the matching read permission."
+        actions={
+          canApproveWorkflow ? (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('approvals')}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {pendingApprovals > 0
+                ? `${pendingApprovals} pending approval${pendingApprovals === 1 ? '' : 's'}`
+                : 'Open Approval Center'}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          ) : undefined
+        }
+      />
 
       {!arrangingCards && attentionItems.length > 0 ? (
         <section
@@ -1385,62 +1382,62 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
       ) : null}
 
       {arrangingCards || cardOrderNotice || cardOrderError ? (
-        <div className="flex flex-col gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/20 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2">
-            <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />
-            <div>
-              <p className="text-xs font-bold text-indigo-950 dark:text-indigo-100">
-                {arrangingCards ? `Arrange cards for the ${roleLabel} role` : 'Card order saved'}
-              </p>
-              <p className="mt-0.5 text-[11px] text-indigo-800/80 dark:text-indigo-200/80">
-                {arrangingCards
-                  ? 'Drag the handle on a card to reorder it. The card floats above the grid while you move it, and the order is shared by every account with this role.'
-                  : cardOrderNotice}
-              </p>
+        <InfoCard
+          compact
+          eyebrow="Card layout"
+          icon={<GripVertical className="h-3.5 w-3.5" />}
+          title={arrangingCards ? `Arrange cards for the ${roleLabel} role` : 'Card order saved'}
+          description={
+            <>
+              {arrangingCards
+                ? 'Drag the handle on a card to reorder it. The card floats above the grid while you move it, and the order is shared by every account with this role.'
+                : cardOrderNotice}
               {cardOrderError ? (
-                <p className="mt-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                <span className="mt-1 block font-semibold text-rose-700 dark:text-rose-300">
                   {cardOrderError}
-                </p>
+                </span>
               ) : null}
-            </div>
-          </div>
-          {arrangingCards ? (
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={() => void resetCardOrderToDefault()}
-                disabled={!hasCustomCardOrder || savingCardOrder || resettingCardOrder}
-                title={
-                  hasCustomCardOrder
-                    ? 'Restore the default card order for this role'
-                    : 'This role already uses the default card order'
-                }
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                {resettingCardOrder ? 'Resetting…' : 'Reset to default'}
-              </button>
-              <button
-                type="button"
-                onClick={cancelArranging}
-                disabled={savingCardOrder || resettingCardOrder}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              >
-                <X className="h-3.5 w-3.5" />
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void saveCardOrder()}
-                disabled={!orderIsDirty || savingCardOrder || resettingCardOrder}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Save className="h-3.5 w-3.5" />
-                {savingCardOrder ? 'Saving…' : 'Save order'}
-              </button>
-            </div>
-          ) : null}
-        </div>
+            </>
+          }
+          actions={
+            arrangingCards ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void resetCardOrderToDefault()}
+                  disabled={!hasCustomCardOrder || savingCardOrder || resettingCardOrder}
+                  title={
+                    hasCustomCardOrder
+                      ? 'Restore the default card order for this role'
+                      : 'This role already uses the default card order'
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {resettingCardOrder ? 'Resetting…' : 'Reset to default'}
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelArranging}
+                  disabled={savingCardOrder || resettingCardOrder}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void saveCardOrder()}
+                  disabled={!orderIsDirty || savingCardOrder || resettingCardOrder}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingCardOrder ? 'Saving…' : 'Save order'}
+                </button>
+              </div>
+            ) : undefined
+          }
+        />
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -1493,14 +1490,15 @@ export const CompanyOverview: React.FC<CompanyOverviewProps> = ({
         : null}
 
       {canViewProcurement && pendingPurchaseOrders.length > 0 ? (
-        <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-[11px] text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/20 dark:text-sky-200">
-          <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            {pendingPurchaseOrders.length} purchase order
-            {pendingPurchaseOrders.length === 1 ? '' : 's'} remain open in this scope. Open
-            Purchase Orders to follow the next receipt or payment action.
-          </span>
-        </div>
+        <InfoCard
+          compact
+          eyebrow="Purchase orders"
+          icon={<Truck className="h-3.5 w-3.5" />}
+          title={`${pendingPurchaseOrders.length} purchase order${
+            pendingPurchaseOrders.length === 1 ? '' : 's'
+          } ${pendingPurchaseOrders.length === 1 ? 'remains' : 'remain'} open in this scope`}
+          description="Open Purchase Orders to follow the next receipt or payment action."
+        />
       ) : null}
 
       {!canViewFinance &&

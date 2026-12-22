@@ -738,6 +738,7 @@ describe('Wired self-fetching registers — pinned api surface + refresh wiring'
   test('FiscalYearClosingWizard: scoped close-document reads wired to the PO/PI counters', () => {
     const source = readFeatureSource('finance/FiscalYearClosingWizard.tsx');
     assert.deepEqual(serverCallsIn(source), [
+      'getOpeningReadiness',
       'getPurchaseInvoices',
       'getPurchaseOrders',
       'getShipments',
@@ -1122,6 +1123,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getCheques',
       'getSettlementAccounts',
       'postCheque',
+      'searchCustomers',
       'type ChequeInstrumentInput',
       'type ChequeInstrumentPatch',
       'type ChequeRegisterResponse',
@@ -1155,6 +1157,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getChartHealth',
       'getControlReconciliation',
       'getPostingDefaults',
+      'requeueAccountingOutbox',
     ],
     // Journal/Cash-Bank entry: ledger and employee lookups are bounded server
     // searches now, customer parties use the shared paged picker, and the
@@ -1240,7 +1243,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     // FY closing wizard: scoped reads for the selected closing year, not the
     // header-scoped purchase/shipment bootstrap slices.
-    'finance/FiscalYearClosingWizard.tsx': ['getPurchaseInvoices', 'getPurchaseOrders', 'getShipments'],
+    'finance/FiscalYearClosingWizard.tsx': ['getOpeningReadiness', 'getPurchaseInvoices', 'getPurchaseOrders', 'getShipments'],
     'finance/NarrationTemplatesManagement.tsx': [
       'createNarrationTemplate',
       'deleteNarrationTemplate',

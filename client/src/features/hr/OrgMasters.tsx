@@ -404,6 +404,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
+              type="button"
               onClick={() => setUnmatchedOpen(true)}
               title="Employees whose stored department, designation or work station is not in the catalogue"
               className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
@@ -413,6 +414,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
             </button>
             {canManage ? (
               <button
+                type="button"
                 onClick={openCreate}
                 className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md transition-all hover:bg-indigo-500"
               >
@@ -610,6 +612,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close"
@@ -690,6 +693,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setRoleEditing(null)}
                 className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close grade and reporting editor"
@@ -838,6 +842,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={closeEmployees}
                 className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close employee list"
@@ -1018,7 +1023,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                         if (catalogue) downloadCsv(sheet.file, sheet.build(catalogue));
                       }}
                       title={`${sheet.label} — one file per workbook sheet`}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <Download className="h-3 w-3" /> {sheet.label}
                     </button>
@@ -1180,6 +1185,7 @@ export const OrgMasters: React.FC<OrgMastersProps> = ({ currentUser }) => {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setUnmatchedOpen(false)}
                 className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close unmatched employees"

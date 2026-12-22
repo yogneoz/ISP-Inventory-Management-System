@@ -164,6 +164,7 @@ export const ProductGroupManagement: React.FC<ProductGroupManagementProps> = ({
         actions={
           canEdit ? (
             <button
+              type="button"
               onClick={openCreateModal}
               className="flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 shadow-md transition-all cursor-pointer"
             >
@@ -308,6 +309,8 @@ export const ProductGroupManagement: React.FC<ProductGroupManagementProps> = ({
                 {editingGroup ? 'Edit Product Group' : 'Create Product Group'}
               </h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setIsModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
               >

@@ -231,3 +231,15 @@ test('the system account and one-time-password modals use the shared ModalPanel'
   const panels = source.match(/<ModalPanel\b/g) || [];
   assert.ok(panels.length >= 3, 'user, system account and reset dialogs must use ModalPanel');
 });
+
+test("the ledger book modal renders a visible Close button", () => {
+  const source = fs.readFileSync(
+    path.join(PROJECT_ROOT, "client/src/features/finance/SubledgersManagement.tsx"),
+    "utf8"
+  );
+  const anchor = source.indexOf("{ledgerError &&");
+  assert.ok(anchor > 0, "the ledger modal body marker exists");
+  const header = source.slice(Math.max(0, anchor - 2500), anchor);
+  assert.match(header, /setLedgerBook\(null\)/);
+  assert.match(header, /type="button"[\s\S]*onClick=\{\(\) => setLedgerBook\(null\)\}[\s\S]*Close/);
+});

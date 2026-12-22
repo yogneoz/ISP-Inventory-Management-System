@@ -161,6 +161,7 @@ export const EmployeeBranchTransfersDialog: React.FC<EmployeeBranchTransfersDial
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             aria-label="Close"

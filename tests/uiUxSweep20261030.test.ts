@@ -22,6 +22,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import ts from "typescript";
 import path from 'node:path';
 import React, { createElement } from 'react';
 import { mountTree } from './harness/mount';
@@ -143,4 +144,87 @@ describe('2026-10-30 sweep — 10 px type floor', () => {
       `micro-labels must stay at the 10 px floor; found text-[9px] in:\n${offenders.join('\n')}`
     );
   });
+});
+
+test("PageHeader styles nested wrapper buttons and keeps the action row right-aligned", () => {
+  const tree = mountTree(
+    createElement(PageHeader, {
+      title: "Employee Directory",
+      description: "22 employees",
+      actions: createElement(
+        "div",
+        { className: "flex flex-wrap items-center gap-2" },
+        createElement("button", { type: "button" }, "Transfers & approvals"),
+        createElement("button", { type: "button" }, "Add Employee")
+      ),
+    } as any)
+  );
+  try {
+    const header = tree.container.firstElementChild as HTMLElement;
+    assert.ok(header, "the header renders a root element");
+    const titleBlock = header.children[0] as HTMLElement;
+    const actions = header.children[1] as HTMLElement;
+    assert.match(titleBlock.className, /\bxl:flex-1\b/);
+    assert.match(actions.className, /\bjustify-end\b/);
+    assert.match(actions.className, /\bflex-wrap\b/);
+    assert.match(actions.className, /\bself-end\b/);
+    assert.match(actions.className, /\bxl:self-auto\b/);
+    assert.match(actions.className, /\bmin-w-0\b/);
+    assert.match(actions.className, /\bmax-w-full\b/);
+    assert.match(actions.className, /\[&>div\]:justify-end/);
+    assert.match(actions.className, /\[&>div\]:flex-wrap/);
+    assert.doesNotMatch(actions.className, /\[&>button\]:/);
+    for (const token of ["h-8", "whitespace-nowrap", "rounded-lg", "px-2.5", "py-0", "text-xs"]) {
+      assert.ok(
+        actions.className.includes("[&_button]:!" + token),
+        "descendant action buttons must receive " + token
+      );
+    }
+    assert.equal(actions.querySelectorAll("button").length, 2);
+  } finally {
+    tree.unmount();
+  }
+});
+
+test("every PageHeader action button is an explicit type=button", () => {
+  const missing: string[] = [];
+  for (const file of collectClientSources(path.join(PROJECT_ROOT, "client", "src"))) {
+    if (!file.endsWith(".tsx")) continue;
+    const source = fs.readFileSync(file, "utf8");
+    if (!source.includes("PageHeader")) continue;
+    const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const attr = (el: any, name: string) =>
+      el.attributes.properties.find((a: any) => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === name);
+    const visit = (node: any) => {
+      if (
+        (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+        ts.isIdentifier(node.tagName) &&
+        node.tagName.text === "PageHeader"
+      ) {
+        const actions = attr(node, "actions");
+        if (
+          actions &&
+          actions.initializer &&
+          ts.isJsxExpression(actions.initializer) &&
+          actions.initializer.expression
+        ) {
+          const scan = (x: any) => {
+            if (
+              (ts.isJsxOpeningElement(x) || ts.isJsxSelfClosingElement(x)) &&
+              x.tagName.getText() === "button" &&
+              !attr(x, "type")
+            ) {
+              const line = sf.getLineAndCharacterOfPosition(x.getStart()).line + 1;
+              missing.push(path.relative(PROJECT_ROOT, file) + ":" + line);
+            }
+            ts.forEachChild(x, scan);
+          };
+          scan(actions.initializer.expression);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  assert.deepEqual(missing, []);
 });

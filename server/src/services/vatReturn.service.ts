@@ -19,6 +19,7 @@
  * `creditBroughtForward`.
  */
 import { ApiError } from '../errors/ApiError';
+import { businessDateAD } from '../../../shared/businessDate';
 import { roundMoney } from '../utils/money';
 import {
   VAT_CARRY_FORWARD_SQL,
@@ -499,7 +500,22 @@ export interface FileVatReturnInput {
   actor: string | null;
   acknowledgementNo?: unknown;
   note?: unknown;
+  /** Actual filing date (AD). Defaults to today's business date. */
+  filedOnAD?: unknown;
   isDemo?: boolean;
+}
+
+function filingDateAD(value: unknown): string {
+  if (value === undefined || value === null || value === '') return businessDateAD();
+  const date = typeof value === 'string' ? value.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new ApiError(400, 'The VAT filing date must be a real date (YYYY-MM-DD).');
+  }
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw new ApiError(400, 'The VAT filing date must be a real date (YYYY-MM-DD).');
+  }
+  return date;
 }
 
 /**
@@ -547,6 +563,7 @@ export async function fileVatReturn(
     );
   }
 
+  const filedOnAD = filingDateAD(input.filedOnAD);
   const id = `vat-${filingKey.replace('-', '')}`;
   const returnNumber = `VAT-${filingKey}`;
   await client.query(VAT_RETURN_INSERT_SQL, [
@@ -568,7 +585,7 @@ export async function fileVatReturn(
     payload.totals.exemptPurchases,
     payload.reconciliation.glOutput,
     payload.reconciliation.glInput,
-    payload.period.endDateAD,
+    filedOnAD,
     input.actor,
     text(input.acknowledgementNo, 100) || null,
     note || null,

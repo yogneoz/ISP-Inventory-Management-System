@@ -279,14 +279,14 @@ export const CompanySetupManagement: React.FC<CompanySetupManagementProps> = ({
         </div>
 
         {/* Tab Selector */}
-        <div className="shrink-0 flex items-center gap-1.5 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700/60 self-start md:self-auto">
+        <div className="shrink-0 flex flex-wrap items-center justify-end gap-1.5 bg-slate-800 p-1.5 rounded-xl border border-slate-700/60 self-end md:self-auto [&_button]:!h-8 [&_button]:!whitespace-nowrap [&_button]:!rounded-lg [&_button]:!px-2.5 [&_button]:!py-0 [&_button]:!text-xs">
           <button
             type="button"
             onClick={() => setActiveTab('SETUP')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'SETUP'
                 ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700'
             }`}
           >
             <Building className="h-4 w-4" />
@@ -298,7 +298,7 @@ export const CompanySetupManagement: React.FC<CompanySetupManagementProps> = ({
             className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'PREVIEW'
                 ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700'
             }`}
           >
             <Printer className="h-4 w-4 text-emerald-400" />

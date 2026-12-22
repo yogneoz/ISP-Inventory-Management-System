@@ -107,6 +107,8 @@ describe('authorization audit (AUTHZ-1…13)', () => {
     await pool!.query("DELETE FROM gl_subledger_entries WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id LIKE 'azq-%')");
     await pool!.query("DELETE FROM gl_journals WHERE branch_id LIKE 'azq-%'");
     await pool!.query("DELETE FROM customer_records WHERE id LIKE 'azq-%'");
+    await pool!.query("DELETE FROM gl_opening_balance_slots WHERE branch_id LIKE 'azq-%'");
+    await pool!.query("DELETE FROM gl_periods WHERE fiscal_year_id LIKE 'azq-%'");
     await pool!.query("DELETE FROM fiscal_year_opening_stock WHERE fiscal_year_id LIKE 'azq-%'");
     await pool!.query("DELETE FROM vendor_opening_balances WHERE fiscal_year_id LIKE 'azq-%'");
     await pool!.query("DELETE FROM fiscal_years WHERE id LIKE 'azq-%'");
@@ -223,6 +225,8 @@ describe('authorization audit (AUTHZ-1…13)', () => {
       await pool.query("DELETE FROM gl_subledger_entries WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id LIKE 'azq-%')");
       await pool.query("DELETE FROM gl_journals WHERE branch_id LIKE 'azq-%'");
       await pool.query("DELETE FROM customer_records WHERE id LIKE 'azq-%'");
+      await pool.query("DELETE FROM gl_opening_balance_slots WHERE branch_id LIKE 'azq-%'");
+      await pool.query("DELETE FROM gl_periods WHERE fiscal_year_id LIKE 'azq-%'");
       await pool.query("DELETE FROM fiscal_year_opening_stock WHERE fiscal_year_id LIKE 'azq-%'");
       await pool.query("DELETE FROM vendor_opening_balances WHERE fiscal_year_id LIKE 'azq-%'");
       await pool.query("DELETE FROM fiscal_years WHERE id LIKE 'azq-%'");

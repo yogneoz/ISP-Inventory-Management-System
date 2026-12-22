@@ -1078,6 +1078,7 @@ export default function App() {
     handleCancelPurchaseReturn,
     handleApprovePurchaseReturn,
     handleDeleteInvoice,
+    handleCancelPurchaseInvoice,
     handleRecordPayment,
     handleReversePayment,
     handleReverseInvoicePayments,
@@ -1509,7 +1510,7 @@ export default function App() {
   const routeProps: ScreenRouteProps = [
     activeTab, appSettings, assetReportAsOfDateAD, bsCalendarCoverage, bsCalendarSeedTab, companyProfile, currentUser, dateMode,
     fiscalYears, handleAppSettingChange, handleApprovePurchaseReturn, handleApproveSalesReturn, handleBulkUpdateStockReorderLevels, handleCancelApprovalRequest, handleCancelPurchaseReturn, handleCancelReceiveShipment,
-    handleCancelSalesInvoice, handleCancelSalesReturn, handleCloseFiscalYear, handleCreateApprovalRequest, handleCreateAsset, handleCreateFiscalYear, handleCreateInvoice, handleCreateOperation,
+    handleCancelSalesInvoice, handleCancelPurchaseInvoice, handleCancelSalesReturn, handleCloseFiscalYear, handleCreateApprovalRequest, handleCreateAsset, handleCreateFiscalYear, handleCreateInvoice, handleCreateOperation,
     handleCreatePO, handleCreateProduct, handleCreatePurchaseReturn, handleCreateSalesInvoice, handleCreateSalesReturn, handleDeleteFiscalYear, handleDeleteInvoice, handleDeletePO,
     handleDeleteProduct, handleFindShipment, handleGroupLowStockPO, handleHelpNavigateTab, handleInitializeFiscalYearOpeningStock, handleLogout, handleProcessApprovalRequest, handleReceiveOperation,
     handleReceiveShipment, handleRecordCustomerPayment, handleRecordPayment, handleRecordRouteChange, handleReopenFiscalYear, handleReverseInvoicePayments, handleReversePayment, handleReverseStockOperation,

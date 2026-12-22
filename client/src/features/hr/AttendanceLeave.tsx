@@ -1041,7 +1041,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
           <button
             type="button"
             onClick={openImport}
-            className="flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm hover:bg-indigo-50 dark:border-indigo-800 dark:bg-transparent dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+            className="flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm hover:bg-indigo-50 dark:border-indigo-800 dark:bg-[#0f1218] dark:text-indigo-300 dark:hover:bg-indigo-950/40"
           >
             <UploadCloud className="h-4 w-4" /> Import CSV
           </button>
@@ -1267,7 +1267,7 @@ export const AttendanceLeave: React.FC<AttendanceLeaveProps> = ({
         <button
           type="button"
           onClick={() => void load()}
-          className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
         >
           Apply
         </button>

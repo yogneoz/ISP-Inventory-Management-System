@@ -108,7 +108,7 @@ describe('company reporting calendar over real HTTP (read, save, typed refusals,
     request('PUT', '/api/company-profile', token, body);
 
   async function cleanup() {
-    await pool!.query('DELETE FROM gl_journals WHERE source_id LIKE $1', [`crs-${RUN.toLowerCase()}-%`]);
+    await pool!.query('DELETE FROM gl_journals WHERE memo = $1', [`CRS ${BR} calendar lock journal`]);
     await purgeAuditLogs(pool!, `DELETE FROM audit_logs WHERE details LIKE '%${BR}%'`);
     await pool!.query('DELETE FROM gl_accounts WHERE code LIKE $1', [`CRS-%${RUN}`]);
     await pool!.query('DELETE FROM gl_account_groups WHERE code LIKE $1', [`CRS-%${RUN}`]);

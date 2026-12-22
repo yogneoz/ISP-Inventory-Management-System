@@ -947,7 +947,7 @@ if (card.kind === 'DEPARTMENT') {
             : 'pointer: drag cards or a connector bend, marquee empty space, shift-click to add · Esc clears selection'}
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-1">
-          <div className="mr-1 flex items-center gap-0.5 rounded-lg border border-slate-300 p-0.5 dark:border-slate-700">
+          <div className="mr-1 flex items-center gap-0.5 rounded-lg border border-slate-300 bg-white p-0.5 dark:border-slate-700 dark:bg-[#0f1218]">
             {(
               [
                 ['POINTER', 'Pointer', MousePointer2, 'Select and drag cards (marquee for several)'],
@@ -978,7 +978,7 @@ if (card.kind === 'DEPARTMENT') {
           <button
             type="button"
             onClick={fitView}
-            className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <Maximize2 className="h-3 w-3" /> Fit
           </button>
@@ -990,7 +990,7 @@ if (card.kind === 'DEPARTMENT') {
             className={
               fullscreen
                 ? 'flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-indigo-700'
-                : 'flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                : 'flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800'
             }
           >
             {fullscreen ? <Minimize className="h-3 w-3" /> : <Maximize className="h-3 w-3" />}
@@ -1000,7 +1000,7 @@ if (card.kind === 'DEPARTMENT') {
             type="button"
             onClick={() => changeZoom(0.9)}
             aria-label="Zoom out"
-            className="cursor-pointer rounded-lg border border-slate-300 p-1 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="cursor-pointer rounded-lg border border-slate-300 bg-white p-1 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <Minus className="h-3 w-3" />
           </button>
@@ -1011,7 +1011,7 @@ if (card.kind === 'DEPARTMENT') {
             type="button"
             onClick={() => changeZoom(1.1)}
             aria-label="Zoom in"
-            className="cursor-pointer rounded-lg border border-slate-300 p-1 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="cursor-pointer rounded-lg border border-slate-300 bg-white p-1 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <Plus className="h-3 w-3" />
           </button>
@@ -1020,7 +1020,7 @@ if (card.kind === 'DEPARTMENT') {
             onClick={resetLayout}
             disabled={!arranged}
             title="Snap every card back to its derived position"
-            className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <RotateCcw className="h-3 w-3" /> Reset layout
           </button>
@@ -1028,7 +1028,7 @@ if (card.kind === 'DEPARTMENT') {
             type="button"
             onClick={exportPdf}
             title="Open an A3 landscape print view; choose Save as PDF"
-            className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <FileDown className="h-3 w-3" /> Export PDF
           </button>

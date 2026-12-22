@@ -38,7 +38,7 @@ export const btnPrimary =
 
 /** Standard secondary/ghost button (bordered, theme-aware). */
 export const btnGhost =
-  'inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800';
+  'inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800';
 
 /**
  * WCAG 2.5.8 minimum target: 24 x 24 CSS px.

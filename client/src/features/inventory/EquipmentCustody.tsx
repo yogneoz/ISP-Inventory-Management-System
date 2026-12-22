@@ -282,7 +282,7 @@ export const EquipmentCustody: React.FC<EquipmentCustodyProps> = ({
             Who holds what across this branch — every issued unit, and the record of it moving between people.
           </p>
         </div>
-        <button className={ghostButton} onClick={() => setReloadKey((key) => key + 1)} disabled={loading}>
+        <button type="button" className={ghostButton + " !h-8 !whitespace-nowrap !rounded-lg !px-2.5 !py-0 !text-xs ml-auto"} onClick={() => setReloadKey((key) => key + 1)} disabled={loading}>
           {loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
           Refresh
         </button>

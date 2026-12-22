@@ -15,6 +15,7 @@ import {
   setProductGroups,
 } from '../../utils/productGroupBehavior';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { useDialog } from '../../components/common/DialogProvider';
 import { useActivationKey } from '../../components/common/KeepMounted';
 import { ModalPanel } from '../../components/common/ModalPanel';
@@ -591,6 +592,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
               return (
                 <button
+                  type="button"
                   title="Create a new product item"
                   onClick={openCreateModal}
                   className="flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 cursor-pointer shadow-md transition-all"
@@ -606,53 +608,55 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
       {/* Consumable Products vs Fixed Assets Guidance & Advisory Banner */}
       {showConsumablesBanner && (
-        <div className={`p-3.5 rounded-2xl border transition-all bg-amber-50/90 border-amber-200 text-amber-900 dark:bg-amber-950/20 dark:border-amber-800/40 dark:text-amber-200`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex gap-2.5">
-              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
-                <Wrench className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                    Consumables Management Guide (Splitters, Protection Sleeves, Couplers, Fast Connectors)
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-100">
-                    Operational Standard
-                  </span>
-                </div>
-                <p className="text-xs mt-1 leading-relaxed opacity-90">
-                  <strong>Are Splitters, Protection Sleeves, Couplers Fixed Assets? NO.</strong> Small field materials are high-turnover <strong>Consumable Items</strong>. Treating a 10-rupee sleeve or 200-rupee coupler as a Fixed Asset creates unnecessary asset registers and depreciation overhead.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2.5 text-[11px]">
-                  <div className={`p-2 rounded-lg border bg-white/80 border-amber-200/80 dark:bg-slate-900/80 dark:border-slate-800`}>
-                    <span className="font-bold text-amber-600 dark:text-amber-400">🛠️ Consumable Item</span>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Splitters, Sleeves, Couplers, Patch Cords, Fast Connectors. Tracked by <strong>Quantity Only</strong>, issued to field technicians/jobs as direct operational expense.</p>
-                  </div>
-                  <div className={`p-2 rounded-lg border bg-white/80 border-amber-200/80 dark:bg-slate-900/80 dark:border-slate-800`}>
-                    <span className="font-bold text-sky-600 dark:text-sky-400">📦 Product Item</span>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">ONUs, Dual-Band Routers, CPEs, Equipment for resale or customer installation. Tracked by <strong>Serial/MAC/PON</strong>.</p>
-                  </div>
-                  <div className={`p-2 rounded-lg border bg-white/80 border-amber-200/80 dark:bg-slate-900/80 dark:border-slate-800`}>
-                    <span className="font-bold text-purple-600 dark:text-purple-400">🏢 Fixed Asset</span>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">OLT Mainframes, Splicer Machines, Servers, Generators, Vehicles. Capitalized, tagged (`AST-XXX`), and depreciated over useful life.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowConsumablesBanner(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer transition-colors"
-                title="Dismiss guide"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
+        <InfoCard
+          eyebrow="Inventory guidance"
+          icon={<Wrench className="h-3.5 w-3.5" />}
+          title="Consumables Management Guide"
+          badges={[{ label: 'Operational Standard', tone: 'amber' }]}
+          description={
+            <>
+              <strong>Are Splitters, Protection Sleeves, Couplers Fixed Assets? NO.</strong> Small field materials are high-turnover <strong>Consumable Items</strong>. Treating a 10-rupee sleeve or 200-rupee coupler as a Fixed Asset creates unnecessary asset registers and depreciation overhead.
+            </>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={() => setShowConsumablesBanner(false)}
+              className="cursor-pointer rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              title="Dismiss guide"
+              aria-label="Dismiss guide"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          }
+          columns={3}
+          items={[
+            {
+              title: 'Consumable Item',
+              description: (
+                <>
+                  Splitters, Sleeves, Couplers, Patch Cords, Fast Connectors. Tracked by <strong className="text-slate-900 dark:text-slate-200">Quantity Only</strong>, issued to field technicians/jobs as direct operational expense.
+                </>
+              ),
+            },
+            {
+              title: 'Product Item',
+              description: (
+                <>
+                  ONUs, Dual-Band Routers, CPEs, Equipment for resale or customer installation. Tracked by <strong className="text-slate-900 dark:text-slate-200">Serial/MAC/PON</strong>.
+                </>
+              ),
+            },
+            {
+              title: 'Fixed Asset',
+              description: (
+                <>
+                  OLT Mainframes, Splicer Machines, Servers, Generators, Vehicles. Capitalized, tagged (`AST-XXX`), and depreciated over useful life.
+                </>
+              ),
+            },
+          ]}
+        />
       )}
 
       {/* Filter and Search controls */}
@@ -922,6 +926,8 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                   <h3 className="font-bold text-sm">Print Product Code Barcode Label</h3>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close"
                   onClick={() => setPrintingProduct(null)}
                   className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
                 >
@@ -1039,7 +1045,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                   {historyProduct.sku} · {historyProduct.name}
                 </p>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setHistoryProduct(null)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
@@ -1099,7 +1105,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
               <h3 className={`font-bold text-sm text-slate-900 dark:text-white`}>
                 {editingProduct ? 'Edit Product Item' : 'Create New Product Item'}
               </h3>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
@@ -1520,7 +1526,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
                     Print Item Barcodes (A4 Sheet PDF Format — Code 39)
                   </h3>
                 </div>
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={() => setIsBulkBarcodeModalOpen(false)}
                   className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"

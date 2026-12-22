@@ -815,6 +815,7 @@ describe('fiscal opening registers — branch scope', () => {
       assert.deepEqual(posted, [
         {
           branchId: 'br-a',
+          fiscalYearId: 'fy-1',
           register: 'GL',
           lines: [
             { accountId: 'acct-cash', debit: 500, credit: 0 },

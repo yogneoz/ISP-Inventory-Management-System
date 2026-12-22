@@ -101,7 +101,7 @@ describe('reports.repo', () => {
     test('purchase invoice totals scope FY then branch', () => {
       const { sql, params } = buildPurchaseInvoiceTotalsQuery({ fiscalYearId: 'FY-1', branchId: 'BR-1' });
       assert.match(sql, /SELECT SUM\(grand_total\) AS total_invoiced, SUM\(vat_amount\) AS total_vat FROM purchase_invoices/);
-      assert.match(sql, /WHERE fiscal_year_id = \$1 AND branch_id = \$2/);
+      assert.match(sql, /WHERE fiscal_year_id = \$1 AND branch_id = \$2 AND status = 'POSTED'/);
       assert.deepEqual(params, ['FY-1', 'BR-1']);
     });
 

@@ -32,6 +32,7 @@ export interface ChequeRow {
   chequeDateBS: string | null;
   journalDateAD: string;
   party: string | null;
+  partyId: string | null;
   bankName: string | null;
   branchId: string;
   branchName: string | null;
@@ -89,6 +90,7 @@ export interface ChequeInstrumentInput {
   chequeDateAD: string;
   direction: 'ISSUED' | 'RECEIVED';
   party: string;
+  partyId?: string;
   bankName?: string;
   amount: number;
   memo?: string;
@@ -98,7 +100,7 @@ export interface ChequeInstrumentInput {
 export type ChequeInstrumentPatch = Partial<
   Pick<
     ChequeInstrumentInput,
-    'chequeNo' | 'chequeDateAD' | 'direction' | 'party' | 'bankName' | 'amount' | 'memo'
+    'chequeNo' | 'chequeDateAD' | 'direction' | 'party' | 'partyId' | 'bankName' | 'amount' | 'memo'
   >
 > & {
   status?: ChequeInstrumentStatus;

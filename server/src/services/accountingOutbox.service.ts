@@ -32,6 +32,9 @@ import {
   OUTBOX_ENQUEUE_CLAIM_SQL,
   OUTBOX_FOR_SOURCE_SQL,
   OUTBOX_LIST_SQL,
+  OUTBOX_MONITOR_COUNTS_SQL,
+  OUTBOX_REQUEUE_SQL,
+  OUTBOX_LOCK_ROW_SQL,
   OUTBOX_MARK_FAILED_SQL,
   OUTBOX_MARK_POSTED_SQL,
   OUTBOX_PENDING_COUNT_SQL,
@@ -134,7 +137,7 @@ async function postQueuedClaim(client: any, row: any): Promise<{ id: string; jou
   const already = (
     await client.query(JOURNAL_SOURCE_EXISTS_SQL, [row.source_type, row.source_id])
   ).rows[0];
-  if (already) return { id: already.id, journalNo: null };
+  if (already) return { id: already.id, journalNo: already.journalNo ?? null };
 
   const accounts = (
     await client.query(ACCOUNTS_BY_POSTING_ROLES_SQL, [['SALARY_EXPENSE', 'SALARY_PAYABLE']])
@@ -187,14 +190,25 @@ export async function flushAccountingOutbox(
 
   for (const row of rows) {
     try {
-      const journal = await withTransaction((client) => postQueuedClaim(client, row));
-      await pgPool.query(OUTBOX_MARK_POSTED_SQL, [row.id, journal.id, journal.journalNo]);
-      posted += 1;
+      const applied = await withTransaction(async (client) => {
+        const locked = (await client.query(OUTBOX_LOCK_ROW_SQL, [row.id])).rows[0];
+        if (!locked) return false;
+        const journal = await postQueuedClaim(client, locked);
+        const marked = await client.query(OUTBOX_MARK_POSTED_SQL, [
+          locked.id,
+          journal.id,
+          journal.journalNo,
+        ]);
+        return Boolean(marked.rows[0]);
+      });
+      if (applied) posted += 1;
     } catch (error: any) {
       const message = String(error?.message || error).slice(0, 500);
-      await pgPool.query(OUTBOX_MARK_FAILED_SQL, [row.id, message]);
-      failed += 1;
-      errors.push({ id: row.id, message });
+      const marked = await pgPool.query(OUTBOX_MARK_FAILED_SQL, [row.id, message]);
+      if (marked.rows[0]) {
+        failed += 1;
+        errors.push({ id: row.id, message });
+      }
     }
   }
 
@@ -207,9 +221,26 @@ export async function flushAccountingOutbox(
 export async function listAccountingOutbox(options: {
   status?: string;
   limit?: number;
+  branchId?: string;
 }): Promise<any[]> {
   const limit = Math.min(Math.max(Math.trunc(Number(options.limit) || 50), 1), 200);
-  return (await pgPool.query(OUTBOX_LIST_SQL, [options.status || null, limit])).rows;
+  return (await pgPool.query(OUTBOX_LIST_SQL, [options.status || null, limit, options.branchId || null])).rows;
+}
+
+export interface AccountingOutboxSummary {
+  owed: number;
+  failed: number;
+  parked: number;
+}
+
+export async function accountingOutboxSummary(options: { branchId?: string } = {}): Promise<AccountingOutboxSummary> {
+  const row = (await pgPool.query(OUTBOX_MONITOR_COUNTS_SQL, [options.branchId || null])).rows[0] || {};
+  return { owed: Number(row.owed || 0), failed: Number(row.failed || 0), parked: Number(row.parked || 0) };
+}
+
+export async function requeueAccountingOutbox(id: string, branchId?: string): Promise<any | null> {
+  const row = (await pgPool.query(OUTBOX_REQUEUE_SQL, [id, branchId || null])).rows[0];
+  return row || null;
 }
 
 /** The attempts ceiling, exported so a test can pin it without duplicating it. */

@@ -321,7 +321,7 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
           <button
             type="button"
             onClick={openReceive}
-            className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 px-4 py-2 text-sm font-medium text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-sm font-medium text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-700 dark:bg-[#0f1218] dark:text-emerald-300 dark:hover:bg-emerald-950/40"
           >
             <Banknote className="h-4 w-4" />
             Receive Payment
@@ -506,7 +506,7 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
               <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-400">{receiveListError || receiveError}</div>
             )}
             <div className="flex justify-end gap-2">
-              <button className={btnGhost} onClick={() => setReceiveOpen(false)} disabled={receiveSubmitting}>Cancel</button>
+              <button type="button" className={btnGhost} onClick={() => setReceiveOpen(false)} disabled={receiveSubmitting}>Cancel</button>
               <button className={btnPrimary} onClick={submitReceive} disabled={receiveSubmitting || receiveLoading}>
                 {receiveSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Banknote className="h-4 w-4" />}
                 Record Receipt
