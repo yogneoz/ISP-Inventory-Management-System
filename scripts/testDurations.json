@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-12-14",
+  "measuredAt": "2026-12-23",
   "files": [
     {
       "file": "tests/acc5OrganisationBoundary.api.test.ts",
@@ -38,6 +38,10 @@
       "durationMs": 17597
     },
     {
+      "file": "tests/accountingHealthCheck.test.ts",
+      "durationMs": 600
+    },
+    {
       "file": "tests/accountingMasters.api.test.ts",
       "durationMs": 35256
     },
@@ -52,6 +56,10 @@
     {
       "file": "tests/accountingOutboxMonitor.api.test.ts",
       "durationMs": 35698
+    },
+    {
+      "file": "tests/accountingReleaseUpgrade.api.test.ts",
+      "durationMs": 18000
     },
     {
       "file": "tests/accountingScopeUrl.test.ts",
@@ -348,6 +356,10 @@
     {
       "file": "tests/chartHealth.normalize.test.ts",
       "durationMs": 170
+    },
+    {
+      "file": "tests/chequePartyBackfill.api.test.ts",
+      "durationMs": 8700
     },
     {
       "file": "tests/chequeRegister.api.test.ts",
