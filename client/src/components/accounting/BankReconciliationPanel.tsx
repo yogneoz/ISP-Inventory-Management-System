@@ -415,7 +415,7 @@ export const BankReconciliationPanel: React.FC<BankReconciliationPanelProps> = (
                   type="button"
                   onClick={exportUnmatched}
                   disabled={unmatchedLines.length === 0}
-                  className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Export unmatched CSV

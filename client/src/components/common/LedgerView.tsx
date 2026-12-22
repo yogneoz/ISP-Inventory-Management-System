@@ -314,6 +314,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         <div className="flex items-center gap-2">
           {headerActions}
           <button
+            type="button"
             onClick={onLoad}
             disabled={loadDisabled}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm font-medium transition"
@@ -325,7 +326,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             type="button"
             onClick={() => { void handleExport(); }}
             disabled={exporting || !data || data.ledger.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 text-sm font-medium transition"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white dark:border-slate-600 dark:bg-[#0f1218] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 text-sm font-medium transition"
           >
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             {exporting ? 'Exporting...' : 'Export CSV'}

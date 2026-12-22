@@ -6,6 +6,7 @@ import { getDefaultTaxRate } from '../../utils/taxConfig';
 import { findProductGroup, getProductGroups } from '../../utils/productGroupBehavior';
 import { api } from '../../services/api';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { useDialog } from '../../components/common/DialogProvider';
 import { useBootstrapData } from '../../contexts/AppProviders';
 
@@ -282,14 +283,16 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
         actions={
           <>
             <button
+              type="button"
               onClick={handleDownloadSampleCsv}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer transition-all border-slate-300 text-slate-700 hover:bg-slate-200 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer transition-all border-slate-300 bg-white text-slate-700 hover:bg-slate-200 dark:border-slate-800 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Download className="h-4 w-4" />
               <span>Download CSV Template</span>
             </button>
 
             <button
+              type="button"
               onClick={handleLoadSample}
               className="flex items-center gap-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-3 py-2 text-xs font-semibold hover:bg-indigo-100 transition-all cursor-pointer"
             >
@@ -362,14 +365,14 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
               )}
             </div>
 
-            <div className="mt-4 p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-950 bg-indigo-50/50 dark:bg-indigo-950/30 text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5">
-              <div className="font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Smart Duplicate Item Code Protection</span>
-              </div>
-              <p>
-                If a row contains an existing item code, the system will update cost price, selling price, and category without creating duplicate copies.
-              </p>
+            <div className="mt-4">
+              <InfoCard
+                compact
+                eyebrow="Import protection"
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
+                title="Smart Duplicate Item Code Protection"
+                description="If a row contains an existing item code, the system will update cost price, selling price, and category without creating duplicate copies."
+              />
             </div>
           </div>
 

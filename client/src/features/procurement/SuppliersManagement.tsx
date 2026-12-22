@@ -6,6 +6,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { isOperationAllowed } from '../../utils/permissions';
 import { useDialog } from '../../components/common/DialogProvider';
 import { ModalPanel } from '../../components/common/ModalPanel';
+import { InfoCard } from '../../components/common/InfoCard';
 import { api } from '../../services/api';
 import type { PartyControlAccount, PartyLedgerBalanceRow } from '../../services/api/accounting';
 import { requestTabNavigation } from '../../services/api/http';
@@ -175,6 +176,7 @@ export const SuppliersManagement: React.FC<SuppliersManagementProps> = ({
         actions={
           canManageSuppliers ? (
             <button
+              type="button"
               onClick={handleOpenAddModal}
               className="flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer"
             >
@@ -325,29 +327,37 @@ export const SuppliersManagement: React.FC<SuppliersManagementProps> = ({
               {editingSupplier ? '✏️ Edit Supplier Details' : '🏭 Register New Supplier'}
             </h3>
             {canViewLedger && (
-              <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2.5 text-[11px] dark:border-indigo-900/60 dark:bg-indigo-950/30">
-                <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                  <Wallet className="h-3.5 w-3.5" /> Accounting assignment
-                </div>
-                {payableControl ? (
-                  <>
-                    <p className="mt-1 font-semibold text-slate-800 dark:text-slate-100">
-                      {payableControl.code} — {payableControl.name}
-                      <span className="ml-1 font-normal text-slate-500 dark:text-slate-400">(AP control)</span>
-                    </p>
-                    <p className="text-slate-500 dark:text-slate-400">
-                      {[payableControl.parentGroupName, payableControl.groupName].filter(Boolean).join(' › ') ||
-                        'Chart group not set'}
-                    </p>
-                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
-                      Saving creates this supplier's own subledger book under the shared control. No separate GL account is created.
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-1 text-amber-700 dark:text-amber-300">
-                    No active AP control account is configured. Set it in Finance → Chart of Accounts before posting.
-                  </p>
-                )}
+              <div className="mb-4">
+                <InfoCard
+                  compact
+                  eyebrow="Accounting assignment"
+                  icon={<Wallet className="h-3.5 w-3.5" />}
+                  title={
+                    payableControl
+                      ? `${payableControl.code} — ${payableControl.name}`
+                      : 'No active AP control account'
+                  }
+                  badges={
+                    payableControl
+                      ? [{ label: 'AP control', tone: 'slate' }]
+                      : [{ label: 'Control missing', tone: 'amber' }]
+                  }
+                  description={
+                    payableControl ? (
+                      <>
+                        {[payableControl.parentGroupName, payableControl.groupName]
+                          .filter(Boolean)
+                          .join(' › ') || 'Chart group not set'}
+                        <span className="mt-1 block">
+                          Saving creates this supplier&apos;s own subledger book under the shared
+                          control. No separate GL account is created.
+                        </span>
+                      </>
+                    ) : (
+                      'No active AP control account is configured. Set it in Finance → Chart of Accounts before posting.'
+                    )
+                  }
+                />
               </div>
             )}
             {/* 12-col alignment pattern (matches PO / Purchase Bill forms):

@@ -450,7 +450,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
     assert.equal(stored.rows[0].date, OPENING_DATE);
     assert.equal(stored.rows[0].periodKey, PERIOD_KEY);
     assert.equal(stored.rows[0].fiscalYearId, FY_ID);
-    assert.equal(stored.rows[0].sourceId, `gl-opening:${GL_BR}`);
+    assert.equal(stored.rows[0].sourceId, `gl-opening:${GL_BR}:${FY_ID}`);
 
     const audit = await dbPool!.query(
       "SELECT COUNT(*)::int AS count FROM audit_logs WHERE action = 'POST_OPENING_BALANCES' AND details LIKE '%OCGL%'"
@@ -470,7 +470,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
     assert.equal(
       await journalCount(
         "branch_id = $1 AND source_type = 'OPENING_BALANCE' AND source_id = $2",
-        [GL_BR, `gl-opening:${GL_BR}`]
+        [GL_BR, `gl-opening:${GL_BR}:${FY_ID}`]
       ),
       2,
       'the re-save keeps the original and its replacement'
@@ -484,8 +484,8 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
       'the GL re-save posts one linked reversal and one replacement'
     );
     const glSlot = await dbPool!.query(
-      "SELECT journal_id FROM gl_opening_balance_slots WHERE branch_id = $1 AND source_key = 'gl'",
-      [GL_BR]
+      "SELECT journal_id FROM gl_opening_balance_slots WHERE branch_id = $1 AND source_key = 'gl' AND fiscal_year_id = $2",
+      [GL_BR, FY_ID]
     );
     assert.equal(glSlot.rows[0]?.journal_id, second.json.id, 'the GL slot points at the current replacement');
 
@@ -615,7 +615,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
          AND NOT EXISTS (
            SELECT 1 FROM gl_journals r WHERE r.reversal_of_id = j.id AND r.status = 'POSTED'
          )`,
-      [CUSTOMER_BR, `customer-opening:${CUSTOMER_BR}`]
+      [CUSTOMER_BR, `customer-opening:${CUSTOMER_BR}:${FY_ID}`]
     );
     assert.equal(Number(active.rows[0].count), 1, 'the customer register keeps exactly one active opening');
   });
@@ -701,7 +701,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
            SELECT 1 FROM gl_journals r
            WHERE r.reversal_of_id = j.id AND r.status = 'POSTED'
          )`,
-      [STOCK_BR, `stock-opening:${STOCK_BR}`]
+      [STOCK_BR, `stock-opening:${STOCK_BR}:${FY_ID}`]
     );
     assert.equal(Number(active.rows[0].count), 1, 'a re-save leaves exactly one active stock opening');
 
@@ -808,7 +808,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
            SELECT 1 FROM gl_journals r
            WHERE r.reversal_of_id = j.id AND r.status = 'POSTED'
          )`,
-      [VENDOR_BR, `vendor-opening:${VENDOR_BR}`]
+      [VENDOR_BR, `vendor-opening:${VENDOR_BR}:${FY_ID}`]
     );
     assert.equal(Number(active.rows[0].count), 1, 'a re-save leaves exactly one active vendor opening');
     assert.equal(
@@ -901,9 +901,9 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
       [MIX_BR]
     );
     assert.deepEqual(counts.rows, [
-      { sourceId: `gl-opening:${MIX_BR}`, total: 1 },
-      { sourceId: `stock-opening:${MIX_BR}`, total: 1 },
-      { sourceId: `vendor-opening:${MIX_BR}`, total: 1 },
+      { sourceId: `gl-opening:${MIX_BR}:${FY_ID}`, total: 1 },
+      { sourceId: `stock-opening:${MIX_BR}:${FY_ID}`, total: 1 },
+      { sourceId: `vendor-opening:${MIX_BR}:${FY_ID}`, total: 1 },
     ]);
     const slots = await dbPool!.query(
       `SELECT source_key AS "sourceKey", journal_id AS "journalId"
@@ -943,7 +943,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
     assert.equal(
       await journalCount(
         "branch_id = $1 AND source_type = 'OPENING_BALANCE' AND source_id = $2",
-        [MIX_BR, `vendor-opening:${MIX_BR}`]
+        [MIX_BR, `vendor-opening:${MIX_BR}:${FY_ID}`]
       ),
       2,
       'vendor history keeps the original and replacement'
@@ -951,7 +951,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
     assert.equal(
       await journalCount(
         "branch_id = $1 AND source_type = 'OPENING_BALANCE_REVERSAL' AND reversal_of_id IN (SELECT id FROM gl_journals WHERE branch_id = $1 AND source_id = $2)",
-        [MIX_BR, `vendor-opening:${MIX_BR}`]
+        [MIX_BR, `vendor-opening:${MIX_BR}:${FY_ID}`]
       ),
       1,
       'vendor re-save adds exactly one reversal'
@@ -985,7 +985,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
     assert.equal(
       await journalCount(
         "branch_id = $1 AND source_type = 'OPENING_BALANCE' AND source_id = $2",
-        [MIX_BR, `gl-opening:${MIX_BR}`]
+        [MIX_BR, `gl-opening:${MIX_BR}:${FY_ID}`]
       ),
       1,
       'the GL opening stays active after the vendor removal'
@@ -993,7 +993,7 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
     assert.equal(
       await journalCount(
         "branch_id = $1 AND source_type = 'OPENING_BALANCE' AND source_id = $2",
-        [MIX_BR, `stock-opening:${MIX_BR}`]
+        [MIX_BR, `stock-opening:${MIX_BR}:${FY_ID}`]
       ),
       1,
       'the stock opening stays active after the vendor removal'
@@ -1261,5 +1261,147 @@ describe('opening balances and year-end close API (real HTTP + throwaway Postgre
     });
     assert.equal(wrongPassword.status, 403, JSON.stringify(wrongPassword.json));
     assert.match(wrongPassword.json.message, /authorization failed/i);
+  });
+
+  test('opening registers post into the selected fiscal year alongside an earlier year', async () => {
+    const FY2_ID = 'oc-fy-2078-79';
+    const FY2_START = '2021-07-17';
+    const FY2_END = '2022-07-16';
+    const { ensureBsDayRecords } = await import('./fixtures/referenceData');
+    await ensureBsDayRecords(dbPool!, [FY2_START, '2021-07-31', FY2_END]);
+    await dbPool!.query(
+      `INSERT INTO fiscal_years (id, code, start_date_ad, end_date_ad, start_date_bs, end_date_bs, is_current, is_closed, is_demo)
+       VALUES ($1, 'OC-2078-79', $2, $3, '2078-04-01 BS', '2079-03-31 BS', FALSE, FALSE, FALSE)`,
+      [FY2_ID, FY2_START, FY2_END]
+    );
+    await dbPool!.query(
+      `INSERT INTO gl_periods
+         (id, fiscal_year_id, period_key, start_date_ad, start_date_bs, end_date_ad, end_date_bs, status)
+       VALUES ('oc-p-2078-07', $1, '2021-07', $2, '2078-04-01 BS', '2021-07-31', '2078-04-15 BS', 'OPEN')`,
+      [FY2_ID, FY2_START]
+    );
+
+    const stock = await put(`/api/fiscal-years/${FY2_ID}/opening-stock`, tokens.super, {
+      offsetAccountId: accounts.retained,
+      rows: [
+        { productId: STOCK_PRODUCT_ID, branchId: MIX_BR, quantityOnHand: 3, damagedQty: 0, unitCost: 20 },
+      ],
+    });
+    assert.equal(stock.status, 200, JSON.stringify(stock.json));
+    const vendor = await put(`/api/fiscal-years/${FY2_ID}/vendor-opening-balances`, tokens.super, {
+      offsetAccountId: accounts.retained,
+      rows: [{ supplierId: SUPPLIER_A, branchId: MIX_BR, openingBalance: 120 }],
+    });
+    assert.equal(vendor.status, 200, JSON.stringify(vendor.json));
+
+    const journals = await dbPool!.query(
+      `SELECT source_id AS "sourceId", fiscal_year_id AS "fiscalYearId"
+         FROM gl_journals
+        WHERE branch_id = $1 AND source_type = 'OPENING_BALANCE'
+          AND source_id LIKE $2
+        ORDER BY source_id`,
+      [MIX_BR, `%:${FY2_ID}`]
+    );
+    assert.deepEqual(journals.rows, [
+      { sourceId: `stock-opening:${MIX_BR}:${FY2_ID}`, fiscalYearId: FY2_ID },
+      { sourceId: `vendor-opening:${MIX_BR}:${FY2_ID}`, fiscalYearId: FY2_ID },
+    ]);
+    const slots = await dbPool!.query(
+      `SELECT fiscal_year_id AS "fiscalYearId", source_key AS "sourceKey"
+         FROM gl_opening_balance_slots WHERE branch_id = $1
+        ORDER BY fiscal_year_id, source_key`,
+      [MIX_BR]
+    );
+    assert.ok(
+      slots.rows.some((row: any) => row.fiscalYearId === FY_ID && row.sourceKey === 'stock'),
+      'the earlier year keeps its stock slot'
+    );
+    assert.ok(
+      slots.rows.some((row: any) => row.fiscalYearId === FY2_ID && row.sourceKey === 'stock'),
+      'the selected year gets its own stock slot'
+    );
+    assert.ok(
+      slots.rows.some((row: any) => row.fiscalYearId === FY2_ID && row.sourceKey === 'vendor'),
+      'the selected year gets its own vendor slot'
+    );
+  });
+
+  test('opening readiness lists missing registers for a fiscal year', async () => {
+    const res = await get(`/api/accounting/opening-readiness?fiscalYearId=${FY_ID}&branchId=${MIX_BR}`, tokens.super);
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.fiscalYear.code, FY_CODE);
+    const branch = res.json.branches.find((entry: any) => entry.branchId === MIX_BR);
+    assert.ok(branch, 'the requested branch is listed');
+    assert.deepEqual(branch.missing, ['customer', 'vendor'], 'mixed branch is missing customer and vendor openings');
+    assert.equal(branch.ready, false);
+    assert.equal(res.json.ready, false);
+    assert.equal(res.json.missingCount, 2);
+
+    const forbidden = await get(`/api/accounting/opening-readiness?fiscalYearId=${FY_ID}&branchId=${MIX_BR}`, tokens.accountant);
+    assert.equal(forbidden.status, 403, 'branch accounts cannot read another branch readiness');
+  });
+
+  test('fiscal opening routes return generic 500 messages without raw database errors', async () => {
+    const hiddenTable = 'fiscal_years_oc_hidden_probe';
+    const originalConsoleError = console.error;
+    let renamed = false;
+    console.error = () => undefined;
+    try {
+      await dbPool!.query(`ALTER TABLE fiscal_years RENAME TO ${hiddenTable}`);
+      renamed = true;
+      const cases: Array<{
+        method: 'GET' | 'PUT' | 'POST';
+        path: string;
+        body?: unknown;
+        expected: string;
+      }> = [
+        {
+          method: 'GET',
+          path: `/api/fiscal-years/${FY_ID}/opening-stock`,
+          expected: 'Unable to load fiscal-year opening stock.',
+        },
+        {
+          method: 'PUT',
+          path: `/api/fiscal-years/${FY_ID}/opening-stock`,
+          body: { offsetAccountId: accounts.retained, rows: [] },
+          expected: 'Unable to adjust fiscal-year opening stock.',
+        },
+        {
+          method: 'GET',
+          path: `/api/fiscal-years/${FY_ID}/vendor-opening-balances`,
+          expected: 'Unable to load vendor opening balances.',
+        },
+        {
+          method: 'PUT',
+          path: `/api/fiscal-years/${FY_ID}/vendor-opening-balances`,
+          body: { offsetAccountId: accounts.retained, rows: [] },
+          expected: 'Unable to adjust vendor opening balances.',
+        },
+        {
+          method: 'POST',
+          path: `/api/fiscal-years/${FY_ID}/roll-forward-vendor-openings`,
+          body: {},
+          expected: 'Unable to roll forward vendor opening balances.',
+        },
+      ];
+      for (const entry of cases) {
+        const res = await request(entry.method, entry.path, tokens.super, entry.body);
+        assert.equal(res.status, 500, `${entry.method} ${entry.path}: ${JSON.stringify(res.json)}`);
+        assert.deepEqual(
+          res.json,
+          { message: entry.expected },
+          `${entry.method} ${entry.path} must return only the fixed message`
+        );
+        const bodyText = JSON.stringify(res.json);
+        assert.ok(!bodyText.includes(hiddenTable), 'the raw SQL table name must not leak');
+        assert.ok(!bodyText.includes('does not exist'), 'the raw PostgreSQL detail must not leak');
+        assert.ok(!bodyText.includes('fiscal_years'), 'the query target must not leak');
+      }
+    } finally {
+      if (renamed) {
+        await dbPool!.query(`ALTER TABLE ${hiddenTable} RENAME TO fiscal_years`);
+      }
+      console.error = originalConsoleError;
+    }
   });
 });

@@ -274,7 +274,7 @@ describe('paged purchase-invoice queries', () => {
       query: 'bill 42',
       dateFromAD: '2026-09-01',
     }, { page: 3, pageSize: 10 });
-    assert.match(sql, /WHERE 1=1 AND branch_id = \$1 AND payment_status = \$2 AND LOWER\(supplier_name\) = \$3/);
+    assert.match(sql, /WHERE 1=1 AND branch_id = \$1 AND payment_status = \$2 AND status <> 'CANCELLED' AND LOWER\(supplier_name\) = \$3/);
     assert.match(sql, /AND search_text LIKE \$4/);
     assert.ok(!sql.includes('items::text'), 'the search must use the generated projection, not a per-column OR');
     assert.match(sql, /AND invoice_date_ad >= \$5::date/);
@@ -282,16 +282,16 @@ describe('paged purchase-invoice queries', () => {
     assert.deepEqual(params, ['BRH01', 'PARTIAL', 'acme pvt', '%bill 42%', '2026-09-01']);
   });
 
-  test('aggregate sums taxable/vat/grand/unpaid; status counts group by payment_status', () => {
+  test('aggregate sums exclude cancelled bills; status counts separate them', () => {
     const opts = { branchId: 'WH001' };
     const agg = buildPurchaseInvoiceAggregateQuery(opts);
-    assert.match(agg.sql, /COALESCE\(SUM\(taxable_amount\), 0\)::float AS taxable_sum/);
-    assert.match(agg.sql, /COALESCE\(SUM\(vat_amount\), 0\)::float AS vat_sum/);
-    assert.match(agg.sql, /COALESCE\(SUM\(grand_total\), 0\)::float AS grand_sum/);
-    assert.match(agg.sql, /COALESCE\(SUM\(grand_total - amount_paid\), 0\)::float AS unpaid_sum/);
+    assert.match(agg.sql, /COALESCE\(SUM\(taxable_amount\) FILTER \(WHERE status <> 'CANCELLED'\), 0\)::float AS taxable_sum/);
+    assert.match(agg.sql, /COALESCE\(SUM\(vat_amount\) FILTER \(WHERE status <> 'CANCELLED'\), 0\)::float AS vat_sum/);
+    assert.match(agg.sql, /COALESCE\(SUM\(grand_total\) FILTER \(WHERE status <> 'CANCELLED'\), 0\)::float AS grand_sum/);
+    assert.match(agg.sql, /COALESCE\(SUM\(grand_total - amount_paid\) FILTER \(WHERE status <> 'CANCELLED'\), 0\)::float AS unpaid_sum/);
     assert.deepEqual(agg.params, ['WH001']);
     const statusCount = buildPurchaseInvoiceStatusCountQuery(opts);
-    assert.match(statusCount.sql, /SELECT payment_status AS status, COUNT\(\*\)::int AS count FROM purchase_invoices WHERE 1=1 AND branch_id = \$1 GROUP BY payment_status$/);
+    assert.match(statusCount.sql, /SELECT CASE WHEN status = 'CANCELLED' THEN 'CANCELLED' ELSE payment_status END AS status, COUNT\(\*\)::int AS count FROM purchase_invoices WHERE 1=1 AND branch_id = \$1 GROUP BY 1$/);
     assert.deepEqual(statusCount.params, ['WH001']);
   });
 });

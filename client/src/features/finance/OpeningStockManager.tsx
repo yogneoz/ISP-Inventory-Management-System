@@ -422,7 +422,7 @@ export const OpeningStockManager: React.FC<OpeningStockManagerProps> = ({
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 self-end md:self-auto [&_button]:!h-8 [&_button]:!whitespace-nowrap [&_button]:!rounded-lg [&_button]:!px-2.5 [&_button]:!py-0 [&_button]:!text-xs">
           <FiscalYearSelect
             fiscalYears={availableFiscalYears}
             value={selectedFyId}
@@ -435,11 +435,11 @@ export const OpeningStockManager: React.FC<OpeningStockManagerProps> = ({
             triggerClassName="px-3 py-2 rounded-lg border text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200"
           />
           {periodLocked ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-rose-500/10 text-rose-500">
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
               <Lock className="h-3.5 w-3.5" /> Period Locked
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-500">
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" /> Period Open
             </span>
           )}
@@ -801,7 +801,7 @@ export const OpeningStockManager: React.FC<OpeningStockManagerProps> = ({
               <h3 className={`text-sm font-bold text-slate-900 dark:text-white`}>
                 Add Opening-Stock Row — FY {fy?.code || '—'}
               </h3>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setShowAddRow(false)}
                 className="text-slate-500 dark:text-slate-400"

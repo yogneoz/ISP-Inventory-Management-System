@@ -29,6 +29,9 @@ import {
   get_journals,
   get_periods,
   get_postingDefaults,
+  get_openingReadiness,
+  get_accountingOutbox,
+  post_requeueAccountingOutbox,
   get_settlementAccounts,
   get_profitAndLoss,
   get_reconciliation,
@@ -356,6 +359,15 @@ export function registerAccountingRoutes(app: Express) {
   });
   app.get('/api/accounting/posting-defaults', requirePermission('gl-view'), async (req, res, next) => {
     get_postingDefaults(req as any, res as any).catch(next);
+  });
+  app.get('/api/accounting/opening-readiness', requirePermission('gl-view'), async (req, res, next) => {
+    get_openingReadiness(req as any, res as any).catch(next);
+  });
+  app.get('/api/accounting/outbox', requirePermission('gl-view'), async (req, res, next) => {
+    get_accountingOutbox(req as any, res as any).catch(next);
+  });
+  app.post('/api/accounting/outbox/:id/requeue', requirePermission('gl-post'), async (req, res, next) => {
+    post_requeueAccountingOutbox(req as any, res as any).catch(next);
   });
   app.get('/api/accounting/bill-terms', requirePermission('gl-view'), async (req, res, next) => {
     get_billTerms(req as any, res as any).catch(next);

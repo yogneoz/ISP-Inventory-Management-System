@@ -24,6 +24,7 @@ import type {
   UserPermissionOverridesResponse,
 } from '../../services/api';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { DateField } from '../../components/DateField';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
 import { useDialog } from '../../components/common/DialogProvider';
@@ -521,32 +522,32 @@ export const UserPermissions: React.FC<UserPermissionsProps> = ({
 
       {view === 'users' ? (
         <>
-      <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" />
-        <div className="min-w-0 flex-1 space-y-1">
-          <p>
-            <strong>Effective access is layered:</strong> role defaults, then set grants, then personal
-            exceptions. Changes below apply to this person only.
-          </p>
-          <p>
-            A <strong>grant</strong> opens an operation this person&apos;s role does not have; a{' '}
-            <strong>deny</strong> closes one it does. Every exception needs a reason and is written to the
-            audit trail. An expiry is optional — an expired row is ignored by the server.
-          </p>
-          {onOpenRoleDefaults && (
-            <p>
-              Role defaults are managed in Role Permission Defaults.{' '}
-              <button
-                type="button"
-                onClick={onOpenRoleDefaults}
-                className="font-bold underline underline-offset-2 hover:text-blue-700 dark:hover:text-blue-100"
-              >
-                View role defaults
-              </button>
+      <InfoCard
+        compact
+        eyebrow="Access model"
+        icon={<Info className="h-3.5 w-3.5" />}
+        title="Effective access is layered"
+        description={
+          <>
+            <p>Role defaults, then set grants, then personal exceptions. Changes below apply to this person only.</p>
+            <p className="mt-1">
+              A <strong>grant</strong> opens an operation this person&apos;s role does not have; a{' '}
+              <strong>deny</strong> closes one it does. Every exception needs a reason and is written to the audit trail. An expiry is optional — an expired row is ignored by the server.
             </p>
-          )}
-        </div>
-      </div>
+          </>
+        }
+        actions={
+          onOpenRoleDefaults ? (
+            <button
+              type="button"
+              onClick={onOpenRoleDefaults}
+              className="cursor-pointer rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+            >
+              View role defaults
+            </button>
+          ) : undefined
+        }
+      />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
         {/* User list */}
@@ -872,7 +873,7 @@ export const UserPermissions: React.FC<UserPermissionsProps> = ({
                         type="button"
                         onClick={() => void handleRevokeAll()}
                         disabled={readOnly || changes.total === 0}
-                        className="self-start rounded-lg border border-rose-300 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40 md:self-auto"
+                        className="self-start rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-rose-800 dark:bg-[#0f1218] dark:text-rose-300 dark:hover:bg-rose-950/40 md:self-auto"
                       >
                         Clear all exceptions
                       </button>

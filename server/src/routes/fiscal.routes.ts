@@ -79,7 +79,7 @@ expressApp.get(
       return res.json({ fiscalYear: fy, rows, stats });
     } catch (error: any) {
       console.error('Error fetching fiscal-year opening stock register:', error);
-      return res.status(500).json({ message: `Unable to load fiscal-year opening stock: ${error.message}` });
+      return res.status(500).json({ message: `Unable to load fiscal-year opening stock.` });
     }
   }
 );
@@ -291,6 +291,7 @@ expressApp.put(
           const totalValue = totalByBranch.get(branchId) || 0;
           const journal = await postStockOpeningBalances(client, {
             branchId,
+            fiscalYearId: id,
             totalValue,
             inventoryAccountId: String(inventoryAccount.id),
             offsetAccountId: String(offsetAccount.id),
@@ -337,7 +338,7 @@ expressApp.put(
     } catch (error: any) {
       if (error?.statusCode) return res.status(error.statusCode).json({ message: error.message });
       console.error('Error adjusting fiscal-year opening stock:', error);
-      return res.status(500).json({ message: `Unable to adjust fiscal-year opening stock: ${error.message}` });
+      return res.status(500).json({ message: `Unable to adjust fiscal-year opening stock.` });
     }
   }
 );
@@ -426,7 +427,7 @@ expressApp.get(
       return res.json({ fiscalYear: fy, rows, stats });
     } catch (error: any) {
       console.error('Error fetching vendor opening balances register:', error);
-      return res.status(500).json({ message: `Unable to load vendor opening balances: ${error.message}` });
+      return res.status(500).json({ message: `Unable to load vendor opening balances.` });
     }
   }
 );
@@ -655,6 +656,7 @@ expressApp.put(
             }));
           const journal = await postVendorOpeningBalances(client, {
             branchId,
+            fiscalYearId: id,
             rows: branchRows,
             apControlAccountId: String(apControl.id),
             offsetAccountId: String(offsetAccount.id),
@@ -701,7 +703,7 @@ expressApp.put(
     } catch (error: any) {
       if (error?.statusCode) return res.status(error.statusCode).json({ message: error.message });
       console.error('Error adjusting vendor opening balances:', error);
-      return res.status(500).json({ message: `Unable to adjust vendor opening balances: ${error.message}` });
+      return res.status(500).json({ message: `Unable to adjust vendor opening balances.` });
     }
   }
 );
@@ -841,7 +843,7 @@ expressApp.post(
     } catch (error: any) {
       if (error?.statusCode) return res.status(error.statusCode).json({ message: error.message });
       console.error('Error rolling forward vendor opening balances:', error);
-      return res.status(500).json({ message: `Unable to roll forward vendor opening balances: ${error.message}` });
+      return res.status(500).json({ message: `Unable to roll forward vendor opening balances.` });
     }
   }
 );

@@ -186,6 +186,7 @@ export const BillTermsManagement: React.FC<BillTermsManagementProps> = ({ curren
         actions={
           canManage ? (
             <button
+              type="button"
               onClick={openCreate}
               className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md transition-all hover:bg-indigo-500"
             >
@@ -314,6 +315,7 @@ export const BillTermsManagement: React.FC<BillTermsManagementProps> = ({ curren
                 {editing ? 'Edit Bill Terms' : 'Add Bill Terms'}
               </h3>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close"

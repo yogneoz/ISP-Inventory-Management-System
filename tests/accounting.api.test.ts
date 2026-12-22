@@ -161,10 +161,10 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     ]);
     // FK order: journals cascade lines/subledger; periods then accounts/groups.
     await pool!.query(
-      "DELETE FROM gl_journals WHERE reversal_of_id IN (SELECT id FROM gl_journals WHERE source_id LIKE 'ACC-TEST-%' OR memo LIKE 'ACC TEST%')"
+      "DELETE FROM gl_journals WHERE reversal_of_id IN (SELECT id FROM gl_journals WHERE source_id LIKE 'ACC-TEST-%' OR memo LIKE '%ACC TEST%')"
     );
     await pool!.query(
-      "DELETE FROM gl_journals WHERE source_id LIKE 'ACC-TEST-%' OR memo LIKE 'ACC TEST%'"
+      "DELETE FROM gl_journals WHERE source_id LIKE 'ACC-TEST-%' OR memo LIKE '%ACC TEST%'"
     );
     await pool!.query("DELETE FROM gl_periods WHERE period_key = $1 AND id LIKE 'glp-%'", [PERIOD_KEY]);
     await pool!.query("DELETE FROM gl_accounts WHERE code LIKE 'ATC-%'");
@@ -208,7 +208,10 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     if (close) await close();
     setPermissionMatrix({});
     if (pool) {
-      await pool.query("DELETE FROM gl_journals WHERE source_id LIKE 'ACC-TEST-%' OR memo LIKE 'ACC TEST%'");
+      await pool.query(
+        "DELETE FROM gl_journals WHERE reversal_of_id IN (SELECT id FROM gl_journals WHERE source_id LIKE 'ACC-TEST-%' OR memo LIKE '%ACC TEST%')"
+      );
+      await pool.query("DELETE FROM gl_journals WHERE source_id LIKE 'ACC-TEST-%' OR memo LIKE '%ACC TEST%'");
       await pool.query("DELETE FROM gl_periods WHERE period_key = $1 AND id LIKE 'glp-%'", [PERIOD_KEY]);
       await pool.query("DELETE FROM gl_accounts WHERE code LIKE 'ATC-%'");
       await pool.query("DELETE FROM gl_account_groups WHERE code LIKE 'ATC-%'");
@@ -721,6 +724,35 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     );
     assert.equal(period.rows[0].start_date_bs, '2083-04-16 BS');
     assert.equal(period.rows[0].end_date_bs, '2083-05-15 BS');
+    assert.equal(res.json.sourceType, 'MANUAL');
+    assert.equal(res.json.sourceId, null, 'the server owns sourceId on manual journals');
+  });
+
+  test('manual journals refuse spoofed source types and ignore server-owned fields', async () => {
+    const spoofed = await post('/api/accounting/journals', tokens.super, {
+      journalDateAD: JOURNAL_DATE,
+      branchId: BR,
+      sourceType: 'YEAR_END_CLOSE',
+      memo: 'ACC TEST spoofed source type',
+      sourceId: 'ACC-TEST-SPOOF',
+      lines: [line(accounts.cash, 25, 0), line(accounts.sales, 0, 25)],
+    });
+    assert.equal(spoofed.status, 400, JSON.stringify(spoofed.json));
+    assert.match(String(spoofed.json.message), /MANUAL, CASH_RECEIPT/i);
+
+    const posted = await post('/api/accounting/journals', tokens.super, {
+      journalDateAD: JOURNAL_DATE,
+      branchId: BR,
+      sourceType: 'MANUAL',
+      sourceId: 'ACC-TEST-SPOOF-ID',
+      reversalOfId: 'glj-forged-reversal',
+      memo: 'ACC TEST manual owned fields',
+      lines: [line(accounts.cash, 30, 0), line(accounts.sales, 0, 30)],
+    });
+    assert.equal(posted.status, 201, JSON.stringify(posted.json));
+    assert.equal(posted.json.sourceType, 'MANUAL');
+    assert.equal(posted.json.sourceId, null, 'sourceId cannot be supplied by a manual caller');
+    assert.equal(posted.json.reversalOfId, null, 'reversalOfId cannot be supplied by a manual caller');
   });
 
   test('a lender control posts to its own LENDER subledger, not AP', async () => {
@@ -956,7 +988,8 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     });
     assert.equal(missing.status, 404);
 
-    const operational = await post('/api/accounting/journals', tokens.super, {
+    // A manual endpoint may not spoof a server-owned source type.
+    const spoofedSource = await post('/api/accounting/journals', tokens.super, {
       journalDateAD: JOURNAL_DATE,
       branchId: BR,
       sourceType: 'SALES_INVOICE',
@@ -964,7 +997,20 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
       sourceId: 'ACC-TEST-OP',
       lines: [line(accounts.cash, 90, 0), line(accounts.sales, 0, 90)],
     });
-    assert.equal(operational.status, 201, JSON.stringify(operational.json));
+    assert.equal(spoofedSource.status, 400, JSON.stringify(spoofedSource.json));
+
+    // Create a real operational posting through the posting service.
+    const { postJournal } = await import('../server/src/services/accounting.service');
+    const operationalPosting = await postJournal(pool!, {
+      journalDateAD: JOURNAL_DATE,
+      branchId: BR,
+      sourceType: 'SALES_INVOICE',
+      sourceId: 'ACC-TEST-OP',
+      memo: 'ACC TEST operational source',
+      lines: [line(accounts.cash, 90, 0), line(accounts.sales, 0, 90)],
+      actor: USERS.super.email,
+    });
+    const operational = { status: 201, json: { id: operationalPosting.id } };
 
     // The Day Book's document-type filter is an exact voucher family: it keeps
     // the matching postings and drops the rest.
@@ -1255,6 +1301,45 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     });
     assert.equal(reasonTooShort.status, 400);
 
+    const periodRow = await pool!.query(
+      "SELECT id FROM gl_periods WHERE period_key = $1 ORDER BY start_date_ad DESC LIMIT 1",
+      [PERIOD_KEY]
+    );
+    const deletePeriodId = periodRow.rows[0]?.id;
+    assert.ok(deletePeriodId, 'the delete test needs the open period row');
+    const closedForDelete = await post(`/api/accounting/periods/${deletePeriodId}/close`, tokens.super, {
+      overrideReason: 'ACC TEST delete closed period refusal',
+    });
+    assert.equal(closedForDelete.status, 200, JSON.stringify(closedForDelete.json));
+    const closedDelete = await request('DELETE', `/api/accounting/journals/${created.json.id}`, tokens.super, {
+      reason: 'ACC TEST delete in closed period',
+    });
+    assert.equal(closedDelete.status, 409, JSON.stringify(closedDelete.json));
+    assert.match(String(closedDelete.json.message), /closed/i);
+    const reopenedForDelete = await post(`/api/accounting/periods/${deletePeriodId}/reopen`, tokens.super, {});
+    assert.equal(reopenedForDelete.status, 200, JSON.stringify(reopenedForDelete.json));
+
+    const { postJournal: postDeleteOperational } = await import('../server/src/services/accounting.service');
+    const operational = await postDeleteOperational(pool!, {
+      journalDateAD: JOURNAL_DATE,
+      branchId: BR,
+      sourceType: 'SALES_INVOICE',
+      sourceId: 'ACC-TEST-DELETE-OP',
+      memo: 'ACC TEST delete operational source',
+      lines: [line(accounts.cash, 40, 0), line(accounts.sales, 0, 40)],
+      actor: USERS.super.email,
+    });
+    const operationalDelete = await request('DELETE', `/api/accounting/journals/${operational.id}`, tokens.super, {
+      reason: 'ACC TEST delete operational journal',
+    });
+    assert.equal(operationalDelete.status, 409, JSON.stringify(operationalDelete.json));
+    assert.match(String(operationalDelete.json.message), /SALES_INVOICE/i);
+    assert.equal(
+      (await get(`/api/accounting/journals/${operational.id}`, tokens.super)).status,
+      200,
+      'an operational journal is never deleted from the manual endpoint'
+    );
+
     const deleteReason = 'ACC TEST delete with full archive';
     const deleted = await request('DELETE', `/api/accounting/journals/${created.json.id}`, tokens.super, {
       reason: deleteReason,
@@ -1293,6 +1378,36 @@ describe('accounting ledger API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
       404,
       'the journal is gone after the permitted delete'
     );
+
+    // A reversed posting and its posted contra net to zero. Deleting only the
+    // original would leave the contra unbalanced in the ledger.
+    const reversedOriginal = await post('/api/accounting/journals', tokens.super, {
+      journalDateAD: JOURNAL_DATE,
+      branchId: BR,
+      memo: 'ACC TEST delete reversed original',
+      lines: [line(accounts.cash, 60, 0), line(accounts.sales, 0, 60)],
+    });
+    assert.equal(reversedOriginal.status, 201, JSON.stringify(reversedOriginal.json));
+    const postedContra = await post(
+      `/api/accounting/journals/${reversedOriginal.json.id}/reverse`,
+      tokens.super,
+      { journalDateAD: JOURNAL_DATE, reason: 'ACC TEST delete reversed guard' }
+    );
+    assert.equal(postedContra.status, 201, JSON.stringify(postedContra.json));
+    const reversedDelete = await request(
+      'DELETE',
+      `/api/accounting/journals/${reversedOriginal.json.id}`,
+      tokens.super,
+      { reason: 'ACC TEST delete reversed journal' }
+    );
+    assert.equal(reversedDelete.status, 409, JSON.stringify(reversedDelete.json));
+    assert.match(String(reversedDelete.json.message), /already reversed/i);
+    const reversedStillThere = await get(
+      `/api/accounting/journals/${reversedOriginal.json.id}`,
+      tokens.super
+    );
+    assert.equal(reversedStillThere.status, 200, 'the reversed original stays in the ledger');
+    assert.equal(reversedStillThere.json.reversalJournalId, postedContra.json.id);
   });
 
   test('gl-view, gl-post, gl-reverse and gl-close are enforced independently', async () => {

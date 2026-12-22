@@ -499,7 +499,7 @@ export const InvoiceAnalysisRegister: React.FC<InvoiceAnalysisProps> = ({
                 setCompareTo('');
                 setCompareError('');
               }}
-              className="h-8 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Use previous period
             </button>

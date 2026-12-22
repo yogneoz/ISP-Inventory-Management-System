@@ -5,7 +5,7 @@
  * position of this domain's first route.
  */
 import type { Express } from 'express';
-import { get_purchaseOrders, post_purchaseOrders, put_Id, delete_Id, patch_status, get_purchaseInvoices, post_purchaseInvoices, delete_Id2, post_pay, post_reversePayments, get_vendorPayments, get_payments, post_vendorPayments, post_reverse, get_ledger, get_purchaseReturns, post_purchaseReturns, post_purchaseReturnCancel, post_purchaseReturnApprove } from '../controllers/procurement.controller';
+import { get_purchaseOrders, post_purchaseOrders, put_Id, delete_Id, patch_status, get_purchaseInvoices, post_purchaseInvoices, delete_Id2, post_purchaseInvoiceCancel, post_pay, post_reversePayments, get_vendorPayments, get_payments, post_vendorPayments, post_reverse, get_ledger, get_purchaseReturns, post_purchaseReturns, post_purchaseReturnCancel, post_purchaseReturnApprove } from '../controllers/procurement.controller';
 import { get_purchaseInvoicePrint, get_purchaseOrderPrint } from '../controllers/pdf.controller';
 import { requirePermission, requirePermissionAny, requireRole } from '../app';
 import { VENDOR_PAYMENT_SELECT, pgPool } from '../app';
@@ -40,6 +40,10 @@ app.post('/api/purchase-invoices', requirePermission('inv-create'), async (req, 
 // Admin only); the old role list let an accountant delete an invoice the UI
 // never offers them the action for (policy alignment).
 app.delete('/api/purchase-invoices/:id', requireRole('SUPER_ADMIN', 'HEAD_OFFICE_ADMIN'), async (req, res, next) => { delete_Id2(req as any, res as any).catch(next); });
+
+// Cancelling keeps the invoice row (status CANCELLED) and reverses its stock,
+// serials, ledger and linked PO status in one transaction.
+app.post('/api/purchase-invoices/:id/cancel', requirePermission('inv-create'), async (req, res, next) => { post_purchaseInvoiceCancel(req as any, res as any).catch(next); });
 
 app.post('/api/purchase-invoices/:id/pay', requirePermission('inv-pay'), async (req, res, next) => { post_pay(req as any, res as any).catch(next); });
 

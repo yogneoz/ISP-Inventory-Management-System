@@ -13,6 +13,7 @@ import { api } from '../../../services/api';
 import { FormCard } from '../../../components/common/FormCard';
 import { warrantyCoveredDefault, warrantyEndFieldError, warrantyEndFor } from '../../../utils/warrantyCapture';
 import { LoadStateNotice } from '../../../components/common/LoadStateNotice';
+import { InfoCard } from '../../../components/common/InfoCard';
 import {
   Plus,
   Search,
@@ -250,9 +251,18 @@ export const DeviceExchangePanel: React.FC = () => {
 
               {!selectedDeviceForExchange ? (
                 <div className="space-y-3">
-                  <div className="p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-indigo-900 dark:text-indigo-200 text-xs font-medium flex items-center justify-between">
-                    <span>🔄 <strong>Rental CPE Warranty Exchange Filter</strong>: Only customers with active <strong>RENTAL</strong> devices are eligible for exchange. Sold devices are customer-owned.</span>
-                  </div>
+                  <InfoCard
+                    compact
+                    eyebrow="Eligibility filter"
+                    icon={<RefreshCw className="h-3.5 w-3.5" />}
+                    title="Rental CPE Warranty Exchange Filter"
+                    description={
+                      <>
+                        Only customers with active <strong>RENTAL</strong> devices are eligible for
+                        exchange. Sold devices are customer-owned.
+                      </>
+                    }
+                  />
 
  <div className="relative w-full md:w-80 lg:w-96 shrink-0">
                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />

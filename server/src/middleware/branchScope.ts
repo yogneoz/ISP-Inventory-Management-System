@@ -179,7 +179,7 @@ export const BRANCH_SCOPE_EXEMPTIONS: readonly BranchScopeExemption[] = [
   {
     table: 'accounting_outbox',
     reason:
-      'The outbox is internal queue state with no client route at all: claims enqueue and approval/rejection flips happen inside the services, the flusher (npm run accounting-outbox:flush) scans every branch as an operator command, and the only branch-visible fact is the claim response the mobile contract already scopes. There is no row-id route, so a by-id guard has nothing to address.',
+      'The outbox is internal queue state; its monitor and requeue routes live in accounting.controller, which resolves the caller branch scope and passes branch_id into the outbox SQL. Claims enqueue and approval/rejection flips happen inside the services, and the flusher (npm run accounting-outbox:flush) scans every branch as an operator command. No direct table read/write route exists, so the by-id guard has nothing else to address.',
   },
   {
     table: 'employee_stock_movements',

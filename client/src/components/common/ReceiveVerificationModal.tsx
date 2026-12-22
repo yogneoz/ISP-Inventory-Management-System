@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Shipment } from '../../types';
 import { AlertCircle, ArrowRight, Barcode, CheckCircle2, PackageCheck, X } from 'lucide-react';
 import { ModalPanel } from './ModalPanel';
+import { InfoCard } from './InfoCard';
 
 /**
  * Shared receive-verification workflow (de-duplication, 2026-10-09).
@@ -209,7 +210,7 @@ export const ReceiveVerificationModal: React.FC<{ receive: ReceiveVerificationCo
                         </p>
                       </div>
                     </div>
-                    <button
+                    <button aria-label="Close"
                       type="button"
                       onClick={() => setReceivingShipmentModal(null)}
                       className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
@@ -237,15 +238,18 @@ export const ReceiveVerificationModal: React.FC<{ receive: ReceiveVerificationCo
                     </div>
       
                     {/* Security Advisory */}
-                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                      <AlertCircle className={`h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5`} />
-                      <div>
-                        <span className="font-bold block">Security Audit Requirement:</span>
-                        <span>
-                          Receiver branch must count non-serial quantities and physically scan/verify each Device Serial & PON/MAC address unpacked from shipments. Any shortage or unverified unit will be logged as an <strong>In-Transit Discrepancy</strong> for management audit.
-                        </span>
-                      </div>
-                    </div>
+                    <InfoCard
+                      compact
+                      eyebrow="Receiving check"
+                      icon={<AlertCircle className="h-3.5 w-3.5" />}
+                      title="Security Audit Requirement"
+                      badges={[{ label: 'Required', tone: 'amber' }]}
+                      description={
+                        <>
+                          Receiver branch must count non-serial quantities and physically scan/verify each Device Serial & PON/MAC address unpacked from shipments. Any shortage or unverified unit will be logged as an <strong className="text-slate-900 dark:text-white">In-Transit Discrepancy</strong> for management audit.
+                        </>
+                      }
+                    />
       
                     {/* Item Lines Verification Table */}
                     <div className="space-y-3">

@@ -37,6 +37,8 @@ import {
   ACCOUNTS_BY_POSTING_ROLES_SQL,
   EARLIEST_OPEN_FISCAL_YEAR_SQL,
   EARLIEST_OPEN_PERIOD_SQL,
+  FIRST_OPEN_PERIOD_FOR_FISCAL_YEAR_SQL,
+  OPENING_FISCAL_YEAR_SQL,
   FISCAL_YEAR_BALANCES_EXISTS_SQL,
   FISCAL_YEAR_BALANCE_INSERT_SQL,
   FISCAL_YEAR_BALANCE_SEAL_SQL,
@@ -77,8 +79,39 @@ function openingRegisterKey(value: unknown): OpeningRegisterKey {
   return key;
 }
 
-export function openingSourceId(sourceKey: OpeningRegisterKey, branchId: string): string {
-  return `${sourceKey}-opening:${text(branchId, 50)}`;
+export function openingSourceId(
+  sourceKey: OpeningRegisterKey,
+  branchId: string,
+  fiscalYearId: string
+): string {
+  return `${sourceKey}-opening:${text(branchId, 50)}:${text(fiscalYearId, 50)}`;
+}
+
+async function requireOpenFiscalYear(
+  client: AccountingClient,
+  fiscalYearId: string,
+  action: string
+): Promise<any> {
+  const fiscalYear = (await client.query(OPENING_FISCAL_YEAR_SQL, [fiscalYearId])).rows[0];
+  if (!fiscalYear) throw new ApiError(404, 'Fiscal year not found.');
+  if (fiscalYear.isClosed) {
+    throw new ApiError(
+      409,
+      `Fiscal year ${fiscalYear.code} is closed; reopen it before ${action}.`
+    );
+  }
+  return fiscalYear;
+}
+
+async function lockOpeningSource(
+  client: AccountingClient,
+  branchId: string,
+  sourceKey: OpeningRegisterKey,
+  fiscalYearId: string
+): Promise<void> {
+  await client.query(OPENING_BALANCE_LOCK_SQL, [
+    `opening-balance:${branchId}:${sourceKey}:${fiscalYearId}`,
+  ]);
 }
 
 export interface PostOpeningBalancesInput {
@@ -87,6 +120,8 @@ export interface PostOpeningBalancesInput {
   actor?: string | null;
   /** The Opening Balances register that owns this per-branch opening. */
   sourceKey: OpeningRegisterKey;
+  /** Target fiscal year; omitted keeps the earliest open period behaviour. */
+  fiscalYearId?: unknown;
 }
 
 export interface PostOpeningBalancesResult {
@@ -117,9 +152,33 @@ export async function postOpeningBalances(
     throw new ApiError(400, 'At least one opening-balance line is required.');
   }
 
-  // One advisory lock per branch + register. The slot table is the durable
-  // one-active guarantee; this lock makes concurrent saves replace serially.
-  await client.query(OPENING_BALANCE_LOCK_SQL, [`opening-balance:${branchId}:${register}`]);
+  const explicitFyId = text(input.fiscalYearId, 50);
+  let fiscalYear: any;
+  let period: any = null;
+  if (explicitFyId) {
+    fiscalYear = await requireOpenFiscalYear(client, explicitFyId, 'posting opening balances');
+    period = (await client.query(FIRST_OPEN_PERIOD_FOR_FISCAL_YEAR_SQL, [explicitFyId])).rows[0];
+  } else {
+    period = (await client.query(EARLIEST_OPEN_PERIOD_SQL)).rows[0];
+    if (period) {
+      fiscalYear = {
+        id: period.fiscalYearId,
+        code: period.fiscalYearCode,
+        startDateAD: period.fiscalYearStartAD,
+        isClosed: false,
+      };
+    } else {
+      fiscalYear = (await client.query(EARLIEST_OPEN_FISCAL_YEAR_SQL)).rows[0];
+      if (!fiscalYear) {
+        throw new ApiError(409, 'No open accounting period is available for opening balances.');
+      }
+    }
+  }
+  const fiscalYearId = String(fiscalYear.id);
+
+  // One advisory lock per branch + register + fiscal year. The slot table is the
+  // durable one-active guarantee; this lock makes concurrent saves replace serially.
+  await lockOpeningSource(client, branchId, register, fiscalYearId);
   const labels: Record<OpeningRegisterKey, string> = {
     gl: 'General ledger',
     customer: 'Customer',
@@ -129,16 +188,16 @@ export async function postOpeningBalances(
   await reverseOpeningSource(client, {
     branchId,
     sourceKey: register,
+    fiscalYearId,
     label: labels[register],
     actor: input.actor || null,
   });
 
-  const period = (await client.query(EARLIEST_OPEN_PERIOD_SQL)).rows[0];
   let journalDateAD: string;
   let periodKey: string;
   if (period) {
     const periodStartAD = String(period.startDateAD).slice(0, 10);
-    const fiscalYearStartAD = String(period.fiscalYearStartAD).slice(0, 10);
+    const fiscalYearStartAD = String(period.fiscalYearStartAD || fiscalYear.startDateAD).slice(0, 10);
     // A Nepali fiscal year starts mid-month, so its first period's calendar span
     // begins before the year does - and that earlier part of the month belongs to
     // the PREVIOUS fiscal year, which may already be closed (2025-07 belongs to
@@ -148,10 +207,6 @@ export async function postOpeningBalances(
     journalDateAD = periodStartAD < fiscalYearStartAD ? fiscalYearStartAD : periodStartAD;
     periodKey = String(period.periodKey);
   } else {
-    const fiscalYear = (await client.query(EARLIEST_OPEN_FISCAL_YEAR_SQL)).rows[0];
-    if (!fiscalYear) {
-      throw new ApiError(409, 'No open accounting period is available for opening balances.');
-    }
     journalDateAD = String(fiscalYear.startDateAD).slice(0, 10);
     periodKey = journalDateAD.slice(0, 7);
   }
@@ -160,13 +215,18 @@ export async function postOpeningBalances(
     journalDateAD,
     branchId,
     sourceType: OPENING_SOURCE,
-    sourceId: openingSourceId(register, branchId),
+    sourceId: openingSourceId(register, branchId, fiscalYearId),
     memo: `Opening balances for branch ${branchId}`,
     lines,
     actor: input.actor || null,
     isDemo: false,
   });
-  await client.query(OPENING_BALANCE_SLOT_SET_SQL, [branchId, register, posted.id]);
+  await client.query(OPENING_BALANCE_SLOT_SET_SQL, [
+    branchId,
+    register,
+    fiscalYearId,
+    posted.id,
+  ]);
 
   return {
     ...posted,
@@ -182,15 +242,21 @@ async function reverseOpeningSource(
   input: {
     branchId: string;
     sourceKey: OpeningRegisterKey;
+    fiscalYearId: string;
     label: string;
     actor?: string | null;
   }
 ): Promise<void> {
-  const sourceId = openingSourceId(input.sourceKey, input.branchId);
+  const sourceId = openingSourceId(input.sourceKey, input.branchId, input.fiscalYearId);
   // The slot is authoritative. The source-id fallback adopts a legacy active
   // opening from before slots existed; the migration backfills the same rows.
-  const slot = (await client.query(OPENING_BALANCE_SLOT_FOR_UPDATE_SQL, [input.branchId, input.sourceKey]))
-    .rows[0];
+  const slot = (
+    await client.query(OPENING_BALANCE_SLOT_FOR_UPDATE_SQL, [
+      input.branchId,
+      input.sourceKey,
+      input.fiscalYearId,
+    ])
+  ).rows[0];
   const existing = slot
     ? { id: slot.journalId, journalNo: slot.journalNo }
     : (await client.query(OPENING_BALANCE_BY_SOURCE_SQL, [sourceId])).rows[0];
@@ -229,11 +295,16 @@ async function reverseOpeningSource(
     actor: input.actor || null,
     isDemo: false,
   });
-  await client.query(OPENING_BALANCE_SLOT_DELETE_SQL, [input.branchId, input.sourceKey]);
+  await client.query(OPENING_BALANCE_SLOT_DELETE_SQL, [
+    input.branchId,
+    input.sourceKey,
+    input.fiscalYearId,
+  ]);
 }
 
 export interface PostStockOpeningBalancesInput {
   branchId: string;
+  fiscalYearId: string;
   /** Sum of quantity_on_hand × unit_cost for the branch after the save. */
   totalValue: number;
   inventoryAccountId: string;
@@ -253,12 +324,16 @@ export async function postStockOpeningBalances(
 ): Promise<PostOpeningBalancesResult | null> {
   const branchId = text(input.branchId, 50);
   if (!branchId) throw new ApiError(400, 'A branch is required for stock opening balances.');
+  const fiscalYearId = text(input.fiscalYearId, 50);
+  if (!fiscalYearId) throw new ApiError(400, 'A fiscal year is required for stock opening balances.');
   const total = roundMoney(Number(input.totalValue) || 0);
   if (total <= 0) {
-    await client.query(OPENING_BALANCE_LOCK_SQL, [`opening-balance:${branchId}:stock`]);
+    await requireOpenFiscalYear(client, fiscalYearId, 'adjusting opening stock');
+    await lockOpeningSource(client, branchId, 'stock', fiscalYearId);
     await reverseOpeningSource(client, {
       branchId,
       sourceKey: 'stock',
+      fiscalYearId,
       label: 'Stock',
       actor: input.actor,
     });
@@ -268,6 +343,7 @@ export async function postStockOpeningBalances(
   return postOpeningBalances(client, {
     branchId,
     sourceKey: 'stock',
+    fiscalYearId,
     actor: input.actor || null,
     lines: [
       {
@@ -294,6 +370,7 @@ export interface VendorOpeningLineInput {
 
 export interface PostVendorOpeningBalancesInput {
   branchId: string;
+  fiscalYearId: string;
   rows: VendorOpeningLineInput[];
   apControlAccountId: string;
   offsetAccountId: string;
@@ -347,11 +424,15 @@ export async function postVendorOpeningBalances(
       memo: 'Opening supplier advances equity offset',
     });
   }
+  const fiscalYearId = text(input.fiscalYearId, 50);
+  if (!fiscalYearId) throw new ApiError(400, 'A fiscal year is required for vendor opening balances.');
   if (lines.length === 0) {
-    await client.query(OPENING_BALANCE_LOCK_SQL, [`opening-balance:${branchId}:vendor`]);
+    await requireOpenFiscalYear(client, fiscalYearId, 'adjusting vendor opening balances');
+    await lockOpeningSource(client, branchId, 'vendor', fiscalYearId);
     await reverseOpeningSource(client, {
       branchId,
       sourceKey: 'vendor',
+      fiscalYearId,
       label: 'Vendor',
       actor: input.actor,
     });
@@ -361,6 +442,7 @@ export async function postVendorOpeningBalances(
   return postOpeningBalances(client, {
     branchId,
     sourceKey: 'vendor',
+    fiscalYearId,
     actor: input.actor || null,
     lines,
   });

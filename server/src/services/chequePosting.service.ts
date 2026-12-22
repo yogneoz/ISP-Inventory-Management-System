@@ -25,6 +25,9 @@ import { ACCOUNT_BY_ID_SQL, ACCOUNTS_BY_POSTING_ROLES_SQL } from '../models/acco
 import {
   CHEQUE_INSTRUMENT_EXISTS_SQL,
   CHEQUE_INSTRUMENT_INSERT_SQL,
+  CHEQUE_PARTY_BY_NAME_SQL,
+  CHEQUE_PURCHASE_INVOICE_FOR_SETTLE_SQL,
+  CHEQUE_SALES_INVOICE_FOR_SETTLE_SQL,
   SETTLE_PURCHASE_INVOICE_SQL,
   SETTLE_SALES_INVOICE_SQL,
   type ChequeSourceDocType,
@@ -37,6 +40,7 @@ export interface ChequeInstrumentDocument {
   chequeNo: string;
   direction: 'ISSUED' | 'RECEIVED';
   party: string;
+  partyId?: string | null;
   amount: number | string;
   sourceDocType?: ChequeSourceDocType | null;
   sourceDocId?: string | null;
@@ -50,6 +54,7 @@ export interface ChequeInstrumentCapture {
   chequeDateBS: string;
   direction: 'ISSUED' | 'RECEIVED';
   party: string;
+  partyId?: string | null;
   bankName?: string | null;
   amount: number | string;
   memo?: string | null;
@@ -96,6 +101,7 @@ export async function recordChequeInstrument(
       input.sourceDocType,
       input.sourceDocId,
       text(input.sourceDocNo),
+      text(input.partyId),
     ]);
   } catch (err: any) {
     if (err?.code === '23505') {
@@ -185,6 +191,7 @@ function controlLeg(
   increase: boolean,
   amount: number,
   partyName: string,
+  partyId: string | null,
   memo: string
 ): JournalLeg {
   return {
@@ -194,6 +201,7 @@ function controlLeg(
     memo,
     subledgerType: account.subledgerType,
     partyName,
+    partyId,
   };
 }
 
@@ -216,7 +224,54 @@ export async function postChequeClearance(
   const partyName = text(instrument.party);
   if (!partyName) throw new ApiError(400, 'A cheque needs a party to settle a ledger.');
 
-  const controlRole = instrument.direction === 'RECEIVED' ? 'AR_CONTROL' : 'AP_CONTROL';
+  const received = instrument.direction === 'RECEIVED';
+  let partyId = text(instrument.partyId);
+  const docId = text(instrument.sourceDocId);
+  const docType = text(instrument.sourceDocType);
+  if (docId) {
+    if (received && docType !== 'SALES_INVOICE') {
+      throw new ApiError(400, 'A received cheque can only settle a sales invoice.');
+    }
+    if (!received && docType !== 'PURCHASE_INVOICE') {
+      throw new ApiError(400, 'An issued cheque can only settle a purchase invoice.');
+    }
+    const invoice = (
+      await client.query(
+        received ? CHEQUE_SALES_INVOICE_FOR_SETTLE_SQL : CHEQUE_PURCHASE_INVOICE_FOR_SETTLE_SQL,
+        [docId, instrument.branchId]
+      )
+    ).rows[0];
+    if (!invoice) throw new ApiError(404, 'The linked invoice was not found in this branch.');
+    if (String(invoice.status || 'POSTED') !== 'POSTED') {
+      throw new ApiError(409, `The linked invoice is ${invoice.status} and cannot be settled.`);
+    }
+    const remaining = roundMoney(Number(invoice.grandTotal) - Number(invoice.amountPaid || 0));
+    if (remaining <= 0.004 || String(invoice.paymentStatus) === 'PAID') {
+      throw new ApiError(409, 'The linked invoice is already paid.');
+    }
+    if (amount > remaining + 0.005) {
+      throw new ApiError(
+        400,
+        `The cheque amount NPR ${amount.toFixed(2)} is more than the unpaid invoice balance NPR ${remaining.toFixed(2)}.`
+      );
+    }
+    if (partyId && invoice.partyId && String(partyId) !== String(invoice.partyId)) {
+      throw new ApiError(409, 'The linked invoice belongs to a different party than this cheque.');
+    }
+    partyId = partyId || text(invoice.partyId);
+  }
+  if (!partyId) {
+    const matches = (
+      await client.query(CHEQUE_PARTY_BY_NAME_SQL, [
+        partyName,
+        instrument.branchId,
+        received ? 'CUSTOMER' : 'SUPPLIER',
+      ])
+    ).rows;
+    if (matches.length === 1) partyId = text(matches[0].partyId);
+  }
+
+  const controlRole = received ? 'AR_CONTROL' : 'AP_CONTROL';
   const chosen = text(input.settlementAccountId);
   const defaults = await loadDefaults(
     client,
@@ -228,14 +283,13 @@ export async function postChequeClearance(
     : defaults.BANK;
 
   const memo = chequeMemo(instrument);
-  const received = instrument.direction === 'RECEIVED';
   const legs: JournalLeg[] = received
     ? [
         { accountId: settlement.id, increase: true, amount, memo },
-        controlLeg(defaults[controlRole], false, amount, partyName, memo),
+        controlLeg(defaults[controlRole], false, amount, partyName, partyId, memo),
       ]
     : [
-        controlLeg(defaults[controlRole], false, amount, partyName, memo),
+        controlLeg(defaults[controlRole], false, amount, partyName, partyId, memo),
         { accountId: settlement.id, increase: false, amount, memo },
       ];
 
@@ -253,24 +307,17 @@ export async function postChequeClearance(
   });
 
   let settledInvoice: { id: string; amountPaid: number; paymentStatus: string } | null = null;
-  const docId = text(instrument.sourceDocId);
   if (docId) {
-    const sql =
-      instrument.sourceDocType === 'SALES_INVOICE'
-        ? SETTLE_SALES_INVOICE_SQL
-        : instrument.sourceDocType === 'PURCHASE_INVOICE'
-          ? SETTLE_PURCHASE_INVOICE_SQL
-          : null;
-    if (sql) {
-      const row = (await client.query(sql, [docId, amount])).rows[0];
-      if (row) {
-        settledInvoice = {
-          id: row.id,
-          amountPaid: Number(row.amountPaid) || 0,
-          paymentStatus: String(row.paymentStatus || 'UNPAID'),
-        };
-      }
+    const sql = received ? SETTLE_SALES_INVOICE_SQL : SETTLE_PURCHASE_INVOICE_SQL;
+    const row = (await client.query(sql, [docId, amount, instrument.branchId])).rows[0];
+    if (!row) {
+      throw new ApiError(409, 'The linked invoice could not be settled.');
     }
+    settledInvoice = {
+      id: row.id,
+      amountPaid: Number(row.amountPaid) || 0,
+      paymentStatus: String(row.paymentStatus || 'UNPAID'),
+    };
   }
 
   return {

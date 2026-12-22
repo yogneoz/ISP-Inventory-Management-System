@@ -24,12 +24,18 @@ import {
   ACCOUNT_LIST_SQL,
   FISCAL_YEAR_BALANCES_LIST_SQL,
   FISCAL_YEAR_BALANCE_HEADER_SQL,
-  JOURNAL_BY_ID_SQL,
+  FISCAL_YEAR_BOUNDS_SQL,
+  PERIOD_FOR_SHARE_SQL,
   JOURNAL_ARCHIVE_SNAPSHOT_SQL,
+  JOURNAL_BY_ID_SQL,
   JOURNAL_DELETE_ARCHIVE_SQL,
   JOURNAL_DELETE_SQL,
+  JOURNAL_LOCK_BY_ID_SQL,
+  JOURNAL_REVERSAL_EXISTS_SQL,
   LEDGER_DELETE_OFF_SQL,
   LEDGER_DELETE_ON_SQL,
+  OPENING_BALANCE_READINESS_SQL,
+  OPENING_FISCAL_YEAR_SQL,
   PERIOD_LIST_SQL,
   SETTLEMENT_ACCOUNTS_SQL,
   buildAccountSearchQuery,
@@ -47,6 +53,7 @@ import {
   deleteAccountGroup,
   isForeignKeyViolation,
   isUniqueViolation,
+  MANUAL_JOURNAL_SOURCES,
   postJournal,
   readJournal,
   reconcileControlAccount,
@@ -84,6 +91,11 @@ import {
   cashFlowForecastCsv,
 } from '../services/accountingCashFlowForecast.service';
 import { postOpeningBalances, type OpeningRegisterKey } from '../services/accountingClosing.service';
+import {
+  accountingOutboxSummary,
+  listAccountingOutbox,
+  requeueAccountingOutbox,
+} from '../services/accountingOutbox.service';
 import {
   closePeriodWithChecklist,
   reopenPeriodWithChecklist,
@@ -337,6 +349,63 @@ export async function get_postingDefaults(_req: any, res: Response): Promise<any
   return res.json({ defaults });
 }
 
+/** GET /api/accounting/opening-readiness — lists missing opening registers by branch for a fiscal year. */
+export async function get_openingReadiness(req: any, res: Response): Promise<any> {
+  const scope = resolveBranchScope(req, res);
+  if (!scope) return;
+  const fiscalYearId = typeof req.query?.fiscalYearId === 'string' ? req.query.fiscalYearId.trim() : '';
+  if (!fiscalYearId) throw new ApiError(400, 'A fiscalYearId is required for the opening readiness check.');
+  const fiscalYear = (await pgPool.query(OPENING_FISCAL_YEAR_SQL, [fiscalYearId])).rows[0];
+  if (!fiscalYear) throw new ApiError(404, 'Fiscal year not found.');
+  const registerKeys = ['gl', 'customer', 'stock', 'vendor'] as const;
+  const rows = scope.empty
+    ? []
+    : (await pgPool.query(OPENING_BALANCE_READINESS_SQL, [fiscalYearId, scope.branchId || null])).rows;
+  const branches = rows.map((row: any) => {
+    const present = new Set<string>(Array.isArray(row.present) ? row.present : []);
+    const missing = registerKeys.filter((key) => !present.has(key));
+    return { branchId: row.branchId, branchName: row.branchName, present: [...present], missing, ready: missing.length === 0 };
+  });
+  const missingCount = branches.reduce((sum: number, branch: any) => sum + branch.missing.length, 0);
+  return res.json({ fiscalYear, branches, ready: branches.length > 0 && missingCount === 0, missingCount });
+}
+
+/** GET /api/accounting/outbox — pending/failed accounting outbox monitoring. */
+export async function get_accountingOutbox(req: any, res: Response): Promise<any> {
+  const scope = resolveBranchScope(req, res);
+  if (!scope) return;
+  if (scope.empty) return res.json({ rows: [], summary: { owed: 0, failed: 0, parked: 0 } });
+  const rawStatus = typeof req.query?.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+  const status = rawStatus && rawStatus !== 'ALL' ? rawStatus : undefined;
+  const limit = Math.min(Math.max(Math.trunc(Number(req.query?.limit) || 50), 1), 200);
+  const [rows, summary] = await Promise.all([
+    listAccountingOutbox({ status, limit, branchId: scope.branchId }),
+    accountingOutboxSummary({ branchId: scope.branchId }),
+  ]);
+  return res.json({ rows, summary });
+}
+
+/** POST /api/accounting/outbox/:id/requeue — reset one failed/parked row for a controlled retry. */
+export async function post_requeueAccountingOutbox(req: any, res: Response): Promise<any> {
+  const scope = resolveBranchScope(req, res);
+  if (!scope) return;
+  const id = String(req.params?.id || '').trim();
+  if (!id) throw new ApiError(400, 'An outbox row id is required.');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw new ApiError(400, 'A valid outbox row id is required.');
+  }
+  const row = await requeueAccountingOutbox(id, scope.branchId);
+  if (!row) throw new ApiError(404, 'Outbox row not found, or it is not failed or parked.');
+  await logAuditEvent(
+    req,
+    'REQUEUE_ACCOUNTING_OUTBOX',
+    'ACCOUNTING',
+    `Requeued accounting outbox row ${row.source_type}:${row.source_id} (${row.id}); attempts reset to 0.`,
+    row.branch_id || undefined
+  );
+  return res.json(row);
+}
+
 /** GET /api/accounting/periods */
 export async function get_periods(req: any, res: Response): Promise<any> {
   const fiscalYearId =
@@ -567,12 +636,31 @@ export async function post_journal(req: any, res: Response): Promise<any> {
   if (branchAccount && requestedBranch && requestedBranch !== scope.branchId) {
     return res.status(403).json({ message: 'Forbidden: this journal is outside your branch scope.' });
   }
+  const body = req.body || {};
+  const sourceType = String(body.sourceType || 'MANUAL').trim().toUpperCase();
+  if (!MANUAL_JOURNAL_SOURCES.has(sourceType)) {
+    throw new ApiError(400, 'Manual journals may only use MANUAL, CASH_RECEIPT, CASH_PAYMENT or CASH_BANK source types.');
+  }
   const posted = await inTransaction(async (client) => {
     const result = await postJournal(client, {
-      ...(req.body || {}),
+      journalDateAD: body.journalDateAD,
       // A global account posts to the branch it named; a branch account posts
       // to its resolved scope even when the body omitted the field.
       branchId: branchAccount ? scope.branchId : requestedBranch,
+      sourceType,
+      sourceId: null,
+      reversalOfId: null,
+      memo: body.memo,
+      voucherType: body.voucherType,
+      voucherClass: body.voucherClass,
+      documentType: body.documentType,
+      referenceNo: body.referenceNo,
+      referenceDateAD: body.referenceDateAD,
+      chequeNo: body.chequeNo,
+      chequeDateAD: body.chequeDateAD,
+      currency: body.currency,
+      exchangeRate: body.exchangeRate,
+      lines: body.lines,
       actor: actorOf(req),
       isDemo: false,
     });
@@ -653,18 +741,48 @@ export async function delete_journal(req: any, res: Response): Promise<any> {
     throw new ApiError(400, 'Type a reason of at least 3 characters to delete a journal.');
   }
 
-  const journal = (await pgPool.query(JOURNAL_BY_ID_SQL, [journalId])).rows[0];
-  if (!journal) throw new ApiError(404, 'Journal not found.');
-  const inScope = scope.allowed
-    ? scope.allowed.has(journal.branchId)
-    : !scope.branchId || journal.branchId === scope.branchId;
-  if (!inScope) {
-    throw new ApiError(403, 'Forbidden: this journal belongs to another branch.');
-  }
   const actor = getUserFromReq(req);
-
-  let archiveId = '';
-  await inTransaction(async (client) => {
+  const deleted = await inTransaction(async (client) => {
+    const journal = (await client.query(JOURNAL_LOCK_BY_ID_SQL, [journalId])).rows[0];
+    if (!journal) throw new ApiError(404, 'Journal not found.');
+    const inScope = scope.allowed
+      ? scope.allowed.has(journal.branchId)
+      : !scope.branchId || journal.branchId === scope.branchId;
+    if (!inScope) {
+      throw new ApiError(403, 'Forbidden: this journal belongs to another branch.');
+    }
+    const sourceType = String(journal.sourceType || '').toUpperCase();
+    if (!MANUAL_JOURNAL_SOURCES.has(sourceType)) {
+      throw new ApiError(
+        409,
+        `Journal ${journal.journalNo} was posted by ${sourceType || 'another document'}. Reverse it from the document that created it instead of deleting it.`
+      );
+    }
+    const reversal = (
+      await client.query(JOURNAL_REVERSAL_EXISTS_SQL, [journal.id])
+    ).rows[0];
+    if (reversal) {
+      throw new ApiError(
+        409,
+        `Journal ${journal.journalNo} was already reversed by ${reversal.journalNo} and cannot be deleted.`
+      );
+    }
+    const fiscalYear = (await client.query(FISCAL_YEAR_BOUNDS_SQL, [journal.journalDateAD])).rows[0];
+    if (!fiscalYear) throw new ApiError(409, `No fiscal year contains ${journal.journalDateAD}.`);
+    if (fiscalYear.isClosed) {
+      throw new ApiError(
+        409,
+        `Fiscal year ${fiscalYear.code} is closed; reopen it before deleting a journal.`
+      );
+    }
+    const periodKey = String(journal.journalDateAD).slice(0, 7);
+    const period = (await client.query(PERIOD_FOR_SHARE_SQL, [fiscalYear.id, periodKey])).rows[0];
+    if (!period || period.status !== 'OPEN') {
+      throw new ApiError(
+        409,
+        `Accounting period ${periodKey} is closed. Reopen it before deleting a journal.`
+      );
+    }
     await client.query(LEDGER_DELETE_ON_SQL);
     const snapshot = (
       await client.query(JOURNAL_ARCHIVE_SNAPSHOT_SQL, [
@@ -674,7 +792,7 @@ export async function delete_journal(req: any, res: Response): Promise<any> {
       ])
     ).rows[0];
     if (!snapshot) throw new ApiError(404, 'Journal not found.');
-    archiveId = `acd-${randomUUID()}`;
+    const archiveId = `acd-${randomUUID()}`;
     await client.query(JOURNAL_DELETE_ARCHIVE_SQL, [
       archiveId,
       journal.id,
@@ -704,8 +822,9 @@ export async function delete_journal(req: any, res: Response): Promise<any> {
       journal.branchId,
       client
     );
+    return { id: journal.id, journalNo: journal.journalNo, archiveId };
   });
-  return res.json({ deleted: true, id: journal.id, journalNo: journal.journalNo, archiveId });
+  return res.json({ deleted: true, ...deleted });
 }
 
 /**
@@ -733,6 +852,7 @@ export async function post_openingBalances(req: any, res: Response): Promise<any
   const posted = await inTransaction(async (client) => {
     const result = await postOpeningBalances(client, {
       branchId: branchAccount ? scope.branchId : requestedBranch,
+      fiscalYearId: req.body?.fiscalYearId,
       lines: Array.isArray(req.body?.lines) ? req.body.lines : [],
       actor: actorOf(req),
       sourceKey: register,

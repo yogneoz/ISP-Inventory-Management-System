@@ -1289,6 +1289,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
             <div className="flex items-center gap-2">
               {canManageConfig && (
                 <button
+                  type="button"
                   onClick={() => void openConfigManager()}
                   className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition-all hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
@@ -1298,6 +1299,7 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
               )}
               {canManage && (
                 <button
+                  type="button"
                   onClick={openCreate}
                   className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md transition-all hover:bg-indigo-500"
                 >
@@ -1645,14 +1647,14 @@ export const Payroll: React.FC<PayrollProps> = ({ currentUser, fiscalYears,  }) 
                     <button
                       type="button"
                       onClick={() => setOutputView('REGISTER')}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <FileText className="h-3 w-3" /> Register
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutputView('PAYSLIPS')}
-                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <FileText className="h-3 w-3" /> Payslips
                     </button>

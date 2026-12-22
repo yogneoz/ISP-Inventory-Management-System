@@ -263,6 +263,7 @@ export const SalesAgentsAreasManagement: React.FC<SalesAgentsAreasManagementProp
         actions={
           canManage ? (
             <button
+              type="button"
               onClick={tab === 'AREAS' ? openAreaCreate : openAgentCreate}
               className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md transition-all hover:bg-indigo-500"
             >
@@ -377,7 +378,7 @@ export const SalesAgentsAreasManagement: React.FC<SalesAgentsAreasManagementProp
           >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold">{modal === 'AREAS' ? (editingArea ? 'Edit Area' : 'Add Area') : (editingAgent ? 'Edit Sales Agent' : 'Add Sales Agent')}</h3>
-              <button onClick={closeModal} className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={closeModal} className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close"><X className="h-4 w-4" /></button>
             </div>
             {modal === 'AREAS' ? (
               <form onSubmit={saveArea} className="space-y-4 text-xs">

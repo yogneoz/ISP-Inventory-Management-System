@@ -101,12 +101,14 @@ export async function post_fileVatReturn(req: any, res: Response): Promise<any> 
       actor: actorOf(req),
       acknowledgementNo: req.body?.acknowledgementNo,
       note: req.body?.note,
+      filedOnAD: req.body?.filedOnAD,
     });
+    const filedOnAD = result.payload.filed?.filedOnAD;
     await logAuditEvent(
       req,
       'FILE_VAT_RETURN',
       'ACCOUNTING',
-      `Filed VAT return ${result.returnNumber}: ${describeVatReturn(result.payload)}`,
+      `Filed VAT return ${result.returnNumber}${filedOnAD ? ` on ${filedOnAD}` : ''}: ${describeVatReturn(result.payload)}`,
       result.payload.branchId || undefined,
       client
     );

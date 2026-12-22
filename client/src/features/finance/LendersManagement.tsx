@@ -855,7 +855,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
         icon={<Landmark className="h-5 w-5 text-indigo-500" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-xl border border-slate-300 p-0.5 dark:border-slate-700">
+            <div className="flex rounded-xl border border-slate-300 bg-white p-0.5 dark:border-slate-700 dark:bg-[#0f1218]">
               <button
                 type="button"
                 onClick={() => setWorkspaceView('REGISTER')}
@@ -888,7 +888,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                     void loadLenders(true);
                     void loadDetail(selectedId);
                   }}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   <RefreshCw className="h-3.5 w-3.5" /> Refresh
                 </button>
@@ -1304,7 +1304,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                         }
                         void loadDetail(selected.id);
                       }}
-                      className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <RefreshCw className="h-3 w-3" /> Reload
                     </button>
@@ -1312,7 +1312,7 @@ export const LendersManagement: React.FC<LendersManagementProps> = ({
                       type="button"
                       onClick={handleExportStatement}
                       disabled={!statement || statement.entries.length === 0}
-                      className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <Download className="h-3 w-3" /> CSV
                     </button>

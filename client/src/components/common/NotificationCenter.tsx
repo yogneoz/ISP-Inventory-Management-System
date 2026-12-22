@@ -100,6 +100,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           <div className="flex items-center gap-1">
             {allNotifications.length > 0 && (
               <button
+                type="button"
                 onClick={handleClearAll}
                 title="Dismiss all notifications"
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-semibold cursor-pointer"
@@ -266,6 +267,8 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   </div>
 
                   <button
+                    type="button"
+                    aria-label="Dismiss"
                     onClick={() => handleDismiss(item.id)}
                     title="Dismiss"
                     className="opacity-60 hover:opacity-100 p-1 rounded-md hover:bg-slate-200/80 dark:hover:bg-slate-800 cursor-pointer text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"

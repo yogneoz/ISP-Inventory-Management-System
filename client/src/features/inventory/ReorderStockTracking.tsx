@@ -624,6 +624,8 @@ export const ReorderStockTracking: React.FC<ReorderStockTrackingProps> = ({
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setEditingStock(null)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
               >
@@ -722,6 +724,8 @@ export const ReorderStockTracking: React.FC<ReorderStockTrackingProps> = ({
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setShowBulkModal(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
               >

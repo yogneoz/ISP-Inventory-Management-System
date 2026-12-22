@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useActivationKey } from '../../components/common/KeepMounted';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InfoCard } from '../../components/common/InfoCard';
 import { api } from '../../services/api';
 import type {
   EmployeeRecord,
@@ -515,7 +516,7 @@ export const OrgChart: React.FC<OrgChartProps> = ({ currentUser }) => {
             type="button"
             onClick={() => setReloadKey((value) => value + 1)}
             disabled={loading}
-            className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800"
+            className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
@@ -775,38 +776,64 @@ export const OrgChart: React.FC<OrgChartProps> = ({ currentUser }) => {
         renderGrades()
       )}
 
-      <details className="rounded-xl border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-[10px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-200">
-        <summary className="cursor-pointer font-bold">
-          How this chart is built — and why there is no edit button
-        </summary>
-        <ul className="mt-1.5 list-disc space-y-0.5 pl-4">
-          <li>
-            <strong>Posts</strong> come from <strong>HR Org Master → Organization → Org Masters</strong>: all active
-            designations, including graded roles nobody holds yet. A post with no employee shows a
-            <strong>vacant</strong> badge.
-          </li>
-          <li>
-            <strong>Lines</strong> come from each designation&rsquo;s <strong>Reports To</strong> in the catalogue.
-            Change the reporting line there, not here; the chart redraws itself.
-          </li>
-          <li>
-            <strong>People</strong> come from the <strong>Employee Directory</strong> (active employees in your
-            branch scope), matched by designation name or code. Moving an employee changes the chart.
-          </li>
-          <li>
-            The <strong>Departments</strong> and <strong>Branch</strong> boards start at the CEO, so the canvas is
-            not spent on a governance placeholder. In the <strong>Tree</strong> view the Board of Directors /
-            Audit Committee is kept as the external root, and dotted lines are labelled because they are
-            not employment edges.
-          </li>
-          <li>
-            <strong>Views</strong> are four readings of the same data, not four charts:{' '}
-            <strong>Tree</strong> for reporting lines, <strong>Departments</strong> for the department columns,{' '}
-            <strong>Grades</strong> for the G1–G10 salary bands, and <strong>Branch</strong> for the CEO → COO
-            chain with the head-office core team and one branch's own team. The search box filters all four.
-          </li>
-        </ul>
-      </details>
+      <InfoCard
+        eyebrow="Org chart guide"
+        icon={<Layers className="h-3.5 w-3.5" />}
+        title="How this chart is built — and why there is no edit button"
+        description="The chart is derived from HR records, never hand-maintained. It updates when HR edits an employee or a designation."
+        columns={3}
+        items={[
+          {
+            title: 'Posts',
+            description: (
+              <>
+                Come from <strong>HR Org Master → Organization → Org Masters</strong>: all active
+                designations, including graded roles nobody holds yet. A post with no employee shows a{' '}
+                <strong>vacant</strong> badge.
+              </>
+            ),
+          },
+          {
+            title: 'Lines',
+            description: (
+              <>
+                Come from each designation’s <strong>Reports To</strong> in the catalogue. Change the
+                reporting line there, not here; the chart redraws itself.
+              </>
+            ),
+          },
+          {
+            title: 'People',
+            description: (
+              <>
+                Come from the <strong>Employee Directory</strong> (active employees in your branch
+                scope), matched by designation name or code. Moving an employee changes the chart.
+              </>
+            ),
+          },
+          {
+            title: 'Departments and Branch',
+            description: (
+              <>
+                Both boards start at the CEO, so the canvas is not spent on a governance placeholder.
+                In the <strong>Tree</strong> view the Board of Directors / Audit Committee is kept as
+                the external root, and dotted lines are labelled because they are not employment edges.
+              </>
+            ),
+          },
+          {
+            title: 'Views',
+            description: (
+              <>
+                Four readings of the same data, not four charts: <strong>Tree</strong> for reporting
+                lines, <strong>Departments</strong> for the department columns, <strong>Grades</strong>{' '}
+                for the G1–G10 salary bands, and <strong>Branch</strong> for the CEO → COO chain with
+                the head-office core team and one branch&apos;s own team. The search box filters all four.
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 };

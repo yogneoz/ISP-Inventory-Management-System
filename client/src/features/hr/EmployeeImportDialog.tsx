@@ -157,6 +157,7 @@ export const EmployeeImportDialog: React.FC<EmployeeImportDialogProps> = ({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             aria-label="Close"
@@ -312,6 +313,7 @@ export const EmployeeImportDialog: React.FC<EmployeeImportDialogProps> = ({
             {preview.mode === 'DRY_RUN' ? (
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
+                  type="button"
                   onClick={onClose}
                   className="cursor-pointer rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
@@ -330,6 +332,7 @@ export const EmployeeImportDialog: React.FC<EmployeeImportDialogProps> = ({
             ) : (
               <div className="flex justify-end">
                 <button
+                  type="button"
                   onClick={onClose}
                   className="cursor-pointer rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                 >

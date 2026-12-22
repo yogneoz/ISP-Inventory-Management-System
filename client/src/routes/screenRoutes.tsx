@@ -91,6 +91,7 @@ export type ScreenRouteProps = [
   (id: string, reason: string) => Promise<void>, // handleCancelPurchaseReturn
   (id: string, reason?: string) => Promise<void>, // handleCancelReceiveShipment
   (id: string, reason?: string) => Promise<void>, // handleCancelSalesInvoice
+  (id: string, reason?: string) => Promise<void>, // handleCancelPurchaseInvoice
   (id: string, reason: string) => Promise<void>, // handleCancelSalesReturn
   (id: string, credentials?: { adminEmail: string; adminPassword: string; }) => Promise<void>, // handleCloseFiscalYear
   (requestData: Omit<ApprovalRequest, "id" | "requestNumber" | "status" | "requestedAtAD" | "requestedAtBS">) => Promise<void>, // handleCreateApprovalRequest
@@ -172,7 +173,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
   const [
    activeTab, appSettings, assetReportAsOfDateAD, bsCalendarCoverage, bsCalendarSeedTab, companyProfile, currentUser, dateMode,
    fiscalYears, handleAppSettingChange, handleApprovePurchaseReturn, handleApproveSalesReturn, handleBulkUpdateStockReorderLevels, handleCancelApprovalRequest, handleCancelPurchaseReturn, handleCancelReceiveShipment,
-   handleCancelSalesInvoice, handleCancelSalesReturn, handleCloseFiscalYear, handleCreateApprovalRequest, handleCreateAsset, handleCreateFiscalYear, handleCreateInvoice, handleCreateOperation,
+   handleCancelSalesInvoice, handleCancelPurchaseInvoice, handleCancelSalesReturn, handleCloseFiscalYear, handleCreateApprovalRequest, handleCreateAsset, handleCreateFiscalYear, handleCreateInvoice, handleCreateOperation,
    handleCreatePO, handleCreateProduct, handleCreatePurchaseReturn, handleCreateSalesInvoice, handleCreateSalesReturn, handleDeleteFiscalYear, handleDeleteInvoice, handleDeletePO,
    handleDeleteProduct, handleFindShipment, handleGroupLowStockPO, handleHelpNavigateTab, handleInitializeFiscalYearOpeningStock, handleLogout, handleProcessApprovalRequest, handleReceiveOperation,
    handleReceiveShipment, handleRecordCustomerPayment, handleRecordPayment, handleRecordRouteChange, handleReopenFiscalYear, handleReverseInvoicePayments, handleReversePayment, handleReverseStockOperation,
@@ -486,6 +487,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           onReversePayment={handleReversePayment}
           onReverseInvoicePayments={handleReverseInvoicePayments}
           onDeleteInvoice={handleDeleteInvoice}
+          onCancelInvoice={handleCancelPurchaseInvoice}
           sseRefreshKey={registerRefresh.purchaseInvoices}
           onNavigateTab={handleSelectTab}
         />
@@ -504,6 +506,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           onReversePayment={handleReversePayment}
           onReverseInvoicePayments={handleReverseInvoicePayments}
           onDeleteInvoice={handleDeleteInvoice}
+          onCancelInvoice={handleCancelPurchaseInvoice}
           sseRefreshKey={registerRefresh.purchaseInvoices}
           recordRoute={activeTab === 'purchase-list' ? recordRoute : null}
           onRecordRouteChange={handleRecordRouteChange}

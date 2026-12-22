@@ -210,6 +210,7 @@ export async function post_cheque(req: any, res: Response): Promise<any> {
 
   const party = readText(body.party, 200);
   if (!party) throw new ApiError(400, 'A cheque needs a payee or drawer.');
+  const partyId = readText(body.partyId, 100) || null;
 
   const bankName = readText(body.bankName, 120) || null;
   const memo = readText(body.memo, 500) || null;
@@ -255,6 +256,7 @@ export async function post_cheque(req: any, res: Response): Promise<any> {
       null,
       null,
       null,
+      partyId,
     ]);
   } catch (err: any) {
     if (err?.code === '23505') {
@@ -278,6 +280,7 @@ export async function post_cheque(req: any, res: Response): Promise<any> {
     chequeDateBS: inserted.rows[0]?.chequeDateBS || chequeDateBS,
     direction,
     party,
+    partyId,
     bankName,
     amount: Math.round(amount * 100) / 100,
     status: inserted.rows[0]?.status || 'UNCLEARED',
@@ -306,7 +309,7 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
   const given = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
   const posted = Boolean(existing.postedJournalId);
   if (posted) {
-    const locked = ['chequeNo', 'chequeDateAD', 'direction', 'party', 'amount', 'status'].filter(given);
+    const locked = ['chequeNo', 'chequeDateAD', 'direction', 'party', 'partyId', 'amount', 'status'].filter(given);
     if (locked.length > 0) {
       throw new ApiError(
         400,
@@ -332,6 +335,7 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
 
   const party = given('party') ? readText(body.party, 200) : String(existing.party || '');
   if (!party) throw new ApiError(400, 'A cheque needs a payee or drawer.');
+  const partyId = given('partyId') ? readText(body.partyId, 100) || null : existing.partyId || null;
 
   const bankName = given('bankName')
     ? readText(body.bankName, 120) || null
@@ -410,6 +414,7 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
       memo,
       status,
       clearedOn,
+      partyId,
     ]);
   } catch (err: any) {
     if (err?.code === '23505') {
@@ -450,6 +455,7 @@ export async function patch_cheque(req: any, res: Response): Promise<any> {
     chequeDateBS: updated?.rows?.[0]?.chequeDateBS || chequeDateBS,
     direction,
     party,
+    partyId,
     bankName,
     amount: rounded,
     status: updated?.rows?.[0]?.status || status,
@@ -505,6 +511,7 @@ export async function post_cheque_journal(req: any, res: Response): Promise<any>
         chequeNo: existing.chequeNo,
         direction: existing.direction,
         party: existing.party,
+        partyId: existing.partyId || null,
         amount: existing.amount,
         sourceDocType: existing.sourceDocType,
         sourceDocId: existing.sourceDocId,

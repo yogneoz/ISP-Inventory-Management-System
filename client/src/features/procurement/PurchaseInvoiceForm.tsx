@@ -41,6 +41,7 @@ import { behaviorOf } from '../../utils/productGroupBehavior';
 import { clampLineQuantity } from '../../utils/lineQuantity';
 import { applyWarrantyPrefill, warrantyCoveredDefault, warrantyEndFieldError, warrantyEndFor } from '../../utils/warrantyCapture';
 import { LoadStateNotice } from '../../components/common/LoadStateNotice';
+import { InfoCard } from '../../components/common/InfoCard';
 import { useOpenPurchaseOrders } from '../../services/procurementPendingCache';
 import { normalizeMacAddress } from '../../../../shared/macAddress';
 import type {
@@ -1565,7 +1566,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                   Select Purchase Order to Link / Receive
                 </h3>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsPoSelectModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
@@ -1691,7 +1692,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Supplier: {activePO.supplierName}</div>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsPoChecklistOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
@@ -1701,9 +1702,13 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
             </div>
 
             <div className="p-4 space-y-3 max-h-96 overflow-y-auto">
-              <div className="text-xs text-slate-600 dark:text-slate-300 bg-blue-50 dark:bg-blue-950/50 p-3 rounded-xl border border-blue-200 dark:border-blue-800">
-                💡 <strong>How receiving works:</strong> As you scan or search product items into the Purchase Invoice form below, this checklist automatically updates received counts.
-              </div>
+              <InfoCard
+                compact
+                eyebrow="PO checklist"
+                icon={<CheckSquare className="h-3.5 w-3.5" />}
+                title="How receiving works"
+                description="As you scan or search product items into the Purchase Invoice form below, this checklist automatically updates received counts."
+              />
 
               <div className="space-y-2">
                 {activePO.items.map((poItem) => {

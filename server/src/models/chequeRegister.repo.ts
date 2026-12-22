@@ -58,6 +58,7 @@ export interface ChequeRow {
   chequeDateBS: string | null;
   journalDateAD: string;
   party: string | null;
+  partyId: string | null;
   bankName: string | null;
   branchId: string;
   branchName: string | null;
@@ -109,6 +110,7 @@ WITH voucher_cheques AS (
     j.memo,
     COALESCE(SUM(l.debit), 0) AS amount,
     NULL::text AS bank_name,
+    NULL::varchar AS party_id,
     (
       SELECT s.party_name
       FROM gl_subledger_entries s
@@ -160,6 +162,7 @@ manual_cheques AS (
     c.memo,
     c.amount,
     c.bank_name,
+    c.party_id,
     c.party AS party,
     (c.status = 'CLEARED') AS cleared,
     c.status AS stored_status,
@@ -208,6 +211,7 @@ SELECT
   cheque_date_bs AS "chequeDateBS",
   journal_date_ad::text AS "journalDateAD",
   party AS "party",
+  party_id AS "partyId",
   bank_name AS "bankName",
   branch_id AS "branchId",
   branch_name AS "branchName",
@@ -234,8 +238,8 @@ LIMIT 2000
 export const CHEQUE_INSTRUMENT_INSERT_SQL = `
 INSERT INTO cheque_instruments
   (id, branch_id, cheque_no, cheque_date_ad, cheque_date_bs, direction, party,
-   bank_name, amount, memo, created_by, source_doc_type, source_doc_id, source_doc_no)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+   bank_name, amount, memo, created_by, source_doc_type, source_doc_id, source_doc_no, party_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING id, status, cheque_date_bs AS "chequeDateBS"
 `;
 
@@ -251,6 +255,7 @@ SELECT id,
        cheque_date_bs AS "chequeDateBS",
        direction,
        party,
+       party_id AS "partyId",
        bank_name AS "bankName",
        amount::float8 AS "amount",
        status,
@@ -286,6 +291,7 @@ UPDATE cheque_instruments
        memo = $9,
        status = $10,
        cleared_on = $11,
+       party_id = $12,
        updated_at = CURRENT_TIMESTAMP
  WHERE id = $1
 RETURNING id, status, cheque_date_bs AS "chequeDateBS"
@@ -314,31 +320,72 @@ UPDATE cheque_instruments
 RETURNING id, posted_journal_id AS "postedJournalId"
 `;
 
+/** Lock and read the sales invoice a received cheque will settle. */
+export const CHEQUE_SALES_INVOICE_FOR_SETTLE_SQL = `
+SELECT id, branch_id AS "branchId", customer_id AS "partyId",
+       customer_name AS "partyName", grand_total::float8 AS "grandTotal",
+       COALESCE(amount_paid, 0)::float8 AS "amountPaid",
+       payment_status AS "paymentStatus", status
+  FROM sales_invoices
+ WHERE id = $1 AND branch_id = $2
+ LIMIT 1
+ FOR UPDATE
+`;
+
+/** Lock and read the purchase invoice an issued cheque will settle. */
+export const CHEQUE_PURCHASE_INVOICE_FOR_SETTLE_SQL = `
+SELECT id, branch_id AS "branchId", supplier_id AS "partyId",
+       supplier_name AS "partyName", grand_total::float8 AS "grandTotal",
+       COALESCE(amount_paid, 0)::float8 AS "amountPaid",
+       payment_status AS "paymentStatus", status
+  FROM purchase_invoices
+ WHERE id = $1 AND branch_id = $2
+ LIMIT 1
+ FOR UPDATE
+`;
+
+/** Resolve a party id from an exact, unique customer/supplier name match. */
+export const CHEQUE_PARTY_BY_NAME_SQL = `
+SELECT id AS "partyId"
+  FROM (
+    SELECT id, customer_name AS name, created_at
+      FROM customer_records
+     WHERE $3 = 'CUSTOMER' AND branch_id = $2
+    UNION ALL
+    SELECT id, name, created_at
+      FROM suppliers
+     WHERE $3 = 'SUPPLIER'
+  ) matches
+ WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))
+ ORDER BY created_at ASC
+ LIMIT 2
+`;
+
 /** The credit invoice a received cheque settles, once the cheque has cleared. */
 export const SETTLE_SALES_INVOICE_SQL = `
 UPDATE sales_invoices
-   SET amount_paid = LEAST(grand_total, COALESCE(amount_paid, 0) + $2::numeric),
+   SET amount_paid = COALESCE(amount_paid, 0) + $2::numeric,
        payment_status = CASE
          WHEN COALESCE(amount_paid, 0) + $2::numeric >= grand_total THEN 'PAID'
          ELSE 'PARTIAL'
        END,
        payment_method = 'CHEQUE',
        updated_at = CURRENT_TIMESTAMP
- WHERE id = $1
+ WHERE id = $1 AND branch_id = $3
 RETURNING id, amount_paid::float8 AS "amountPaid", payment_status AS "paymentStatus"
 `;
 
 /** The credit bill an issued cheque settles, once the cheque has cleared. */
 export const SETTLE_PURCHASE_INVOICE_SQL = `
 UPDATE purchase_invoices
-   SET amount_paid = LEAST(grand_total, COALESCE(amount_paid, 0) + $2::numeric),
+   SET amount_paid = COALESCE(amount_paid, 0) + $2::numeric,
        payment_status = CASE
          WHEN COALESCE(amount_paid, 0) + $2::numeric >= grand_total THEN 'PAID'
          ELSE 'PARTIAL'
        END,
        payment_method = 'CHEQUE',
        updated_at = CURRENT_TIMESTAMP
- WHERE id = $1
+ WHERE id = $1 AND branch_id = $3
 RETURNING id, amount_paid::float8 AS "amountPaid", payment_status AS "paymentStatus"
 `;
 

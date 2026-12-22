@@ -324,6 +324,7 @@ export const IntegrationPartners: React.FC<IntegrationPartnersProps> = ({ curren
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
+              type="button"
               onClick={load}
               disabled={busy}
               className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 disabled:opacity-60 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -332,6 +333,7 @@ export const IntegrationPartners: React.FC<IntegrationPartnersProps> = ({ curren
               <span>Refresh</span>
             </button>
             <button
+              type="button"
               onClick={drainQueue}
               disabled={saving}
               className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 disabled:opacity-60 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -340,6 +342,7 @@ export const IntegrationPartners: React.FC<IntegrationPartnersProps> = ({ curren
               <span>Drain queue</span>
             </button>
             <button
+              type="button"
               onClick={() => {
                 setForm(EMPTY_FORM);
                 setCreateOpen(true);
@@ -713,6 +716,7 @@ export const IntegrationPartners: React.FC<IntegrationPartnersProps> = ({ curren
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setCreateOpen(false)}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:text-slate-200 cursor-pointer"
               >
@@ -780,6 +784,7 @@ export const IntegrationPartners: React.FC<IntegrationPartnersProps> = ({ curren
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setEditing(null)}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:text-slate-200 cursor-pointer"
               >

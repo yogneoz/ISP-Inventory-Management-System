@@ -313,6 +313,7 @@ export const FixedAssetRegister: React.FC<FixedAssetRegisterProps> = ({
         actions={
           <>
             <button
+              type="button"
               onClick={handleExportCSV}
               title="Export Assets to CSV"
               className="flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold shadow-xs transition-all cursor-pointer border-slate-300 bg-white hover:bg-slate-200 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300"
@@ -323,6 +324,7 @@ export const FixedAssetRegister: React.FC<FixedAssetRegisterProps> = ({
 
             {canManageAssets && (
               <button
+                type="button"
                 onClick={openCreateModal}
                 className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 shadow-md shadow-blue-600/20 transition-all cursor-pointer"
               >
@@ -494,6 +496,8 @@ export const FixedAssetRegister: React.FC<FixedAssetRegisterProps> = ({
                 <span>Fixed Asset Branch Allocation & Deployment Details</span>
               </h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={closeAssetDetail}
                 className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
               >
@@ -612,6 +616,8 @@ export const FixedAssetRegister: React.FC<FixedAssetRegisterProps> = ({
                 Register New Fixed Asset
               </h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={closeCreateModal}
                 className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
               >

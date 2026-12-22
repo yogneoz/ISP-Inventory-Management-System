@@ -231,10 +231,10 @@ export const StatCardShowcase: React.FC = () => {
             icon={<FileText className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />}
             actions={
               <>
-                <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">
+                <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">
                   <Download className="h-3.5 w-3.5" /> Export
                 </button>
-                <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">
+                <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">
                   <PlusCircle className="h-3.5 w-3.5" /> New PO
                 </button>
               </>
@@ -266,10 +266,10 @@ export const StatCardShowcase: React.FC = () => {
               icon={<Layers className="h-5 w-5 text-amber-600 dark:text-amber-400" />}
               actions={
                 <>
-                  <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">
+                  <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">
                     <PlusCircle className="h-3.5 w-3.5" /> Primary
                   </button>
-                  <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">
+                  <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">
                     Secondary
                   </button>
                 </>
@@ -283,10 +283,10 @@ export const StatCardShowcase: React.FC = () => {
               icon={<Truck className="h-5 w-5 text-sky-600 dark:text-sky-400" />}
               actions={
                 <>
-                  <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">Filter 1</button>
-                  <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">Filter 2</button>
-                  <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">Filter 3</button>
-                  <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">Action</button>
+                  <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">Filter 1</button>
+                  <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">Filter 2</button>
+                  <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-[#0f1218] dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer">Filter 3</button>
+                  <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">Action</button>
                 </>
               }
             />

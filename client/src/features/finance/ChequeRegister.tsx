@@ -16,7 +16,7 @@
  * cleared in Cash & Bank Book's reconciliation view, so the ledger cannot be told
  * a cheque cleared without a statement line behind it.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Ban,
   BadgeCheck,
@@ -56,6 +56,7 @@ import { useActivationKey, useTabActive } from '../../components/common/KeepMoun
 import { useDialog } from '../../components/common/DialogProvider';
 import { ModalPanel } from '../../components/common/ModalPanel';
 import { useBootstrapData } from '../../contexts/AppProviders';
+import { api } from '../../services/api';
 import { useAccountingCalendarScope } from '../../hooks/useAccountingCalendarScope';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatNPR } from '../../utils/nprFormat';
@@ -91,6 +92,7 @@ interface ChequeFormState {
   chequeDateAD: string;
   direction: 'ISSUED' | 'RECEIVED';
   party: string;
+  partyId: string;
   bankName: string;
   amount: string;
   memo: string;
@@ -104,6 +106,7 @@ const EMPTY_FORM: ChequeFormState = {
   chequeDateAD: '',
   direction: 'ISSUED',
   party: '',
+  partyId: '',
   bankName: '',
   amount: '',
   memo: '',
@@ -116,7 +119,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
   currentUser,
   fiscalYearStartAD,
 }) => {
-  const { branches, companyProfile } = useBootstrapData();
+  const { branches, companyProfile, suppliers } = useBootstrapData();
   const { confirm: confirmDialog } = useDialog();
   // The company calendar decides whether the BS presets exist at all, so the
   // scope owns them: a register that skipped these options would draw no preset
@@ -200,6 +203,16 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
 
   const rows = data?.rows || [];
   const branchOptions = scope.scopedBranches.length ? scope.scopedBranches : branches;
+  const supplierPartyOptions = (suppliers || []).map((supplier) => ({ id: supplier.id, name: supplier.name }));
+  const customerSearch = useCallback(
+    (query: string) =>
+      api.searchCustomers(
+        query,
+        20,
+        form.branchId && form.branchId !== 'ALL' ? form.branchId : undefined
+      ),
+    [form.branchId]
+  );
 
   const handleExport = () => {
     exportToCSV(
@@ -249,6 +262,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
         chequeDateAD: row.chequeDateAD,
         direction: row.direction === 'RECEIVED' ? 'RECEIVED' : 'ISSUED',
         party: row.party || '',
+        partyId: row.partyId || '',
         bankName: row.bankName || '',
         amount: String(row.amount),
         memo: row.memo || '',
@@ -295,6 +309,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
         form.chequeNo.trim() !== editing.chequeNo ||
         form.chequeDateAD !== editing.chequeDateAD ||
         form.party.trim() !== (editing.party || '') ||
+        (form.partyId || '') !== (editing.partyId || '') ||
         amount !== Number(editing.amount) ||
         form.direction !== (editing.direction === 'RECEIVED' ? 'RECEIVED' : 'ISSUED') ||
         form.status !== (editing.status === 'CLEARED' ? 'CLEARED' : 'UNCLEARED');
@@ -309,18 +324,36 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
     setFormError('');
     try {
       if (editing) {
-        const patch: ChequeInstrumentPatch = {
-          chequeNo: form.chequeNo.trim(),
-          chequeDateAD: form.chequeDateAD,
-          direction: form.direction,
-          party: form.party.trim(),
-          bankName: form.bankName.trim(),
-          amount,
-          memo: form.memo.trim(),
-          status: form.status,
-        };
-        if (form.status === 'CLEARED' && form.clearedOn) patch.clearedOn = form.clearedOn;
-        await updateCheque(editing.journalId, patch);
+        let patch: ChequeInstrumentPatch;
+        if (editing.postedJournalId) {
+          // The server locks the money fields once posted; send only the
+          // notes, bank and clearance date that the form allows changing.
+          patch = {};
+          const bankName = form.bankName.trim();
+          if (bankName !== (editing.bankName || '')) patch.bankName = bankName;
+          const memo = form.memo.trim();
+          if (memo !== (editing.memo || '')) patch.memo = memo;
+          if (
+            form.status === 'CLEARED' &&
+            form.clearedOn &&
+            form.clearedOn !== (editing.clearedOn || '')
+          ) {
+            patch.clearedOn = form.clearedOn;
+          }
+        } else {
+          patch = {};
+          if (form.chequeNo.trim() !== editing.chequeNo) patch.chequeNo = form.chequeNo.trim();
+          if (form.chequeDateAD !== editing.chequeDateAD) patch.chequeDateAD = form.chequeDateAD;
+          if (form.direction !== (editing.direction === 'RECEIVED' ? 'RECEIVED' : 'ISSUED')) patch.direction = form.direction;
+          if (form.party.trim() !== (editing.party || '')) patch.party = form.party.trim();
+          if ((form.partyId || '') !== (editing.partyId || '')) patch.partyId = form.partyId || '';
+          if (form.bankName.trim() !== (editing.bankName || '')) patch.bankName = form.bankName.trim();
+          if (amount !== Number(editing.amount)) patch.amount = amount;
+          if (form.memo.trim() !== (editing.memo || '')) patch.memo = form.memo.trim();
+          if (form.status !== (editing.status === 'CLEARED' ? 'CLEARED' : 'UNCLEARED')) patch.status = form.status;
+          if (form.status === 'CLEARED' && form.clearedOn && form.clearedOn !== (editing.clearedOn || '')) patch.clearedOn = form.clearedOn;
+        }
+        if (Object.keys(patch).length > 0) await updateCheque(editing.journalId, patch);
       } else {
         const payload: ChequeInstrumentInput = {
           branchId: form.branchId,
@@ -328,6 +361,7 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
           chequeDateAD: form.chequeDateAD,
           direction: form.direction,
           party: form.party.trim(),
+          partyId: form.partyId || undefined,
           bankName: form.bankName.trim() || undefined,
           amount,
           memo: form.memo.trim() || undefined,
@@ -729,10 +763,26 @@ export const ChequeRegister: React.FC<AccountingScreenProps> = ({
             <form onSubmit={submitForm} className="space-y-3">
               <ChequeInstrumentFields
                 value={form}
-                onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
+                onChange={(patch) =>
+                  setForm((previous) => {
+                    const next = { ...previous, ...patch };
+                    if (patch.partyId === undefined && (patch.party !== undefined || patch.direction !== undefined)) {
+                      next.partyId = '';
+                    }
+                    return next;
+                  })
+                }
+                partyOptions={supplierPartyOptions}
+                customerSearch={customerSearch}
                 branchOptions={branchOptions}
                 branchId={form.branchId}
-                onBranchChange={(branchId) => setForm((previous) => ({ ...previous, branchId }))}
+                onBranchChange={(branchId) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    branchId,
+                    partyId: previous.branchId === branchId ? previous.partyId : '',
+                  }))
+                }
                 branchLocked={Boolean(editing)}
                 dateMode={dateMode}
                 extraFields={

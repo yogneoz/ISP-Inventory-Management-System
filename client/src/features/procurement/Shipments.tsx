@@ -333,6 +333,7 @@ export const Shipments: React.FC<ShipmentsProps> = ({
                 <span>Stock Transfer Manifest — {viewingShipment.trackingCode}</span>
               </h3>
               <button
+                type="button"
                 onClick={closeShipmentDetail}
                 aria-label="Close manifest"
                 className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"

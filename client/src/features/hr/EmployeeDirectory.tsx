@@ -263,8 +263,9 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={() => setTransfersOpen(true)}
-              className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-all hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-all hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <History className="h-4 w-4" />
               <span>Transfers & approvals</span>
@@ -272,13 +273,15 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
             {canManage ? (
               <>
                 <button
+                  type="button"
                   onClick={() => setImportOpen(true)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-all hover:bg-indigo-50 dark:border-indigo-900/50 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
+                  className="flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-all hover:bg-indigo-50 dark:border-indigo-900/50 dark:bg-[#0f1218] dark:text-indigo-300 dark:hover:bg-indigo-950/30"
                 >
                   <UploadCloud className="h-4 w-4" />
                   <span>Import Master Sheet</span>
                 </button>
                 <button
+                  type="button"
                   onClick={openCreate}
                   className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md transition-all hover:bg-indigo-500"
                 >

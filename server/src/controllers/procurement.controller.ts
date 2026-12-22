@@ -40,7 +40,7 @@ import {
   PI_LOCK_FOR_UPDATE_SQL, PI_BALANCE_AFTER_SQL, VP_LOCK_STATUS_SQL,
   PI_REVERSE_STOCK_SQL, PI_CANCEL_TXN_LOG_SQL, piCancelTxnLogParams, CDR_ASSIGNED_CHECK_SQL, CDR_IN_STOCK_DELETE_SQL, PI_FIND_FOR_PAYMENT_SQL,
   VP_REVERSE_SQL, VP_INSERT_SQL, vpInsertParams, buildVendorPaymentWhere, VP_ORDER_BY, VP_BY_INVOICE_SQL_SUFFIX,
-  PO_PATCH_STATUS_SQL, PI_EXISTS_SQL, PI_FIND_FOR_DELETE_SQL,
+  PO_PATCH_STATUS_SQL, PI_EXISTS_SQL, PI_FIND_FOR_DELETE_SQL, PI_FIND_FOR_CANCEL_SQL, PI_BLOCKING_PAYMENTS_SQL, PI_BLOCKING_RETURNS_SQL, PI_CANCEL_SQL,
   PO_FIND_BY_ID_SQL, PI_FIND_BY_ID_SQL, PI_EXISTS_FOR_PO_SQL, VP_POSTED_BY_INVOICE_SQL, VP_FIND_BY_ID_SQL,
   buildPoListSql, buildPiListSql,
   buildPurchaseOrderPagedQuery, buildPurchaseOrderAggregateQuery, buildPurchaseOrderStatusCountQuery,
@@ -937,6 +937,7 @@ try {
             chequeDateBS: chequeCapture.chequeDateBS,
             direction: 'ISSUED',
             party: chequeCapture.party,
+            partyId: resolvedSupplierId || null,
             bankName: chequeCapture.bankName,
             amount: chequeCapture.amount,
             memo: chequeCapture.memo || `Purchase invoice ${newInv.invoiceNumber}`,
@@ -1235,6 +1236,127 @@ try {
 
 }
 
+/**
+ * Cancel a posted purchase invoice — POST /api/purchase-invoices/:id/cancel.
+ * Keeps the row for audit (status = CANCELLED) while reversing stock, serials,
+ * ledger and linked PO status atomically.
+ */
+export async function post_purchaseInvoiceCancel(req: any, res: Response): Promise<any> {
+  try {
+    const { id } = req.params;
+    const reason = String(req.body?.reason || '').trim();
+    if (!getPgConnected()) {
+      return res.status(503).json({ message: 'PostgreSQL is unavailable — a purchase invoice cannot be cancelled without the database.' });
+    }
+    const cancelAD = businessDateAD();
+    const cancelBS = await bsDateOr400(res, cancelAD);
+    if (!cancelBS) return;
+    const cancelledInvoice = await withTransaction(async (client) => {
+      const locked = await client.query(PI_FIND_FOR_CANCEL_SQL, [id]);
+      const invoice: any = locked.rows[0];
+      if (!invoice) throw new ApiError(404, 'Purchase invoice not found.');
+      if (String(invoice.status) === 'CANCELLED') {
+        throw new ApiError(400, `Purchase invoice ${invoice.invoiceNumber} is already cancelled.`);
+      }
+      if (String(invoice.status) !== 'POSTED') {
+        throw new ApiError(400, `Purchase invoice ${invoice.invoiceNumber} is ${invoice.status} and cannot be cancelled.`);
+      }
+      const payments = await client.query(PI_BLOCKING_PAYMENTS_SQL, [id]);
+      const paymentCount = Number(payments.rows[0]?.count || 0);
+      if (paymentCount > 0) {
+        throw new ApiError(400, `Cannot cancel ${invoice.invoiceNumber}: ${paymentCount} posted vendor payment(s) reference it — reverse them first.`);
+      }
+      if (Number(invoice.amountPaid) > 0) {
+        throw new ApiError(400, `Cannot cancel ${invoice.invoiceNumber}: NPR ${Number(invoice.amountPaid).toFixed(2)} has already been paid on it.`);
+      }
+      const returns = await client.query(PI_BLOCKING_RETURNS_SQL, [id]);
+      const returnCount = Number(returns.rows[0]?.count || 0);
+      if (returnCount > 0) {
+        throw new ApiError(400, `Cannot cancel ${invoice.invoiceNumber}: ${returnCount} purchase return(s) still reference it — cancel them first.`);
+      }
+      const cancelled = await client.query(PI_CANCEL_SQL, [id]);
+      if (cancelled.rowCount !== 1) {
+        throw new ApiError(409, 'Purchase invoice was already cancelled by another user.');
+      }
+      const items = typeof invoice.items === 'string' ? JSON.parse(invoice.items) : (invoice.items || []);
+      const quantities = new Map<string, number>();
+      const costValues = new Map<string, number>();
+      const serials = items.flatMap((item: any) => (item.deviceSerials || []).map((serial: any) => serial.deviceSerial).filter(Boolean));
+      const lineNets = billLineNetAmounts(items);
+      const netLineSum = lineNets.reduce((sum: number, value: number) => sum + value, 0);
+      const netInventoryValue = (Number(invoice.grandTotal) || 0) - (Number(invoice.vatAmount) || 0);
+      const netFactor = netLineSum > 0 ? netInventoryValue / netLineSum : 0;
+      items.forEach((item: any, index: number) => {
+        const qty = Number(item.quantity) || 0;
+        quantities.set(item.productId, (quantities.get(item.productId) || 0) + qty);
+        costValues.set(item.productId, (costValues.get(item.productId) || 0) + (lineNets[index] || 0) * netFactor);
+      });
+      const purchaseRefs = [invoice.vendorBillNumber, invoice.invoiceNumber].filter(Boolean);
+      if (serials.length > 0 && purchaseRefs.length > 0) {
+        const assigned = await client.query(CDR_ASSIGNED_CHECK_SQL, [serials, purchaseRefs]);
+        if (assigned.rowCount) {
+          throw new ApiError(409, 'This invoice has serial devices that are already assigned or consumed and cannot be cancelled.');
+        }
+      }
+      await retireDocumentNumber(client, {
+        docType: 'PI',
+        number: invoice.invoiceNumber,
+        branchId: invoice.branchId,
+        documentId: String(invoice.id),
+        reason: reason || 'Purchase invoice cancelled',
+      });
+      let lineIdx = 0;
+      for (const [productId, quantity] of quantities) {
+        const unitCost = quantity > 0 ? (costValues.get(productId) || 0) / quantity : 0;
+        const updated = await client.query(PI_REVERSE_STOCK_SQL, [quantity, productId, invoice.branchId, unitCost]);
+        if (updated.rowCount !== 1) throw new Error(`Insufficient stock to reverse invoice item ${productId}.`);
+        const after = Number(updated.rows?.[0]?.quantity_on_hand);
+        const stockBefore = Number.isFinite(after) ? after + quantity : 0;
+        const item = items.find((entry: any) => entry.productId === productId) || { productId };
+        await client.query(
+          PI_CANCEL_TXN_LOG_SQL,
+          piCancelTxnLogParams(invoice, item, invoice.branchId, lineIdx++, stockBefore, { ad: cancelAD, bs: cancelBS })
+        );
+      }
+      if (serials.length > 0 && purchaseRefs.length > 0) {
+        await client.query(CDR_IN_STOCK_DELETE_SQL, [serials, purchaseRefs]);
+      }
+      if (serials.length > 0) {
+        const movedSerial = await client.query(SERIAL_LOG_MOVED_BY_INVOICE_SERIALS_SQL, [serials]);
+        if (movedSerial.rowCount) {
+          throw new Error(`This invoice registered device serial ${movedSerial.rows[0].deviceSerial}, which has since moved (sold, assigned or damaged) — it cannot be cancelled.`);
+        }
+        await client.query(SERIAL_LOG_DELETE_BY_INVOICE_SERIALS_SQL, [serials]);
+      }
+      await reverseInvoiceJournal(client, {
+        sourceType: 'PURCHASE_INVOICE',
+        sourceId: String(id),
+        dateAD: cancelAD,
+        reason: reason || 'Purchase invoice cancelled',
+        actor: actorOf(req),
+      });
+      if (invoice.poReferenceId) {
+        await client.query(PO_MARK_STATUS_SQL, ['APPROVED', invoice.poReferenceId]);
+      }
+      await logAuditEvent(
+        req,
+        'CANCEL_PURCHASE_INVOICE',
+        'PROCUREMENT',
+        `Cancelled Purchase Invoice #${invoice.invoiceNumber}${reason ? ` — ${reason}` : ''}`,
+        invoice.branchId,
+        client
+      );
+      return invoice;
+    });
+    return res.json({ ...cancelledInvoice, status: 'CANCELLED' });
+  } catch (err: any) {
+    if (!(err instanceof ApiError)) console.error('Error cancelling purchase invoice:', err);
+    return res.status(err instanceof ApiError ? err.status : 400).json({
+      message: err instanceof ApiError ? err.message : err.message || 'Failed to cancel purchase invoice.',
+    });
+  }
+}
+
 /** Forwarded from procurement.routes.ts (post_pay). */
 export async function post_pay(req: any, res: Response): Promise<any> {
 try {
@@ -1250,6 +1372,10 @@ try {
     if (!getPgConnected()) {
       // Demo mode: keep the legacy in-memory balance update.
       const inv = purchaseInvoices.find((i) => i.id === id);
+      if (inv?.status === 'CANCELLED') {
+        res.status(409).json({ message: `Purchase invoice #${inv.invoiceNumber} is cancelled and cannot take a payment.` });
+        return;
+      }
       if (inv) {
         inv.amountPaid += paymentAmount;
         inv.paymentStatus = inv.amountPaid >= inv.grandTotal ? 'PAID' : 'PARTIAL';
@@ -1263,6 +1389,10 @@ try {
     const inv = invRes.rows[0];
     if (!inv) {
       res.status(404).json({ message: 'Purchase invoice not found' });
+      return;
+    }
+    if (String(inv.status || 'POSTED') !== 'POSTED') {
+      res.status(409).json({ message: `Purchase invoice #${inv.invoiceNumber} is cancelled and cannot take a payment.` });
       return;
     }
 
@@ -1282,6 +1412,9 @@ try {
         notFound.statusCode = 404;
         throw notFound;
       }
+      if (String(locked.rows[0].status || 'POSTED') !== 'POSTED') {
+        throw new ApiError(409, 'Purchase invoice is cancelled and cannot take a payment.');
+      }
       await client.query(PI_RECORD_PAYMENT_SQL, [paymentAmount, id]);
       const after = await client.query(PI_BALANCE_AFTER_SQL, [id]);
       await logAuditEvent(
@@ -1297,8 +1430,10 @@ try {
 
     res.json({ ...inv, amountPaid: Number(finalRes.amountPaid), paymentStatus: finalRes.paymentStatus, message: 'Payment recorded' });
   } catch (err: any) {
-    console.error('Error recording payment:', err);
-    res.status(500).json({ message: `Database error: ${err.message}` });
+    if (!(err instanceof ApiError)) console.error('Error recording payment:', err);
+    res.status(err instanceof ApiError ? err.status : err.statusCode || 500).json({
+      message: err instanceof ApiError || err.statusCode ? err.message : `Database error: ${err.message}`,
+    });
   }
 
 }
@@ -1485,6 +1620,9 @@ try {
         linkedInvoice = purchaseInvoices.find((inv) => inv.id === body.invoiceId || inv.invoiceNumber === body.invoiceId);
       }
     }
+    if (linkedInvoice && String(linkedInvoice.status || 'POSTED') !== 'POSTED') {
+      throw new ApiError(409, `Purchase invoice #${linkedInvoice.invoiceNumber} is cancelled and cannot take a payment.`);
+    }
 
     // Resolve supplier: explicit supplierId, else supplierName, else from invoice.
     let supplierId: string | undefined = body.supplierId || undefined;
@@ -1575,6 +1713,9 @@ try {
           const locked = await client.query(PI_LOCK_FOR_UPDATE_SQL, [linkedInvoice.id]);
           if (!locked.rows[0]) {
             throw new ApiError(404, 'Purchase invoice not found.');
+          }
+          if (String(locked.rows[0].status || 'POSTED') !== 'POSTED') {
+            throw new ApiError(409, `Purchase invoice #${linkedInvoice.invoiceNumber} is cancelled and cannot take a payment.`);
           }
           await client.query(PI_RECORD_PAYMENT_SQL, [amount, linkedInvoice.id]);
         }
@@ -1981,6 +2122,9 @@ export async function post_purchaseReturns(req: any, res: Response): Promise<any
       invoiceRow = { ...invoiceRow, ...r.rows[0] };
       if (invoiceRow.items && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
     }
+    if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+      return res.status(400).json({ message: `A purchase return cannot reference cancelled purchase invoice #${invoiceRow.invoiceNumber}.` });
+    }
 
     // A return reverses one document at ITS branch. "All Branches" is a view,
     // never a posting branch, and a return posted at another branch would
@@ -2263,6 +2407,9 @@ export async function post_purchaseReturnApprove(req: any, res: Response): Promi
       invoiceRow = purchaseInvoices.find((i) => i.id === ret.originalInvoiceId);
     }
     if (!invoiceRow) return res.status(400).json({ message: 'The original purchase invoice no longer exists; the draft return cannot be approved.' });
+    if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+      return res.status(400).json({ message: `A draft return cannot be approved for cancelled purchase invoice #${invoiceRow.invoiceNumber}.` });
+    }
 
     if (getPgConnected()) {
       const perProductReturned = new Map<string, number>();

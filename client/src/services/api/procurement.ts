@@ -234,6 +234,14 @@ export async function deletePurchaseInvoice(id: string): Promise<{ success: bool
   return fetchJson(`/api/purchase-invoices/${id}`, { method: 'DELETE' });
 }
 
+/** Cancels a posted purchase invoice: keeps the row (CANCELLED) and reverses stock, serials and ledger. */
+export async function cancelPurchaseInvoice(id: string, reason?: string): Promise<PurchaseInvoice> {
+  return fetchJson(`/api/purchase-invoices/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export async function getInvoicePayments(id: string): Promise<VendorPayment[]> {
   return fetchJson(`/api/purchase-invoices/${id}/payments`);
 }

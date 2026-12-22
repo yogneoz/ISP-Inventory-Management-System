@@ -160,6 +160,7 @@ export const BranchesManagement: React.FC<BranchesManagementProps> = ({
         actions={
           canManageBranches ? (
             <button
+              type="button"
               onClick={handleOpenAddModal}
               className="flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer"
             >

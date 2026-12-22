@@ -208,6 +208,8 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
       [testBranches]
     );
     await pool!.query("DELETE FROM hr_employee_documents WHERE employee_id IN (SELECT id FROM employees WHERE employee_code LIKE 'PAYT-%')");
+    await pool!.query('DELETE FROM hr_employee_loan_entries WHERE branch_id = ANY($1::varchar[])', [[BR]]);
+    await pool!.query('DELETE FROM hr_employee_loans WHERE branch_id = ANY($1::varchar[])', [[BR]]);
     await pool!.query("DELETE FROM employees WHERE employee_code LIKE 'PAYT-%'");
     await pool!.query('DELETE FROM hr_holidays WHERE branch_id = ANY($1::varchar[])', [testBranches]);
     await pool!.query("DELETE FROM hr_shifts WHERE code LIKE 'PAYT-%'");
@@ -1054,6 +1056,13 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
   });
 
   test('a posted run writes the gross expense and every deduction to the ledger', async () => {
+    await pool!.query(
+      `INSERT INTO hr_employee_loans
+         (id, loan_no, employee_id, branch_id, kind, principal_amount,
+          installment_amount, start_period_key, remaining_balance, status)
+       VALUES ('payt-loan-1', 'PAYT-LOAN-1', $1, $2, 'LOAN', 500, 100, $3, 500, 'ACTIVE')`,
+      [emp1.id, BR, PERIOD]
+    );
     const created = await post('/api/payroll-runs', runBody());
     assert.equal(created.status, 201, JSON.stringify(created.json));
     run = created.json;
@@ -1067,6 +1076,31 @@ describe('payroll run and payment posting (real HTTP + PostgreSQL)', { skip: ski
     assert.equal(Number(run.netTotal), 7010);
     assert.equal(run.lines.length, 2);
     assert.match(run.journalNo, /^MJ-/);
+
+    const recoveredLoan = (
+      await pool!.query(
+        `SELECT remaining_balance::float8 AS balance, status FROM hr_employee_loans WHERE id = 'payt-loan-1'`
+      )
+    ).rows[0];
+    assert.equal(recoveredLoan.balance, 400, 'the direct post path recovers the HR loan installment');
+    assert.equal(recoveredLoan.status, 'ACTIVE');
+    const recoveryEntry = (
+      await pool!.query(
+        `SELECT entry_type, amount::float8 AS amount, payroll_run_id AS "runId", period_key AS "periodKey"
+           FROM hr_employee_loan_entries WHERE loan_id = 'payt-loan-1'`
+      )
+    ).rows;
+    assert.equal(recoveryEntry.length, 1, 'one repayment entry is written');
+    assert.equal(recoveryEntry[0].entry_type, 'REPAYMENT');
+    assert.equal(recoveryEntry[0].amount, 100);
+    assert.equal(recoveryEntry[0].runId, run.id);
+    assert.equal(recoveryEntry[0].periodKey, PERIOD);
+    const recoveryAudit = await pool!.query(
+      `SELECT COUNT(*)::int AS n FROM audit_logs
+        WHERE action = 'RECOVER_HR_EMPLOYEE_LOANS' AND branch_id = $1 AND details LIKE $2`,
+      [BR, `%${run.runNo || run.id}%`]
+    );
+    assert.ok(Number(recoveryAudit.rows[0].n) >= 1, 'the recovery is audited on the direct path');
 
     const [journal] = await journalFor('PAYROLL_RUN', run.id);
     assert.ok(journal, 'a posted run must write its journal in the same transaction');

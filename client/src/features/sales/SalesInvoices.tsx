@@ -1225,10 +1225,11 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
         actions={
           viewing ? (
             <>
-              <button className={btnGhost} onClick={() => window.print()}>
+              <button type="button" className={btnGhost} onClick={() => window.print()}>
                 <Printer className="h-4 w-4" /> Print Invoice
               </button>
               <button
+                type="button"
                 className={btnGhost}
                 onClick={() => { void handleExportCSV([viewing]); }}
                 disabled={exporting}
@@ -1236,17 +1237,18 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                 {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 {exporting ? 'Exporting…' : 'Export Invoice CSV'}
               </button>
-              <button className={btnGhost} onClick={closeInvoiceDetail}>
+              <button type="button" className={btnGhost} onClick={closeInvoiceDetail}>
                 <ArrowLeft className="h-4 w-4" /> Back to Register
               </button>
             </>
           ) : internalTab === 'CREATE' ? (
-            <button className={btnGhost} onClick={closeCreateForm}>
+            <button type="button" className={btnGhost} onClick={closeCreateForm}>
               <ArrowLeft className="h-4 w-4" /> Back to Register
             </button>
           ) : (
             <>
               <button
+                type="button"
                 className={btnGhost}
                 onClick={() => { void handleExportCSV(); }}
                 disabled={exporting}
@@ -1255,6 +1257,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                 {exporting ? 'Exporting…' : 'Export CSV'}
               </button>
               <button
+                type="button"
                 className={btnGhost}
                 onClick={() => { void handleExportIrdRegister(); }}
                 disabled={irdExporting}
@@ -1263,7 +1266,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
                 {irdExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
                 {irdExporting ? 'Exporting…' : 'Export SB Excel'}
               </button>
-              <button className={btnPrimary} onClick={openCreateForm}>
+              <button type="button" className={btnPrimary} onClick={openCreateForm}>
                 <PlusCircle className="h-4 w-4" /> New Sales Invoice
               </button>
             </>
@@ -1995,7 +1998,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
               <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-400">{payError}</div>
             )}
             <div className="flex justify-end gap-2">
-              <button className={btnGhost} onClick={() => setPayInvoice(null)} disabled={paySubmitting}>Cancel</button>
+              <button type="button" className={btnGhost} onClick={() => setPayInvoice(null)} disabled={paySubmitting}>Cancel</button>
               <button className={btnPrimary} onClick={submitPayment} disabled={paySubmitting}>
                 {paySubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Banknote className="h-4 w-4" />}
                 Record Payment

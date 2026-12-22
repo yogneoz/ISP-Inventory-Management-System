@@ -1,5 +1,7 @@
 import React from 'react';
+import { Landmark } from 'lucide-react';
 import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
+import { InfoCard } from '../common/InfoCard';
 import type { CashBookAccount, CashBookContraLine, CashBookEntry, CashBookResponse } from '../../services/api/accounting';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { money } from './statementFormat';
@@ -279,11 +281,19 @@ export const CashBookView: React.FC<{
   return (
     <div className="space-y-4">
       {companyBook && (
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-medium text-indigo-800 dark:border-indigo-500/40 dark:bg-indigo-950/30 dark:text-indigo-300">
-          Company {label} balance {money(data.closing)} · selected-branch movement{' '}
-          {money(data.branchMovement)} ({money(data.branchReceipts)} in, {money(data.branchPayments)} out).
-          A branch filter never splits the external account balance.
-        </div>
+        <InfoCard
+          compact
+          eyebrow="Company balance"
+          icon={<Landmark className="h-3.5 w-3.5" />}
+          title={`Company ${label} balance ${money(data.closing)}`}
+          description={
+            <>
+              Selected-branch movement {money(data.branchMovement)} ({money(data.branchReceipts)} in,{' '}
+              {money(data.branchPayments)} out). A branch filter never splits the external account
+              balance.
+            </>
+          }
+        />
       )}
 
       {data.accounts.length === 0 ? (

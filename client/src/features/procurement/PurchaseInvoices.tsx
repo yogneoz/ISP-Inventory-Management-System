@@ -46,6 +46,7 @@ import {
   Undo2,
   History,
   Loader2,
+  Ban,
 } from 'lucide-react';
 import { RegisterLoadError } from '../../components/common/RegisterLoadError';
 import { FilterCard } from '../../components/common/FilterCard';
@@ -108,6 +109,7 @@ interface PurchaseInvoicesProps {
   /** Reverses ALL posted payments of a fully paid invoice, restoring it to UNPAID. */
   onReverseInvoicePayments?: (invoiceId: string, reason: string) => Promise<void>;
   onDeleteInvoice?: (id: string) => Promise<void>;
+  onCancelInvoice?: (id: string, reason?: string) => Promise<void>;
   /** Bumped by App's SSE handler when procurement events arrive. */
   sseRefreshKey?: number;
 }
@@ -130,6 +132,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
   onReversePayment,
   onReverseInvoicePayments,
   onDeleteInvoice,
+  onCancelInvoice,
   sseRefreshKey,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
@@ -378,7 +381,8 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
 
   // Financial Metrics — server aggregate over the full filtered set (falls
   // back to page rows only when the paged fetch failed).
-  const sumOr = (fn: (list: PurchaseInvoice[]) => number) => (piLoadError ? fn(filteredInvoices) : 0);
+  const sumOr = (fn: (list: PurchaseInvoice[]) => number) =>
+    piLoadError ? fn(filteredInvoices.filter((inv) => inv.status !== 'CANCELLED')) : 0;
   const totalTaxable = piLoadError ? sumOr((l) => l.reduce((s, i) => s + (Number(i.taxableAmount) || 0), 0)) : piSums.taxable;
   const totalVAT = piLoadError ? sumOr((l) => l.reduce((s, i) => s + (Number(i.vatAmount) || 0), 0)) : piSums.vat;
   const totalGrand = piLoadError ? sumOr((l) => l.reduce((s, i) => s + (Number(i.grandTotal) || 0), 0)) : piSums.grand;
@@ -386,6 +390,13 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
 
   // Payment status render helpers
   const paymentStatusBadge = (inv: PurchaseInvoice) => {
+    if (inv.status === 'CANCELLED') {
+      return (
+        <span className="rounded-md px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          CANCELLED
+        </span>
+      );
+    }
     const paid = Number(inv.amountPaid) || 0;
     const total = Number(inv.grandTotal) || 0;
     const status = paid >= total && total > 0 ? 'PAID' : inv.paymentStatus;
@@ -948,6 +959,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                 >
                   <tr>
                     <th className="px-2.5 py-1.5">System Ref #</th>
+                    <th className="px-2.5 py-1.5">Status</th>
                     <th className="px-2.5 py-1.5">Vendor Bill #</th>
                     <th className="px-2.5 py-1.5">Supplier / Vendor</th>
                     <th className="px-2.5 py-1.5">Branch</th>
@@ -966,7 +978,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                 <tbody className={`divide-y divide-slate-200 dark:divide-slate-800/80`}>
                   {filteredInvoices.length === 0 ? (
                     <tr>
-                      <td colSpan={12} className="p-10 text-center text-slate-400 italic">
+                      <td colSpan={13} className="p-10 text-center text-slate-400 italic">
                         No purchase bills recorded. Click "New Purchase Bill" to record vendor transactions.
                       </td>
                     </tr>
@@ -981,6 +993,15 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                         >
                           <td className={`p-2.5 font-mono font-bold text-blue-600 dark:text-blue-400`}>
                             {inv.invoiceNumber}
+                          </td>
+                          <td className="whitespace-nowrap p-2.5 text-center">
+                            <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                              inv.status === 'CANCELLED'
+                                ? 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            }`}>
+                              {inv.status === 'CANCELLED' ? 'CANCELLED' : 'POSTED'}
+                            </span>
                           </td>
                           <td className="p-2.5 font-mono font-bold text-slate-800 dark:text-slate-200">
                             {inv.vendorBillNumber || '—'}
@@ -1025,7 +1046,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                           </td>
                           <td className="sticky right-0 z-10 min-w-[11.5rem] border-l border-slate-200 bg-white p-2.5 text-center shadow-[-6px_0_12px_-10px_rgba(15,23,42,0.35)] group-hover:bg-slate-200 dark:border-slate-800 dark:bg-[#0f1218] dark:group-hover:bg-slate-800/40">
                             <div className="flex flex-nowrap items-center justify-center gap-1.5">
-                              {unpaidAmount(inv) > 0 && (
+                              {inv.status !== 'CANCELLED' && unpaidAmount(inv) > 0 && (
                                 <button
                                   type="button"
                                   onClick={() => openPaymentModal(inv)}
@@ -1038,7 +1059,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                                 </button>
                               )}
 
-                              {isFullyPaid(inv) && onReverseInvoicePayments && (
+                              {inv.status !== 'CANCELLED' && isFullyPaid(inv) && onReverseInvoicePayments && (
                                 <button
                                   type="button"
                                   onClick={() => handleReverseInvoicePayments(inv)}
@@ -1072,8 +1093,33 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                                 <Eye className="h-3.5 w-3.5" />
                               </button>
 
+                              {onCancelInvoice && inv.status !== 'CANCELLED' && isOperationAllowed('inv-create', currentUser?.role) && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const ok = await confirmDialog(
+                                      `Cancel Purchase Invoice #${inv.invoiceNumber}? Stock and serials are reversed and the ledger is reversed. The invoice stays in the register as CANCELLED.`,
+                                      { title: 'Cancel purchase invoice', confirmLabel: 'Cancel invoice' }
+                                    );
+                                    if (!ok) return;
+                                    try {
+                                      await onCancelInvoice(inv.id, 'Cancelled from the Purchase Bills register');
+                                      setPiRefreshKey((k) => k + 1);
+                                    } catch (error: any) {
+                                      alertDialog(error?.message || 'Unable to cancel this purchase invoice.');
+                                    }
+                                  }}
+                                  title="Cancel Purchase Invoice"
+                                  aria-label={`Cancel purchase invoice ${inv.invoiceNumber}`}
+                                  className="p-1.5 rounded-lg border border-amber-200 hover:bg-amber-50 text-amber-700 dark:border-amber-800 dark:hover:bg-amber-950 dark:text-amber-400 cursor-pointer transition-colors"
+                                >
+                                  <Ban className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+
                               {isOperationAllowed('inv-delete', currentUser?.role) && <button
                                 type="button"
+                                disabled={inv.status === 'CANCELLED'}
                                 onClick={async () => {
                                   if (!onDeleteInvoice || !(await confirmDialog(`Delete Purchase Invoice #${inv.invoiceNumber}? This will reverse its stock and remove its unassigned serial records.`))) return;
                                   try {
@@ -1215,7 +1261,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                 <span>Payment Status:</span>
                 {paymentStatusBadge(viewingInvoice)}
               </div>
-              {unpaidAmount(viewingInvoice) > 0 && (
+              {viewingInvoice.status !== 'CANCELLED' && unpaidAmount(viewingInvoice) > 0 && (
                 <div>
                   Outstanding Balance:{' '}
                   <span className={`font-bold text-rose-600 dark:text-rose-400`}>
@@ -1265,7 +1311,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
               <span>Print Bill Voucher (PDF)</span>
             </button>
 
-            {unpaidAmount(viewingInvoice) > 0 && (
+            {viewingInvoice.status !== 'CANCELLED' && unpaidAmount(viewingInvoice) > 0 && (
               <button
                 type="button"
                 onClick={() => openPaymentModal(viewingInvoice)}
@@ -1305,7 +1351,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                     <span className="hidden sm:inline">Reverse Full Invoice</span>
                   </button>
                 )}
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={closePaymentModal}
                   className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
@@ -1582,7 +1628,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setProductsModalInvoice(null)}
                 className="p-1 rounded-lg hover:bg-white/10 text-white cursor-pointer transition-colors"

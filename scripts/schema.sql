@@ -549,6 +549,7 @@ CREATE TABLE IF NOT EXISTS purchase_invoices (
     non_taxable_amount NUMERIC(14, 2) DEFAULT 0.00,
     grand_total NUMERIC(14, 2) DEFAULT 0.00,
     payment_status VARCHAR(30) DEFAULT 'UNPAID' CHECK (payment_status IN ('UNPAID', 'PARTIAL', 'PAID')),
+    status VARCHAR(30) NOT NULL DEFAULT 'POSTED' CHECK (status IN ('POSTED', 'CANCELLED')),
     payment_method VARCHAR(30) DEFAULT 'CREDIT' CHECK (payment_method IN ('CASH', 'CREDIT', 'BANK_TRANSFER', 'CHEQUE', 'ONLINE', 'CARD', 'OTHER')),
     amount_paid NUMERIC(14, 2) DEFAULT 0.00,
     notes TEXT,
@@ -2524,10 +2525,13 @@ CREATE TRIGGER trg_company_business_time_zone_immutable
 CREATE TABLE IF NOT EXISTS gl_opening_balance_slots (
     branch_id VARCHAR(50) NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
     source_key VARCHAR(30) NOT NULL CHECK (source_key IN ('gl', 'customer', 'stock', 'vendor')),
+    fiscal_year_id VARCHAR(50) NOT NULL,
     journal_id VARCHAR(50) NOT NULL REFERENCES gl_journals_registry(id) ON DELETE CASCADE,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (branch_id, source_key),
-    UNIQUE (journal_id)
+    PRIMARY KEY (branch_id, source_key, fiscal_year_id),
+    UNIQUE (journal_id),
+    CONSTRAINT gl_opening_balance_slots_fiscal_year_fkey
+      FOREIGN KEY (fiscal_year_id) REFERENCES fiscal_years(id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS idx_gl_journals_opening_balance
   ON gl_journals(branch_id, journal_date_ad, source_id)
@@ -7020,6 +7024,7 @@ CREATE TABLE IF NOT EXISTS cheque_instruments (
     direction VARCHAR(10) NOT NULL DEFAULT 'ISSUED'
         CHECK (direction IN ('ISSUED', 'RECEIVED')),
     party VARCHAR(200) NOT NULL,
+    party_id VARCHAR(100),
     bank_name VARCHAR(120),
     amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
     -- CLEARED is the operator's record of the bank advice; PENDING is never

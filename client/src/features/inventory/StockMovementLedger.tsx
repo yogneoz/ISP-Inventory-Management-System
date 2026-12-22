@@ -423,6 +423,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
         actions={
           viewTab === 'SUMMARY_MATRIX' ? (
             <button
+              type="button"
               onClick={exportLedgerCSV}
               disabled={!windowReady}
               title={windowReady ? 'Export the whole settled window matrix' : 'The movement window is still loading'}
@@ -433,6 +434,7 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
             </button>
           ) : (
             <button
+              type="button"
               onClick={exportLogsCSV}
               disabled={!windowReady}
               title={windowReady ? 'Export every movement inside the resolved window' : 'The movement window is still loading'}

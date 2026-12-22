@@ -271,14 +271,16 @@ export const ImportCustomers: React.FC<ImportCustomersProps> = ({
         actions={
           <>
             <button
+              type="button"
               onClick={handleDownloadSampleCSV}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer transition-all border-slate-300 text-slate-700 hover:bg-slate-200 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer transition-all border-slate-300 bg-white text-slate-700 hover:bg-slate-200 dark:border-slate-800 dark:bg-[#0f1218] dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Download className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               <span>Download CSV Template (.csv)</span>
             </button>
 
             <button
+              type="button"
               onClick={handleLoadSample}
               className="flex items-center gap-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-3 py-2 text-xs font-semibold hover:bg-indigo-100 transition-all cursor-pointer"
             >

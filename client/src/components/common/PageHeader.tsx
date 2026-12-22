@@ -48,8 +48,8 @@ export function PageHeader({
   actionsClassName = '',
 }: PageHeaderProps) {
   return (
-    <div className="flex min-h-[3.75rem] flex-col justify-center gap-1 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
-      <div className="min-w-0">
+    <div className="flex min-h-[3.75rem] w-full flex-col justify-center gap-1 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
+      <div className="min-w-0 xl:flex-1">
         <h2 className="text-lg font-serif font-bold tracking-tight flex items-center gap-2 text-slate-900 dark:text-white">
           {icon}
           <span className="min-w-0 break-words">{title}</span>
@@ -64,14 +64,14 @@ export function PageHeader({
         )}
       </div>
 
-      {/* Compact action row: every screen's header buttons are forced onto the
-          shared 32 px / rounded-lg scale from here, so a screen that still
-          ships the older `py-2 rounded-xl` button cannot render taller than
-          its neighbours. `!` is deliberate — the variants must win over the
-          per-button height/padding/radius the screens already declare. */}
+      {/* Compact action row: every action button is forced onto the shared
+          32 px / rounded-lg scale from here, including buttons inside a
+          screen wrapper div, and the row stays right-aligned at every width.
+          The important overrides win over the per-button height, padding and
+          radius the screens already declare. */}
       {actions != null && (
         <div
-          className={`shrink-0 flex flex-wrap items-center gap-2 [&>button]:!h-8 [&>button]:!rounded-lg [&>button]:!px-2.5 [&>button]:!py-0 [&>button]:!text-xs ${actionsClassName}`}
+          className={`flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 self-end xl:self-auto [&_button]:!h-8 [&_button]:!whitespace-nowrap [&_button]:!rounded-lg [&_button]:!px-2.5 [&_button]:!py-0 [&_button]:!text-xs [&>div]:min-w-0 [&>div]:max-w-full [&>div]:flex-wrap [&>div]:justify-end ${actionsClassName}`}
         >
           {actions}
         </div>

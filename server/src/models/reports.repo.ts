@@ -139,6 +139,7 @@ export function buildPurchaseInvoiceTotalsQuery(
     appendFiscalYearScope(conds, params, opts.fiscalYearId);
   }
   appendBranchScope(conds, params, opts.branchId);
+  conds.push("status = 'POSTED'");
   return {
     sql:
       `SELECT SUM(grand_total) AS total_invoiced, SUM(vat_amount) AS total_vat FROM purchase_invoices` +
@@ -386,7 +387,7 @@ function salesAnalysisLines(scopeSql: (alias: string, dateColumn: string) => str
       WHERE r.status = 'POSTED'${scopeSql('r', 'return_date_ad')}`;
 }
 
-/** MAIN + RETURN lines for the purchase side (purchase invoices have no status). */
+/** MAIN + RETURN lines for the purchase side (a cancelled bill is not a purchase). */
 function purchaseAnalysisLines(scopeSql: (alias: string, dateColumn: string) => string): string {
   return `SELECT 'MAIN'::text AS kind, i.invoice_date_ad AS doc_date, i.branch_id,
         COALESCE(i.supplier_id, '') AS party_id, i.supplier_name AS party_name,
@@ -396,7 +397,7 @@ function purchaseAnalysisLines(scopeSql: (alias: string, dateColumn: string) => 
       FROM purchase_invoices i
       ${analysisItems('i')}
       LEFT JOIN products p ON p.id::text = item."productId"
-      WHERE TRUE${scopeSql('i', 'invoice_date_ad')}
+      WHERE i.status = 'POSTED'${scopeSql('i', 'invoice_date_ad')}
       UNION ALL
       SELECT 'RETURN', r.return_date_ad, r.branch_id,
         COALESCE(r.supplier_id, ''), r.supplier_name,
@@ -601,7 +602,7 @@ export function buildProductAnalysisQuery(opts: ProductAnalysisScope): { sql: st
       FROM purchase_invoices i
       ${analysisItems('i')}
       LEFT JOIN products p ON p.id::text = item."productId"
-      WHERE TRUE${scopeSql('i', 'invoice_date_ad')}
+      WHERE i.status = 'POSTED'${scopeSql('i', 'invoice_date_ad')}
       UNION ALL
       SELECT 'PURCHASE_RETURN', r.return_date_ad, r.branch_id,
         ${analysisLineColumns()}

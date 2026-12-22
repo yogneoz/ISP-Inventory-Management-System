@@ -624,10 +624,10 @@ export const ExportStock: React.FC<ExportStockProps> = ({
 
       {/* 2. All Tabs Navigation Bar (Positioned directly above the Filter Card) */}
       <div className="flex-none">
-        <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 overflow-x-auto shadow-xs bg-slate-100/90 border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
+        <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 overflow-x-auto shadow-xs bg-slate-100 border-slate-200 dark:bg-[#0f1218] dark:border-slate-800`}>
           <button
             onClick={() => setViewMode('SERIALIZED_DEVICES')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'SERIALIZED_DEVICES' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'SERIALIZED_DEVICES' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white'}`}
           >
             <Cpu className="h-4 w-4" />
             <span>Serialized Devices (SN / PON / MAC)</span>
@@ -638,7 +638,7 @@ export const ExportStock: React.FC<ExportStockProps> = ({
 
           <button
             onClick={() => setViewMode('REORDER_LIST')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'REORDER_LIST' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'REORDER_LIST' ? 'bg-rose-600 text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white'}`}
           >
             <AlertTriangle className="h-4 w-4" />
             <span>Reorder Level & Low Stock</span>
@@ -657,7 +657,7 @@ export const ExportStock: React.FC<ExportStockProps> = ({
 
           <button
             onClick={() => setViewMode('MASTER_STOCK')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'MASTER_STOCK' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'MASTER_STOCK' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white'}`}
           >
             <Package className="h-4 w-4" />
             <span>All Stock Matrix</span>
@@ -668,7 +668,7 @@ export const ExportStock: React.FC<ExportStockProps> = ({
 
           <button
             onClick={() => setViewMode('BRANCH_MATRIX')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'BRANCH_MATRIX' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${viewMode === 'BRANCH_MATRIX' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white'}`}
           >
             <Building2 className="h-4 w-4" />
             <span>Branch Breakdown Matrix</span>
