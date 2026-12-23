@@ -1,12 +1,15 @@
 /**
  * Return-posting guards (real HTTP + PostgreSQL).
  *
- * Pins the four High findings from docs/ledger-posting-audit-2026-12-23.md:
+ * Pins the ledger-posting findings from docs/ledger-posting-audit-2026-12-23.md:
  *   L1 — sales return party comes from the invoice, never the request body;
  *   L2 — purchase return party comes from the invoice, never the request body;
  *   L3 — return lines use invoice unit price, discount share and tax;
  *   L4 — invoice lock, over-return check, insert/approval and posting share
- *        one transaction, proven with parallel HTTP calls.
+ *        one transaction, proven with parallel HTTP calls;
+ *   L5 — a sales return cannot use or approve against a cancelled invoice;
+ *   L6 — the locked invoice is read from PostgreSQL first when connected,
+ *        never from a stale in-memory mirror.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
@@ -23,7 +26,7 @@ import {
   setProducts,
 } from '../server/src/app';
 import { issueAuthToken } from '../server/src/middleware/auth';
-import { setPermissionMatrix } from '../server/src/state/runtimeState';
+import { setPermissionMatrix, setSalesInvoices } from '../server/src/state/runtimeState';
 import { DEFAULT_PERMISSIONS_MATRIX } from '../client/src/utils/permissionMatrixData';
 import { ensureReferenceData, todayAd } from './fixtures/referenceData';
 
@@ -466,5 +469,126 @@ describe('return posting guards (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
     const statuses = results.map((r) => r.status).sort((a, b) => a - b);
     assert.deepEqual(statuses, [200, 400], JSON.stringify(results.map((r) => ({ status: r.status, message: r.json?.message }))));
     assert.equal(await postedQty('purchase_returns', inv.id), 1);
+  });
+
+  test('L5: a sales return is refused when the original invoice is cancelled', async () => {
+    const inv = await makeSalesInvoice('rpg-si-cancel', [line(PROD, 2, 150)]);
+    const cancelled = await post(`/api/sales-invoices/${inv.id}/cancel`, { reason: 'RPG cancel before return' });
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+    const stockBefore = await stockOf(PROD);
+
+    const res = await post('/api/sales-returns', {
+      id: 'rpg-sr-cancelled-create',
+      originalInvoiceId: inv.id,
+      branchId: BR,
+      returnDateAD: today,
+      restockable: true,
+      items: [line(PROD, 1, 150)],
+    });
+    assert.equal(res.status, 400, JSON.stringify(res.json));
+    assert.match(String(res.json.message), /cancelled sales invoice/i);
+
+    const rows = await pool!.query("SELECT count(*)::int AS n FROM sales_returns WHERE id = $1", ['rpg-sr-cancelled-create']);
+    assert.equal(rows.rows[0].n, 0, 'no return row was written');
+    const journals = await pool!.query(
+      "SELECT count(*)::int AS n FROM gl_journals WHERE source_type = 'SALES_RETURN' AND source_id = $1",
+      ['rpg-sr-cancelled-create']
+    );
+    assert.equal(journals.rows[0].n, 0, 'no contra-sale journal was posted');
+    assert.equal((await stockOf(PROD)).qty, stockBefore.qty, 'a refused return does not restock');
+  });
+
+  test('L5: a draft sales return cannot be approved after its invoice is cancelled', async () => {
+    const inv = await makeSalesInvoice('rpg-si-draft-cancel', [line(PROD, 1, 250000)]);
+    const draft = await post('/api/sales-returns', {
+      id: 'rpg-sr-draft-cancel',
+      originalInvoiceId: inv.id,
+      branchId: BR,
+      returnDateAD: today,
+      restockable: true,
+      items: [line(PROD, 1, 250000)],
+    });
+    assert.equal(draft.status, 201, JSON.stringify(draft.json));
+    assert.equal(draft.json.status, 'DRAFT');
+
+    await pool!.query("UPDATE sales_invoices SET status = 'CANCELLED' WHERE id = $1", [inv.id]);
+    const stockBefore = await stockOf(PROD);
+
+    const res = await post('/api/sales-returns/rpg-sr-draft-cancel/post', {});
+    assert.equal(res.status, 400, JSON.stringify(res.json));
+    assert.match(String(res.json.message), /cancelled sales invoice/i);
+
+    const row = await pool!.query('SELECT status FROM sales_returns WHERE id = $1', ['rpg-sr-draft-cancel']);
+    assert.equal(row.rows[0]?.status, 'DRAFT', 'the draft is not flipped to POSTED');
+    const journals = await pool!.query(
+      "SELECT count(*)::int AS n FROM gl_journals WHERE source_type = 'SALES_RETURN' AND source_id = $1",
+      ['rpg-sr-draft-cancel']
+    );
+    assert.equal(journals.rows[0].n, 0, 'no contra-sale journal was posted');
+    assert.equal((await stockOf(PROD)).qty, stockBefore.qty, 'approval did not restock');
+  });
+
+  test('L6: a stale mirror saying POSTED cannot make a cancelled database invoice returnable', async () => {
+    const inv = await makeSalesInvoice('rpg-si-stale-cancel', [line(PROD, 2, 150)]);
+    const cancelled = await post(`/api/sales-invoices/${inv.id}/cancel`, { reason: 'RPG stale mirror cancel' });
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+
+    setSalesInvoices([{
+      id: inv.id,
+      invoiceNumber: `INV-2083-${inv.id.toUpperCase()}`,
+      branchId: BR,
+      customerId: CUSTOMER,
+      customerName: 'RPG Customer',
+      status: 'POSTED',
+      items: [line(PROD, 2, 150)],
+    }] as any);
+    try {
+      const res = await post('/api/sales-returns', {
+        id: 'rpg-sr-stale-cancel',
+        originalInvoiceId: inv.id,
+        branchId: BR,
+        returnDateAD: today,
+        restockable: true,
+        items: [line(PROD, 1, 150)],
+      });
+      assert.equal(res.status, 400, JSON.stringify(res.json));
+      assert.match(String(res.json.message), /cancelled sales invoice/i);
+    } finally {
+      setSalesInvoices([]);
+    }
+  });
+
+  test('L6: a stale mirror cannot override database customer, branch or line values', async () => {
+    const inv = await makeSalesInvoice('rpg-si-stale-values', [line(PROD, 2, 150)]);
+    setSalesInvoices([{
+      id: inv.id,
+      invoiceNumber: `INV-2083-${inv.id.toUpperCase()}`,
+      branchId: 'rpg-stale-branch',
+      customerId: OTHER_CUSTOMER,
+      customerName: 'RPG Other Customer',
+      status: 'POSTED',
+      items: [line(PROD, 99, 1)],
+    }] as any);
+    try {
+      const res = await post('/api/sales-returns', {
+        id: 'rpg-sr-stale-values',
+        originalInvoiceId: inv.id,
+        branchId: BR,
+        returnDateAD: today,
+        restockable: false,
+        items: [line(PROD, 1, 999)],
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.json));
+      assert.equal(res.json.customerId, CUSTOMER);
+      assert.equal(res.json.customerName, 'RPG Customer');
+      assert.equal(res.json.branchId, BR);
+      assert.equal(res.json.taxableAmount, 150);
+      assert.equal(res.json.vatAmount, 19.5);
+      assert.equal(res.json.grandTotal, 169.5);
+      assert.equal(res.json.items[0].unitPrice, 150);
+      assert.equal(res.json.items[0].quantity, 1);
+    } finally {
+      setSalesInvoices([]);
+    }
   });
 });

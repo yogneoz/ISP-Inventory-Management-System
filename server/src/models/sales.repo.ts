@@ -522,7 +522,7 @@ export const SR_EXISTS_SQL = 'SELECT 1 FROM sales_returns WHERE id = $1 OR retur
 
 /** Locks the original sales-invoice row for the over-return calculation. */
 export const SR_LOCK_INVOICE_SQL =
-  'SELECT id, invoice_number AS "invoiceNumber", branch_id AS "branchId", customer_id AS "customerId", customer_name AS "customerName", items FROM sales_invoices WHERE id = $1 OR invoice_number = $1 FOR UPDATE';
+  'SELECT id, invoice_number AS "invoiceNumber", branch_id AS "branchId", customer_id AS "customerId", customer_name AS "customerName", status, items FROM sales_invoices WHERE id = $1 OR invoice_number = $1 FOR UPDATE';
 
 /** Total already-returned quantity for one (invoice, product) pair across POSTED returns. */
 export const SR_RETURNED_QTY_SQL =
