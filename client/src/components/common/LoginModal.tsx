@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Branch } from '../../types';
 import { api } from '../../services/api';
+import { LoginBackdrop } from './LoginBackdrop';
 
 /**
  * The live block, kept across reloads. Rejections never extend a block, but a
@@ -229,21 +230,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-gradient-to-br from-blue-800 via-blue-950 to-slate-950 animate-in fade-in duration-200">
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.07]"
-        style={{ backgroundImage: 'radial-gradient(circle, #ffffff 1px, transparent 1px)', backgroundSize: '28px 28px' }}
-      />
+    <div className="login-shell fixed inset-0 z-50 overflow-y-auto animate-in fade-in duration-200">
+      <LoginBackdrop />
       <div className="relative flex min-h-full flex-col px-4 py-5 sm:px-8 lg:px-14">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 lg:hidden">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 border border-white/20 text-white font-extrabold text-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-sm font-extrabold text-[#2b3470] backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-white">
               ISP
             </div>
-            <span className="text-sm font-extrabold tracking-tight text-white">Inventory System</span>
+            <span className="text-sm font-extrabold tracking-tight text-[#16203c] dark:text-white">Inventory System</span>
           </div>
-          <div className="ml-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-50 backdrop-blur-sm">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          <div className="ml-auto inline-flex items-center gap-2 rounded-full border border-slate-300/80 bg-white/60 px-3 py-1 text-[11px] font-semibold text-slate-600 backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-blue-50/90">
+            <span className="h-2 w-2 rounded-full bg-[#3f88a8] shadow-[0_0_8px_#5b97b3] dark:bg-[#5b97b3]" />
             Secure sign-in
           </div>
         </div>
@@ -251,37 +249,37 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         <div className="flex flex-1 items-center py-4">
           <div className="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,430px)] lg:gap-16">
             {/* Brand panel */}
-            <div className="hidden text-white lg:block">
+            <div className="hidden lg:block">
               <div className="mb-8 inline-flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 border border-white/20 text-white font-extrabold text-lg shadow-lg backdrop-blur-sm">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-300/80 bg-white/70 text-lg font-extrabold text-[#2b3470] shadow-lg shadow-[#343a8c]/10 backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-white dark:shadow-black/30">
                   ISP
                 </div>
                 <div>
-                  <p className="text-xl font-extrabold tracking-tight">ISP Inventory</p>
-                  <p className="text-[11px] font-medium text-blue-100/85">Multi-Branch Control Portal</p>
+                  <p className="text-xl font-extrabold tracking-tight text-[#16203c] dark:text-white">ISP Inventory</p>
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-blue-100/85">Multi-Branch Control Portal</p>
                 </div>
               </div>
-              <h1 className="max-w-lg text-3xl xl:text-4xl font-extrabold leading-tight tracking-tight">
+              <h1 className="max-w-lg text-3xl font-extrabold leading-tight tracking-tight text-[#16203c] xl:text-4xl dark:text-white">
                 ISP Inventory Management System
               </h1>
-              <p className="mt-4 max-w-md text-sm leading-relaxed text-blue-100/85">
+              <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-600 dark:text-blue-100/85">
                 One secure workspace for internet service providers. Manage branches, stock, devices, customers, billing, and finance from a single portal.
               </p>
-              <ul className="mt-7 space-y-3.5 text-sm text-blue-50/90">
+              <ul className="mt-7 space-y-3.5 text-sm text-slate-700 dark:text-blue-50/90">
                 <li className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15">
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-[#39418c] dark:border-white/15 dark:bg-white/5 dark:text-[#8fb3d6]">
                     <Boxes className="h-4 w-4" />
                   </span>
                   <span>Multi-branch stock, serials, and device tracking</span>
                 </li>
                 <li className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15">
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-[#39418c] dark:border-white/15 dark:bg-white/5 dark:text-[#8fb3d6]">
                     <Network className="h-4 w-4" />
                   </span>
                   <span>Customers, subscriptions, and network operations</span>
                 </li>
                 <li className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15">
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-[#39418c] dark:border-white/15 dark:bg-white/5 dark:text-[#8fb3d6]">
                     <ShieldCheck className="h-4 w-4" />
                   </span>
                   <span>Invoicing, VAT, payroll, and financial control</span>
@@ -290,9 +288,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </div>
 
             {/* Sign-in card */}
-            <div className="w-full max-w-md justify-self-center overflow-hidden rounded-3xl bg-white dark:bg-slate-900 shadow-2xl border border-white/20 dark:border-slate-800 transition-all lg:max-w-none">
+            <div className="login-card w-full max-w-md justify-self-center overflow-hidden rounded-3xl transition-all lg:max-w-none">
               <div className="px-6 pt-6 pb-1 sm:px-7">
-                <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                <h2 className="text-xl font-extrabold tracking-tight text-[#16203c] dark:text-white">
                   {mode === 'FIRST_TIME_SETUP'
                     ? 'Set up your workspace'
                     : mode === 'FORGOT_PASSWORD'
@@ -307,7 +305,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       : 'Sign in to continue to ISP Inventory Management System.'}
                 </p>
                 {mode === 'LOGIN' && (
-                  <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-900">
+                  <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-300/80 bg-white/70 px-2.5 py-1 text-[10px] font-semibold text-[#39418c] dark:border-[#405a7b]/60 dark:bg-[#1a2350]/60 dark:text-[#a9c4e6]">
                     <Building2 className="h-3 w-3" />
                     <span>Multi-Branch Inventory &amp; Financial Control Portal</span>
                   </div>
@@ -460,7 +458,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     setError('');
                     setMode('FORGOT_PASSWORD');
                   }}
-                  className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  className="text-[11px] font-bold text-[#39418c] hover:underline cursor-pointer dark:text-[#86c0dd]"
                 >
                   Forgot Password?
                 </button>
@@ -473,7 +471,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  className="h-4 w-4 cursor-pointer rounded border-slate-300 text-[#39418c] focus:ring-[#5b97b3] dark:border-slate-700"
                 />
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                   Keep me logged in
@@ -485,7 +483,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               type="submit"
               disabled={loading || isLocked}
               aria-disabled={loading || isLocked}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white py-3 text-xs font-bold transition-all cursor-pointer shadow-lg shadow-indigo-600/25 disabled:opacity-70 disabled:cursor-not-allowed mt-2"
+              className="login-primary mt-2 w-full flex items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold transition-all cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {isLocked ? (
                 <span className="flex items-center gap-2">
@@ -547,7 +545,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   setError('');
                   setMode('LOGIN');
                 }}
-                className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+                className="flex items-center gap-1 text-[11px] font-bold text-[#39418c] hover:underline cursor-pointer dark:text-[#86c0dd]"
               >
                 <ArrowLeft className="h-3 w-3" />
                 <span>Back to Login</span>
@@ -644,14 +642,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-[11px] text-purple-900 dark:text-purple-300">
+            <div className="rounded-xl border border-[#c7d0e6] bg-[#eef2fb] p-3 text-[11px] text-[#2c3566] dark:border-[#405a7b]/60 dark:bg-[#1a2350]/50 dark:text-[#a9c4e6]">
               <strong>Super Admin Credentials</strong> grant full system privileges across all branches, financial statement approval, user management, and stock audit overrides.
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white py-3 text-xs font-bold transition-all cursor-pointer shadow-lg shadow-purple-600/25 disabled:opacity-70 disabled:cursor-not-allowed mt-2"
+              className="login-primary mt-2 w-full flex items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold transition-all cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
@@ -673,7 +671,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   setError('');
                   setMode('LOGIN');
                 }}
-                className="text-xs text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                className="cursor-pointer text-xs text-slate-500 hover:text-[#39418c] dark:text-slate-400 dark:hover:text-[#86c0dd]"
               >
                 Already have an account? <span className="font-bold underline">Sign In</span>
               </button>
@@ -692,7 +690,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   setForgotMsg(null);
                   setMode('LOGIN');
                 }}
-                className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+                className="flex items-center gap-1 text-[11px] font-bold text-[#39418c] hover:underline cursor-pointer dark:text-[#86c0dd]"
               >
                 <ArrowLeft className="h-3 w-3" />
                 <span>Back to Login</span>
@@ -743,7 +741,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white py-3 text-xs font-bold transition-all cursor-pointer shadow-lg shadow-indigo-600/25 disabled:opacity-70 disabled:cursor-not-allowed"
+              className="login-primary w-full flex items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold transition-all cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
@@ -763,7 +761,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col gap-1 pb-1 text-[11px] text-blue-100/80 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-1 pb-1 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between dark:text-blue-100/70">
           <span>Multi-Branch Inventory &amp; Financial Control Portal · v1.0.0</span>
           <span>© 2026 ISP Inventory Management System</span>
         </div>
