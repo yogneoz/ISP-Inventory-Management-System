@@ -256,7 +256,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </div>
                 <div>
                   <p className="text-xl font-extrabold tracking-tight text-[#16203c] dark:text-white">ISP Inventory</p>
-                  <p className="text-[11px] font-medium text-slate-500 dark:text-blue-100/85">Multi-Branch Control Portal</p>
+                  <p className="text-[11px] font-medium text-slate-600 dark:text-blue-100/85">Multi-Branch Control Portal</p>
                 </div>
               </div>
               <h1 className="max-w-lg text-3xl font-extrabold leading-tight tracking-tight text-[#16203c] xl:text-4xl dark:text-white">
@@ -471,7 +471,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="h-4 w-4 cursor-pointer rounded border-slate-300 text-[#39418c] focus:ring-[#5b97b3] dark:border-slate-700"
+                  className="h-4 w-4 cursor-pointer rounded border-slate-300 text-[#39418c] dark:border-slate-700"
                 />
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                   Keep me logged in

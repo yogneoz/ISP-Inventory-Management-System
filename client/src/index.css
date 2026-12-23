@@ -302,7 +302,7 @@ button {
   --login-input-bg: rgba(244, 247, 253, 0.92);
   --login-input-border: rgba(120, 136, 178, 0.42);
   --login-input-text: #1b2440;
-  --login-input-placeholder: #8c97b3;
+  --login-input-placeholder: #5f6b8a;
   --login-focus: #3f4696;
   --login-focus-ring: rgba(63, 70, 150, 0.16);
   --login-link: #39418c;
@@ -372,6 +372,13 @@ button {
 }
 .login-card input[type="checkbox"] {
   accent-color: var(--login-focus);
+}
+/* Keyboard focus ring for buttons and the checkbox, using theme colors.
+   Text inputs and selects keep the border + glow rule above. */
+.login-shell button:focus-visible,
+.login-shell input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--login-focus);
+  outline-offset: 2px;
 }
 
 /* Primary action on the sign-in card */
