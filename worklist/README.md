@@ -43,6 +43,12 @@ is the plan, not a second source of truth.
   accounting health check with webhook alert, and cheque party backfill
   (migration 0110). Plan:
   [2026-12-23-post-97-followups/README.md](2026-12-23-post-97-followups/README.md).
+- **Login restyle follow-ups (2026-12-23) — open, note only.** Eight ranked
+  follow-ups after PR #101 (small-screen, keyboard and contrast check; sign-in
+  visual guard; branch triage; startup drawing asset; shared theme tokens;
+  restore drill; auto-delete setting; style pins), with a drift guard.
+  Plan:
+  [2026-12-23-login-restyle-followups/README.md](2026-12-23-login-restyle-followups/README.md).
 - **Subscription billing (2026-11-20) — plan opened, no code.** Plan versions,
   service accounts and lifecycle events, idempotent billing runs, subscription
   invoices numbered through `document_identity_registry`, deferred revenue and
