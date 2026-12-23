@@ -100,6 +100,7 @@ import {
   type ReturnCogsEntry,
 } from '../services/returnPosting.service';
 import { recordChequeInstrument } from '../services/chequePosting.service';
+import { deriveReturnItemsFromInvoice, returnPartyMismatch } from '../services/returnDocument.service';
 
 /** Audit actor for document postings (email, falling back to the display name). */
 function actorOf(req: any): string | null {
@@ -226,16 +227,23 @@ async function applySalesReturnEffects(client: any, ret: any, items: any[], bran
   await postSalesReturnJournal(client, { ret, cogs, actor: createdBy });
 }
 
-/** Over-return validation shared by post_salesReturns: returnable = sold − posted-returned. */
+/** Over-return validation shared by sales return create/approve: returnable = sold − posted-returned. */
 function srValidateAgainstInvoice(invoiceItems: any[], returnItems: any[], alreadyReturned: Map<string, number>): string | null {
+  const requestedByProduct = new Map<string, { qty: number; name: string }>();
   for (const item of returnItems) {
-    const sold = invoiceItems.find((i) => i.productId === item.productId);
-    if (!sold) return `Product not present in the original invoice: ${item.productName || item.productId}.`;
+    const productId = String(item.productId ?? '');
+    const qty = Math.abs(Number(item.quantity)) || 0;
+    const current = requestedByProduct.get(productId);
+    if (current) current.qty += qty;
+    else requestedByProduct.set(productId, { qty, name: item.productName || item.productId });
+  }
+  for (const [productId, requested] of requestedByProduct) {
+    const sold = invoiceItems.find((i) => String(i.productId ?? '') === productId);
+    if (!sold) return `Product not present in the original invoice: ${requested.name}.`;
     const soldQty = Math.abs(Number(sold.quantity)) || 0;
-    const returned = alreadyReturned.get(item.productId) || 0;
-    const requesting = Math.abs(Number(item.quantity)) || 0;
-    if (requesting > soldQty - returned) {
-      return `Over-return for ${item.productName || item.productId}: sold ${soldQty}, already returned ${returned}, requested ${requesting}.`;
+    const returned = alreadyReturned.get(productId) || 0;
+    if (requested.qty > soldQty - returned) {
+      return `Over-return for ${requested.name}: sold ${soldQty}, already returned ${returned}, requested ${requested.qty}.`;
     }
   }
   return null;
@@ -903,8 +911,8 @@ export async function get_salesReturns(req: any, res: Response): Promise<any> {
 /** Forwarded from sales.routes.ts (post_salesReturns). */
 export async function post_salesReturns(req: any, res: Response): Promise<any> {
   try {
-    const items = req.body.items || [];
-    if (!Array.isArray(items) || items.length === 0) {
+    const requestedItems = req.body.items || [];
+    if (!Array.isArray(requestedItems) || requestedItems.length === 0) {
       return res.status(400).json({ message: 'A sales return requires at least one item line.' });
     }
     const originalRef = req.body.originalInvoiceId || req.body.invoiceId || req.body.invoiceNumber;
@@ -914,146 +922,128 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
     // QTY-1: whole numbers only. A return is bounded by the invoice line it
     // reverses (checked below), not by the typed-line ceiling, so a legacy
     // line above the ceiling stays returnable.
+    const items = requestedItems;
     const quantityRefusal = firstLineQuantityRefusal(items, { uncapped: true });
     if (quantityRefusal) return res.status(400).json({ message: quantityRefusal });
 
-    // C1: totals are recomputed from line primitives; client aggregates ignored.
-    // A credit note is the sale in reverse, so the same cascade runs here: a
-    // TELECOM_SERVICE line reverses TSC and the VAT charged on net + TSC.
-    let totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
-      telecomEnabled: true,
-    });
     const retDate = req.body.returnDateAD || req.body.returnDateAd || businessDateAD();
     // BS dates are mandatory: derive from bs_day_records for the return's
     // own AD date; 400 when unseeded.
     const srReturnDateBS = await bsDateOr400(res, retDate);
     if (!srReturnDateBS) return;
 
-    let invoiceRow: any = salesInvoices.find((i) => i.id === originalRef || i.invoiceNumber === originalRef);
-    if (!invoiceRow && getPgConnected()) {
-      const r = await pgPool.query(SR_LOCK_INVOICE_SQL, [originalRef]);
-      invoiceRow = r.rows[0];
-      if (invoiceRow && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
-    }
-    if (!invoiceRow) {
-      return res.status(400).json({ message: 'The original sales invoice was not found.' });
-    }
-    if (getPgConnected() && !invoiceRow.items) {
-      const r = await pgPool.query(SR_LOCK_INVOICE_SQL, [invoiceRow.id]);
-      invoiceRow = { ...invoiceRow, ...r.rows[0] };
-      if (invoiceRow.items && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
-    }
-
-    // The credit note inherits each line's tax category from the invoice it
-    // reverses when the caller sends none: a TSC invoice must never be credited
-    // as VAT-only just because the browser omitted the category.
-    let inheritedCategory = false;
-    for (const item of items) {
-      if (normalizeTaxCategory(item?.taxCategory)) continue;
-      const original = (invoiceRow.items || []).find(
-        (line: any) => String(line?.productId || '') === String(item?.productId || '')
-      );
-      const category = normalizeTaxCategory(original?.taxCategory);
-      if (!category) continue;
-      item.taxCategory = category;
-      if (!(Number(item.taxRate) > 0) && Number(original.taxRate) > 0) {
-        item.taxRate = Number(original.taxRate);
-      }
-      inheritedCategory = true;
-    }
-    if (inheritedCategory) {
-      totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
-        telecomEnabled: true,
-      });
-    }
-
-    // A return reverses one document at ITS branch. "All Branches" is a view,
-    // never a posting branch, and a return posted at another branch would
-    // restock that branch and post the credit note there instead of where the
-    // sale was recognised. Take the branch from the invoice when the body omits
-    // it; refuse a body value that contradicts it.
-    const requestedBranchId = String(req.body.branchId || '');
-    const invoiceBranchId = String(invoiceRow.branchId || '');
-    if (requestedBranchId === 'ALL') {
-      return res.status(400).json({ message: 'A sales return must name the branch that issued the original invoice; "All Branches" is a view, not a posting branch.' });
-    }
-    if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
-      return res.status(400).json({ message: `Sales return branch ${requestedBranchId} does not match the original invoice's branch ${invoiceBranchId}. Post the return at the issuing branch.` });
-    }
-    const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
-    const returnNumber = await resolveDocumentNumber({
-      provided: req.body.returnNumber,
-      docType: 'CN',
-      branchId: targetBranchId,
-      dateAd: retDate,
-    });
-
-    // Return serials: shape first (count per unit, no duplicates), then the
-    // register (exists, product, original invoice, expected state) and hydrate
-    // MAC/PON from it. The browser names units; it never defines their identity.
-    const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
-    if (serialViolation) return res.status(400).json({ message: serialViolation });
-    const returnSerialList = collectReturnSerials(items);
-    if (returnSerialList.length > 0) {
-      const serialRows: Map<string, SerialLogRow> = getPgConnected()
-        ? await loadReturnSerialRows(pgPool, returnSerialList)
-        : serialRowsFromInvoiceItems(invoiceRow.items || []);
-      if (getPgConnected()) {
-        const registerViolation = validateReturnSerialsAgainstRegister(items, serialRows, {
-          kind: 'SALES',
-          invoiceItems: invoiceRow.items || [],
-          branchId: targetBranchId,
-        });
-        if (registerViolation) return res.status(400).json({ message: registerViolation });
-      }
-      hydrateReturnSerialEntries(items, serialRows);
-    }
-
-    const newRet: any = {
-      id: req.body.id || `sr-${Date.now()}`,
-      returnNumber,
-      originalInvoiceId: invoiceRow.id,
-      originalInvoiceNumber: invoiceRow.invoiceNumber,
-      customerId: req.body.customerId || null,
-      customerName: req.body.customerName || 'Walk-in Customer',
-      branchId: targetBranchId,
-      returnDateAD: retDate,
-      returnDateBS: srReturnDateBS,
-      reason: req.body.reason || 'DEFECTIVE',
-      restockable: req.body.restockable !== false,
-      notes: req.body.notes || '',
-      taxableAmount: totals.taxableAmount,
-      vatAmount: totals.vatAmount,
-      tscAmount: totals.tscAmount,
-      nonTaxableAmount: totals.nonTaxableAmount,
-      grandTotal: totals.grandTotal,
-      // Approval gating: above the threshold the return is held as DRAFT with
-      // no stock/ledger effect until POST /:id/post approves it.
-      status: totals.grandTotal > RETURNS_APPROVAL_THRESHOLD_NPR ? 'DRAFT' : 'POSTED',
-      items,
-    };
+    let newRet: any;
 
     if (getPgConnected()) {
-      // Over-return guard: per (invoice, product) already-returned quantity,
-      // computed inside the same transaction that inserts the return.
-      const perProductReturned = new Map<string, number>();
-      for (const item of items) {
-        const r = await pgPool.query(SR_RETURNED_QTY_SQL, [invoiceRow.id, item.productId]);
-        perProductReturned.set(item.productId, Number(r.rows[0]?.returned_qty || 0));
-      }
-      const violation = srValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
-      if (violation) return res.status(400).json({ message: violation });
-
-      let dup = salesReturns.some((r) => r.id === newRet.id || r.returnNumber === returnNumber);
-      if (!dup) {
-        const e = await pgPool.query(SR_EXISTS_SQL, [newRet.id, returnNumber]);
-        dup = e.rowCount === 1;
-      }
-      if (dup) return res.status(409).json({ message: `Sales return ${returnNumber} already exists.` });
-
-      // All-or-nothing: return insert + (when POSTED) restock/damage routing,
-      // ledger rows, and serial flips. DRAFT inserts alone.
       await withTransaction(async (client) => {
+        // L4: hold the original invoice row lock for the whole check-and-post
+        // transaction. A concurrent return on the same invoice waits here, then
+        // sees the committed quantity before its own over-return check.
+        const r = await client.query(SR_LOCK_INVOICE_SQL, [originalRef]);
+        const invoiceRow = r.rows[0];
+        if (!invoiceRow) {
+          throw new ApiError(400, 'The original sales invoice was not found.');
+        }
+        if (typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
+
+        // L1: the return party is always the invoice customer.
+        const partyError = returnPartyMismatch('CUSTOMER', req.body, invoiceRow);
+        if (partyError) throw new ApiError(400, partyError);
+
+        // A return reverses one document at ITS branch. "All Branches" is a view,
+        // never a posting branch, and a return posted at another branch would
+        // restock that branch and post the credit note there instead of where the
+        // sale was recognised. Take the branch from the invoice when the body omits
+        // it; refuse a body value that contradicts it.
+        const requestedBranchId = String(req.body.branchId || '');
+        const invoiceBranchId = String(invoiceRow.branchId || '');
+        if (requestedBranchId === 'ALL') {
+          throw new ApiError(400, 'A sales return must name the branch that issued the original invoice; "All Branches" is a view, not a posting branch.');
+        }
+        if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
+          throw new ApiError(400, `Sales return branch ${requestedBranchId} does not match the original invoice's branch ${invoiceBranchId}. Post the return at the issuing branch.`);
+        }
+        const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
+
+        // L3: value every line from the original invoice, never the request prices.
+        const derived = deriveReturnItemsFromInvoice(invoiceRow.items || [], requestedItems);
+        if (derived.error) throw new ApiError(400, derived.error);
+        const items = derived.items;
+
+        // Return serials: shape first (count per unit, no duplicates), then the
+        // register (exists, product, original invoice, expected state) and hydrate
+        // MAC/PON from it. The browser names units; it never defines their identity.
+        const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
+        if (serialViolation) throw new ApiError(400, serialViolation);
+        const returnSerialList = collectReturnSerials(items);
+        if (returnSerialList.length > 0) {
+          const serialRows: Map<string, SerialLogRow> = await loadReturnSerialRows(client, returnSerialList);
+          const registerViolation = validateReturnSerialsAgainstRegister(items, serialRows, {
+            kind: 'SALES',
+            invoiceItems: invoiceRow.items || [],
+            branchId: targetBranchId,
+          });
+          if (registerViolation) throw new ApiError(400, registerViolation);
+          hydrateReturnSerialEntries(items, serialRows);
+        }
+
+        // C1: totals are recomputed from the server-derived line primitives;
+        // client aggregates are ignored. A TELECOM_SERVICE line reverses TSC and
+        // the VAT charged on net + TSC.
+        const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
+          telecomEnabled: true,
+        });
+        const returnNumber = await resolveDocumentNumber({
+          provided: req.body.returnNumber,
+          docType: 'CN',
+          branchId: targetBranchId,
+          dateAd: retDate,
+          client,
+        });
+        const returnId = req.body.id || `sr-${Date.now()}`;
+
+        const dupResult = await client.query(SR_EXISTS_SQL, [returnId, returnNumber]);
+        if (dupResult.rowCount === 1) {
+          throw new ApiError(409, `Sales return ${returnNumber} already exists.`);
+        }
+
+        // Over-return guard on the same locked client as the insert: per
+        // (invoice, product) already-returned quantity.
+        const perProductReturned = new Map<string, number>();
+        for (const item of items) {
+          if (perProductReturned.has(item.productId)) continue;
+          const q = await client.query(SR_RETURNED_QTY_SQL, [invoiceRow.id, item.productId]);
+          perProductReturned.set(item.productId, Number(q.rows[0]?.returned_qty || 0));
+        }
+        const violation = srValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
+        if (violation) throw new ApiError(400, violation);
+
+        newRet = {
+          id: returnId,
+          returnNumber,
+          originalInvoiceId: invoiceRow.id,
+          originalInvoiceNumber: invoiceRow.invoiceNumber,
+          customerId: invoiceRow.customerId || null,
+          customerName: invoiceRow.customerName || 'Walk-in Customer',
+          branchId: targetBranchId,
+          returnDateAD: retDate,
+          returnDateBS: srReturnDateBS,
+          reason: req.body.reason || 'DEFECTIVE',
+          restockable: req.body.restockable !== false,
+          notes: req.body.notes || '',
+          taxableAmount: totals.taxableAmount,
+          vatAmount: totals.vatAmount,
+          tscAmount: totals.tscAmount,
+          nonTaxableAmount: totals.nonTaxableAmount,
+          grandTotal: totals.grandTotal,
+          // Approval gating: above the threshold the return is held as DRAFT with
+          // no stock/ledger effect until POST /:id/post approves it.
+          status: totals.grandTotal > RETURNS_APPROVAL_THRESHOLD_NPR ? 'DRAFT' : 'POSTED',
+          items,
+        };
+
+        // All-or-nothing: return insert + (when POSTED) restock/damage routing,
+        // ledger rows, and serial flips. DRAFT inserts alone.
         await client.query(SR_INSERT_SQL, srInsertParams(newRet, JSON.stringify(items)));
         if (newRet.status === 'POSTED') {
           await applySalesReturnEffects(client, newRet, items, targetBranchId, getUserFromReq(req)?.email);
@@ -1061,11 +1051,75 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
       });
     } else {
       // Demo mode (no PG): persist the return and, when POSTED, mirror the
-      // stock effect + SALES_RETURN ledger rows in memory (the PG transaction
-      // above is skipped entirely when the DB is down). A POSTED restockable
-      // return credits sellable stock; a non-restockable one routes to the
-      // damage register and writes NO QOH row (quantity never moved) — the
-      // same rule the PG path follows.
+      // stock effect + SALES_RETURN ledger rows in memory. The same party and
+      // invoice-line valuation rules apply from the in-memory invoice.
+      const invoiceRow: any = salesInvoices.find((i) => i.id === originalRef || i.invoiceNumber === originalRef);
+      if (!invoiceRow) {
+        return res.status(400).json({ message: 'The original sales invoice was not found.' });
+      }
+      const partyError = returnPartyMismatch('CUSTOMER', req.body, invoiceRow);
+      if (partyError) return res.status(400).json({ message: partyError });
+
+      const requestedBranchId = String(req.body.branchId || '');
+      const invoiceBranchId = String(invoiceRow.branchId || '');
+      if (requestedBranchId === 'ALL') {
+        return res.status(400).json({ message: 'A sales return must name the branch that issued the original invoice; "All Branches" is a view, not a posting branch.' });
+      }
+      if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
+        return res.status(400).json({ message: `Sales return branch ${requestedBranchId} does not match the original invoice's branch ${invoiceBranchId}. Post the return at the issuing branch.` });
+      }
+      const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
+
+      // Header-only demo fixtures may carry no invoice lines; keep the legacy
+      // demo pass-through for them. A real invoice with lines derives every
+      // money and tax field from the invoice line, exactly like the PG path.
+      let demoItems = requestedItems;
+      if (Array.isArray(invoiceRow.items) && invoiceRow.items.length > 0) {
+        const derived = deriveReturnItemsFromInvoice(invoiceRow.items, requestedItems);
+        if (derived.error) return res.status(400).json({ message: derived.error });
+        demoItems = derived.items;
+      }
+      const items = demoItems;
+
+      const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
+      if (serialViolation) return res.status(400).json({ message: serialViolation });
+      const returnSerialList = collectReturnSerials(items);
+      if (returnSerialList.length > 0) {
+        const serialRows: Map<string, SerialLogRow> = serialRowsFromInvoiceItems(invoiceRow.items || []);
+        hydrateReturnSerialEntries(items, serialRows);
+      }
+
+      const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
+        telecomEnabled: true,
+      });
+      const returnNumber = await resolveDocumentNumber({
+        provided: req.body.returnNumber,
+        docType: 'CN',
+        branchId: targetBranchId,
+        dateAd: retDate,
+      });
+      newRet = {
+        id: req.body.id || `sr-${Date.now()}`,
+        returnNumber,
+        originalInvoiceId: invoiceRow.id,
+        originalInvoiceNumber: invoiceRow.invoiceNumber,
+        customerId: invoiceRow.customerId || null,
+        customerName: invoiceRow.customerName || 'Walk-in Customer',
+        branchId: targetBranchId,
+        returnDateAD: retDate,
+        returnDateBS: srReturnDateBS,
+        reason: req.body.reason || 'DEFECTIVE',
+        restockable: req.body.restockable !== false,
+        notes: req.body.notes || '',
+        taxableAmount: totals.taxableAmount,
+        vatAmount: totals.vatAmount,
+        tscAmount: totals.tscAmount,
+        nonTaxableAmount: totals.nonTaxableAmount,
+        grandTotal: totals.grandTotal,
+        status: totals.grandTotal > RETURNS_APPROVAL_THRESHOLD_NPR ? 'DRAFT' : 'POSTED',
+        items,
+      };
+
       setSalesReturns(withPrepended(salesReturns, newRet));
       if (newRet.status === 'POSTED' && newRet.restockable !== false) {
         const demoTxns: TransactionLog[] = [];
@@ -1101,7 +1155,7 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
     res.status(201).json(newRet);
   } catch (err: any) {
     console.error('Error creating sales return:', err);
-    res.status(400).json({ message: err.message || 'Failed to create sales return.' });
+    res.status(err instanceof ApiError ? err.status : 400).json({ message: err.message || 'Failed to create sales return.' });
   }
 }
 
@@ -1257,38 +1311,81 @@ export async function post_salesReturnApprove(req: any, res: Response): Promise<
     if (!ret) return res.status(404).json({ message: 'Sales return not found.' });
     if (ret.status !== 'DRAFT') return res.status(400).json({ message: `Only DRAFT returns can be approved (current status: ${ret.status}).` });
 
-    const items = ret.items || [];
-    if (items.length === 0) return res.status(400).json({ message: 'Draft return has no item lines.' });
-
-    // Re-validate the over-return guard against the ORIGINAL invoice at
-    // approval time (other returns may have posted since the draft was made).
-    let invoiceRow: any = salesInvoices.find((i) => i.id === ret.originalInvoiceId);
-    if (!invoiceRow && getPgConnected()) {
-      const r = await pgPool.query(SR_LOCK_INVOICE_SQL, [ret.originalInvoiceId]);
-      invoiceRow = r.rows[0];
-      if (invoiceRow && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
-    }
-    if (!invoiceRow) return res.status(400).json({ message: 'The original sales invoice no longer exists; the draft return cannot be approved.' });
+    const storedItems = ret.items || [];
+    if (storedItems.length === 0) return res.status(400).json({ message: 'Draft return has no item lines.' });
 
     if (getPgConnected()) {
-      const perProductReturned = new Map<string, number>();
-      for (const item of items) {
-        const r = await pgPool.query(SR_RETURNED_QTY_SQL, [ret.originalInvoiceId, item.productId]);
-        perProductReturned.set(item.productId, Number(r.rows[0]?.returned_qty || 0));
-      }
-      const violation = srValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
-      if (violation) return res.status(400).json({ message: violation });
-
-      // The stored serials were validated at creation; approving later still
-      // needs the shape check, and the guarded flip inside the transaction
-      // refuses any unit that moved in the meantime.
-      const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
-      if (serialViolation) return res.status(400).json({ message: serialViolation });
-
       await withTransaction(async (client) => {
+        // L4: lock the original invoice inside this transaction and keep the
+        // lock through the over-return check, draft flip and posting effects.
+        const invoiceResult = await client.query(SR_LOCK_INVOICE_SQL, [ret.originalInvoiceId]);
+        const invoiceRow = invoiceResult.rows[0];
+        if (!invoiceRow) {
+          throw new ApiError(400, 'The original sales invoice no longer exists; the draft return cannot be approved.');
+        }
+        if (typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
+
+        // L1: a draft must carry the invoice customer, and the journal uses it.
+        const partyError = returnPartyMismatch('CUSTOMER', ret, invoiceRow);
+        if (partyError) throw new ApiError(400, partyError);
+
+        // L3: re-derive the money values from the original invoice lines.
+        const derived = deriveReturnItemsFromInvoice(invoiceRow.items || [], storedItems);
+        if (derived.error) throw new ApiError(400, derived.error);
+        const items = derived.items;
+        const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile), {
+          telecomEnabled: true,
+        });
+        const storedTotals = {
+          taxableAmount: Number(ret.taxableAmount) || 0,
+          vatAmount: Number(ret.vatAmount) || 0,
+          tscAmount: Number(ret.tscAmount) || 0,
+          nonTaxableAmount: Number(ret.nonTaxableAmount) || 0,
+          grandTotal: Number(ret.grandTotal) || 0,
+        };
+        const totalsMatch =
+          Math.abs(storedTotals.taxableAmount - totals.taxableAmount) < 0.005 &&
+          Math.abs(storedTotals.vatAmount - totals.vatAmount) < 0.005 &&
+          Math.abs(storedTotals.tscAmount - totals.tscAmount) < 0.005 &&
+          Math.abs(storedTotals.nonTaxableAmount - totals.nonTaxableAmount) < 0.005 &&
+          Math.abs(storedTotals.grandTotal - totals.grandTotal) < 0.005;
+        if (!totalsMatch) {
+          throw new ApiError(
+            400,
+            `Draft sales return ${ret.returnNumber} values do not match the original invoice; cancel the draft and create a new return.`
+          );
+        }
+
+        // The stored serials were validated at creation; approving later still
+        // needs the shape check, and the guarded flip inside the transaction
+        // refuses any unit that moved in the meantime.
+        const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
+        if (serialViolation) throw new ApiError(400, serialViolation);
+
+        const perProductReturned = new Map<string, number>();
+        for (const item of items) {
+          if (perProductReturned.has(item.productId)) continue;
+          const r = await client.query(SR_RETURNED_QTY_SQL, [ret.originalInvoiceId, item.productId]);
+          perProductReturned.set(item.productId, Number(r.rows[0]?.returned_qty || 0));
+        }
+        const violation = srValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
+        if (violation) throw new ApiError(400, violation);
+
+        const postingRet = {
+          ...ret,
+          customerId: invoiceRow.customerId || null,
+          customerName: invoiceRow.customerName || 'Walk-in Customer',
+          taxableAmount: totals.taxableAmount,
+          vatAmount: totals.vatAmount,
+          tscAmount: totals.tscAmount,
+          nonTaxableAmount: totals.nonTaxableAmount,
+          grandTotal: totals.grandTotal,
+          items,
+        };
         const posted = await client.query(SR_POST_DRAFT_SQL, [ret.id]);
         if (posted.rowCount !== 1) throw new Error('Return was already approved or cancelled by another user.');
-        await applySalesReturnEffects(client, ret, items, ret.branchId, getUserFromReq(req)?.email);
+        await applySalesReturnEffects(client, postingRet, items, ret.branchId, getUserFromReq(req)?.email);
+        Object.assign(ret, postingRet, { status: 'POSTED' });
       });
     }
 
@@ -1296,7 +1393,7 @@ export async function post_salesReturnApprove(req: any, res: Response): Promise<
     res.json({ ...ret, status: 'POSTED' });
   } catch (err: any) {
     console.error('Error approving sales return:', err);
-    res.status(400).json({ message: err.message || 'Failed to approve sales return.' });
+    res.status(err instanceof ApiError ? err.status : 400).json({ message: err.message || 'Failed to approve sales return.' });
   }
 }
 

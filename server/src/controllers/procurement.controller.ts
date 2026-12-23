@@ -25,6 +25,7 @@ import { postPurchaseInvoiceLedger, reverseInvoiceJournal } from '../services/in
 import { resolveInvoiceTerms } from '../services/billTerms.service';
 import { postVendorPaymentLedger, reverseVendorPaymentJournal } from '../services/paymentPosting.service';
 import { postPurchaseReturnJournal, reverseReturnJournal } from '../services/returnPosting.service';
+import { deriveReturnItemsFromInvoice, returnPartyMismatch } from '../services/returnDocument.service';
 import { buildPartyLedger } from '../services/partyLedger.service';
 
 /** Audit actor for document postings (email, falling back to the display name). */
@@ -1908,16 +1909,23 @@ export async function get_ledger(req: any, res: Response): Promise<any> {
 // Purchase Returns (Debit Notes, DN-…) — HTTP orchestration
 // ---------------------------------------------------------------------------
 
-/** Over-return validation shared by post_purchaseReturns: returnable = invoiced − posted-returned. */
+/** Over-return validation shared by purchase return create/approve: returnable = invoiced − posted-returned. */
 function prValidateAgainstInvoice(invoiceItems: any[], returnItems: any[], alreadyReturned: Map<string, number>): string | null {
+  const requestedByProduct = new Map<string, { qty: number; name: string }>();
   for (const item of returnItems) {
-    const invoiced = invoiceItems.find((i) => i.productId === item.productId);
-    if (!invoiced) return `Product not present in the original invoice: ${item.productName || item.productId}.`;
+    const productId = String(item.productId ?? '');
+    const qty = Math.abs(Number(item.quantity)) || 0;
+    const current = requestedByProduct.get(productId);
+    if (current) current.qty += qty;
+    else requestedByProduct.set(productId, { qty, name: item.productName || item.productId });
+  }
+  for (const [productId, requested] of requestedByProduct) {
+    const invoiced = invoiceItems.find((i) => String(i.productId ?? '') === productId);
+    if (!invoiced) return `Product not present in the original invoice: ${requested.name}.`;
     const invoicedQty = Math.abs(Number(invoiced.quantity)) || 0;
-    const returned = alreadyReturned.get(item.productId) || 0;
-    const requesting = Math.abs(Number(item.quantity)) || 0;
-    if (requesting > invoicedQty - returned) {
-      return `Over-return for ${item.productName || item.productId}: invoiced ${invoicedQty}, already returned ${returned}, requested ${requesting}.`;
+    const returned = alreadyReturned.get(productId) || 0;
+    if (requested.qty > invoicedQty - returned) {
+      return `Over-return for ${requested.name}: invoiced ${invoicedQty}, already returned ${returned}, requested ${requested.qty}.`;
     }
   }
   return null;
@@ -2081,8 +2089,8 @@ async function applyPurchaseReturnEffects(
 /** Forwarded from procurement.routes.ts (post_purchaseReturns). */
 export async function post_purchaseReturns(req: any, res: Response): Promise<any> {
   try {
-    const items = req.body.items || [];
-    if (!Array.isArray(items) || items.length === 0) {
+    const requestedItems = req.body.items || [];
+    if (!Array.isArray(requestedItems) || requestedItems.length === 0) {
       return res.status(400).json({ message: 'A purchase return requires at least one item line.' });
     }
     const originalRef = req.body.originalInvoiceId || req.body.invoiceId || req.body.invoiceNumber;
@@ -2092,126 +2100,125 @@ export async function post_purchaseReturns(req: any, res: Response): Promise<any
     // QTY-1: whole numbers only. A return is bounded by the invoice line it
     // reverses (checked below), not by the typed-line ceiling, so a legacy
     // line above the ceiling stays returnable.
+    const items = requestedItems;
     const quantityRefusal = firstLineQuantityRefusal(items, { uncapped: true });
     if (quantityRefusal) return res.status(400).json({ message: quantityRefusal });
 
-    // C1: totals are recomputed from line primitives; client aggregates ignored.
-    const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile));
     const retDate = req.body.returnDateAD || req.body.returnDateAd || businessDateAD();
     // BS dates are mandatory: derive from bs_day_records for the return's
     // own AD date; 400 when unseeded.
     const prReturnDateBS = await bsDateOr400(res, retDate);
     if (!prReturnDateBS) return;
 
-    // PostgreSQL first: a stale mirror invoice must never gate a return or
-    // supply its item lines (bootstrap-trim step 5 applies to returns too).
-    let invoiceRow: any;
-    if (getPgConnected()) {
-      const r = await pgPool.query(PR_LOCK_INVOICE_SQL, [originalRef]);
-      invoiceRow = r.rows[0];
-      if (invoiceRow && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
-    } else {
-      invoiceRow = purchaseInvoices.find((i) => i.id === originalRef || i.invoiceNumber === originalRef);
-    }
-    if (!invoiceRow) {
-      return res.status(400).json({ message: 'The original purchase invoice was not found.' });
-    }
-    if (getPgConnected() && !invoiceRow.items) {
-      // Re-read items inside the locked row if the cache copy lacked them.
-      const r = await pgPool.query(PR_LOCK_INVOICE_SQL, [invoiceRow.id]);
-      invoiceRow = { ...invoiceRow, ...r.rows[0] };
-      if (invoiceRow.items && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
-    }
-    if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
-      return res.status(400).json({ message: `A purchase return cannot reference cancelled purchase invoice #${invoiceRow.invoiceNumber}.` });
-    }
-
-    // A return reverses one document at ITS branch. "All Branches" is a view,
-    // never a posting branch, and a return posted at another branch would
-    // restore that branch's stock and post the debit note there instead of
-    // where the bill was recognised. Take the branch from the bill when the body
-    // omits it; refuse a body value that contradicts it.
-    const requestedBranchId = String(req.body.branchId || '');
-    const invoiceBranchId = String(invoiceRow.branchId || '');
-    if (requestedBranchId === 'ALL') {
-      return res.status(400).json({ message: 'A purchase return must name the branch that received the original bill; "All Branches" is a view, not a posting branch.' });
-    }
-    if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
-      return res.status(400).json({ message: `Purchase return branch ${requestedBranchId} does not match the original bill's branch ${invoiceBranchId}. Post the return at the receiving branch.` });
-    }
-    const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
-    const returnNumber = await resolveDocumentNumber({
-      provided: req.body.returnNumber,
-      docType: 'DN',
-      branchId: targetBranchId,
-      dateAd: retDate,
-    });
-
-    const newRet: any = {
-      id: req.body.id || `pr-${Date.now()}`,
-      returnNumber,
-      originalInvoiceId: invoiceRow.id,
-      originalInvoiceNumber: invoiceRow.invoiceNumber,
-      supplierId: req.body.supplierId || invoiceRow.supplierId || null,
-      supplierName: req.body.supplierName || invoiceRow.supplierName || 'Vendor',
-      branchId: targetBranchId,
-      returnDateAD: retDate,
-      returnDateBS: prReturnDateBS,
-      reason: req.body.reason || 'DEFECTIVE',
-      notes: req.body.notes || '',
-      taxableAmount: totals.taxableAmount,
-      vatAmount: totals.vatAmount,
-      nonTaxableAmount: totals.nonTaxableAmount,
-      grandTotal: totals.grandTotal,
-      // Approval gating: above the threshold the return is held as DRAFT with
-      // no stock/ledger effect until POST /:id/post approves it.
-      status: totals.grandTotal > RETURNS_APPROVAL_THRESHOLD_NPR ? 'DRAFT' : 'POSTED',
-      items,
-    };
-
-    // Return serials: shape first (count per unit, no duplicates), then the
-    // register (exists, product, original bill, IN_STOCK at this branch) and
-    // hydrate MAC/PON from it. The browser names units; the register defines
-    // their identity.
-    const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
-    if (serialViolation) return res.status(400).json({ message: serialViolation });
-    const returnSerialList = collectReturnSerials(items);
-    if (returnSerialList.length > 0) {
-      const serialRows: Map<string, SerialLogRow> = getPgConnected()
-        ? await loadReturnSerialRows(pgPool, returnSerialList)
-        : serialRowsFromInvoiceItems(invoiceRow.items || []);
-      if (getPgConnected()) {
-        const registerViolation = validateReturnSerialsAgainstRegister(items, serialRows, {
-          kind: 'PURCHASE',
-          invoiceItems: invoiceRow.items || [],
-          branchId: targetBranchId,
-        });
-        if (registerViolation) return res.status(400).json({ message: registerViolation });
-      }
-      hydrateReturnSerialEntries(items, serialRows);
-    }
+    let newRet: any;
 
     if (getPgConnected()) {
-      // Over-return guard: per (invoice, product) already-returned quantity,
-      // computed inside the same transaction that inserts the return.
-      const perProductReturned = new Map<string, number>();
-      for (const item of items) {
-        const r = await pgPool.query(PR_RETURNED_QTY_SQL, [invoiceRow.id, item.productId]);
-        perProductReturned.set(item.productId, Number(r.rows[0]?.returned_qty || 0));
-      }
-      const violation = prValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
-      if (violation) return res.status(400).json({ message: violation });
-
-      let dup = purchaseReturns.some((r) => r.id === newRet.id || r.returnNumber === returnNumber);
-      if (!dup) {
-        const e = await pgPool.query(PR_EXISTS_SQL, [newRet.id, returnNumber]);
-        dup = e.rowCount === 1;
-      }
-      if (dup) return res.status(409).json({ message: `Purchase return ${returnNumber} already exists.` });
-
-      // All-or-nothing: return insert + (when POSTED) per-item stock
-      // deduction + ledger rows + serial flips. DRAFT inserts alone.
       await withTransaction(async (client) => {
+        // L4: hold the original bill row lock for the whole check-and-post
+        // transaction. A concurrent return on the same bill waits here, then
+        // sees the committed quantity before its own over-return check.
+        const r = await client.query(PR_LOCK_INVOICE_SQL, [originalRef]);
+        const invoiceRow = r.rows[0];
+        if (!invoiceRow) {
+          throw new ApiError(400, 'The original purchase invoice was not found.');
+        }
+        if (typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
+        if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+          throw new ApiError(400, `A purchase return cannot reference cancelled purchase invoice #${invoiceRow.invoiceNumber}.`);
+        }
+
+        // L2: the return party is always the invoice supplier.
+        const partyError = returnPartyMismatch('SUPPLIER', req.body, invoiceRow);
+        if (partyError) throw new ApiError(400, partyError);
+
+        // A return reverses one document at ITS branch. "All Branches" is a view,
+        // never a posting branch, and a return posted at another branch would
+        // restore that branch's stock and post the debit note there instead of
+        // where the bill was recognised. Take the branch from the bill when the body
+        // omits it; refuse a body value that contradicts it.
+        const requestedBranchId = String(req.body.branchId || '');
+        const invoiceBranchId = String(invoiceRow.branchId || '');
+        if (requestedBranchId === 'ALL') {
+          throw new ApiError(400, 'A purchase return must name the branch that received the original bill; "All Branches" is a view, not a posting branch.');
+        }
+        if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
+          throw new ApiError(400, `Purchase return branch ${requestedBranchId} does not match the original bill's branch ${invoiceBranchId}. Post the return at the receiving branch.`);
+        }
+        const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
+
+        // L3: value every line from the original bill, never the request prices.
+        const derived = deriveReturnItemsFromInvoice(invoiceRow.items || [], requestedItems);
+        if (derived.error) throw new ApiError(400, derived.error);
+        const items = derived.items;
+
+        // Return serials: shape first (count per unit, no duplicates), then the
+        // register (exists, product, original bill, IN_STOCK at this branch) and
+        // hydrate MAC/PON from it. The browser names units; the register defines
+        // their identity.
+        const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
+        if (serialViolation) throw new ApiError(400, serialViolation);
+        const returnSerialList = collectReturnSerials(items);
+        if (returnSerialList.length > 0) {
+          const serialRows: Map<string, SerialLogRow> = await loadReturnSerialRows(client, returnSerialList);
+          const registerViolation = validateReturnSerialsAgainstRegister(items, serialRows, {
+            kind: 'PURCHASE',
+            invoiceItems: invoiceRow.items || [],
+            branchId: targetBranchId,
+          });
+          if (registerViolation) throw new ApiError(400, registerViolation);
+          hydrateReturnSerialEntries(items, serialRows);
+        }
+
+        // C1: totals recomputed from the server-derived line primitives.
+        const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile));
+        const returnNumber = await resolveDocumentNumber({
+          provided: req.body.returnNumber,
+          docType: 'DN',
+          branchId: targetBranchId,
+          dateAd: retDate,
+          client,
+        });
+        const returnId = req.body.id || `pr-${Date.now()}`;
+
+        const dupResult = await client.query(PR_EXISTS_SQL, [returnId, returnNumber]);
+        if (dupResult.rowCount === 1) {
+          throw new ApiError(409, `Purchase return ${returnNumber} already exists.`);
+        }
+
+        // Over-return guard on the same locked client as the insert.
+        const perProductReturned = new Map<string, number>();
+        for (const item of items) {
+          if (perProductReturned.has(item.productId)) continue;
+          const q = await client.query(PR_RETURNED_QTY_SQL, [invoiceRow.id, item.productId]);
+          perProductReturned.set(item.productId, Number(q.rows[0]?.returned_qty || 0));
+        }
+        const violation = prValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
+        if (violation) throw new ApiError(400, violation);
+
+        newRet = {
+          id: returnId,
+          returnNumber,
+          originalInvoiceId: invoiceRow.id,
+          originalInvoiceNumber: invoiceRow.invoiceNumber,
+          supplierId: invoiceRow.supplierId || null,
+          supplierName: invoiceRow.supplierName || 'Vendor',
+          branchId: targetBranchId,
+          returnDateAD: retDate,
+          returnDateBS: prReturnDateBS,
+          reason: req.body.reason || 'DEFECTIVE',
+          notes: req.body.notes || '',
+          taxableAmount: totals.taxableAmount,
+          vatAmount: totals.vatAmount,
+          nonTaxableAmount: totals.nonTaxableAmount,
+          grandTotal: totals.grandTotal,
+          // Approval gating: above the threshold the return is held as DRAFT with
+          // no stock/ledger effect until POST /:id/post approves it.
+          status: totals.grandTotal > RETURNS_APPROVAL_THRESHOLD_NPR ? 'DRAFT' : 'POSTED',
+          items,
+        };
+
+        // All-or-nothing: return insert + (when POSTED) per-item stock
+        // deduction + ledger rows + serial flips. DRAFT inserts alone.
         await client.query(PR_INSERT_SQL, prInsertParams(newRet, JSON.stringify(items)));
         if (newRet.status === 'POSTED') {
           await applyPurchaseReturnEffects(client, newRet, items, targetBranchId, actorOf(req));
@@ -2219,8 +2226,74 @@ export async function post_purchaseReturns(req: any, res: Response): Promise<any
       });
     } else {
       // Demo mode (no PG): persist the return and, when POSTED, mirror the
-      // stock deduction + PURCHASE_RETURN ledger rows in memory (the PG
-      // transaction above is skipped entirely when the DB is down).
+      // stock deduction + PURCHASE_RETURN ledger rows in memory. The same party
+      // and invoice-line valuation rules apply from the in-memory bill.
+      const invoiceRow: any = purchaseInvoices.find((i) => i.id === originalRef || i.invoiceNumber === originalRef);
+      if (!invoiceRow) {
+        return res.status(400).json({ message: 'The original purchase invoice was not found.' });
+      }
+      if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+        return res.status(400).json({ message: `A purchase return cannot reference cancelled purchase invoice #${invoiceRow.invoiceNumber}.` });
+      }
+      const partyError = returnPartyMismatch('SUPPLIER', req.body, invoiceRow);
+      if (partyError) return res.status(400).json({ message: partyError });
+
+      const requestedBranchId = String(req.body.branchId || '');
+      const invoiceBranchId = String(invoiceRow.branchId || '');
+      if (requestedBranchId === 'ALL') {
+        return res.status(400).json({ message: 'A purchase return must name the branch that received the original bill; "All Branches" is a view, not a posting branch.' });
+      }
+      if (requestedBranchId && invoiceBranchId && requestedBranchId !== invoiceBranchId) {
+        return res.status(400).json({ message: `Purchase return branch ${requestedBranchId} does not match the original bill's branch ${invoiceBranchId}. Post the return at the receiving branch.` });
+      }
+      const targetBranchId = invoiceBranchId || requestedBranchId || branches[0]?.id || 'WH001';
+
+      // Header-only demo fixtures may carry no invoice lines; keep the legacy
+      // demo pass-through for them. A real invoice with lines derives every
+      // money and tax field from the invoice line, exactly like the PG path.
+      let demoItems = requestedItems;
+      if (Array.isArray(invoiceRow.items) && invoiceRow.items.length > 0) {
+        const derived = deriveReturnItemsFromInvoice(invoiceRow.items, requestedItems);
+        if (derived.error) return res.status(400).json({ message: derived.error });
+        demoItems = derived.items;
+      }
+      const items = demoItems;
+
+      const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
+      if (serialViolation) return res.status(400).json({ message: serialViolation });
+      const returnSerialList = collectReturnSerials(items);
+      if (returnSerialList.length > 0) {
+        const serialRows: Map<string, SerialLogRow> = serialRowsFromInvoiceItems(invoiceRow.items || []);
+        hydrateReturnSerialEntries(items, serialRows);
+      }
+
+      const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile));
+      const returnNumber = await resolveDocumentNumber({
+        provided: req.body.returnNumber,
+        docType: 'DN',
+        branchId: targetBranchId,
+        dateAd: retDate,
+      });
+      newRet = {
+        id: req.body.id || `pr-${Date.now()}`,
+        returnNumber,
+        originalInvoiceId: invoiceRow.id,
+        originalInvoiceNumber: invoiceRow.invoiceNumber,
+        supplierId: invoiceRow.supplierId || null,
+        supplierName: invoiceRow.supplierName || 'Vendor',
+        branchId: targetBranchId,
+        returnDateAD: retDate,
+        returnDateBS: prReturnDateBS,
+        reason: req.body.reason || 'DEFECTIVE',
+        notes: req.body.notes || '',
+        taxableAmount: totals.taxableAmount,
+        vatAmount: totals.vatAmount,
+        nonTaxableAmount: totals.nonTaxableAmount,
+        grandTotal: totals.grandTotal,
+        status: totals.grandTotal > RETURNS_APPROVAL_THRESHOLD_NPR ? 'DRAFT' : 'POSTED',
+        items,
+      };
+
       setPurchaseReturns(withPrepended(purchaseReturns, newRet));
       if (newRet.status === 'POSTED') {
         const demoTxns: TransactionLog[] = [];
@@ -2254,7 +2327,7 @@ export async function post_purchaseReturns(req: any, res: Response): Promise<any
     res.status(201).json(newRet);
   } catch (err: any) {
     console.error('Error creating purchase return:', err);
-    res.status(400).json({ message: err.message || 'Failed to create purchase return.' });
+    res.status(err instanceof ApiError ? err.status : 400).json({ message: err.message || 'Failed to create purchase return.' });
   }
 }
 
@@ -2393,43 +2466,79 @@ export async function post_purchaseReturnApprove(req: any, res: Response): Promi
     if (!ret) return res.status(404).json({ message: 'Purchase return not found.' });
     if (ret.status !== 'DRAFT') return res.status(400).json({ message: `Only DRAFT returns can be approved (current status: ${ret.status}).` });
 
-    const items = ret.items || [];
-    if (items.length === 0) return res.status(400).json({ message: 'Draft return has no item lines.' });
-
-    // Re-validate the over-return guard against the ORIGINAL invoice at
-    // approval time (other returns may have posted since the draft was made).
-    let invoiceRow: any;
-    if (getPgConnected()) {
-      const r = await pgPool.query(PR_LOCK_INVOICE_SQL, [ret.originalInvoiceId]);
-      invoiceRow = r.rows[0];
-      if (invoiceRow && typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
-    } else {
-      invoiceRow = purchaseInvoices.find((i) => i.id === ret.originalInvoiceId);
-    }
-    if (!invoiceRow) return res.status(400).json({ message: 'The original purchase invoice no longer exists; the draft return cannot be approved.' });
-    if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
-      return res.status(400).json({ message: `A draft return cannot be approved for cancelled purchase invoice #${invoiceRow.invoiceNumber}.` });
-    }
+    const storedItems = ret.items || [];
+    if (storedItems.length === 0) return res.status(400).json({ message: 'Draft return has no item lines.' });
 
     if (getPgConnected()) {
-      const perProductReturned = new Map<string, number>();
-      for (const item of items) {
-        const r = await pgPool.query(PR_RETURNED_QTY_SQL, [ret.originalInvoiceId, item.productId]);
-        perProductReturned.set(item.productId, Number(r.rows[0]?.returned_qty || 0));
-      }
-      const violation = prValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
-      if (violation) return res.status(400).json({ message: violation });
-
-      // The stored serials were validated at creation; approving later still
-      // needs the shape check, and the guarded flip inside the transaction
-      // refuses any unit that moved in the meantime.
-      const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
-      if (serialViolation) return res.status(400).json({ message: serialViolation });
-
       await withTransaction(async (client) => {
+        // L4: lock the original bill inside this transaction and keep the lock
+        // through the over-return check, draft flip and posting effects.
+        const invoiceResult = await client.query(PR_LOCK_INVOICE_SQL, [ret.originalInvoiceId]);
+        const invoiceRow = invoiceResult.rows[0];
+        if (!invoiceRow) {
+          throw new ApiError(400, 'The original purchase invoice no longer exists; the draft return cannot be approved.');
+        }
+        if (typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
+        if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+          throw new ApiError(400, `A draft return cannot be approved for cancelled purchase invoice #${invoiceRow.invoiceNumber}.`);
+        }
+
+        // L2: a draft must carry the invoice supplier, and the journal uses it.
+        const partyError = returnPartyMismatch('SUPPLIER', ret, invoiceRow);
+        if (partyError) throw new ApiError(400, partyError);
+
+        // L3: re-derive the money values from the original bill lines.
+        const derived = deriveReturnItemsFromInvoice(invoiceRow.items || [], storedItems);
+        if (derived.error) throw new ApiError(400, derived.error);
+        const items = derived.items;
+        const totals = computeBillTotals(items, undefined, defaultVatRateFor(companyProfile));
+        const storedTotals = {
+          taxableAmount: Number(ret.taxableAmount) || 0,
+          vatAmount: Number(ret.vatAmount) || 0,
+          nonTaxableAmount: Number(ret.nonTaxableAmount) || 0,
+          grandTotal: Number(ret.grandTotal) || 0,
+        };
+        const totalsMatch =
+          Math.abs(storedTotals.taxableAmount - totals.taxableAmount) < 0.005 &&
+          Math.abs(storedTotals.vatAmount - totals.vatAmount) < 0.005 &&
+          Math.abs(storedTotals.nonTaxableAmount - totals.nonTaxableAmount) < 0.005 &&
+          Math.abs(storedTotals.grandTotal - totals.grandTotal) < 0.005;
+        if (!totalsMatch) {
+          throw new ApiError(
+            400,
+            `Draft purchase return ${ret.returnNumber} values do not match the original invoice; cancel the draft and create a new return.`
+          );
+        }
+
+        // The stored serials were validated at creation; approving later still
+        // needs the shape check, and the guarded flip inside the transaction
+        // refuses any unit that moved in the meantime.
+        const serialViolation = validateReturnSerialCounts(items, isSerialTrackedProduct);
+        if (serialViolation) throw new ApiError(400, serialViolation);
+
+        const perProductReturned = new Map<string, number>();
+        for (const item of items) {
+          if (perProductReturned.has(item.productId)) continue;
+          const r = await client.query(PR_RETURNED_QTY_SQL, [ret.originalInvoiceId, item.productId]);
+          perProductReturned.set(item.productId, Number(r.rows[0]?.returned_qty || 0));
+        }
+        const violation = prValidateAgainstInvoice(invoiceRow.items || [], items, perProductReturned);
+        if (violation) throw new ApiError(400, violation);
+
+        const postingRet = {
+          ...ret,
+          supplierId: invoiceRow.supplierId || null,
+          supplierName: invoiceRow.supplierName || 'Vendor',
+          taxableAmount: totals.taxableAmount,
+          vatAmount: totals.vatAmount,
+          nonTaxableAmount: totals.nonTaxableAmount,
+          grandTotal: totals.grandTotal,
+          items,
+        };
         const posted = await client.query(PR_POST_DRAFT_SQL, [ret.id]);
         if (posted.rowCount !== 1) throw new Error('Return was already approved or cancelled by another user.');
-        await applyPurchaseReturnEffects(client, ret, items, ret.branchId, actorOf(req));
+        await applyPurchaseReturnEffects(client, postingRet, items, ret.branchId, actorOf(req));
+        Object.assign(ret, postingRet, { status: 'POSTED' });
       });
     }
 
@@ -2437,7 +2546,6 @@ export async function post_purchaseReturnApprove(req: any, res: Response): Promi
     res.json({ ...ret, status: 'POSTED' });
   } catch (err: any) {
     console.error('Error approving purchase return:', err);
-    res.status(400).json({ message: err.message || 'Failed to approve purchase return.' });
+    res.status(err instanceof ApiError ? err.status : 400).json({ message: err.message || 'Failed to approve purchase return.' });
   }
 }
-

@@ -1414,6 +1414,10 @@
       "durationMs": 761
     },
     {
+      "file": "tests/returnsPostingGuards.api.test.ts",
+      "durationMs": 38357
+    },
+    {
       "file": "tests/returnsTransferCpeAccounting.api.test.ts",
       "durationMs": 40884
     },
