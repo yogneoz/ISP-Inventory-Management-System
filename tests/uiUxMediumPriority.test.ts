@@ -325,6 +325,46 @@ describe('UIX-8 — login keyboard order and error announcement', () => {
       }
     }
   });
+
+  test('the restyle keeps the shell, card, primary action and backdrop in both themes', async () => {
+    try {
+      for (const theme of ['light', 'dark'] as const) {
+        window.localStorage.setItem('inventory_theme', theme);
+        const tree = mountTree(
+          h(
+            DarkModeProvider,
+            null,
+            h(LoginModal, {
+              onLoginSuccess: async () => {},
+            })
+          )
+        );
+
+        try {
+          await settle();
+          const shell = tree.container.querySelector('.login-shell');
+          assert.ok(shell, 'the sign-in page must keep its .login-shell wrapper');
+          assert.ok(shell!.querySelector('.login-card'), 'the sign-in card must keep .login-card');
+          assert.ok(
+            shell!.querySelector('.login-primary'),
+            'the primary button must keep .login-primary'
+          );
+
+          const backdrop = shell!.querySelector('.login-art[aria-hidden="true"]');
+          assert.ok(backdrop, 'the backdrop wrapper must stay .login-art with aria-hidden="true"');
+          assert.ok(
+            backdrop!.querySelector('svg[viewBox="0 0 1480 672"]'),
+            'the backdrop SVG must keep viewBox 0 0 1480 672'
+          );
+        } finally {
+          tree.unmount();
+        }
+      }
+    } finally {
+      window.localStorage.removeItem('inventory_theme');
+      document.documentElement.classList.remove('dark');
+    }
+  });
 });
 
 describe('UIX-10 — sign-in theme rules and tilted chart stay pinned', () => {
