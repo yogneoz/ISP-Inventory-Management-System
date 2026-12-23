@@ -29,13 +29,9 @@ on:
       - 'handoff.md'
       - 'SESSION_NOTES.md'
   pull_request:
-    paths:
-      - '**'
-      - '!**.md'
-      - 'docs/contracts/**'
-      - 'README.md'
-      - 'handoff.md'
-      - 'SESSION_NOTES.md'
+    # No path filter: every pull request runs the full check set. main's ruleset
+    # requires all 12 checks before merge, and a skipped workflow reports none of
+    # them, so a markdown-only pull request would stay blocked forever.
   # R3 (docs/erp-invariant-review-2026-11-29.md): a restore that is only
   # exercised on demand is a belief. Weekly, the restore-drill job below replays
   # a real backup and asserts the invariants the manifest cannot see, then boots
