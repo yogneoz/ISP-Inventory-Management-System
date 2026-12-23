@@ -281,3 +281,223 @@ button {
   background: rgb(100 116 139 / 0.9);
   background-clip: content-box;
 }
+/* =====================================================================
+   LOGIN PAGE THEME (scoped to .login-shell, Sign-in screen only)
+   ---------------------------------------------------------------------
+   Palette taken from the login banner art: deep navy field (#0a0f22 to
+   #131a2f), an indigo-violet glow behind the sign-in card (#242c66 core,
+   fading through #1c224e), thin blue line art (#233251 grid, #405a7b
+   outlines) and a cyan accent (#5b97b3). Light mode keeps the same hue
+   family on a pale blue-white field so the line art stays readable.
+   ===================================================================== */
+.login-shell {
+  --login-line: #b9c5e0;
+  --login-line-strong: #8090b8;
+  --login-accent: #2f7f9e;
+  --login-art-fill: rgba(255, 255, 255, 0.55);
+  --login-art-fill-side: rgba(226, 234, 250, 0.65);
+  --login-card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(247, 249, 255, 0.88) 100%);
+  --login-card-border: rgba(108, 124, 170, 0.32);
+  --login-card-shadow: 0 30px 70px -30px rgba(32, 42, 96, 0.35), 0 2px 10px rgba(32, 42, 96, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --login-input-bg: rgba(244, 247, 253, 0.92);
+  --login-input-border: rgba(120, 136, 178, 0.42);
+  --login-input-text: #1b2440;
+  --login-input-placeholder: #8c97b3;
+  --login-focus: #3f4696;
+  --login-focus-ring: rgba(63, 70, 150, 0.16);
+  --login-link: #39418c;
+  --login-btn-from: #343a8c;
+  --login-btn-to: #2f6f8f;
+  --login-btn-shadow: 0 16px 34px -14px rgba(52, 58, 140, 0.6);
+  --login-heading: #18213d;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 48% 64% at 72% 46%, rgba(108, 112, 210, 0.22) 0%, rgba(108, 112, 210, 0.1) 38%, transparent 70%),
+    radial-gradient(ellipse 36% 48% at 90% 72%, rgba(91, 151, 179, 0.14) 0%, transparent 70%),
+    linear-gradient(135deg, #f4f7fd 0%, #ebf0fa 45%, #e4ebf7 100%);
+}
+
+.dark .login-shell {
+  --login-line: #2c3f63;
+  --login-line-strong: #4c6989;
+  --login-accent: #5b97b3;
+  --login-art-fill: rgba(19, 32, 57, 0.72);
+  --login-art-fill-side: rgba(20, 31, 54, 0.82);
+  --login-card-bg: linear-gradient(180deg, rgba(18, 28, 56, 0.88) 0%, rgba(13, 22, 45, 0.84) 100%);
+  --login-card-border: rgba(76, 105, 137, 0.42);
+  --login-card-shadow: 0 32px 80px -30px rgba(2, 6, 20, 0.9), 0 0 70px -24px rgba(54, 58, 140, 0.6), inset 0 1px 0 rgba(120, 160, 200, 0.12);
+  --login-input-bg: rgba(9, 16, 34, 0.78);
+  --login-input-border: rgba(64, 90, 123, 0.55);
+  --login-input-text: #e7eefb;
+  --login-input-placeholder: #6f83a1;
+  --login-focus: #5b97b3;
+  --login-focus-ring: rgba(91, 151, 179, 0.22);
+  --login-link: #86c0dd;
+  --login-btn-from: #3d43a0;
+  --login-btn-to: #2f7fa0;
+  --login-btn-shadow: 0 16px 36px -14px rgba(43, 90, 150, 0.7);
+  --login-heading: #eef3fb;
+  background:
+    radial-gradient(ellipse 46% 62% at 72% 46%, rgba(56, 60, 146, 0.68) 0%, rgba(36, 44, 102, 0.42) 40%, transparent 72%),
+    radial-gradient(ellipse 34% 46% at 90% 72%, rgba(28, 31, 78, 0.5) 0%, transparent 70%),
+    linear-gradient(140deg, #0a0f22 0%, #0d1428 35%, #111a31 70%, #131a2f 100%);
+}
+
+/* Sign-in card surface */
+.login-card {
+  background: var(--login-card-bg);
+  border: 1px solid var(--login-card-border);
+  box-shadow: var(--login-card-shadow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Inputs and selects inside the sign-in card */
+.login-card input:not([type="checkbox"]),
+.login-card select {
+  background-color: var(--login-input-bg);
+  border-color: var(--login-input-border);
+  color: var(--login-input-text);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+.login-card input:not([type="checkbox"])::placeholder {
+  color: var(--login-input-placeholder);
+}
+.login-card input:not([type="checkbox"]):focus,
+.login-card select:focus {
+  border-color: var(--login-focus);
+  background-color: var(--login-input-bg);
+  box-shadow: 0 0 0 3px var(--login-focus-ring);
+  outline: none;
+}
+.login-card input[type="checkbox"] {
+  accent-color: var(--login-focus);
+}
+
+/* Primary action on the sign-in card */
+.login-primary {
+  background: linear-gradient(135deg, var(--login-btn-from) 0%, var(--login-btn-to) 100%);
+  color: #ffffff;
+  box-shadow: var(--login-btn-shadow);
+}
+.login-primary:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.login-primary:active:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+/* Thin line-art backdrop; colours follow the theme variables */
+.login-art .login-art-grid-line {
+  stroke: var(--login-line);
+  stroke-width: 1;
+}
+.login-art .login-art-line {
+  stroke: var(--login-line-strong);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.login-art .login-art-box {
+  fill: var(--login-art-fill);
+  stroke: var(--login-line-strong);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.login-art .login-art-box-side {
+  fill: var(--login-art-fill-side);
+  stroke: var(--login-line-strong);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.login-art .login-art-window {
+  fill: none;
+  stroke: var(--login-line-strong);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.login-art .login-art-chart-line {
+  stroke: url(#login-chart-fade);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.login-art .login-art-dot {
+  fill: var(--login-accent);
+}
+.login-art .login-art-halo {
+  fill: var(--login-accent);
+  opacity: 0.22;
+}
+.login-art .login-art-dot-ring {
+  fill: var(--login-art-fill);
+  stroke: var(--login-accent);
+  stroke-width: 1.2;
+}
+.login-art .login-art-dash {
+  stroke: var(--login-line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 4 7;
+  stroke-linecap: round;
+  opacity: 0.65;
+}
+.login-art .login-art-area-stop-0 {
+  stop-color: var(--login-accent);
+  stop-opacity: 0.2;
+}
+.login-art .login-art-area-stop-1 {
+  stop-color: var(--login-accent);
+  stop-opacity: 0.08;
+}
+.login-art .login-art-area-stop-2 {
+  stop-color: var(--login-accent);
+  stop-opacity: 0;
+}
+.dark .login-art .login-art-area-stop-0 {
+  stop-opacity: 0.52;
+}
+.dark .login-art .login-art-area-stop-1 {
+  stop-opacity: 0.2;
+}
+.login-art .login-art-chart-stop-0 {
+  stop-color: var(--login-line-strong);
+  stop-opacity: 0.25;
+}
+.login-art .login-art-chart-stop-1 {
+  stop-color: var(--login-accent);
+  stop-opacity: 1;
+}
+/* Isometric plates, bars, solid cubes and coin glyphs */
+.login-art .login-art-plate {
+  fill: var(--login-art-fill);
+  fill-opacity: 0.35;
+  stroke: var(--login-line-strong);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.login-art .login-art-bar {
+  fill: var(--login-accent);
+  fill-opacity: 0.24;
+  stroke: var(--login-accent);
+  stroke-opacity: 0.7;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.login-art .login-art-cube-solid {
+  fill: var(--login-accent);
+  opacity: 0.3;
+}
+.dark .login-art .login-art-cube-solid {
+  opacity: 0.42;
+}
+.login-art .login-art-glyph {
+  fill: var(--login-line-strong);
+  opacity: 0.92;
+}
+@media (max-width: 1023px) {
+  .login-art {
+    opacity: 0.4;
+  }
+}
