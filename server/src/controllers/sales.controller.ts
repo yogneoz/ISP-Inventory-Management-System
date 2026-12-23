@@ -936,15 +936,20 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
 
     if (getPgConnected()) {
       await withTransaction(async (client) => {
-        // L4: hold the original invoice row lock for the whole check-and-post
-        // transaction. A concurrent return on the same invoice waits here, then
-        // sees the committed quantity before its own over-return check.
+        // L4/L6: hold the original invoice row lock for the whole check-and-post
+        // transaction, and read the invoice from PostgreSQL only when connected.
+        // A concurrent return waits here and sees the committed quantity; a
+        // stale in-memory mirror can never supply old items, party or status.
         const r = await client.query(SR_LOCK_INVOICE_SQL, [originalRef]);
         const invoiceRow = r.rows[0];
         if (!invoiceRow) {
           throw new ApiError(400, 'The original sales invoice was not found.');
         }
         if (typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
+        // L5: a cancelled invoice is not returnable.
+        if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+          throw new ApiError(400, `A sales return cannot reference cancelled sales invoice #${invoiceRow.invoiceNumber}.`);
+        }
 
         // L1: the return party is always the invoice customer.
         const partyError = returnPartyMismatch('CUSTOMER', req.body, invoiceRow);
@@ -1053,9 +1058,14 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
       // Demo mode (no PG): persist the return and, when POSTED, mirror the
       // stock effect + SALES_RETURN ledger rows in memory. The same party and
       // invoice-line valuation rules apply from the in-memory invoice.
+      // L6: the mirror is only the offline/demo fallback; connected mode reads
+      // the locked invoice from PostgreSQL above.
       const invoiceRow: any = salesInvoices.find((i) => i.id === originalRef || i.invoiceNumber === originalRef);
       if (!invoiceRow) {
         return res.status(400).json({ message: 'The original sales invoice was not found.' });
+      }
+      if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+        return res.status(400).json({ message: `A sales return cannot reference cancelled sales invoice #${invoiceRow.invoiceNumber}.` });
       }
       const partyError = returnPartyMismatch('CUSTOMER', req.body, invoiceRow);
       if (partyError) return res.status(400).json({ message: partyError });
@@ -1324,6 +1334,10 @@ export async function post_salesReturnApprove(req: any, res: Response): Promise<
           throw new ApiError(400, 'The original sales invoice no longer exists; the draft return cannot be approved.');
         }
         if (typeof invoiceRow.items === 'string') invoiceRow.items = JSON.parse(invoiceRow.items);
+        // L5: cancelling the invoice after the draft was held makes it unapprovable.
+        if (String(invoiceRow.status || 'POSTED') !== 'POSTED') {
+          throw new ApiError(400, `A draft return cannot be approved for cancelled sales invoice #${invoiceRow.invoiceNumber}.`);
+        }
 
         // L1: a draft must carry the invoice customer, and the journal uses it.
         const partyError = returnPartyMismatch('CUSTOMER', ret, invoiceRow);
