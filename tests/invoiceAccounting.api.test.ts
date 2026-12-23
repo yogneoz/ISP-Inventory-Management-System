@@ -874,14 +874,16 @@ describe('invoice ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
         productId: 'ia-tsc-plan',
         productName: '100 Mbps Home Plan',
         sku: 'IA-TSC-PLAN',
-        unitPrice: 1000,
+        quantity: 4,
+        unitPrice: 250,
         taxCategory: 'TELECOM_SERVICE',
       })],
     });
     assert.equal(invoice.status, 201, JSON.stringify(invoice.json));
     const before = await registerTotals();
 
-    // A quarter of the net: 25 TSC, 35.75 VAT (13% of 275), 310.75 total.
+    // Return 1 of 4 units at the invoice unit price: 25 TSC, 35.75 VAT
+    // (13% of 275), 310.75 total.
     const credit = await post('/api/sales-returns', {
       id: 'ia-sr-tsc-partial',
       originalInvoiceId: 'ia-si-tsc-partial',

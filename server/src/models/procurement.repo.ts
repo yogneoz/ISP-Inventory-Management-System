@@ -863,7 +863,7 @@ export const PR_EXISTS_SQL = 'SELECT 1 FROM purchase_returns WHERE id = $1 OR re
 
 /** Locks the original purchase-invoice row for the over-return calculation. */
 export const PR_LOCK_INVOICE_SQL =
-  'SELECT id, invoice_number AS "invoiceNumber", branch_id AS "branchId", items, status FROM purchase_invoices WHERE id = $1 OR invoice_number = $1 FOR UPDATE';
+  'SELECT id, invoice_number AS "invoiceNumber", branch_id AS "branchId", supplier_id AS "supplierId", supplier_name AS "supplierName", items, status FROM purchase_invoices WHERE id = $1 OR invoice_number = $1 FOR UPDATE';
 
 /** Total already-returned quantity for one (invoice, product) pair across POSTED returns. */
 export const PR_RETURNED_QTY_SQL =
