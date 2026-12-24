@@ -11,10 +11,14 @@
  *   - clicking the login form's visible Sign In button — not just dispatching
  *     a submit event — reaches the handler that issues POST /api/auth/login,
  *   - the purchase-bill action cell is pinned to the right edge and dates
- *     render compactly with the full BS/AD pair in the tooltip (UIX-5).
+ *     render compactly with the full BS/AD pair in the tooltip (UIX-5),
+ *   - the sign-in stylesheet defines and overrides the login theme variables
+ *     in light and dark mode, and the backdrop keeps the tilted rising chart.
  */
 import { test, describe, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React, { act, createElement as h } from 'react';
 import { mountTree } from './harness/mount';
 import { DarkModeProvider } from '../client/src/contexts/DarkModeContext';
@@ -320,6 +324,72 @@ describe('UIX-8 — login keyboard order and error announcement', () => {
         /* jsdom without storage */
       }
     }
+  });
+});
+
+describe('UIX-10 — sign-in theme rules and tilted chart stay pinned', () => {
+  const read = (relativePath: string): string =>
+    fs.readFileSync(path.resolve(process.cwd(), relativePath), 'utf8');
+
+  const ruleBody = (css: string, selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css);
+    assert.ok(match, `the stylesheet must define a ${selector} rule`);
+    return match![1];
+  };
+
+  const declarations = (body: string): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const match of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+      out.set(match[1], match[2].trim());
+    }
+    return out;
+  };
+
+  test('the stylesheet defines light and dark login variables on .login-shell and the rising chart keeps its tilt', () => {
+    const css = read('client/src/index.css');
+    const backdrop = read('client/src/components/common/LoginBackdrop.tsx');
+
+    const light = declarations(ruleBody(css, '.login-shell'));
+    const dark = declarations(ruleBody(css, '.dark .login-shell'));
+
+    // Login-only surface and backdrop variables. Both selectors must define
+    // each one and the dark selector must override it: dropping an override
+    // would let the dark card or backdrop fall back to light colors.
+    const themed = [
+      '--login-line',
+      '--login-line-strong',
+      '--login-accent',
+      '--login-art-fill',
+      '--login-art-fill-side',
+      '--login-card-bg',
+      '--login-card-border',
+      '--login-card-shadow',
+      '--login-input-bg',
+      '--login-input-border',
+      '--login-btn-shadow',
+    ];
+    for (const name of themed) {
+      assert.ok(light.has(name), `light .login-shell must define ${name}`);
+      assert.ok(dark.has(name), `dark .login-shell must override ${name}`);
+      assert.notEqual(
+        dark.get(name),
+        light.get(name),
+        `${name} must differ between the light and dark sign-in themes`
+      );
+    }
+
+    assert.equal(light.get('--login-line'), '#b9c5e0');
+    assert.equal(dark.get('--login-line'), '#2c3f63');
+    assert.equal(light.get('--login-accent'), '#2f7f9e');
+    assert.equal(dark.get('--login-accent'), '#5b97b3');
+    assert.equal(light.get('--login-input-bg'), 'rgba(244, 247, 253, 0.92)');
+    assert.equal(dark.get('--login-input-bg'), 'rgba(9, 16, 34, 0.78)');
+
+    assert.ok(
+      backdrop.includes('<g transform="matrix(1 0.56 0 1 1344 340)">'),
+      'the rising chart must stay tilted onto the floor grid via matrix(1 0.56 0 1 1344 340)'
+    );
   });
 });
 

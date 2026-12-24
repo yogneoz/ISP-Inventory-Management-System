@@ -45,7 +45,7 @@ item lands.
 - [ ] 5. Share the sign-in color rules as app theme tokens.
 - [ ] 6. Dispatch the restore drill once and record the result.
 - [ ] 7. Ask the user to turn on automatic branch delete after merge.
-- [ ] 8. Pin the sign-in theme rules and the tilted chart in tests.
+- [x] 8. Pin the sign-in theme rules and the tilted chart in tests.
 
 ## 1. Small screens, keyboard and text contrast
 
