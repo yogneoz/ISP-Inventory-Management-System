@@ -1,6 +1,6 @@
 # Login restyle follow-ups (2026-12-23)
 
-Status: **open — note only, nothing started.** Branch `docs/login-restyle-followups`.
+Status: **done — all eight items are complete (2026-12-24).**
 
 Started after PR #101 (login restyle, `1f5d84b`) merged to `main`.
 
@@ -38,9 +38,9 @@ item lands.
 
 ## Ranked todo (do in this order)
 
-- [ ] 1. Check the sign-in page on small screens, with a keyboard, and for text contrast; fix what fails.
+- [x] 1. Check the sign-in page on small screens, with a keyboard, and for text contrast; fix what fails.
 - [x] 2. Add a guard so the restyled page cannot silently break in light or dark mode.
-- [ ] 3. Triage the five feature branches still on GitHub.
+- [x] 3. Triage the five feature branches still on GitHub.
 - [x] 4. Take the decorative drawing out of the startup JavaScript — closed as not worth it (see §4).
 - [x] 5. Share the sign-in color rules as app theme tokens.
 - [x] 6. Dispatch the restore drill once and record the result.
@@ -63,6 +63,8 @@ item lands.
 - **Stop rule:** if a fix needs `LoginModal` logic, stop and ask first.
 - **Done when:** screenshots at those sizes in both themes look correct, focus
   is visible everywhere, and no text is cut off.
+- **Result (2026-12-23):** fixed in PR #103 (`f1a6f2b`): raised light contrast
+  and added the keyboard focus ring.
 - **Checks:** tsc, static-checks, build plus bundle budget, relevant login/UI
   test.
 
@@ -96,6 +98,8 @@ item lands.
   branch: open a PR, update, or delete, with the evidence.
 - **Done when:** the user has a recommendation for all five branches. No
   branch is deleted or closed without their yes.
+- **Result (2026-12-24):** all five branches were already merged or redundant;
+  with the user's yes all five were deleted. Only `main` remains on GitHub.
 - **Checks:** none (read-only).
 
 ## 4. Take the decorative drawing out of the startup JavaScript
