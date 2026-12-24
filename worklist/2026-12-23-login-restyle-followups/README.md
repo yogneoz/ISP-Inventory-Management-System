@@ -43,7 +43,7 @@ item lands.
 - [ ] 3. Triage the five feature branches still on GitHub.
 - [x] 4. Take the decorative drawing out of the startup JavaScript — closed as not worth it (see §4).
 - [x] 5. Share the sign-in color rules as app theme tokens.
-- [ ] 6. Dispatch the restore drill once and record the result.
+- [x] 6. Dispatch the restore drill once and record the result.
 - [x] 7. Ask the user to turn on automatic branch delete after merge.
 - [x] 8. Pin the sign-in theme rules and the tilted chart in tests.
 
@@ -147,6 +147,9 @@ item lands.
   run URL, date and result here.
 - **Done when:** the run is recorded; if it fails, open a fix item with the
   first failing step.
+- **Result (2026-12-24):** [CI run 700](https://github.com/yogneoz/ISP-Inventory-Management-System/actions/runs/51492591436)
+  on `main` (`f1a6f2b`), `restore-drill` job success, completed 02:35:21 UTC
+  ([job log](https://github.com/yogneoz/ISP-Inventory-Management-System/actions/runs/51492591436/job/159131802685)).
 - **Checks:** none in the repo.
 
 ## 7. Ask for automatic branch delete after merge
