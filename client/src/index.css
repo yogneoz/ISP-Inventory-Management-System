@@ -12,10 +12,38 @@
    the component's effect runs. */
 :root {
   --sidebar-width: 288px;
+
+  /* App theme color tokens. Shared by the sign-in screen and the app chrome;
+     login-only glass and art colors stay scoped to `.login-shell` below. */
+  --app-heading: #16203c;
+  --app-text: #1b2440;
+  --app-text-muted: #5f6b8a;
+  --app-focus: #3f4696;
+  --app-focus-ring: rgba(63, 70, 150, 0.16);
+  --app-link: #39418c;
+  --app-primary-from: #343a8c;
+  --app-primary-to: #2f6f8f;
+}
+
+.dark {
+  --app-heading: #ffffff;
+  --app-text: #e7eefb;
+  --app-text-muted: #6f83a1;
+  --app-focus: #5b97b3;
+  --app-focus-ring: rgba(91, 151, 179, 0.22);
+  --app-link: #86c0dd;
+  --app-primary-from: #3d43a0;
+  --app-primary-to: #2f7fa0;
 }
 
 .app-shell {
   @apply h-screen w-screen overflow-hidden font-sans flex flex-col antialiased transition-colors duration-200 bg-[#f0f2f5] text-slate-800 dark:bg-[#0a0c10] dark:text-slate-300;
+}
+
+/* Keyboard focus on the sidebar resize handle uses the shared focus token. */
+.sidebar-resize-handle:focus-visible {
+  outline: 2px solid var(--app-focus);
+  outline-offset: 2px;
 }
 
 /* =====================================================================
@@ -289,6 +317,10 @@ button {
    fading through #1c224e), thin blue line art (#233251 grid, #405a7b
    outlines) and a cyan accent (#5b97b3). Light mode keeps the same hue
    family on a pale blue-white field so the line art stays readable.
+
+   Shared text, focus, link and primary-action colors come from the app theme
+   tokens at :root / .dark; this block holds login-only glass, input-surface
+   and line-art values.
    ===================================================================== */
 .login-shell {
   --login-line: #b9c5e0;
@@ -301,15 +333,7 @@ button {
   --login-card-shadow: 0 30px 70px -30px rgba(32, 42, 96, 0.35), 0 2px 10px rgba(32, 42, 96, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --login-input-bg: rgba(244, 247, 253, 0.92);
   --login-input-border: rgba(120, 136, 178, 0.42);
-  --login-input-text: #1b2440;
-  --login-input-placeholder: #5f6b8a;
-  --login-focus: #3f4696;
-  --login-focus-ring: rgba(63, 70, 150, 0.16);
-  --login-link: #39418c;
-  --login-btn-from: #343a8c;
-  --login-btn-to: #2f6f8f;
   --login-btn-shadow: 0 16px 34px -14px rgba(52, 58, 140, 0.6);
-  --login-heading: #18213d;
   isolation: isolate;
   background:
     radial-gradient(ellipse 48% 64% at 72% 46%, rgba(108, 112, 210, 0.22) 0%, rgba(108, 112, 210, 0.1) 38%, transparent 70%),
@@ -328,15 +352,7 @@ button {
   --login-card-shadow: 0 32px 80px -30px rgba(2, 6, 20, 0.9), 0 0 70px -24px rgba(54, 58, 140, 0.6), inset 0 1px 0 rgba(120, 160, 200, 0.12);
   --login-input-bg: rgba(9, 16, 34, 0.78);
   --login-input-border: rgba(64, 90, 123, 0.55);
-  --login-input-text: #e7eefb;
-  --login-input-placeholder: #6f83a1;
-  --login-focus: #5b97b3;
-  --login-focus-ring: rgba(91, 151, 179, 0.22);
-  --login-link: #86c0dd;
-  --login-btn-from: #3d43a0;
-  --login-btn-to: #2f7fa0;
   --login-btn-shadow: 0 16px 36px -14px rgba(43, 90, 150, 0.7);
-  --login-heading: #eef3fb;
   background:
     radial-gradient(ellipse 46% 62% at 72% 46%, rgba(56, 60, 146, 0.68) 0%, rgba(36, 44, 102, 0.42) 40%, transparent 72%),
     radial-gradient(ellipse 34% 46% at 90% 72%, rgba(28, 31, 78, 0.5) 0%, transparent 70%),
@@ -357,33 +373,33 @@ button {
 .login-card select {
   background-color: var(--login-input-bg);
   border-color: var(--login-input-border);
-  color: var(--login-input-text);
+  color: var(--app-text);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 .login-card input:not([type="checkbox"])::placeholder {
-  color: var(--login-input-placeholder);
+  color: var(--app-text-muted);
 }
 .login-card input:not([type="checkbox"]):focus,
 .login-card select:focus {
-  border-color: var(--login-focus);
+  border-color: var(--app-focus);
   background-color: var(--login-input-bg);
-  box-shadow: 0 0 0 3px var(--login-focus-ring);
+  box-shadow: 0 0 0 3px var(--app-focus-ring);
   outline: none;
 }
 .login-card input[type="checkbox"] {
-  accent-color: var(--login-focus);
+  accent-color: var(--app-focus);
 }
 /* Keyboard focus ring for buttons and the checkbox, using theme colors.
    Text inputs and selects keep the border + glow rule above. */
 .login-shell button:focus-visible,
 .login-shell input[type="checkbox"]:focus-visible {
-  outline: 2px solid var(--login-focus);
+  outline: 2px solid var(--app-focus);
   outline-offset: 2px;
 }
 
 /* Primary action on the sign-in card */
 .login-primary {
-  background: linear-gradient(135deg, var(--login-btn-from) 0%, var(--login-btn-to) 100%);
+  background: linear-gradient(135deg, var(--app-primary-from) 0%, var(--app-primary-to) 100%);
   color: #ffffff;
   box-shadow: var(--login-btn-shadow);
 }
