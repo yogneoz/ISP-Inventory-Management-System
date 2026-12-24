@@ -44,7 +44,7 @@ item lands.
 - [ ] 4. Take the decorative drawing out of the startup JavaScript.
 - [ ] 5. Share the sign-in color rules as app theme tokens.
 - [ ] 6. Dispatch the restore drill once and record the result.
-- [ ] 7. Ask the user to turn on automatic branch delete after merge.
+- [x] 7. Ask the user to turn on automatic branch delete after merge.
 - [x] 8. Pin the sign-in theme rules and the tilted chart in tests.
 
 ## 1. Small screens, keyboard and text contrast
@@ -153,6 +153,7 @@ item lands.
   later showed "gone".
 - **Work:** ask the user to enable "Automatically delete head branches" in the
   repository settings; confirm it after they do.
+- **Confirmed (2026-12-24):** "Automatically delete head branches" is on (`delete_branch_on_merge: true`).
 - **Done when:** the setting is on, or the user says no and the item closes.
 - **Checks:** none.
 
