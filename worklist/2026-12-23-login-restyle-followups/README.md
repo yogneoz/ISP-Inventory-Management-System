@@ -41,7 +41,7 @@ item lands.
 - [ ] 1. Check the sign-in page on small screens, with a keyboard, and for text contrast; fix what fails.
 - [ ] 2. Add a guard so the restyled page cannot silently break in light or dark mode.
 - [ ] 3. Triage the five feature branches still on GitHub.
-- [ ] 4. Take the decorative drawing out of the startup JavaScript.
+- [x] 4. Take the decorative drawing out of the startup JavaScript — closed as not worth it (see §4).
 - [ ] 5. Share the sign-in color rules as app theme tokens.
 - [ ] 6. Dispatch the restore drill once and record the result.
 - [x] 7. Ask the user to turn on automatic branch delete after merge.
@@ -99,6 +99,8 @@ item lands.
 - **Checks:** none (read-only).
 
 ## 4. Take the decorative drawing out of the startup JavaScript
+
+**Closed 2026-12-23 — not worth it.** Measured on `main` at `f1a6f2b`: `npm run build` then `npm run check:bundle-budget` gave 207.8 kB gzip startup total. Rebuilding with the `LoginBackdrop` import and `<LoginBackdrop />` removed from `LoginModal.tsx` gave 205.2 kB gzip (56 startup chunks instead of 57), so the drawing adds 2.60 kB gzip: chunk `shared-common-LoginBackdrop` is 9.30 kB, 2.60 kB gzip. The saving is above the 1 kB line, but both ways to take it out of startup JavaScript cost first paint or theme fidelity: a lazy module draws the backdrop only after an extra chunk load, and a CSS background needs two copied theme SVGs plus an extra image request that can land after first paint. The stop rule closes the item with no code change.
 
 - **Why:** the startup script at PR #101 was 207.8 kB gzip against a 235 kB
   budget. The inline SVG adds weight for every user before they sign in.
