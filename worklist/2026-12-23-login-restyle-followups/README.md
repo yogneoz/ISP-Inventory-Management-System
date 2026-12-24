@@ -42,7 +42,7 @@ item lands.
 - [ ] 2. Add a guard so the restyled page cannot silently break in light or dark mode.
 - [ ] 3. Triage the five feature branches still on GitHub.
 - [x] 4. Take the decorative drawing out of the startup JavaScript — closed as not worth it (see §4).
-- [ ] 5. Share the sign-in color rules as app theme tokens.
+- [x] 5. Share the sign-in color rules as app theme tokens.
 - [ ] 6. Dispatch the restore drill once and record the result.
 - [x] 7. Ask the user to turn on automatic branch delete after merge.
 - [x] 8. Pin the sign-in theme rules and the tilted chart in tests.
