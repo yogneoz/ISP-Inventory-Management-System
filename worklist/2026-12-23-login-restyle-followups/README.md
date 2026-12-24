@@ -39,7 +39,7 @@ item lands.
 ## Ranked todo (do in this order)
 
 - [ ] 1. Check the sign-in page on small screens, with a keyboard, and for text contrast; fix what fails.
-- [ ] 2. Add a guard so the restyled page cannot silently break in light or dark mode.
+- [x] 2. Add a guard so the restyled page cannot silently break in light or dark mode.
 - [ ] 3. Triage the five feature branches still on GitHub.
 - [x] 4. Take the decorative drawing out of the startup JavaScript — closed as not worth it (see §4).
 - [ ] 5. Share the sign-in color rules as app theme tokens.
