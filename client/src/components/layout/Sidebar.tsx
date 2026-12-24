@@ -1527,7 +1527,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onPointerCancel={handleSidebarResizeEnd}
         onKeyDown={handleSidebarResizeKeyDown}
         onDoubleClick={resetSidebarWidth}
-        className="group hidden md:flex absolute inset-y-0 -right-1 z-30 w-2.5 cursor-col-resize touch-none items-center justify-center rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70"
+        className="group hidden md:flex absolute inset-y-0 -right-1 z-30 w-2.5 cursor-col-resize touch-none items-center justify-center rounded focus:outline-none sidebar-resize-handle"
       >
         <span
           className={`h-10 w-1 rounded-full transition-colors ${

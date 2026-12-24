@@ -238,7 +238,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-sm font-extrabold text-[#2b3470] backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-white">
               ISP
             </div>
-            <span className="text-sm font-extrabold tracking-tight text-[#16203c] dark:text-white">Inventory System</span>
+            <span className="text-sm font-extrabold tracking-tight text-[var(--app-heading)]">Inventory System</span>
           </div>
           <div className="ml-auto inline-flex items-center gap-2 rounded-full border border-slate-300/80 bg-white/60 px-3 py-1 text-[11px] font-semibold text-slate-600 backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-blue-50/90">
             <span className="h-2 w-2 rounded-full bg-[#3f88a8] shadow-[0_0_8px_#5b97b3] dark:bg-[#5b97b3]" />
@@ -255,11 +255,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   ISP
                 </div>
                 <div>
-                  <p className="text-xl font-extrabold tracking-tight text-[#16203c] dark:text-white">ISP Inventory</p>
+                  <p className="text-xl font-extrabold tracking-tight text-[var(--app-heading)]">ISP Inventory</p>
                   <p className="text-[11px] font-medium text-slate-600 dark:text-blue-100/85">Multi-Branch Control Portal</p>
                 </div>
               </div>
-              <h1 className="max-w-lg text-3xl font-extrabold leading-tight tracking-tight text-[#16203c] xl:text-4xl dark:text-white">
+              <h1 className="max-w-lg text-3xl font-extrabold leading-tight tracking-tight text-[var(--app-heading)] xl:text-4xl">
                 ISP Inventory Management System
               </h1>
               <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-600 dark:text-blue-100/85">
@@ -290,7 +290,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             {/* Sign-in card */}
             <div className="login-card w-full max-w-md justify-self-center overflow-hidden rounded-3xl transition-all lg:max-w-none">
               <div className="px-6 pt-6 pb-1 sm:px-7">
-                <h2 className="text-xl font-extrabold tracking-tight text-[#16203c] dark:text-white">
+                <h2 className="text-xl font-extrabold tracking-tight text-[var(--app-heading)]">
                   {mode === 'FIRST_TIME_SETUP'
                     ? 'Set up your workspace'
                     : mode === 'FORGOT_PASSWORD'
@@ -458,7 +458,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     setError('');
                     setMode('FORGOT_PASSWORD');
                   }}
-                  className="text-[11px] font-bold text-[#39418c] hover:underline cursor-pointer dark:text-[#86c0dd]"
+                  className="text-[11px] font-bold text-[var(--app-link)] hover:underline cursor-pointer"
                 >
                   Forgot Password?
                 </button>
@@ -545,7 +545,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   setError('');
                   setMode('LOGIN');
                 }}
-                className="flex items-center gap-1 text-[11px] font-bold text-[#39418c] hover:underline cursor-pointer dark:text-[#86c0dd]"
+                className="flex items-center gap-1 text-[11px] font-bold text-[var(--app-link)] hover:underline cursor-pointer"
               >
                 <ArrowLeft className="h-3 w-3" />
                 <span>Back to Login</span>
@@ -671,7 +671,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   setError('');
                   setMode('LOGIN');
                 }}
-                className="cursor-pointer text-xs text-slate-500 hover:text-[#39418c] dark:text-slate-400 dark:hover:text-[#86c0dd]"
+                className="cursor-pointer text-xs text-slate-500 hover:text-[var(--app-link)] dark:text-slate-400"
               >
                 Already have an account? <span className="font-bold underline">Sign In</span>
               </button>
@@ -690,7 +690,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   setForgotMsg(null);
                   setMode('LOGIN');
                 }}
-                className="flex items-center gap-1 text-[11px] font-bold text-[#39418c] hover:underline cursor-pointer dark:text-[#86c0dd]"
+                className="flex items-center gap-1 text-[11px] font-bold text-[var(--app-link)] hover:underline cursor-pointer"
               >
                 <ArrowLeft className="h-3 w-3" />
                 <span>Back to Login</span>
