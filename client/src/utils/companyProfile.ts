@@ -1,4 +1,5 @@
 import { CompanyProfile } from '../types';
+import { joinUniqueAddressParts } from '../../../shared/companyAddress';
 
 /**
  * Compose the single canonical full address for a company profile.
@@ -7,10 +8,7 @@ import { CompanyProfile } from '../types';
  */
 export function getCompanyAddress(p?: CompanyProfile | null): string {
   if (!p) return '';
-  return [p.address, p.city, p.country]
-    .map((seg) => (seg || '').trim())
-    .filter(Boolean)
-    .join(', ');
+  return joinUniqueAddressParts([p.address, p.city, p.country]);
 }
 
 /**

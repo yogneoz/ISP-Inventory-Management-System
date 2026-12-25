@@ -19,6 +19,7 @@
  * table cell.
  */
 import { businessDateAD } from '../../../shared/businessDate';
+import { joinUniqueAddressParts } from '../../../shared/companyAddress';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -237,17 +238,6 @@ function sectionTitle(label: string): Content {
   } as Content;
 }
 
-function companyAddress(company: PdfCompany): string {
-  return [
-    company.address,
-    company.city,
-    company.country,
-    company.postalCode,
-  ]
-    .filter((part) => typeof part === 'string' && part.trim())
-    .join(', ');
-}
-
 function companyIdentity(company: PdfCompany): Content[] {
   const lines: Content[] = [
     pdfText(company.name || DEFAULT_COMPANY_NAME, { bold: true, fontSize: 17, color: INK }),
@@ -258,7 +248,12 @@ function companyIdentity(company: PdfCompany): Content[] {
   if (company.tagline) {
     lines.push(pdfText(company.tagline, { fontSize: 8, color: MUTED }));
   }
-  const address = companyAddress(company);
+  const address = joinUniqueAddressParts([
+    company.address,
+    company.city,
+    company.country,
+    company.postalCode,
+  ]);
   if (address) lines.push(pdfText(address, { fontSize: 8, color: MUTED, margin: [0, 3, 0, 0] }));
   const contact = [company.phone, company.email, company.website]
     .filter((part) => typeof part === 'string' && part.trim())
