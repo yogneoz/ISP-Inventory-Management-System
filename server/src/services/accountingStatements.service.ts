@@ -1207,7 +1207,8 @@ function buildProfitAndLossFromBalances(
 ) {
   const rows = balanceRows.filter(
     (row) =>
-      ((row.accountType === 'INCOME' || row.accountType === 'EXPENSE') ||
+      (row.accountType === 'INCOME' ||
+        row.accountType === 'EXPENSE' ||
         (row.accountType === 'EQUITY' && row.statementGroup === 'OTHER_COMPREHENSIVE_INCOME')) &&
       (row.periodDebit !== 0 || row.periodCredit !== 0)
   );
@@ -1229,28 +1230,19 @@ function buildProfitAndLossFromBalances(
   const incomeTaxExpense = amountOf('INCOME_TAX');
   const oci = amountOf('OTHER_COMPREHENSIVE_INCOME');
   const totalIncome = roundMoney(revenue + otherIncome);
-  const totalExpenses = roundMoney(
+  const expensesBeforeBonusAndTax = roundMoney(
     costOfSales +
       operatingExpense +
       otherExpense +
       depreciationAmortisation +
       impairment +
-      financeCost +
-      bonus +
-      incomeTaxExpense
+      financeCost
   );
+  const totalExpenses = roundMoney(expensesBeforeBonusAndTax + bonus + incomeTaxExpense);
   const grossProfit = roundMoney(revenue - costOfSales);
   // Other income and finance costs sit below gross profit, matching the
   // auditor's statutory presentation. OCI is not part of profit or loss.
-  const profitBeforeTaxAndBonus = roundMoney(
-    grossProfit +
-      otherIncome -
-      operatingExpense -
-      otherExpense -
-      depreciationAmortisation -
-      impairment -
-      financeCost
-  );
+  const profitBeforeTaxAndBonus = roundMoney(totalIncome - expensesBeforeBonusAndTax);
   const profitBeforeTax = roundMoney(profitBeforeTaxAndBonus - bonus);
   const netProfit = roundMoney(profitBeforeTax - incomeTaxExpense);
   const totalComprehensiveIncome = roundMoney(netProfit + oci);
@@ -1277,7 +1269,6 @@ function buildProfitAndLossFromBalances(
     grossProfit,
     profitBeforeTaxAndBonus,
     profitBeforeTax,
-    profitAfterTax: netProfit,
     netProfit,
     totalComprehensiveIncome,
   };
@@ -1559,7 +1550,6 @@ export async function buildBranchProfitAndLossMatrix(
       ['GROSS_PROFIT', 'Gross profit', pnl.grossProfit],
       ['TOTAL_EXPENSES', 'Total expenses', pnl.totalExpenses],
       ['PROFIT_BEFORE_TAX', 'Profit before tax', pnl.profitBeforeTax],
-      ['PROFIT_AFTER_TAX', 'Profit after tax', pnl.profitAfterTax],
       ['TOTAL_COMPREHENSIVE_INCOME', 'Total comprehensive income', pnl.totalComprehensiveIncome],
       ['NET_PROFIT', 'Net profit', pnl.netProfit],
     ];
@@ -2348,11 +2338,12 @@ export async function buildStatementGroupLines(
   if (!group) throw new ApiError(404, 'Account group not found.');
 
   const accountType = String(group.accountType) as AccountType;
-  const isOciEquity =
-    statement === 'PROFIT_AND_LOSS' &&
-    String(group.statementGroup) === 'OTHER_COMPREHENSIVE_INCOME' &&
-    accountType === 'EQUITY';
-  if (!DRILLDOWN_ACCOUNT_TYPES[statement].includes(accountType) && !isOciEquity) {
+  const allowed =
+    DRILLDOWN_ACCOUNT_TYPES[statement].includes(accountType) ||
+    (statement === 'PROFIT_AND_LOSS' &&
+      accountType === 'EQUITY' &&
+      String(group.statementGroup) === 'OTHER_COMPREHENSIVE_INCOME');
+  if (!allowed) {
     throw new ApiError(
       400,
       statement === 'PROFIT_AND_LOSS'

@@ -398,7 +398,6 @@ const profitAndLoss: ProfitAndLossResponse = {
   grossProfit: 6000,
   profitBeforeTaxAndBonus: 5000,
   profitBeforeTax: 5000,
-  profitAfterTax: 5000,
   netProfit: 5000,
   totalComprehensiveIncome: 5000,
 };

@@ -43,9 +43,7 @@ const branchManager = { ...accountant, id: 'u-bm', role: 'BRANCH_MANAGER' } as a
 
 const overview = {
   total: 1,
-  counts: { ACTIVE: 1 },
   totals: { acquisitionCost: 1000, accumulatedDepreciation: 100, netBookValue: 900 },
-  closing: { activeCount: 1, annualDepreciation: 150, missingRateCount: 0, missingRateTags: [] },
   categories: [],
   groups: [],
 } as any;
@@ -84,8 +82,6 @@ const findButton = (root: ParentNode, pattern: RegExp): HTMLButtonElement | unde
 describe('depreciation posting UI path', () => {
   const real = {
     overview: api.getFixedAssetOverview,
-    cursor: api.getFixedAssetCursorPage,
-    export: api.getFixedAssetExport,
     post: api.postFixedAssetDepreciation,
   };
   let overviewCalls = 0;
@@ -96,27 +92,10 @@ describe('depreciation posting UI path', () => {
       overviewCalls += 1;
       return overview;
     }) as any;
-    api.getFixedAssetCursorPage = (async () => ({
-      data: [],
-      totalItems: 0,
-      page: 1,
-      pageSize: 15,
-      items: [],
-      nextCursor: null,
-      hasMore: false,
-    })) as any;
-    api.getFixedAssetExport = (async () => ({
-      data: [],
-      totalItems: 0,
-      page: 1,
-      pageSize: 15,
-    })) as any;
   });
 
   afterEach(() => {
     api.getFixedAssetOverview = real.overview;
-    api.getFixedAssetCursorPage = real.cursor;
-    api.getFixedAssetExport = real.export;
     api.postFixedAssetDepreciation = real.post;
   });
 
@@ -124,29 +103,7 @@ describe('depreciation posting UI path', () => {
     const posts: Array<{ branchId: string; periodKey: string }> = [];
     api.postFixedAssetDepreciation = (async (input: { branchId: string; periodKey: string }) => {
       posts.push(input);
-      return {
-        periodKey: '2026-12',
-        branchId: 'b1',
-        journalDateAD: '2026-12-31',
-        posted: [
-          {
-            assetId: 'a1',
-            tagNumber: 'FA-1',
-            amount: 125,
-            journalNo: 'JV-1',
-            accumulatedBefore: 0,
-            accumulatedAfter: 125,
-            base: 1000,
-            netBookValueAfter: 875,
-          },
-        ],
-        alreadyPosted: [],
-        skipped: [],
-        total: 125,
-        journalTotal: 125,
-        assetCount: 1,
-        message: 'Posted depreciation of NPR 125.00 for 1 asset(s) in 2026-12.',
-      };
+      return { message: 'Posted depreciation of NPR 125.00 for 1 asset(s) in 2026-12.' };
     }) as any;
 
     const tree = renderRegister(accountant);

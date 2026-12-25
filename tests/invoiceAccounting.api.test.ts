@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Invoice → ledger integration, driven through the real HTTP routes against
@@ -96,25 +97,29 @@ describe('invoice ledger posting (real HTTP + PostgreSQL)', { skip: skipNoDb }, 
   const del = (path: string) => request('DELETE', path);
 
   async function cleanup() {
+    const cleanupQuery = (text: string, params: unknown[] = []) =>
+      replayOnContention('Invoice ledger fixture cleanup', () => pool!.query(text, params as any[]));
     // Journals first: their branch FK blocks deleting the test branch.
-    await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE 'ia-%'");
-    await pool!.query(
+    await cleanupQuery("DELETE FROM gl_journals WHERE source_id LIKE 'ia-%'");
+    await cleanupQuery(
       `DELETE FROM gl_journals
         WHERE source_type = 'VENDOR_PAYMENT'
           AND source_id IN (SELECT id FROM vendor_payments WHERE branch_id = $1)`,
       [BR]
     );
-    await pool!.query('DELETE FROM vendor_payments WHERE branch_id = $1', [BR]);
-    await pool!.query("DELETE FROM sales_returns WHERE id LIKE 'ia-%'");
-    await pool!.query("DELETE FROM sales_invoices WHERE id LIKE 'ia-%'");
-    await pool!.query("DELETE FROM purchase_invoices WHERE id LIKE 'ia-%'");
-    await pool!.query("DELETE FROM customer_records WHERE id LIKE 'ia-%'");
-    await pool!.query("DELETE FROM inventory_stock WHERE product_id LIKE 'ia-%'");
-    await pool!.query("DELETE FROM transaction_logs WHERE product_id LIKE 'ia-%'");
-    await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%IA-SI-%' OR details LIKE '%IA-PI-%'");
-    await pool!.query('DELETE FROM document_number_retirements WHERE branch_id = $1', [BR]);
-    await pool!.query("DELETE FROM products WHERE id LIKE 'ia-%'");
-    await pool!.query('DELETE FROM branches WHERE id = $1', [BR]);
+    await cleanupQuery('DELETE FROM vendor_payments WHERE branch_id = $1', [BR]);
+    await cleanupQuery("DELETE FROM sales_returns WHERE id LIKE 'ia-%'");
+    await cleanupQuery("DELETE FROM sales_invoices WHERE id LIKE 'ia-%'");
+    await cleanupQuery("DELETE FROM purchase_invoices WHERE id LIKE 'ia-%'");
+    await cleanupQuery("DELETE FROM customer_records WHERE id LIKE 'ia-%'");
+    await cleanupQuery("DELETE FROM inventory_stock WHERE product_id LIKE 'ia-%'");
+    await cleanupQuery("DELETE FROM transaction_logs WHERE product_id LIKE 'ia-%'");
+    await replayOnContention('Invoice ledger fixture cleanup (audit purge)', () =>
+      purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%IA-SI-%' OR details LIKE '%IA-PI-%'")
+    );
+    await cleanupQuery('DELETE FROM document_number_retirements WHERE branch_id = $1', [BR]);
+    await cleanupQuery("DELETE FROM products WHERE id LIKE 'ia-%'");
+    await cleanupQuery('DELETE FROM branches WHERE id = $1', [BR]);
   }
 
   async function journalFor(sourceType: string, sourceId: string) {

@@ -350,7 +350,6 @@ export interface ProfitAndLossResponse {
   grossProfit: number;
   profitBeforeTaxAndBonus: number;
   profitBeforeTax: number;
-  profitAfterTax: number;
   netProfit: number;
   totalComprehensiveIncome: number;
 }

@@ -54,7 +54,6 @@ const profitAndLoss = (
   grossProfit: 400,
   profitBeforeTaxAndBonus: 240,
   profitBeforeTax: 240,
-  profitAfterTax: 240,
   netProfit: 240,
   totalComprehensiveIncome: 240,
   ...overrides,
@@ -100,7 +99,6 @@ test('statutory expense groups and net profit balance the profit and loss T acco
       grossProfit: 400,
       profitBeforeTaxAndBonus: 185,
       profitBeforeTax: 170,
-      profitAfterTax: 145,
       netProfit: 145,
       totalComprehensiveIncome: 145,
     })

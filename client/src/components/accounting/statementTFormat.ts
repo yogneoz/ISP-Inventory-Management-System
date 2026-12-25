@@ -137,15 +137,8 @@ export function buildProfitAndLossTAccount(data: ProfitAndLossResponse): TAccoun
     'INCOME_TAX',
   ]);
   const creditSections = sectionsFor(data.sections, ['OTHER_INCOME']);
-  const debitExpected = round(
-    data.operatingExpense +
-      data.otherExpense +
-      data.depreciationAmortisation +
-      data.impairment +
-      data.financeCost +
-      data.bonus +
-      data.incomeTaxExpense
-  );
+  // Every expense other than cost of sales is on this side.
+  const debitExpected = round(data.totalExpenses - data.costOfSales);
   const debitEntries: TAccountEntry[] = detailGap(
     'expense-detail-gap',
     'Expenses not detailed by group',

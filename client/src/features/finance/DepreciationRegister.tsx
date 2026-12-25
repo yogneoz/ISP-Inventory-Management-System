@@ -32,6 +32,7 @@ import { isOperationAllowed } from '../../utils/permissions';
 import { getRowActivationProps, ROW_FOCUS_CLASS } from '../../utils/interactiveRow';
 import { useBootstrapData } from '../../contexts/AppProviders';
 import { useDeferredKey } from '../../components/common/KeepMounted';
+import { businessDateAD } from '../../../../shared/businessDate';
 
 const ZERO_TOTALS: FixedAssetTotals = { acquisitionCost: 0, accumulatedDepreciation: 0, netBookValue: 0 };
 
@@ -253,16 +254,15 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
     }
   };
 
-  const defaultPostPeriod =
-    asOfDateAD && /^\d{4}-\d{2}/.test(asOfDateAD)
-      ? asOfDateAD.slice(0, 7)
-      : new Date().toISOString().slice(0, 7);
-
   const openPostDialog = () => {
     setPostBranchId(selectedBranchId !== 'ALL' ? selectedBranchId : branches[0]?.id || '');
-    setPostPeriod(defaultPostPeriod);
+    setPostPeriod((asOfDateAD || businessDateAD()).slice(0, 7));
     setPostError('');
     setPostOpen(true);
+  };
+
+  const closePostDialog = () => {
+    if (!postBusy) setPostOpen(false);
   };
 
   const handlePostDepreciation = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -272,8 +272,8 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
       setPostError('Choose a branch for the depreciation run.');
       return;
     }
-    if (!/^\d{4}-\d{2}$/.test(postPeriod)) {
-      setPostError('Choose the period as YYYY-MM.');
+    if (!postPeriod) {
+      setPostError('Choose the period month.');
       return;
     }
     const branchName = branches.find((branch) => branch.id === branchId)?.name || branchId;
@@ -729,11 +729,11 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
       {postOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
-          onClick={postBusy ? undefined : () => setPostOpen(false)}
+          onClick={closePostDialog}
         >
           <ModalPanel
             label="Post depreciation"
-            onClose={postBusy ? undefined : () => setPostOpen(false)}
+            onClose={closePostDialog}
             className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-[#0f1218]"
             onClick={(e) => e.stopPropagation()}
           >
@@ -742,7 +742,7 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
               <button
                 type="button"
                 aria-label="Close"
-                onClick={() => setPostOpen(false)}
+                onClick={closePostDialog}
                 disabled={postBusy}
                 className="text-slate-500 hover:text-slate-700 disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-200"
               >
@@ -757,29 +757,21 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
                 >
                   Branch
                 </label>
-                {selectedBranchId === 'ALL' ? (
-                  <select
-                    id="depreciation-post-branch"
-                    value={postBranchId}
-                    onChange={(e) => setPostBranchId(e.target.value)}
-                    disabled={postBusy}
-                    className="h-9 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                  >
-                    <option value="">Choose a branch</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div
-                    id="depreciation-post-branch"
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-200"
-                  >
-                    {branches.find((branch) => branch.id === selectedBranchId)?.name || selectedBranchId}
-                  </div>
-                )}
+                <select
+                  id="depreciation-post-branch"
+                  value={postBranchId}
+                  onChange={(e) => setPostBranchId(e.target.value)}
+                  disabled={postBusy || selectedBranchId !== 'ALL'}
+                  required
+                  className="h-9 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:disabled:bg-slate-900/60 dark:disabled:text-slate-400"
+                >
+                  <option value="">Choose a branch</option>
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label
@@ -794,6 +786,7 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
                   value={postPeriod}
                   onChange={(e) => setPostPeriod(e.target.value)}
                   disabled={postBusy}
+                  required
                   className="h-9 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -811,7 +804,7 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setPostOpen(false)}
+                  onClick={closePostDialog}
                   disabled={postBusy}
                   className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >

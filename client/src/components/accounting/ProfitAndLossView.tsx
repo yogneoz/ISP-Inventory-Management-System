@@ -1,6 +1,6 @@
 import React from 'react';
 import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
-import type { ProfitAndLossResponse, StatementGroupBlock, StatementSection } from '../../services/api/accounting';
+import type { ProfitAndLossResponse, StatementGroupBlock } from '../../services/api/accounting';
 import { SectionBody, StatementAmount } from './StatementPrimitives';
 import { TAccountView } from './TAccountView';
 import { buildProfitAndLossTAccount, type StatementFormat } from './statementTFormat';
@@ -10,9 +10,7 @@ import { money } from './statementFormat';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { precedingEqualWindow } from '../../utils/comparativePeriod';
 
-type ProfitAndLossGroup = StatementSection['statementGroup'];
-
-const SECTION_LABELS: Record<string, string> = {
+const SECTION_LABELS = {
   REVENUE: 'Revenue',
   COST_OF_SALES: 'Cost of sales',
   OPERATING_EXPENSE: 'Operating expenses',
@@ -24,7 +22,9 @@ const SECTION_LABELS: Record<string, string> = {
   BONUS: 'Staff bonus',
   INCOME_TAX: 'Income tax expense',
   OTHER_COMPREHENSIVE_INCOME: 'Other comprehensive income',
-};
+} as const;
+
+type ProfitAndLossGroup = keyof typeof SECTION_LABELS;
 
 const SubtotalRow: React.FC<{
   label: string;
@@ -126,12 +126,8 @@ export const ProfitAndLossView: React.FC<{
     );
   }
 
-  const sectionFor = (group: ProfitAndLossGroup) =>
-    data.sections.find((section) => section.statementGroup === group);
-
-  const renderSection = (group: ProfitAndLossGroup, optional = false) => {
-    const section = sectionFor(group);
-    if (!section && optional) return null;
+  const renderSection = (group: ProfitAndLossGroup) => {
+    const section = data.sections.find((item) => item.statementGroup === group);
     if (!section) {
       return (
         <div
@@ -139,17 +135,13 @@ export const ProfitAndLossView: React.FC<{
           className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 py-1.5 dark:border-slate-800/60"
         >
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            {SECTION_LABELS[group] || group}
+            {SECTION_LABELS[group]}
           </span>
           <StatementAmount value={0} className="text-xs font-bold text-slate-400 dark:text-slate-500" />
         </div>
       );
     }
-    return (
-      <div key={group}>
-        <SectionBody sections={[section]} onOpenGroup={onOpenGroup} />
-      </div>
-    );
+    return <SectionBody key={group} sections={[section]} onOpenGroup={onOpenGroup} />;
   };
 
   return (
@@ -173,7 +165,7 @@ export const ProfitAndLossView: React.FC<{
           {renderSection('IMPAIRMENT')}
           {renderSection('FINANCE_COST')}
           {renderSection('OTHER_INCOME')}
-          {renderSection('OTHER_EXPENSE', true)}
+          {renderSection('OTHER_EXPENSE')}
           <SubtotalRow
             label="Profit before tax and bonus"
             value={data.profitBeforeTaxAndBonus}
