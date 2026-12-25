@@ -187,6 +187,18 @@ describe('verification dataset', () => {
     }
   });
 
+  test('every demo fixed asset has its own source-linked acquisition cost', () => {
+    for (const asset of dataset.fixedAssets) {
+      const journal = dataset.journals.find(
+        (entry: any) => entry.sourceId === asset.id && entry.status === 'POSTED'
+      );
+      assert.ok(journal, `${asset.tagNumber} needs an asset-linked acquisition journal`);
+      const lines = dataset.journalLines.filter((line: any) => line.journalId === journal.id);
+      const assetLine = lines.find((line: any) => line.accountCode === '1000');
+      assert.equal(assetLine?.debit, asset.acquisitionCost, `${asset.tagNumber} ledger cost must match the register`);
+    }
+  });
+
   test('the ledger lands on the accounting verification targets', () => {
     const balance = (code: string) =>
       dataset.journalLines

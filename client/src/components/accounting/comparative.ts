@@ -59,9 +59,57 @@ export function profitAndLossComparisonRows(
     row('cost-of-sales', 'Cost of sales', current.costOfSales, at((statement) => statement.costOfSales)),
     row('gross-profit', 'Gross profit', current.grossProfit, at((statement) => statement.grossProfit), true),
     row('operating-expense', 'Operating expenses', current.operatingExpense, at((statement) => statement.operatingExpense)),
+    row(
+      'depreciation-amortisation',
+      'Depreciation and amortisation',
+      current.depreciationAmortisation,
+      at((statement) => statement.depreciationAmortisation)
+    ),
+    row('impairment', 'Impairment loss', current.impairment, at((statement) => statement.impairment)),
+    row('finance-cost', 'Finance costs', current.financeCost, at((statement) => statement.financeCost)),
     row('other-expense', 'Other expenses', current.otherExpense, at((statement) => statement.otherExpense)),
     row('total-expenses', 'Total expenses', current.totalExpenses, at((statement) => statement.totalExpenses), true),
-    row('net-profit', 'Net profit', current.netProfit, at((statement) => statement.netProfit), true),
+    row(
+      'profit-before-tax-and-bonus',
+      'Profit before tax and bonus',
+      current.profitBeforeTaxAndBonus,
+      at((statement) => statement.profitBeforeTaxAndBonus),
+      true
+    ),
+    row('bonus', 'Staff bonus', current.bonus, at((statement) => statement.bonus)),
+    row(
+      'profit-before-tax',
+      'Profit before tax',
+      current.profitBeforeTax,
+      at((statement) => statement.profitBeforeTax),
+      true
+    ),
+    row(
+      'income-tax-expense',
+      'Income tax expense',
+      current.incomeTaxExpense,
+      at((statement) => statement.incomeTaxExpense)
+    ),
+    row(
+      'net-profit',
+      'Profit after tax (net profit)',
+      current.netProfit,
+      at((statement) => statement.netProfit),
+      true
+    ),
+    row(
+      'other-comprehensive-income',
+      'Other comprehensive income',
+      current.oci,
+      at((statement) => statement.oci)
+    ),
+    row(
+      'total-comprehensive-income',
+      'Total comprehensive income',
+      current.totalComprehensiveIncome,
+      at((statement) => statement.totalComprehensiveIncome),
+      true
+    ),
   ];
 }
 

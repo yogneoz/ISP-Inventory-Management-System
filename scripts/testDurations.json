@@ -566,6 +566,10 @@
       "durationMs": 300
     },
     {
+      "file": "tests/depreciationPosting.ui.test.ts",
+      "durationMs": 443
+    },
+    {
       "file": "tests/df12Cleanup.test.ts",
       "durationMs": 2505
     },

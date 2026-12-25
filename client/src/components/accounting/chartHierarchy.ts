@@ -112,6 +112,9 @@ export function statementPresentation(
   accountType: string,
   statementGroup: string
 ): 'Balance sheet' | 'Trading account' | 'Profit & loss' {
+  if (statementGroup === 'OTHER_COMPREHENSIVE_INCOME') {
+    return 'Profit & loss';
+  }
   if (
     ['CURRENT_ASSET', 'NON_CURRENT_ASSET', 'CURRENT_LIABILITY', 'NON_CURRENT_LIABILITY', 'EQUITY'].includes(
       statementGroup
@@ -122,7 +125,18 @@ export function statementPresentation(
   if (statementGroup === 'REVENUE' || statementGroup === 'COST_OF_SALES') {
     return 'Trading account';
   }
-  if (statementGroup === 'OTHER_INCOME' || statementGroup === 'OPERATING_EXPENSE' || statementGroup === 'OTHER_EXPENSE') {
+  if (
+    [
+      'OTHER_INCOME',
+      'OPERATING_EXPENSE',
+      'OTHER_EXPENSE',
+      'BONUS',
+      'DEPRECIATION_AMORTISATION',
+      'IMPAIRMENT',
+      'FINANCE_COST',
+      'INCOME_TAX',
+    ].includes(statementGroup)
+  ) {
     return 'Profit & loss';
   }
   if (accountType === 'ASSET' || accountType === 'LIABILITY' || accountType === 'EQUITY') {

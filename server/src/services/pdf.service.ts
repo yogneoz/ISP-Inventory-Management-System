@@ -1114,8 +1114,17 @@ export async function buildStatementPdf(input: {
         ['Cost of sales', pdfMoney(statement.costOfSales)],
         ['Gross profit', pdfMoney(statement.grossProfit)],
         ['Operating expenses', pdfMoney(statement.operatingExpense)],
+        ['Depreciation and amortisation', pdfMoney(statement.depreciationAmortisation)],
+        ['Impairment loss', pdfMoney(statement.impairment)],
+        ['Finance costs', pdfMoney(statement.financeCost)],
         ['Other expenses', pdfMoney(statement.otherExpense)],
+        ['Profit before tax and bonus', pdfMoney(statement.profitBeforeTaxAndBonus)],
+        ['Staff bonus', pdfMoney(statement.bonus)],
+        ['Profit before tax', pdfMoney(statement.profitBeforeTax)],
+        ['Income tax expense', pdfMoney(statement.incomeTaxExpense)],
         ['Net profit', pdfMoney(statement.netProfit), true],
+        ['Other comprehensive income', pdfMoney(statement.oci)],
+        ['Total comprehensive income', pdfMoney(statement.totalComprehensiveIncome), true],
       ])
     );
   }

@@ -1617,7 +1617,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // grouped summary from /overview; the export is the bounded all=1 read.
     // The fixed-asset register also resolves a `/:tagNumber` deep link through
     // the existing branch-scoped lookup endpoint.
-    'finance/DepreciationRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview'],
+    'finance/DepreciationRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview', 'postFixedAssetDepreciation'],
     'finance/FixedAssetRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview', 'lookupFixedAsset'],
     // The register owns its period read: the VAT register endpoint resolves the
     // window before its SQL runs, so the screen never reads purchase invoices

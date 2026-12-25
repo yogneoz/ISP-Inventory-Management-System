@@ -341,8 +341,18 @@ export interface ProfitAndLossResponse {
   operatingExpense: number;
   otherExpense: number;
   totalExpenses: number;
+  depreciationAmortisation: number;
+  impairment: number;
+  financeCost: number;
+  bonus: number;
+  incomeTaxExpense: number;
+  oci: number;
   grossProfit: number;
+  profitBeforeTaxAndBonus: number;
+  profitBeforeTax: number;
+  profitAfterTax: number;
   netProfit: number;
+  totalComprehensiveIncome: number;
 }
 
 export interface BranchProfitAndLossMatrixBranch {

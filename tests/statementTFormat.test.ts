@@ -45,8 +45,18 @@ const profitAndLoss = (
   operatingExpense: 200,
   otherExpense: 10,
   totalExpenses: 810,
+  depreciationAmortisation: 0,
+  impairment: 0,
+  financeCost: 0,
+  bonus: 0,
+  incomeTaxExpense: 0,
+  oci: 0,
   grossProfit: 400,
+  profitBeforeTaxAndBonus: 240,
+  profitBeforeTax: 240,
+  profitAfterTax: 240,
   netProfit: 240,
+  totalComprehensiveIncome: 240,
   ...overrides,
 });
 
@@ -59,6 +69,46 @@ test('trading account carries gross profit down and both sides agree', () => {
   assert.equal(report.credit.sections[0].statementGroup, 'REVENUE');
 });
 
+test('statutory expense groups and net profit balance the profit and loss T account', () => {
+  const report = buildProfitAndLossTAccount(
+    profitAndLoss({
+      sections: [
+        section('REVENUE', 'Revenue', 1000),
+        section('COST_OF_SALES', 'Cost of sales', 600),
+        section('OPERATING_EXPENSE', 'Operating expenses', 200),
+        section('OTHER_INCOME', 'Other income', 50),
+        section('OTHER_EXPENSE', 'Other expenses', 10),
+        section('DEPRECIATION_AMORTISATION', 'Depreciation and amortisation', 20),
+        section('IMPAIRMENT', 'Impairment loss', 5),
+        section('FINANCE_COST', 'Finance costs', 30),
+        section('BONUS', 'Staff bonus', 15),
+        section('INCOME_TAX', 'Income tax expense', 25),
+      ],
+      revenue: 1000,
+      otherIncome: 50,
+      totalIncome: 1050,
+      costOfSales: 600,
+      operatingExpense: 200,
+      otherExpense: 10,
+      depreciationAmortisation: 20,
+      impairment: 5,
+      financeCost: 30,
+      bonus: 15,
+      incomeTaxExpense: 25,
+      oci: 0,
+      totalExpenses: 905,
+      grossProfit: 400,
+      profitBeforeTaxAndBonus: 185,
+      profitBeforeTax: 170,
+      profitAfterTax: 145,
+      netProfit: 145,
+      totalComprehensiveIncome: 145,
+    })
+  );
+  assert.equal(report.balanced, true);
+  assert.equal(report.debit.total, 450);
+  assert.equal(report.credit.total, 450);
+});
 test('a gross loss is carried down on the credit side of the trading account', () => {
   const report = buildTradingAccount(
     profitAndLoss({

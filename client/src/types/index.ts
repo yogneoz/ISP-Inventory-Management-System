@@ -630,6 +630,29 @@ export interface FixedAssetOverview {
   categories?: string[];
 }
 
+/** Result of one branch-and-month fixed-asset depreciation posting run. */
+export interface FixedAssetDepreciationRunResult {
+  periodKey: string;
+  branchId: string;
+  journalDateAD: string;
+  posted: Array<{
+    assetId: string;
+    tagNumber: string;
+    amount: number;
+    journalNo: string;
+    accumulatedBefore: number;
+    accumulatedAfter: number;
+    base: number;
+    netBookValueAfter: number;
+  }>;
+  alreadyPosted: Array<{ assetId: string; tagNumber: string }>;
+  skipped: Array<{ assetId: string; tagNumber: string; reason: string }>;
+  total: number;
+  journalTotal: number;
+  assetCount: number;
+  message: string;
+}
+
 /** VOL-4b: one server-paged slice of the device register. */
 export interface CustomerDevicePage {
   data: CustomerDeviceRecord[];

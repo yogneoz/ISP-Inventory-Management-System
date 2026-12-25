@@ -127,12 +127,29 @@ export function buildTradingAccount(data: ProfitAndLossResponse): TAccountReport
  * credit side. Every balancing figure is the statement's own reported value.
  */
 export function buildProfitAndLossTAccount(data: ProfitAndLossResponse): TAccountReport {
-  const debitSections = sectionsFor(data.sections, ['OPERATING_EXPENSE', 'OTHER_EXPENSE']);
+  const debitSections = sectionsFor(data.sections, [
+    'OPERATING_EXPENSE',
+    'OTHER_EXPENSE',
+    'DEPRECIATION_AMORTISATION',
+    'IMPAIRMENT',
+    'FINANCE_COST',
+    'BONUS',
+    'INCOME_TAX',
+  ]);
   const creditSections = sectionsFor(data.sections, ['OTHER_INCOME']);
+  const debitExpected = round(
+    data.operatingExpense +
+      data.otherExpense +
+      data.depreciationAmortisation +
+      data.impairment +
+      data.financeCost +
+      data.bonus +
+      data.incomeTaxExpense
+  );
   const debitEntries: TAccountEntry[] = detailGap(
     'expense-detail-gap',
     'Expenses not detailed by group',
-    round(data.operatingExpense + data.otherExpense),
+    debitExpected,
     debitSections
   );
   const creditEntries: TAccountEntry[] = detailGap(
