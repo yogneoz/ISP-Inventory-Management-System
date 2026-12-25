@@ -30,6 +30,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
+import { archiveCutoffMonth, archiveBaseName, partitionNameForMonth, writeArchiveFile, verifyArchiveFile } from '../scripts/audit_log_archive';
 
 const ROOT = process.cwd();
 const SCHEMA_PATH = path.join(ROOT, 'scripts', 'schema.sql');
@@ -217,5 +219,49 @@ describe('audit module vocabulary — schema, callers and client type agree', ()
     }
 
     assert.deepEqual(calls, ["'SALES'", "'STOCK_OPERATIONS'"]);
+  });
+});
+
+
+describe('audit-log retention and archive command', () => {
+  test('retention math and partition names are deterministic', () => {
+    assert.equal(archiveCutoffMonth('2026-12-24T00:00:00Z', 24), '2024-12');
+    assert.equal(archiveCutoffMonth('2026-01-15T00:00:00Z', 24), '2024-01');
+    assert.equal(partitionNameForMonth('2025-01'), 'audit_logs_202501');
+    assert.equal(archiveBaseName('2025-01'), 'audit_logs-202501');
+    assert.throws(() => partitionNameForMonth('2025-13'), /invalid month/);
+  });
+
+  test('an archive file and manifest pass verification and tampering fails', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'isp-audit-archive-'));
+    try {
+      const file = path.join(dir, 'audit_logs-202501.ndjson.gz');
+      async function* rows() {
+        yield { id: 'a1', action: 'X', timestamp_ad: new Date('2025-01-02T00:00:00.000Z') };
+        yield { id: 'a2', action: 'Y', timestamp_ad: new Date('2025-01-03T00:00:00.000Z') };
+      }
+      const manifest = await writeArchiveFile({ filePath: file, rows: rows(), partitionMonth: '2025-01', sourceTable: 'audit_logs_202501' });
+      assert.equal(manifest.rowCount, 2);
+      assert.equal(manifest.format, 'audit-log-archive-v1');
+      const manifestPath = path.join(dir, 'audit_logs-202501.manifest.json');
+      const good = await verifyArchiveFile(manifestPath);
+      assert.equal(good.ok, true, good.errors.join('; '));
+      // Corrupt the gzip bytes: the checksum must fail.
+      fs.appendFileSync(file, 'tamper');
+      const bad = await verifyArchiveFile(manifestPath);
+      assert.equal(bad.ok, false);
+      assert.match(bad.errors.join(' '), /byte size|SHA-256/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('the retention policy document and npm command exist', () => {
+    const doc = fs.readFileSync(path.join(ROOT, 'docs', 'audit-log-retention.md'), 'utf8');
+    for (const required of ['24 complete months', '7 years', 'npm run audit:archive', 'SHA-256', 'DETACH PARTITION', 'audit_logs_default']) {
+      assert.ok(doc.includes(required), `audit retention policy is missing ${required}`);
+    }
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    assert.equal(pkg.scripts['audit:archive'], 'tsx scripts/audit_log_archive.ts');
   });
 });

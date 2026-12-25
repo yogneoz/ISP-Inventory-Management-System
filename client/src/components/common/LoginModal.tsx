@@ -20,6 +20,7 @@ import {
 import { Branch } from '../../types';
 import { api } from '../../services/api';
 import { LoginBackdrop } from './LoginBackdrop';
+import { useUiLanguage, t, translateCommonError } from '../../i18n';
 
 /**
  * The live block, kept across reloads. Rejections never extend a block, but a
@@ -45,6 +46,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [mode, setMode] = useState<'LOGIN' | 'FIRST_TIME_SETUP' | 'FORGOT_PASSWORD'>('LOGIN');
   
   // Login State
+  const [language, setLanguage] = useUiLanguage();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -163,7 +165,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         return;
       }
       if (Number.isFinite(remaining)) setAttemptsRemaining(remaining);
-      setError(err.message || 'Invalid credentials. Please verify your email and password.');
+      setError(translateCommonError(err?.message, language) || t('error.invalidCredentials', language));
     } finally {
       setLoading(false);
     }
@@ -238,11 +240,22 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-sm font-extrabold text-[#2b3470] backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-white">
               ISP
             </div>
-            <span className="text-sm font-extrabold tracking-tight text-[var(--app-heading)]">Inventory System</span>
+            <span className="text-sm font-extrabold tracking-tight text-[var(--app-heading)]">{t('login.mobileBrand', language)}</span>
           </div>
-          <div className="ml-auto inline-flex items-center gap-2 rounded-full border border-slate-300/80 bg-white/60 px-3 py-1 text-[11px] font-semibold text-slate-600 backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-blue-50/90">
-            <span className="h-2 w-2 rounded-full bg-[#3f88a8] shadow-[0_0_8px_#5b97b3] dark:bg-[#5b97b3]" />
-            Secure sign-in
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              data-language-toggle
+              onClick={() => setLanguage(language === 'en' ? 'ne' : 'en')}
+              title={t('language.switch', language)}
+              className="rounded-full border border-slate-300/80 bg-white/70 px-3 py-1 text-[11px] font-bold text-slate-700 backdrop-blur-sm transition-colors hover:border-[#39418c]/50 hover:text-[#39418c] dark:border-white/15 dark:bg-white/5 dark:text-blue-50/90 dark:hover:text-white"
+            >
+              {t('nav.languageName', language)}
+            </button>
+            <div className="inline-flex items-center gap-2 rounded-full border border-slate-300/80 bg-white/60 px-3 py-1 text-[11px] font-semibold text-slate-600 backdrop-blur-sm dark:border-white/15 dark:bg-white/5 dark:text-blue-50/90">
+              <span className="h-2 w-2 rounded-full bg-[#3f88a8] shadow-[0_0_8px_#5b97b3] dark:bg-[#5b97b3]" />
+              {t('login.secure', language)}
+            </div>
           </div>
         </div>
 
@@ -255,34 +268,34 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   ISP
                 </div>
                 <div>
-                  <p className="text-xl font-extrabold tracking-tight text-[var(--app-heading)]">ISP Inventory</p>
-                  <p className="text-[11px] font-medium text-slate-600 dark:text-blue-100/85">Multi-Branch Control Portal</p>
+                  <p className="text-xl font-extrabold tracking-tight text-[var(--app-heading)]">{t('login.brandName', language)}</p>
+                  <p className="text-[11px] font-medium text-slate-600 dark:text-blue-100/85">{t('login.tagline', language)}</p>
                 </div>
               </div>
               <h1 className="max-w-lg text-3xl font-extrabold leading-tight tracking-tight text-[var(--app-heading)] xl:text-4xl">
-                ISP Inventory Management System
+                {t('login.heroTitle', language)}
               </h1>
               <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-600 dark:text-blue-100/85">
-                One secure workspace for internet service providers. Manage branches, stock, devices, customers, billing, and finance from a single portal.
+                {t('login.heroBody', language)}
               </p>
               <ul className="mt-7 space-y-3.5 text-sm text-slate-700 dark:text-blue-50/90">
                 <li className="flex items-center gap-3">
                   <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-[#39418c] dark:border-white/15 dark:bg-white/5 dark:text-[#8fb3d6]">
                     <Boxes className="h-4 w-4" />
                   </span>
-                  <span>Multi-branch stock, serials, and device tracking</span>
+                  <span>{t('login.featureStock', language)}</span>
                 </li>
                 <li className="flex items-center gap-3">
                   <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-[#39418c] dark:border-white/15 dark:bg-white/5 dark:text-[#8fb3d6]">
                     <Network className="h-4 w-4" />
                   </span>
-                  <span>Customers, subscriptions, and network operations</span>
+                  <span>{t('login.featureCustomers', language)}</span>
                 </li>
                 <li className="flex items-center gap-3">
                   <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-slate-300/80 bg-white/70 text-[#39418c] dark:border-white/15 dark:bg-white/5 dark:text-[#8fb3d6]">
                     <ShieldCheck className="h-4 w-4" />
                   </span>
-                  <span>Invoicing, VAT, payroll, and financial control</span>
+                  <span>{t('login.featureFinance', language)}</span>
                 </li>
               </ul>
             </div>
@@ -295,19 +308,19 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     ? 'Set up your workspace'
                     : mode === 'FORGOT_PASSWORD'
                       ? 'Reset your password'
-                      : 'Welcome back'}
+                      : t('login.welcome', language)}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   {mode === 'FIRST_TIME_SETUP'
                     ? 'Create the first Super Admin account to activate the portal.'
                     : mode === 'FORGOT_PASSWORD'
                       ? 'Enter your account email to register a reset request.'
-                      : 'Sign in to continue to ISP Inventory Management System.'}
+                      : t('login.subtitle', language)}
                 </p>
                 {mode === 'LOGIN' && (
                   <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-300/80 bg-white/70 px-2.5 py-1 text-[10px] font-semibold text-[#39418c] dark:border-[#405a7b]/60 dark:bg-[#1a2350]/60 dark:text-[#a9c4e6]">
                     <Building2 className="h-3 w-3" />
-                    <span>Multi-Branch Inventory &amp; Financial Control Portal</span>
+                    <span>{t('login.portalPill', language)}</span>
                   </div>
                 )}
               </div>
@@ -400,7 +413,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 htmlFor="login-email"
                 className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
               >
-                Email Address / User ID
+                {t('login.emailLabel', language)}
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -424,7 +437,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 htmlFor="login-password"
                 className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
               >
-                Password
+                {t('login.passwordLabel', language)}
               </label>
               <div className="relative">
                 <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -443,10 +456,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={t(showPassword ? 'login.hidePassword' : 'login.showPassword', language)}
                   aria-pressed={showPassword}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
-                  title={showPassword ? 'Hide password' : 'Show password'}
+                  title={t(showPassword ? 'login.hidePassword' : 'login.showPassword', language)}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -460,7 +473,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   }}
                   className="text-[11px] font-bold text-[var(--app-link)] hover:underline cursor-pointer"
                 >
-                  Forgot Password?
+                  {t('login.forgot', language)}
                 </button>
               </div>
             </div>
@@ -474,7 +487,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   className="h-4 w-4 cursor-pointer rounded border-slate-300 text-[#39418c] dark:border-slate-700"
                 />
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                  Keep me logged in
+                  {t('login.keep', language)}
                 </span>
               </label>
             </div>
@@ -488,16 +501,16 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               {isLocked ? (
                 <span className="flex items-center gap-2">
                   <Lock className="h-4 w-4" />
-                  <span>Retry in {lockSecondsLeft}s</span>
+                  <span>{t('login.retryIn', language, { seconds: lockSecondsLeft })}</span>
                 </span>
               ) : loading ? (
                 <span className="flex items-center gap-2">
                   <div className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Verifying Credentials...</span>
+                  <span>{t('login.verifying', language)}</span>
                 </span>
               ) : (
                 <>
-                  <span>Sign In to System</span>
+                  <span>{t('login.submit', language)}</span>
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}

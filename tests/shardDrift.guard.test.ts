@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { MAX_AGE_DAYS, MAX_RATIO, driftProblems } from '../scripts/check_shard_drift';
+import { formatSlowestReport, summarizeDurations, topSlowest } from '../scripts/slowest_tests.mjs';
 
 const today = new Date('2026-12-09T00:00:00Z');
 const plan = (totals: number[]) => ({
@@ -61,5 +62,48 @@ describe('shard drift guard — this repository', () => {
       driftProblems({ plan: committed, measuredAt: table.measuredAt ?? null, today: new Date() }),
       []
     );
+  });
+});
+
+
+describe('slowest tests report', () => {
+  test('orders measured files slowest first and respects the limit', () => {
+    const rows = topSlowest(
+      [
+        { file: 'tests/a.test.ts', durationMs: 1500 },
+        { file: 'tests/b.test.ts', durationMs: 9000 },
+        { file: 'tests/c.test.ts', durationMs: 3000 },
+        { file: '', durationMs: 99999 },
+      ],
+      2
+    );
+    assert.deepEqual(rows, [
+      { file: 'tests/b.test.ts', durationMs: 9000 },
+      { file: 'tests/c.test.ts', durationMs: 3000 },
+    ]);
+  });
+
+  test('reports the serial exclusive phase separately and maps files to shards', () => {
+    const table = {
+      measuredAt: '2026-12-23',
+      files: [
+        { file: 'tests/restoreDrill.test.ts', durationMs: 91677 },
+        { file: 'tests/plain.test.ts', durationMs: 5000 },
+      ],
+    };
+    const plan = { shards: [{ shard: 1, files: ['tests/restoreDrill.test.ts'], totalMs: 91677 }, { shard: 2, files: ['tests/plain.test.ts'], totalMs: 5000 }] };
+    const summary = summarizeDurations(table, plan);
+    assert.equal(summary.fileCount, 2);
+    assert.equal(summary.exclusiveMs, 91677);
+    assert.equal(summary.parallelMs, 5000);
+    assert.equal(summary.shardByFile.get('tests/plain.test.ts'), 2);
+    const text = formatSlowestReport(table, plan, { limit: 5, phase: 'all' });
+    assert.match(text, /exclusive 91\.7 s/);
+    assert.match(text, /restoreDrill\.test\.ts/);
+    const exclusiveOnly = formatSlowestReport(table, plan, { limit: 5, phase: 'exclusive' });
+    assert.match(exclusiveOnly, /restoreDrill\.test\.ts/);
+    assert.ok(!exclusiveOnly.includes('plain.test.ts'));
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+    assert.equal(pkg.scripts['test:slowest'], 'node scripts/slowest_tests.mjs');
   });
 });

@@ -8,7 +8,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const ROOT = path.resolve('.');
 const RUNBOOK = path.join(ROOT, 'docs', 'disaster-recovery-runbook.md');
@@ -119,5 +122,90 @@ describe('BAK-5 disaster-recovery runbook', () => {
     assert.match(update, /docs\/disaster-recovery-runbook\.md/);
     assert.doesNotMatch(update, /pg_dump -U inventory_user/);
     assert.doesNotMatch(update, /pre_update_backup\.sql/);
+  });
+});
+
+
+describe('checked backup control command', () => {
+  const CHECK = path.join(ROOT, 'scripts', 'check_backup_control.mjs');
+
+  function fixture(ageHours = 1) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'isp-backup-control-'));
+    const base = 'inventory_db-20261224T021700Z';
+    const dump = Buffer.from('fake verified backup bytes\n');
+    const sha = createHash('sha256').update(dump).digest('hex');
+    const createdAt = new Date(Date.now() - ageHours * 3_600_000).toISOString();
+    fs.writeFileSync(path.join(dir, `${base}.dump`), dump);
+    fs.writeFileSync(path.join(dir, `${base}.sha256`), `${sha}  ${base}.dump\n`);
+    fs.writeFileSync(
+      path.join(dir, `${base}.manifest.json`),
+      JSON.stringify({ format: 'pg_dump-custom', created_at: createdAt, database: 'inventory_db', file: `${base}.dump`, byte_size: dump.length, sha256: sha })
+    );
+    fs.writeFileSync(path.join(dir, `${base}.verified`), `verified_at=${createdAt}\nsha256=${sha}\n`);
+    return { dir, base, sha };
+  }
+
+  function run(dir: string, extra: string[] = []) {
+    const result = spawnSync(
+      process.execPath,
+      [CHECK, '--backup-dir', dir, '--allow-same-device', '--max-disk-used-percent', '100', '--json', ...extra],
+      { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BACKUP_ALERT_WEBHOOK: '' } }
+    );
+    return { status: result.status, json: JSON.parse(result.stdout || '{}'), stderr: result.stderr };
+  }
+
+  test('passes a complete fresh group whose checksum and manifest agree', () => {
+    const { dir, base } = fixture(1);
+    try {
+      const result = run(dir);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.json.status, 'PASS');
+      assert.equal(result.json.latest.base, base);
+      assert.equal(result.json.latest.checksumOk, true);
+      assert.deepEqual(result.json.failures, []);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('fails a corrupt dump, a stale group and a missing marker', () => {
+    const { dir, base } = fixture(1);
+    try {
+      fs.appendFileSync(path.join(dir, `${base}.dump`), 'corrupt');
+      const corrupt = run(dir);
+      assert.equal(corrupt.status, 1);
+      assert.match(corrupt.json.failures.join(' '), /SHA-256/);
+
+      const staleDir = fixture(30).dir;
+      try {
+        const stale = run(staleDir);
+        assert.equal(stale.status, 1);
+        assert.match(stale.json.failures.join(' '), /newest backup is .* h old/);
+      } finally {
+        fs.rmSync(staleDir, { recursive: true, force: true });
+      }
+
+      const markerDir = fixture(1).dir;
+      try {
+        const markerFile = fs.readdirSync(markerDir).find((name) => name.endsWith('.verified'))!;
+        fs.rmSync(path.join(markerDir, markerFile));
+        const noMarker = run(markerDir);
+        assert.equal(noMarker.status, 1);
+        assert.match(noMarker.json.failures.join(' '), /complete backup group|marker/);
+      } finally {
+        fs.rmSync(markerDir, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('runbook pins the control command, timer and alert variable', () => {
+    const runbookDoc = fs.readFileSync(RUNBOOK, 'utf8');
+    for (const required of ['check:backup-control', 'isp-backup-check.timer', 'BACKUP_ALERT_WEBHOOK', 'BACKUP_MAX_AGE_HOURS', 'OnCalendar=*-*-* 03:17']) {
+      assert.ok(runbookDoc.includes(required), `runbook is missing ${required}`);
+    }
+    const pkg = JSON.parse(read('package.json'));
+    assert.equal(pkg.scripts['check:backup-control'], 'node scripts/check_backup_control.mjs');
   });
 });

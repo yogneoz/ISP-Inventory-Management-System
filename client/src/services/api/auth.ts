@@ -54,6 +54,14 @@ export async function releaseRateLimit(input: {
   });
 }
 
+/** Revoke every other token for this account; returns a fresh token for this tab. */
+export async function logoutOtherSessions(): Promise<{ user: User; token: string; signedOutOtherSessions: boolean }> {
+  return fetchJson('/api/auth/logout-other-sessions', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
 export async function login(email: string, password: string): Promise<{ user: User; token: string }> {
   return fetchJson('/api/auth/login', {
     method: 'POST',
