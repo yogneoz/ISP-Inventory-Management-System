@@ -1364,7 +1364,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
               <label className={labelClass}>Branch *</label>
-              <select className={inputClass} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <select aria-label="Branch" className={inputClass} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
                 {selectableBranches.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.code})</option>)}
               </select>
             </div>
@@ -1391,6 +1391,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
               <label className={labelClass}>Invoice Date (AD) *</label>
               <input
                 type="date"
+                aria-label="Invoice Date (AD)"
                 className={inputClass}
                 value={invDateAD}
                 min={todayAD}
@@ -1408,6 +1409,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
             <div>
               <label className={labelClass}>Bill Terms</label>
               <select
+                aria-label="Bill Terms"
                 className={inputClass}
                 value={billTermsId}
                 onChange={(e) => chooseBillTerms(e.target.value)}
@@ -1424,6 +1426,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
               <label className={labelClass}>Due Date (AD)</label>
               <input
                 type="date"
+                aria-label="Due Date (AD)"
                 className={inputClass}
                 min={invDateAD}
                 value={dueDateAD}
@@ -1696,6 +1699,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
             <div>
               <label className={labelClass}>Payment Method</label>
               <select
+                aria-label="Payment Method"
                 className={inputClass}
                 value={paymentMethod}
                 onChange={(e) => {
@@ -1718,7 +1722,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
             </div>
             <div>
               <label className={labelClass}>Amount Paid</label>
-              <input type="number" min="0" className={inputClass} value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} />
+              <input type="number" aria-label="Amount Paid" min="0" className={inputClass} value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} />
             </div>
           </div>
 
@@ -1779,7 +1783,7 @@ export const SalesInvoices: React.FC<SalesInvoicesProps> = ({
               <>
                 <div className="w-56">
                   <label className={labelClass}>Branch</label>
-                  <select className={filterControlClass} value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)}>
+                  <select aria-label="Branch" className={filterControlClass} value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)}>
                     <option value="ALL">All Branches</option>
                     {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>

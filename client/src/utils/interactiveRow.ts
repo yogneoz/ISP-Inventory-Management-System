@@ -14,12 +14,11 @@ import type React from 'react';
 export function getRowActivationProps(
   onActivate: () => void,
   label: string,
-  expanded?: boolean
+  _expanded?: boolean
 ): React.HTMLAttributes<HTMLElement> {
   return {
     tabIndex: 0,
     'aria-label': label,
-    ...(expanded === undefined ? {} : { 'aria-expanded': expanded }),
     onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
       if (event.target !== event.currentTarget) return;
       if (event.key !== 'Enter' && event.key !== ' ') return;

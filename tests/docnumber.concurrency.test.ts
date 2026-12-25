@@ -52,9 +52,12 @@ describe('doc-number concurrency against real PostgreSQL', () => {
       dbReachable = probe.rowCount === 1;
       if (!dbReachable) return;
       // Throwaway database: drop stale runs, then create fresh.
-      await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DB}`);
+      await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DB} WITH (FORCE)`);
       await adminPool.query(`CREATE DATABASE ${TEST_DB}`);
       testPool = new pg.Pool({ connectionString: url, max: PARALLEL_CALLERS + 4, connectionTimeoutMillis: 5000 });
+      // DROP DATABASE ... WITH (FORCE) in teardown can race client shutdown and
+      // emit an error on an idle client; a pool without a listener throws.
+      testPool.on('error', () => undefined);
       // Same DDL subset document_number_configs has in the app schema.
       await testPool.query(`CREATE TABLE document_number_configs (
         id VARCHAR(50) PRIMARY KEY,
@@ -84,7 +87,7 @@ describe('doc-number concurrency against real PostgreSQL', () => {
         testPool = null;
       }
       if (adminPool && dbReachable) {
-        await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DB}`);
+        await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DB} WITH (FORCE)`);
       }
     } finally {
       if (adminPool) await adminPool.end();

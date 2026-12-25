@@ -36,18 +36,24 @@ is the plan, not a second source of truth.
   (migration `0044`, `/api/field-work-orders`, the Field Work Orders screen at
   `/service/work-orders`); proof-of-work attachments shipped 2026-11-24, the
   technician queue is scoped to the caller's own visits, and a visit cannot be
-  dispatched to an inactive or departed employee (2026-12-11); offline capture
-  and an automatic follow-up into devices/invoices remain open.
-- **Post-PR #97 follow-ups (2026-12-23) — in progress.** Upgrade rehearsal and
-  rollout notes for migrations 0107–0110, ledger-posting audit, scheduled
-  accounting health check with webhook alert, and cheque party backfill
-  (migration 0110). Plan:
+  dispatched to an inactive or departed employee (2026-12-11); mobile offline
+  capture of punches, claims and work-order completion now syncs through the
+  offline queue (2026-12-24), while automatic follow-up into devices/invoices
+  remains open.
+- **Brainstorm follow-ups (2026-12-24) — done on local branch
+  `fix/brainstorm-followups`.** Backup control check, idle/other-session
+  sign-out, real-browser smoke test (passed), axe accessibility audit (0
+  violations on ten screens), Nepali UI pilot, audit-log retention/archive,
+  mobile offline queue and slow-test reporting with fixture batching. Host
+  provisioning gaps are listed in the note:
+  [2026-12-24-brainstorm-followups/README.md](2026-12-24-brainstorm-followups/README.md).
+- **Post-PR #97 follow-ups (2026-12-23) — ledger audit closed (2026-12-24).**
+  Upgrade rehearsal and rollout notes for migrations 0107–0110, ledger-posting
+  audit (L1–L6 fixed by PRs #99 and #100), scheduled accounting health check
+  with webhook alert, and cheque party backfill (migration 0110). Plan:
   [2026-12-23-post-97-followups/README.md](2026-12-23-post-97-followups/README.md).
-- **Login restyle follow-ups (2026-12-23) — open, note only.** Eight ranked
-  follow-ups after PR #101 (small-screen, keyboard and contrast check; sign-in
-  visual guard; branch triage; startup drawing asset; shared theme tokens;
-  restore drill; auto-delete setting; style pins), with a drift guard.
-  Plan:
+- **Login restyle follow-ups (2026-12-23) — done (2026-12-24).** All eight
+  ranked items are complete; see the results in
   [2026-12-23-login-restyle-followups/README.md](2026-12-23-login-restyle-followups/README.md).
 - **Subscription billing (2026-11-20) — plan opened, no code.** Plan versions,
   service accounts and lifecycle events, idempotent billing runs, subscription

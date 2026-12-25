@@ -30,6 +30,25 @@ export const palette = {
 };
 
 export const styles = StyleSheet.create({
+  syncBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: '#fef3c7',
+    borderBottomWidth: 1,
+    borderBottomColor: '#fcd34d',
+  },
+  syncBarText: { flex: 1, fontSize: 12, color: '#92400e' },
+  syncButton: {
+    backgroundColor: '#b45309',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  syncButtonText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
   shell: { flex: 1, backgroundColor: palette.shell },
   header: {
     flexDirection: 'row',

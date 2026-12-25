@@ -65,6 +65,7 @@ export interface AppShellProps {
   onSwitchBackToRoot: () => Promise<void>;
   onSwitchProfile: (targetUserId: string) => Promise<void>;
   onUpdateProfile: (data: Partial<User> & { newPassword?: string }) => Promise<void>;
+  onLogoutOtherSessions?: () => Promise<void>;
   onLogout: () => void;
   onLogin: (email: string, pass: string) => Promise<void>;
   refreshAllData: () => void;
@@ -265,6 +266,7 @@ export function AppShell(props: AppShellProps) {
     onSwitchBackToRoot,
     onSwitchProfile,
     onUpdateProfile,
+    onLogoutOtherSessions,
     onLogout,
     onLogin,
     refreshAllData,
@@ -714,6 +716,7 @@ export function AppShell(props: AppShellProps) {
             branches={branches}
             onSwitchProfile={onSwitchProfile}
             onUpdateProfile={onUpdateProfile}
+            onLogoutOtherSessions={onLogoutOtherSessions}
             onLogout={onLogout}
           />
         </React.Suspense>

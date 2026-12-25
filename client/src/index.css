@@ -524,3 +524,18 @@ button {
     opacity: 0.4;
   }
 }
+
+/* Header notification badge: bg-rose-500 with white text is 3.75:1; use
+   rose-700 (6.0:1) to meet WCAG AA. Header.tsx is read-only, so override here. */
+[class~="-top-0.5"][class~="bg-rose-500"][class~="text-white"] {
+  background-color: #be123c;
+}
+
+/* WCAG AA light-mode contrast floors for small muted text. Scoped to light
+   mode so dark-mode variants keep their own colors. */
+html:not(.dark) .text-slate-400 { color: #556270; }
+html:not(.dark) .text-slate-500 { color: #475569; }
+html:not(.dark) .text-emerald-600 { color: #047857; }
+html:not(.dark) .text-rose-600 { color: #be123c; }
+html:not(.dark) .text-amber-600 { color: #92400e; }
+html:not(.dark) .text-blue-600 { color: #1d4ed8; }
