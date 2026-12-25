@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Accounting dimension masters — real HTTP + PostgreSQL.
@@ -78,8 +79,11 @@ describe('accounting dimension masters API (real HTTP + PostgreSQL)', { skip: sk
   const patch = (path: string, token: string | undefined, body: unknown) => request('PATCH', path, token, body);
   const del = (path: string, token: string | undefined) => request('DELETE', path, token);
 
-  before(async () => {
-    await ensureReferenceData(pool!, JOURNAL_DATE);
+  async function cleanup() {
+    await replayOnContention('Accounting masters fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE 'ACM-TEST-%' OR memo LIKE 'ACM TEST%'");
     await pool!.query("DELETE FROM gl_periods WHERE period_key = $1 AND id LIKE 'glp-%'", ['2027-01']);
     await pool!.query("UPDATE cost_centers SET parent_id = NULL WHERE code LIKE 'ACM-CC-%'");
@@ -87,6 +91,11 @@ describe('accounting dimension masters API (real HTTP + PostgreSQL)', { skip: sk
     await pool!.query("DELETE FROM narration_templates WHERE code LIKE 'ACM-NT-%'");
     await pool!.query("DELETE FROM document_number_configs WHERE id = 'ACMDOC'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%ACM TEST%' OR details LIKE '%ACM-CC-%' OR details LIKE '%ACM-NT-%' OR details LIKE '%ACMDOC%'");
+  }
+
+  before(async () => {
+    await ensureReferenceData(pool!, JOURNAL_DATE);
+    await cleanup();
 
     setPermissionMatrix(JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS_MATRIX)));
     const app = createApp();
@@ -109,13 +118,7 @@ describe('accounting dimension masters API (real HTTP + PostgreSQL)', { skip: sk
     if (close) await close();
     setPermissionMatrix({});
     if (pool) {
-      await pool.query("DELETE FROM gl_journals WHERE source_id LIKE 'ACM-TEST-%' OR memo LIKE 'ACM TEST%'");
-      await pool.query("DELETE FROM gl_periods WHERE period_key = $1 AND id LIKE 'glp-%'", ['2027-01']);
-      await pool.query("UPDATE cost_centers SET parent_id = NULL WHERE code LIKE 'ACM-CC-%'");
-      await pool.query("DELETE FROM cost_centers WHERE code LIKE 'ACM-CC-%'");
-      await pool.query("DELETE FROM narration_templates WHERE code LIKE 'ACM-NT-%'");
-      await pool.query("DELETE FROM document_number_configs WHERE id = 'ACMDOC'");
-      await purgeAuditLogs(pool, "DELETE FROM audit_logs WHERE details LIKE '%ACM TEST%' OR details LIKE '%ACM-CC-%' OR details LIKE '%ACM-NT-%' OR details LIKE '%ACMDOC%'");
+      await cleanup();
       await pool.end();
     }
   });

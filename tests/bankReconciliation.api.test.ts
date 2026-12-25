@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Bank reconciliation through the real HTTP routes and PostgreSQL.
@@ -95,6 +96,10 @@ describe('bank reconciliation (real HTTP + PostgreSQL)', { skip: skipNoDb }, () 
   }
 
   async function cleanup() {
+    await replayOnContention('Bank reconciliation fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM bank_statement_lines WHERE bank_account_id = $1', [TEST_BANK]);
     await pool!.query('DELETE FROM bank_reconciliation_sessions WHERE bank_account_id = $1', [TEST_BANK]);
     await pool!.query(

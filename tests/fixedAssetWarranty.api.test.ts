@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * WTY-4 fixed-asset capture — an asset carries its supplier warranty from the
@@ -81,6 +82,10 @@ describe('fixed-asset supplier warranty (real HTTP + PostgreSQL)', { skip: skipN
   const originalProducts = [...products];
 
   async function cleanup() {
+    await replayOnContention('Fixed-asset warranty fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     // Registering an asset now capitalises it, so its journal must go before
     // the branch (the FK is RESTRICT, which is what keeps ledger history).
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);

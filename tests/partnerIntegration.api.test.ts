@@ -12,6 +12,7 @@
  *   5. every ingest leaves an inbox row, accepted or refused.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -111,6 +112,10 @@ describe('partner integration API (real HTTP + PostgreSQL)', { skip: skipNoDb },
   }
 
   async function cleanup() {
+    await replayOnContention('Partner integration fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query("DELETE FROM integration_delivery_attempts WHERE outbox_id IN (SELECT id FROM integration_outbox WHERE partner_id = $1)", [PARTNER]);
     await pool!.query('DELETE FROM integration_outbox WHERE partner_id = $1', [PARTNER]);
     await pool!.query('DELETE FROM integration_inbox WHERE partner_id = $1', [PARTNER]);

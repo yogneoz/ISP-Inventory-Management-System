@@ -6,6 +6,7 @@
  * together, not just the pure day math (which has its own suite).
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -61,6 +62,10 @@ describe('monthly fixed-asset depreciation (real HTTP + PostgreSQL)', { skip: sk
   const originalBranches = [...branches];
 
   async function cleanup() {
+    await replayOnContention('Fixed-asset depreciation fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%P2-%' OR details LIKE '%p2-%'");
     await pool!.query("DELETE FROM fixed_assets WHERE id LIKE 'p2-%'");

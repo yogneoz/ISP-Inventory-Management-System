@@ -24,6 +24,7 @@
  *      before (customer + device row + warranty from the assignment date).
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -431,6 +432,10 @@ describe('employee asset custody → installation (real HTTP + PostgreSQL)', { s
   });
 
   async function cleanup() {
+    await replayOnContention('Custody asset chain fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query("DELETE FROM warranty_coverages WHERE serial_number LIKE 'CAC-SN-%' OR serial_number LIKE 'CAC-FA-%'");
     await pool!.query("DELETE FROM customer_device_records WHERE device_serial LIKE 'CAC-SN-%'");
     await pool!.query("DELETE FROM fixed_assets WHERE tag_number LIKE 'CAC-FA-%'");

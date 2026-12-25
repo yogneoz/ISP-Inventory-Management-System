@@ -7,6 +7,7 @@
  * posts (once only).
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -138,6 +139,10 @@ describe('employee loan ledger (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
   const post = (path: string, body: unknown, auth = adminToken) => request('POST', path, body, auth);
 
   async function cleanup() {
+    await replayOnContention('Employee loans fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM hr_employee_loans WHERE branch_id = ANY($1::varchar[])', [
       [BRANCH, OTHER_BRANCH],
     ]);
