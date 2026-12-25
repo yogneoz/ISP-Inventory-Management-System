@@ -311,6 +311,7 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
 
       {/* Header — shared PageHeader (single h2 per screen rule). */}
       <PageHeader
+        className="print:hidden"
         title="Tax Depreciation Schedule"
         description="Statutory tax depreciation schedules, lot-level acquisition date calculations, accumulated write-offs, and Net Book Value (NBV)."
         icon={<Calculator className="h-5 w-5 text-indigo-500" />}
