@@ -54,6 +54,10 @@ const NARRATION_TYPES = new Set<NarrationTransactionType>([
   'EXPENSE',
   'PAYROLL',
   'OPENING_BALANCE',
+  'SALE',
+  'PURCHASE',
+  'CASH',
+  'TRANSFER',
 ]);
 
 function text(value: unknown, max: number): string {

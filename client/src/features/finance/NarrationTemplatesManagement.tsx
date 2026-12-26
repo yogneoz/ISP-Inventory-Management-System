@@ -34,6 +34,10 @@ const TRANSACTION_TYPES: Array<{ value: NarrationTransactionType; label: string 
   { value: 'EXPENSE', label: 'Expense' },
   { value: 'PAYROLL', label: 'Payroll' },
   { value: 'OPENING_BALANCE', label: 'Opening balance' },
+  { value: 'SALE', label: 'Sales invoice' },
+  { value: 'PURCHASE', label: 'Purchase invoice' },
+  { value: 'CASH', label: 'Cash close' },
+  { value: 'TRANSFER', label: 'Stock transfer' },
 ];
 
 const typeLabel = (value: NarrationTransactionType) =>

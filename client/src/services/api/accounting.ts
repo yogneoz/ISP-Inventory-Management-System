@@ -1631,7 +1631,7 @@ export async function getNarrationTemplates(
   type?: NarrationTransactionType
 ): Promise<NarrationTemplate[]> {
   const params = new URLSearchParams();
-  if (includeInactive) params.set('includeInactive', '1');
+  params.set('includeInactive', includeInactive ? '1' : '0');
   if (type) params.set('type', type);
   const suffix = params.toString();
   return fetchJson(`/api/accounting/narrations${suffix ? `?${suffix}` : ''}`);
@@ -2624,6 +2624,8 @@ export interface CashCloseRecord {
   countedClosing: number;
   /** counted − expected at close time. */
   variance: number;
+  /** Filled CASH narration template text stored with the close. */
+  narration?: string | null;
   status: 'CLOSED' | 'OPEN';
   closedBy: string | null;
   closedAt: string | null;

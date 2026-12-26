@@ -2713,6 +2713,7 @@ CREATE TABLE IF NOT EXISTS daily_cash_closes (
     expected_closing NUMERIC(14, 2) NOT NULL DEFAULT 0,
     counted_closing NUMERIC(14, 2) NOT NULL DEFAULT 0,
     variance NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    narration TEXT,
     status VARCHAR(10) NOT NULL DEFAULT 'CLOSED' CHECK (status IN ('CLOSED', 'OPEN')),
     closed_by VARCHAR(150),
     closed_at TIMESTAMP WITH TIME ZONE,
@@ -2729,6 +2730,7 @@ CREATE TABLE IF NOT EXISTS daily_cash_closes (
 
 CREATE INDEX IF NOT EXISTS idx_daily_cash_closes_date ON daily_cash_closes(business_date_ad, branch_id);
 ALTER TABLE daily_cash_closes ADD COLUMN IF NOT EXISTS business_date_bs VARCHAR(20);
+ALTER TABLE daily_cash_closes ADD COLUMN IF NOT EXISTS narration TEXT;
 
 -- ============================================================================
 -- 34b. Cash, bank and wallet custody reconciliation

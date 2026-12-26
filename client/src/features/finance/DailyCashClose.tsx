@@ -432,6 +432,12 @@ export const DailyCashClose: React.FC<DailyCashCloseProps> = ({
                       <p className="font-semibold text-slate-700 dark:text-slate-300">{branch.close.closedBy || '—'}</p>
                     </div>
                   </div>
+                  {branch.close.narration && (
+                    <div className="min-w-[14rem] flex-1 text-xs">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Narration</p>
+                      <p className="mt-0.5 text-slate-700 dark:text-slate-300">{branch.close.narration}</p>
+                    </div>
+                  )}
                   {canClose && (
                     <button
                       type="button"

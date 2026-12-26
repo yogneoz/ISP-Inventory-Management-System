@@ -79,6 +79,13 @@ export const NARRATION_TEMPLATE_SELECT = `SELECT nt.id, nt.code, nt.text,
 export const NARRATION_TEMPLATE_LIST_SQL = `${NARRATION_TEMPLATE_SELECT}
  ORDER BY nt.transaction_type ASC, nt.code ASC`;
 
+/** Narration text of the first active template of one transaction type. */
+export const NARRATION_TEMPLATE_ACTIVE_TEXT_BY_TYPE_SQL = `SELECT text
+ FROM narration_templates
+ WHERE active = TRUE AND transaction_type = $1
+ ORDER BY code ASC
+ LIMIT 1`;
+
 export const NARRATION_TEMPLATE_BY_ID_SQL = `${NARRATION_TEMPLATE_SELECT}
  WHERE nt.id = $1 LIMIT 1`;
 

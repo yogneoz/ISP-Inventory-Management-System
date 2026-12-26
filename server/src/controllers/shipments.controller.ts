@@ -643,6 +643,7 @@ try {
           if (newShipment.destinationBranchId) {
             await postTransferDispatchJournal(client, {
               shipmentId: String(newShipment.id),
+              trackingCode: newShipment.trackingCode,
               dateAD: newShipment.dispatchDateAD,
               sourceBranchId: String(newShipment.sourceBranchId),
               sourceBranchName: newShipment.sourceBranchName,
@@ -909,6 +910,7 @@ try {
         if (sh.destinationBranchId && sh.sourceBranchId && receiptValueLines.length > 0) {
           await postTransferReceiptJournal(client, {
             shipmentId: String(sh.id),
+            trackingCode: sh.trackingCode,
             dateAD: sh.receivedDateAD || businessDateAD(),
             sourceBranchId: String(sh.sourceBranchId),
             sourceBranchName: sh.sourceBranchName,

@@ -158,7 +158,11 @@ export type NarrationTransactionType =
   | 'VENDOR_PAYMENT'
   | 'EXPENSE'
   | 'PAYROLL'
-  | 'OPENING_BALANCE';
+  | 'OPENING_BALANCE'
+  | 'SALE'
+  | 'PURCHASE'
+  | 'CASH'
+  | 'TRANSFER';
 
 /** Quick-pick narration text; the journal stores the text, never this id. */
 export interface NarrationTemplate {

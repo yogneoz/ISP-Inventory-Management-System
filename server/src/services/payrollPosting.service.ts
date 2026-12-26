@@ -27,6 +27,7 @@ import {
   type AccountingClient,
   type JournalLeg,
 } from './accounting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 
 interface PostingAccount {
   id: string;
@@ -362,13 +363,19 @@ export async function postPayrollRunJournal(
     throw new ApiError(400, 'A payroll run needs at least one employee with a positive gross wage.');
   }
 
+  const fallbackMemo = `Payroll run ${input.runNo} for ${input.periodKey}`;
+  // The active PAYROLL narration template names the period; a multi-batch run
+  // keeps its batch suffix so its journals stay distinguishable.
+  const memoBase =
+    (await resolveNarrationTemplate(client, 'PAYROLL', {
+      period: input.periodKey,
+      run: input.runNo,
+    })) || fallbackMemo;
   const posted: PayrollJournalPosting[] = [];
   for (let index = 0; index < batches.length; index += 1) {
     const batchNo = index + 1;
     const memo =
-      batches.length > 1
-        ? `Payroll run ${input.runNo} for ${input.periodKey} (batch ${batchNo} of ${batches.length})`
-        : `Payroll run ${input.runNo} for ${input.periodKey}`;
+      batches.length > 1 ? `${memoBase} (batch ${batchNo} of ${batches.length})` : memoBase;
     const legs = buildPayrollRunBatchLegs(input, batches[index], accounts, memo);
     const journal = await postJournalLegs(client, {
       journalDateAD: input.dateAD,
