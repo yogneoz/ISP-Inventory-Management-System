@@ -367,10 +367,15 @@ export async function postPayrollRunJournal(
   // The active PAYROLL narration template names the period; a multi-batch run
   // keeps its batch suffix so its journals stay distinguishable.
   const memoBase =
-    (await resolveNarrationTemplate(client, 'PAYROLL', {
-      period: input.periodKey,
-      run: input.runNo,
-    })) || fallbackMemo;
+    (await resolveNarrationTemplate(
+      client,
+      'PAYROLL',
+      {
+        period: input.periodKey,
+        run: input.runNo,
+      },
+      input.runNo
+    )) || fallbackMemo;
   const posted: PayrollJournalPosting[] = [];
   for (let index = 0; index < batches.length; index += 1) {
     const batchNo = index + 1;

@@ -155,10 +155,15 @@ export async function postSalesInvoiceLedger(client: AccountingClient, input: Sa
   // The active SALE narration template fills the invoice number and customer
   // name; the journal stores that final text, never the template id.
   const memo =
-    (await resolveNarrationTemplate(client, 'SALE', {
-      invoice: input.invoice.invoiceNumber,
-      customer: input.invoice.customerName,
-    })) || fallbackMemo;
+    (await resolveNarrationTemplate(
+      client,
+      'SALE',
+      {
+        invoice: input.invoice.invoiceNumber,
+        customer: input.invoice.customerName,
+      },
+      input.invoice.invoiceNumber
+    )) || fallbackMemo;
   const legs: JournalLeg[] = [];
   if (total > 0) {
     legs.push(
@@ -217,10 +222,15 @@ export async function postPurchaseInvoiceLedger(client: AccountingClient, input:
   // The active PURCHASE narration template fills the invoice number and
   // supplier name; the journal stores that final text, never the template id.
   const memo =
-    (await resolveNarrationTemplate(client, 'PURCHASE', {
-      invoice: input.invoice.invoiceNumber,
-      supplier: input.invoice.supplierName,
-    })) || fallbackMemo;
+    (await resolveNarrationTemplate(
+      client,
+      'PURCHASE',
+      {
+        invoice: input.invoice.invoiceNumber,
+        supplier: input.invoice.supplierName,
+      },
+      input.invoice.invoiceNumber
+    )) || fallbackMemo;
   const legs: JournalLeg[] = [];
   if (net > 0) legs.push(ordinaryLeg(defaults.INVENTORY, true, net, memo));
   if (vat > 0) legs.push(ordinaryLeg(defaults.TAX_INPUT, true, vat, memo));
