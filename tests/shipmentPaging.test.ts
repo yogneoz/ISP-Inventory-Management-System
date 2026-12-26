@@ -119,7 +119,9 @@ describe('shipment paging bounds', () => {
     const page = buildShipmentListSql(opts);
     const count = buildShipmentCountSql(opts);
     const summary = buildShipmentSummarySql(opts);
-    const where = page.sql.slice(page.sql.indexOf(' WHERE '), page.sql.indexOf(' ORDER BY'));
+    // Start at the outer WHERE: select columns may carry a scalar subquery with its own WHERE.
+    const fromAt = page.sql.indexOf(' FROM shipments');
+    const where = page.sql.slice(page.sql.indexOf(' WHERE ', fromAt), page.sql.indexOf(' ORDER BY', fromAt));
     assert.ok(count.sql.endsWith(where), 'count must filter exactly like the page');
     assert.ok(summary.sql.includes(where), 'summary must filter exactly like the page');
     assert.deepEqual(count.params, page.params);

@@ -1168,6 +1168,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getCashBook',
       'getCostCenters',
       'getLenderOptions',
+      'getNarrationTemplates',
       'getSettlementAccounts',
       'postAccountingJournal',
       'searchAccountingAccounts',

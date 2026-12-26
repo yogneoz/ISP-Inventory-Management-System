@@ -1138,6 +1138,10 @@
       "durationMs": 207
     },
     {
+      "file": "tests/narrationTemplates.posting.test.ts",
+      "durationMs": 2124
+    },
+    {
       "file": "tests/navTabKeyGuard.test.ts",
       "durationMs": 666
     },
