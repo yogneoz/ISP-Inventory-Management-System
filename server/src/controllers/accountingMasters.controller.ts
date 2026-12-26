@@ -13,6 +13,14 @@ import { isForeignKeyViolation } from '../services/accounting.service';
 import { logAuditEvent } from '../services/audit.service';
 import { booleanFlag } from '../utils/booleanFlag';
 import {
+  NARRATION_MAX_LENGTH,
+  NARRATION_TRANSACTION_TYPES,
+  NARRATION_TYPE_LABELS,
+  findUnsupportedNarrationPlaceholders,
+  isNarrationFlowType,
+  narrationPlaceholdersFor,
+} from '../../../shared/narrationTemplate';
+import {
   ACCOUNTING_MASTER_BRANCH_EXISTS_SQL,
   COST_CENTER_BY_CODE_SQL,
   COST_CENTER_BY_ID_SQL,
@@ -22,6 +30,7 @@ import {
   COST_CENTER_LIST_SQL,
   COST_CENTER_UPDATE_SQL,
   COST_CENTER_USAGE_COUNT_SQL,
+  NARRATION_TEMPLATE_ACTIVE_TEXT_BY_TYPE_SQL,
   NARRATION_TEMPLATE_BY_CODE_SQL,
   NARRATION_TEMPLATE_BY_ID_SQL,
   NARRATION_TEMPLATE_DELETE_SQL,
@@ -46,19 +55,7 @@ import type {
 } from '../../../client/src/types';
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{0,29}$/;
-const NARRATION_TYPES = new Set<NarrationTransactionType>([
-  'ALL',
-  'MANUAL_JOURNAL',
-  'CUSTOMER_RECEIPT',
-  'VENDOR_PAYMENT',
-  'EXPENSE',
-  'PAYROLL',
-  'OPENING_BALANCE',
-  'SALE',
-  'PURCHASE',
-  'CASH',
-  'TRANSFER',
-]);
+const NARRATION_TYPES = new Set<NarrationTransactionType>(NARRATION_TRANSACTION_TYPES);
 
 function text(value: unknown, max: number): string {
   return String(value ?? '').trim().slice(0, max);
@@ -308,13 +305,33 @@ function parseNarrationTemplate(
   existing?: NarrationTemplate
 ): NarrationTemplate {
   const code = masterCode(body.code ?? existing?.code, 'Narration');
-  const narration = text(body.text ?? existing?.text, 1000);
+  const narration = String(body.text ?? existing?.text ?? '').trim();
   if (!narration) throw new ApiError(400, 'Narration text is required.');
+  if (narration.length > NARRATION_MAX_LENGTH) {
+    throw new ApiError(
+      400,
+      `Narration text is ${narration.length} characters; the limit is ${NARRATION_MAX_LENGTH}. Shorten it before saving.`
+    );
+  }
   const type = text(body.transactionType ?? existing?.transactionType ?? 'ALL', 40).toUpperCase() as
     | NarrationTransactionType
     | '';
   if (!type || !NARRATION_TYPES.has(type)) {
     throw new ApiError(400, 'Choose a valid narration transaction type.');
+  }
+  const unsupported = findUnsupportedNarrationPlaceholders(narration, type);
+  if (unsupported.length > 0) {
+    const allowed = narrationPlaceholdersFor(type).map((placeholder) => `{${placeholder.name}}`);
+    throw new ApiError(
+      400,
+      `${NARRATION_TYPE_LABELS[type]} cannot fill ${unsupported
+        .map((name) => `{${name}}`)
+        .join(', ')}. ${
+        allowed.length > 0
+          ? `Allowed placeholders: ${allowed.join(', ')}.`
+          : 'This type takes plain text only.'
+      }`
+    );
   }
   return {
     id: existing?.id || newId('nt'),
@@ -339,6 +356,25 @@ async function assertNarrationCodeAvailable(template: NarrationTemplate): Promis
     | undefined;
   if (conflict && conflict.id !== template.id) {
     throw new ApiError(409, `Narration code '${template.code}' is already in use.`);
+  }
+}
+
+async function assertNarrationActiveUnique(template: NarrationTemplate): Promise<void> {
+  if (!template.active || !isNarrationFlowType(template.transactionType)) return;
+  const active = getPgConnected()
+    ? ((
+        await pgPool.query(NARRATION_TEMPLATE_ACTIVE_TEXT_BY_TYPE_SQL, [template.transactionType])
+      ).rows as Array<{ id?: string; code?: string }>)
+    : narrationTemplates.filter(
+        (row) => row.active && row.transactionType === template.transactionType
+      );
+  const conflict = active.find((row) => row.id !== template.id);
+  if (conflict) {
+    const label = NARRATION_TYPE_LABELS[template.transactionType] || template.transactionType;
+    throw new ApiError(
+      409,
+      `Narration '${conflict.code}' is already the active template for ${label}. Retire it before activating '${template.code}'; only one template can be active for a posting flow.`
+    );
   }
 }
 
@@ -370,6 +406,7 @@ export async function get_narrationTemplates(req: any, res: Response): Promise<a
 export async function post_narrationTemplate(req: any, res: Response): Promise<any> {
   const template = parseNarrationTemplate(req.body || {});
   await assertNarrationCodeAvailable(template);
+  await assertNarrationActiveUnique(template);
   if (getPgConnected()) {
     await pgPool.query(NARRATION_TEMPLATE_INSERT_SQL, narrationTemplateInsertParams(template));
   }
@@ -393,6 +430,7 @@ export async function patch_narrationTemplate(req: any, res: Response): Promise<
   if (!existing) throw new ApiError(404, 'Narration template not found.');
   const template = parseNarrationTemplate(req.body || {}, existing);
   await assertNarrationCodeAvailable(template);
+  await assertNarrationActiveUnique(template);
   if (getPgConnected()) {
     await pgPool.query(NARRATION_TEMPLATE_UPDATE_SQL, narrationTemplateUpdateParams(template, id));
   }

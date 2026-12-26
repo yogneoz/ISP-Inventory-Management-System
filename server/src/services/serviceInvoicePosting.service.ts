@@ -21,6 +21,7 @@ import { roundMoney } from '../utils/money';
 import { ACCOUNTS_BY_POSTING_ROLES_SQL, type PostingRole } from '../models/accounting.repo';
 import { postJournal, type AccountingClient, type JournalLineInput } from './accounting.service';
 import { ensurePartySubledgerBook } from './partyLedgerBook.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 
 const SERVICE_ROLES = ['AR_CONTROL', 'SALES', 'TAX_OUTPUT'] as const satisfies readonly PostingRole[];
 
@@ -86,7 +87,16 @@ export async function postServiceInvoiceLedger(
   if (total <= 0) return null;
 
   const defaults = await loadPostingDefaults(client, SERVICE_ROLES);
-  const memo = `Service invoice ${input.invoice.invoiceNumber} — ${input.invoice.customerName}`;
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'SERVICE_INVOICE',
+      {
+        invoice: input.invoice.invoiceNumber,
+        customer: input.invoice.customerName,
+      },
+      input.invoice.invoiceNumber
+    )) || `Service invoice ${input.invoice.invoiceNumber} — ${input.invoice.customerName}`;
 
   // The AR control account only accepts a line whose subledger party has a book;
   // create the customer's book first, in this same transaction.

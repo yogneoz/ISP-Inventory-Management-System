@@ -506,6 +506,14 @@ export const ReceiveTransferPanel: React.FC<ReceiveTransferPanelProps> = ({
                                   </span>
                                 )}
                               </div>
+                              {sh.narration && (
+                                <span
+                                  className="mt-0.5 block max-w-[240px] truncate font-sans text-[10px] font-normal text-slate-400 dark:text-slate-500"
+                                  title={sh.narration}
+                                >
+                                  {sh.narration}
+                                </span>
+                              )}
                             </td>
 
                             {/* 3. Route */}

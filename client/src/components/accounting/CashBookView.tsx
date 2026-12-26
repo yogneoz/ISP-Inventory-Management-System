@@ -50,6 +50,7 @@ const VoucherRow: React.FC<{
       <ContraLabel lines={entry.contra} />
       {entry.memo && (
         <span className="mt-0.5 block max-w-[22rem] truncate text-[10px] text-slate-400 dark:text-slate-500" title={entry.memo}>
+          <span className="font-semibold">Narration: </span>
           {entry.memo}
         </span>
       )}

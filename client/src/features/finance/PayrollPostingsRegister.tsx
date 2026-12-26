@@ -548,6 +548,14 @@ export const PayrollPostingsRegister: React.FC<PayrollPostingsRegisterProps> = (
                         <span className="block text-[10px]">
                           {formatNumber(row.journalDebit, 2)}
                         </span>
+                        {row.narration && (
+                          <span
+                            className="block max-w-[220px] truncate text-[10px] text-slate-400 dark:text-slate-500"
+                            title={row.narration}
+                          >
+                            {row.narration}
+                          </span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-1 py-1.5 text-slate-500">
                         {row.paymentJournalNo ? (

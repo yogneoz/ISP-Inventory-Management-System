@@ -993,6 +993,14 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                         >
                           <td className={`p-2.5 font-mono font-bold text-blue-600 dark:text-blue-400`}>
                             {inv.invoiceNumber}
+                            {inv.narration && (
+                              <span
+                                className="block max-w-[220px] truncate font-sans text-[10px] font-normal text-slate-400 dark:text-slate-500"
+                                title={inv.narration}
+                              >
+                                {inv.narration}
+                              </span>
+                            )}
                           </td>
                           <td className="whitespace-nowrap p-2.5 text-center">
                             <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
@@ -1216,6 +1224,15 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
               </div>
             </div>
           </div>
+
+          {viewingInvoice.narration && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+              <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Narration
+              </div>
+              <div className="mt-0.5 text-slate-800 dark:text-slate-200">{viewingInvoice.narration}</div>
+            </div>
+          )}
 
           {/* Items Table */}
           {viewingInvoice.items && viewingInvoice.items.length > 0 && (

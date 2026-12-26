@@ -151,18 +151,8 @@ export interface CostCenter {
   isDemo?: boolean;
 }
 
-export type NarrationTransactionType =
-  | 'ALL'
-  | 'MANUAL_JOURNAL'
-  | 'CUSTOMER_RECEIPT'
-  | 'VENDOR_PAYMENT'
-  | 'EXPENSE'
-  | 'PAYROLL'
-  | 'OPENING_BALANCE'
-  | 'SALE'
-  | 'PURCHASE'
-  | 'CASH'
-  | 'TRANSFER';
+import type { NarrationTransactionType } from '../../../shared/narrationTemplate';
+export type { NarrationTransactionType };
 
 /** Quick-pick narration text; the journal stores the text, never this id. */
 export interface NarrationTemplate {
@@ -172,6 +162,10 @@ export interface NarrationTemplate {
   transactionType: NarrationTransactionType;
   active: boolean;
   isDemo?: boolean;
+  /** When the template last applied to a posted document. */
+  lastUsedAt?: string | null;
+  /** Reference of that document or journal source. */
+  lastUsedRef?: string | null;
 }
 
 export interface Branch {
@@ -934,6 +928,8 @@ export interface PurchaseInvoice {
   status?: 'POSTED' | 'CANCELLED';
   amountPaid: number;
   notes?: string;
+  /** Filled narration template text stored on the invoice's posting journal. */
+  narration?: string | null;
 }
 
 export interface ShipmentItem {
@@ -963,6 +959,8 @@ export interface Shipment {
   status: 'DISPATCHED' | 'IN_TRANSIT' | 'DELIVERED' | 'RECEIVED' | 'DISCREPANCY' | 'CANCELLED';
   items: ShipmentItem[];
   notes?: string;
+  /** Filled narration template text stored on the transfer's posting journal. */
+  narration?: string | null;
   receivedDateAD?: string;
   receivedDateBS?: string;
   receivedByNotes?: string;
@@ -1389,6 +1387,8 @@ export interface SalesInvoice {
    */
   status?: 'POSTED' | 'CANCELLED';
   notes?: string;
+  /** Filled narration template text stored on the invoice's posting journal. */
+  narration?: string | null;
   fiscalYearId?: string;
   isDemo?: boolean;
 }

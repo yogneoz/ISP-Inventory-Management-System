@@ -253,6 +253,115 @@ describe('accounting dimension masters API (real HTTP + PostgreSQL)', { skip: sk
     assert.equal((await del('/api/accounting/narrations/' + created.json.id, tokens.super)).status, 200);
   });
 
+  test('narration templates reject unsupported placeholders and text over 1000 characters', async () => {
+    const badPlaceholder = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-BAD-PH',
+      text: 'Sale {invoice} for {bogus}',
+      transactionType: 'SALE',
+      active: false,
+    });
+    assert.equal(badPlaceholder.status, 400, JSON.stringify(badPlaceholder.json));
+    assert.match(badPlaceholder.json.message, /\{bogus\}/);
+    assert.match(badPlaceholder.json.message, /\{invoice\}/);
+
+    const plainType = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-BAD-ALL',
+      text: 'General {invoice}',
+      transactionType: 'MANUAL_JOURNAL',
+      active: false,
+    });
+    assert.equal(plainType.status, 400, JSON.stringify(plainType.json));
+    assert.match(plainType.json.message, /plain text/i);
+
+    const tooLong = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-LONG',
+      text: 'x'.repeat(1001),
+      transactionType: 'ALL',
+      active: false,
+    });
+    assert.equal(tooLong.status, 400, JSON.stringify(tooLong.json));
+    assert.match(tooLong.json.message, /1000/);
+
+    const atLimit = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-LIMIT',
+      text: 'x'.repeat(1000),
+      transactionType: 'ALL',
+      active: false,
+    });
+    assert.equal(atLimit.status, 201, JSON.stringify(atLimit.json));
+
+    const editedTooLong = await patch('/api/accounting/narrations/' + atLimit.json.id, tokens.super, {
+      text: 'y'.repeat(1001),
+    });
+    assert.equal(editedTooLong.status, 400, JSON.stringify(editedTooLong.json));
+
+    const listed = await get('/api/accounting/narrations?includeInactive=1', tokens.super);
+    assert.equal(listed.status, 200);
+    assert.equal(
+      listed.json.some((row: any) =>
+        ['ACM-NT-BAD-PH', 'ACM-NT-BAD-ALL', 'ACM-NT-LONG'].includes(row.code)
+      ),
+      false
+    );
+  });
+
+  test('only one active narration template is allowed per posting-flow type', async () => {
+    const first = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-ADJ-1',
+      text: 'Stock adjustment one',
+      transactionType: 'STOCK_ADJUSTMENT',
+      active: true,
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.json));
+
+    const second = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-ADJ-2',
+      text: 'Stock adjustment two',
+      transactionType: 'STOCK_ADJUSTMENT',
+      active: true,
+    });
+    assert.equal(second.status, 409, JSON.stringify(second.json));
+    assert.match(second.json.message, /ACM-NT-ADJ-1/);
+
+    const inactive = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-ADJ-2',
+      text: 'Stock adjustment two',
+      transactionType: 'STOCK_ADJUSTMENT',
+      active: false,
+    });
+    assert.equal(inactive.status, 201, JSON.stringify(inactive.json));
+
+    const activate = await patch('/api/accounting/narrations/' + inactive.json.id, tokens.super, {
+      active: true,
+    });
+    assert.equal(activate.status, 409, JSON.stringify(activate.json));
+
+    const retire = await patch('/api/accounting/narrations/' + first.json.id, tokens.super, {
+      active: false,
+    });
+    assert.equal(retire.status, 200, JSON.stringify(retire.json));
+    const reactivate = await patch('/api/accounting/narrations/' + inactive.json.id, tokens.super, {
+      active: true,
+    });
+    assert.equal(reactivate.status, 200, JSON.stringify(reactivate.json));
+
+    // Manual quick-pick types may keep several active templates.
+    const manualA = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-MAN-1',
+      text: 'Manual one',
+      transactionType: 'MANUAL_JOURNAL',
+      active: true,
+    });
+    const manualB = await post('/api/accounting/narrations', tokens.super, {
+      code: 'ACM-NT-MAN-2',
+      text: 'Manual two',
+      transactionType: 'MANUAL_JOURNAL',
+      active: true,
+    });
+    assert.equal(manualA.status, 201, JSON.stringify(manualA.json));
+    assert.equal(manualB.status, 201, JSON.stringify(manualB.json));
+  });
+
   test('document numbering creates and edits a series without resetting its counter', async () => {
     const created = await post('/api/document-number-configs', tokens.super, {
       id: 'ACMDOC',

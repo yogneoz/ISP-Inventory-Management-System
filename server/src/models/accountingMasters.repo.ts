@@ -73,18 +73,29 @@ export function costCenterUpdateParams(center: Record<string, any>, id: string):
 }
 
 export const NARRATION_TEMPLATE_SELECT = `SELECT nt.id, nt.code, nt.text,
-  nt.transaction_type AS "transactionType", nt.active, nt.is_demo AS "isDemo"
+  nt.transaction_type AS "transactionType", nt.active, nt.is_demo AS "isDemo",
+  nt.last_used_at AS "lastUsedAt", nt.last_used_ref AS "lastUsedRef"
  FROM narration_templates nt`;
 
 export const NARRATION_TEMPLATE_LIST_SQL = `${NARRATION_TEMPLATE_SELECT}
  ORDER BY nt.transaction_type ASC, nt.code ASC`;
 
-/** Narration text of the first active template of one transaction type. */
-export const NARRATION_TEMPLATE_ACTIVE_TEXT_BY_TYPE_SQL = `SELECT text
+/**
+ * Active templates of one transaction type, lowest code first. Two rows are
+ * read so the resolver can detect legacy data with more than one active
+ * template and tell the operator which one applies.
+ */
+export const NARRATION_TEMPLATE_ACTIVE_TEXT_BY_TYPE_SQL = `SELECT id, code, text
  FROM narration_templates
  WHERE active = TRUE AND transaction_type = $1
  ORDER BY code ASC
- LIMIT 1`;
+ LIMIT 2`;
+
+/** Remember where a template last applied; the journal still keeps only text. */
+export const NARRATION_TEMPLATE_MARK_USED_SQL = `UPDATE narration_templates SET
+   last_used_at = CURRENT_TIMESTAMP,
+   last_used_ref = $2
+ WHERE id = $1`;
 
 export const NARRATION_TEMPLATE_BY_ID_SQL = `${NARRATION_TEMPLATE_SELECT}
  WHERE nt.id = $1 LIMIT 1`;
