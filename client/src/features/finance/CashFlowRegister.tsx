@@ -3,7 +3,9 @@
  * posted cash/bank journal lines, with branch and period filters.
  */
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Printer, Waves } from 'lucide-react';
+import { AlertTriangle, Download, Printer, Waves } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { cashFlowExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type {
@@ -143,6 +145,23 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
     }
   };
 
+  const exportCsv = () => {
+    if (!data) return;
+    const { rows, columns } = cashFlowExport(data);
+    const branchName =
+      scope.branchId === 'ALL'
+        ? 'All branches'
+        : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name || scope.branchId;
+    exportToCSV({
+      filename: `cash-flow-${data.to}`,
+      data: rows,
+      columns,
+      reportTitle: 'Cash Flow Statement',
+      branchName,
+      generatedBy: currentUser?.name,
+    });
+  };
+
   const printPdf = async () => {
     setPrinting(true);
     setPrintError('');
@@ -220,15 +239,26 @@ export const CashFlowRegister: React.FC<AccountingScreenProps> = ({
         />
       }
       headerActions={
-        <button
-          type="button"
-          onClick={printPdf}
-          disabled={printing || loading}
-          className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          <Printer className={`h-3.5 w-3.5 text-slate-400 ${printing ? 'animate-pulse' : ''}`} />
-          {printing ? 'Preparing PDF…' : 'Print / PDF'}
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!data || loading}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={printPdf}
+            disabled={printing || loading}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Printer className={`h-3.5 w-3.5 text-slate-400 ${printing ? 'animate-pulse' : ''}`} />
+            {printing ? 'Preparing PDF…' : 'Print / PDF'}
+          </button>
+        </>
       }
     >
       {printError && (

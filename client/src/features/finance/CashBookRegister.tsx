@@ -4,7 +4,9 @@
  * company balances with the selected branch's movement shown separately.
  */
 import React, { useEffect, useState } from 'react';
-import { Wallet } from 'lucide-react';
+import { Download, Wallet } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { cashBookExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type { CashBookResponse } from '../../services/api/accounting';
@@ -99,6 +101,23 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
             ? 'Each bank account day by day — opening, receipts, payments and closing — with the selected branch’s movement shown separately.'
             : 'Provider clearing balances awaiting settlement, with each branch’s wallet movement shown separately.';
   const isReconciliation = view === 'RECONCILE' || view === 'WALLET_RECONCILE';
+
+  const exportCsv = () => {
+    if (!data || isReconciliation) return;
+    const { rows, columns } = cashBookExport(data);
+    const branchName =
+      scope.branchId === 'ALL'
+        ? 'All branches'
+        : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name || scope.branchId;
+    exportToCSV({
+      filename: `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${data.to}`,
+      data: rows,
+      columns,
+      reportTitle: title,
+      branchName,
+      generatedBy: currentUser?.name,
+    });
+  };
   return (
     <>
     <AccountingRegisterShell
@@ -116,6 +135,18 @@ export const CashBookRegister: React.FC<AccountingScreenProps> = ({
             items={cashBookKpis(data, bookView)}
             className="border-0 bg-transparent px-0 py-0 dark:bg-transparent"
           />
+        )
+      }
+      headerActions={
+        isReconciliation || !data ? undefined : (
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            CSV
+          </button>
         )
       }
       onRefresh={() => setReloadKey((key) => key + 1)}

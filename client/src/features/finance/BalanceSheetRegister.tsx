@@ -5,7 +5,9 @@
  * the Closing view keeps the statutory point-in-time contract.
  */
 import React, { useEffect, useState } from 'react';
-import { Landmark } from 'lucide-react';
+import { Download, Landmark } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { balanceSheetExport, balanceSheetMovementExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type {
@@ -163,6 +165,37 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
   const activeLoading = view === 'MOVEMENT' ? movementLoading : loading;
   const activeError = view === 'MOVEMENT' ? movementError : error;
 
+  const branchName =
+    scope.branchId === 'ALL'
+      ? 'All branches'
+      : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name || scope.branchId;
+  const canExport = view === 'MOVEMENT' ? Boolean(movement) : Boolean(data);
+  const exportCsv = () => {
+    if (view === 'MOVEMENT') {
+      if (!movement) return;
+      const { rows, columns } = balanceSheetMovementExport(movement);
+      exportToCSV({
+        filename: `balance-sheet-movement-${movement.asOf}`,
+        data: rows,
+        columns,
+        reportTitle: 'Balance Sheet Movement',
+        branchName,
+        generatedBy: currentUser?.name,
+      });
+      return;
+    }
+    if (!data) return;
+    const { rows, columns } = balanceSheetExport(data);
+    exportToCSV({
+      filename: `balance-sheet-${data.asOf}`,
+      data: rows,
+      columns,
+      reportTitle: 'Balance Sheet',
+      branchName,
+      generatedBy: currentUser?.name,
+    });
+  };
+
   return (
     <AccountingRegisterShell
       title="Balance Sheet"
@@ -187,6 +220,15 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
               <StatementFormatToggle format={format} onChange={setFormat} />
             </>
           )}
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!canExport}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            CSV
+          </button>
         </>
       }
       summary={

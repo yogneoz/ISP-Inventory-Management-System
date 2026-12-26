@@ -3,7 +3,9 @@
  * ledger. Registered under Finance & Accounting with the `gl-view` gate.
  */
 import React, { useEffect, useState } from 'react';
-import { TrendingUp } from 'lucide-react';
+import { Download, TrendingUp } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { profitAndLossExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type { ProfitAndLossResponse, StatementGroupBlock } from '../../services/api/accounting';
@@ -121,6 +123,24 @@ export const ProfitAndLossRegister: React.FC<AccountingScreenProps> = ({
     setOpenGroup(null);
   }, [data, view, format, comparative]);
 
+  const exportCsv = () => {
+    if (!data) return;
+    const { rows, columns } = profitAndLossExport(data, view);
+    const branchName =
+      scope.branchId === 'ALL'
+        ? 'All branches'
+        : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name || scope.branchId;
+    const trading = view === 'TRADING';
+    exportToCSV({
+      filename: `${trading ? 'trading-account' : 'profit-and-loss'}-${data.to}`,
+      data: rows,
+      columns,
+      reportTitle: trading ? 'Trading Account' : 'Profit & Loss',
+      branchName,
+      generatedBy: currentUser?.name,
+    });
+  };
+
   return (
     <AccountingRegisterShell
       summary={
@@ -143,6 +163,15 @@ export const ProfitAndLossRegister: React.FC<AccountingScreenProps> = ({
           <ComparativeToggle enabled={comparative} onChange={setComparative} />
           <ProfitAndLossViewToggle view={view} onChange={setView} />
           <StatementFormatToggle format={format} onChange={setFormat} />
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!data}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            CSV
+          </button>
         </>
       }
       onRefresh={() => setReloadKey((key) => key + 1)}
