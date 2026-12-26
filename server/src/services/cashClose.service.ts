@@ -32,6 +32,7 @@ import {
   type DailyCashCloseRow,
 } from '../models/cashClose.repo';
 import { isAccountingDate, type AccountingClient } from './accounting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 
 export interface CashCloseRecord {
   id: string;
@@ -45,6 +46,8 @@ export interface CashCloseRecord {
   countedClosing: number;
   /** counted − expected at close time. */
   variance: number;
+  /** Filled CASH narration template text at close; null when no template matched. */
+  narration: string | null;
   status: 'CLOSED' | 'OPEN';
   closedBy: string | null;
   closedAt: string | null;
@@ -112,6 +115,7 @@ function mapClose(row: any): CashCloseRecord {
     expectedClosing: money(row.expectedClosing),
     countedClosing: money(row.countedClosing),
     variance: money(row.variance),
+    narration: row.narration ? String(row.narration) : null,
     status: row.status === 'OPEN' ? 'OPEN' : 'CLOSED',
     closedBy: row.closedBy ? String(row.closedBy) : null,
     closedAt: row.closedAt ? String(row.closedAt) : null,
@@ -258,6 +262,12 @@ export async function closeCashDay(
   // The close is a persisted business-day record: derive its BS half from the
   // seeded calendar in this same transaction, never from the request body.
   const dateBS = await bsDateOrThrow(input.dateAD, client);
+  // The active CASH narration template fills the branch name and the business
+  // date; the close stores that final text, never the template id.
+  const narration = await resolveNarrationTemplate(client, 'CASH', {
+    branch: String(figures.name || figures.code || input.branchId),
+    date: input.dateAD,
+  });
 
   const row = existing
     ? (
@@ -273,6 +283,7 @@ export async function closeCashDay(
             countedClosing: input.countedClosing,
             variance,
             closedBy: input.actor,
+            narration,
           })
         )
       ).rows[0]
@@ -291,6 +302,7 @@ export async function closeCashDay(
             countedClosing: input.countedClosing,
             variance,
             closedBy: input.actor,
+            narration,
           })
         )
       ).rows[0];

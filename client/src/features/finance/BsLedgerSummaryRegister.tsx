@@ -5,7 +5,9 @@
  * slice; every displayed grouping comes from bs_day_records server-side.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle2, Download } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { bsLedgerSummaryExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type {
@@ -121,6 +123,33 @@ export const BsLedgerSummaryRegister: React.FC<AccountingScreenProps> = ({
       dateMode={dateMode}
       loading={loading}
       error={error}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => {
+            if (!data) return;
+            const { rows, columns } = bsLedgerSummaryExport(data);
+            const branchName =
+              scope.branchId === 'ALL'
+                ? 'All branches'
+                : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name ||
+                  scope.branchId;
+            exportToCSV({
+              filename: `bs-ledger-summary-${data.to}`,
+              data: rows,
+              columns,
+              reportTitle: 'BS Ledger Summary',
+              branchName,
+              generatedBy: currentUser?.name,
+            });
+          }}
+          disabled={!data}
+          className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <Download className="h-3.5 w-3.5 text-slate-400" />
+          CSV
+        </button>
+      }
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}
       /* The window the SERVER resolved is the period this screen reports on. */

@@ -370,7 +370,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
           Voucher: journal.journalNo,
           Type: sourceLabel(journal.sourceType),
           Party: journal.party || '',
-          SourceDocument: journal.memo || '',
+          Narration: journal.memo || '',
           Debit: journal.totalDebit,
           Credit: journal.totalCredit,
           Branch: journal.branchName || journal.branchId || '',
@@ -382,7 +382,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
           { key: 'Voucher', label: 'Voucher' },
           { key: 'Type', label: 'Type' },
           { key: 'Party', label: 'Party' },
-          { key: 'SourceDocument', label: 'Source document' },
+          { key: 'Narration', label: 'Narration' },
           { key: 'Debit', label: 'Debit' },
           { key: 'Credit', label: 'Credit' },
           { key: 'Branch', label: 'Branch' },
@@ -584,7 +584,7 @@ export const DayBookRegister: React.FC<DayBookRegisterProps> = ({
                   <th className="px-2 py-1.5">Date</th>
                   <th className="px-2 py-1.5">Voucher No.</th>
                   <th className="px-2 py-1.5">Type</th>
-                  <th className="px-2 py-1.5">Party / source document</th>
+                  <th className="px-2 py-1.5">Party / narration</th>
                   <th className="px-2 py-1.5 text-right">Debit</th>
                   <th className="px-2 py-1.5 text-right">Credit</th>
                   <th className="px-2 py-1.5">Status</th>

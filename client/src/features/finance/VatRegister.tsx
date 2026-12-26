@@ -197,6 +197,7 @@ export const VatRegister: React.FC<VatRegisterProps> = ({
           description lives only here; the print letterhead keeps its own
           print-only subtitle. */}
       <PageHeader
+        className="print:hidden"
         title="Purchase VAT Register (Input Tax)"
         description={`IRD Nepal Tax compliant input-VAT ledger from purchase bills, ${getDefaultTaxRate()}% input tax deduction, and supplier PAN records. Output VAT lives in the Sales Invoices register; the monthly VAT Return reconciles both sides.`}
         icon={<Receipt className="h-5 w-5 text-indigo-500" />}

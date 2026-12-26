@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Phase 2 payroll run lifecycle — generated DRAFT → APPROVED → POSTED → PAID.
@@ -236,6 +237,10 @@ describe('generated payroll run lifecycle (real HTTP + PostgreSQL)', { skip: ski
   }
 
   async function cleanup() {
+    await replayOnContention('Payroll run fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query(
       `DELETE FROM gl_journals WHERE branch_id = ANY($1::varchar[])`,
       [[BRANCH, OTHER_BRANCH]]

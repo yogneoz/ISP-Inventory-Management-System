@@ -31,6 +31,7 @@
  *     reopened, so the close can never double-post.
  */
 import { ApiError } from '../errors/ApiError';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 import { roundMoney } from '../utils/money';
 import { FY_CLOSE_SQL } from '../models/admin.repo';
 import {
@@ -211,12 +212,19 @@ export async function postOpeningBalances(
     periodKey = journalDateAD.slice(0, 7);
   }
 
+  const openingMemo =
+    (await resolveNarrationTemplate(
+      client,
+      'OPENING_BALANCE',
+      { fiscal_year: fiscalYear.code, branch: branchId },
+      fiscalYear.code
+    )) || `Opening balances for branch ${branchId}`;
   const posted = await postJournal(client, {
     journalDateAD,
     branchId,
     sourceType: OPENING_SOURCE,
     sourceId: openingSourceId(register, branchId, fiscalYearId),
-    memo: `Opening balances for branch ${branchId}`,
+    memo: openingMemo,
     lines,
     actor: input.actor || null,
     isDemo: false,
@@ -642,12 +650,19 @@ export async function closeFiscalYear(
       });
     }
 
+    const closingMemo =
+      (await resolveNarrationTemplate(
+        client,
+        'CLOSING_ENTRY',
+        { fiscal_year: fiscalYear.code, branch: branchId },
+        fiscalYear.code
+      )) || `Year-end close ${fiscalYear.code} for branch ${branchId}`;
     await postJournal(client, {
       journalDateAD: String(fiscalYear.endDateAD).slice(0, 10),
       branchId,
       sourceType: YEAR_END_SOURCE,
       sourceId: fiscalYearId,
-      memo: `Year-end close ${fiscalYear.code} for branch ${branchId}`,
+      memo: closingMemo,
       lines,
       actor: input.actor || null,
       isDemo: false,

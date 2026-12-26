@@ -1964,7 +1964,9 @@ CREATE TABLE IF NOT EXISTS gl_account_groups (
     account_type VARCHAR(20) NOT NULL CHECK (account_type IN ('ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE')),
     statement_group VARCHAR(30) NOT NULL CHECK (statement_group IN (
         'CURRENT_ASSET', 'NON_CURRENT_ASSET', 'CURRENT_LIABILITY', 'NON_CURRENT_LIABILITY',
-        'EQUITY', 'REVENUE', 'COST_OF_SALES', 'OPERATING_EXPENSE', 'OTHER_INCOME', 'OTHER_EXPENSE'
+        'EQUITY', 'REVENUE', 'COST_OF_SALES', 'OPERATING_EXPENSE', 'OTHER_INCOME', 'OTHER_EXPENSE',
+        'BONUS', 'DEPRECIATION_AMORTISATION', 'IMPAIRMENT', 'FINANCE_COST', 'INCOME_TAX',
+        'OTHER_COMPREHENSIVE_INCOME'
     )),
     normal_balance VARCHAR(6) NOT NULL CHECK (normal_balance IN ('DEBIT', 'CREDIT')),
     sort_order INT NOT NULL DEFAULT 0,
@@ -2202,6 +2204,8 @@ CREATE TABLE IF NOT EXISTS narration_templates (
     transaction_type VARCHAR(40) NOT NULL DEFAULT 'ALL',
     active BOOLEAN NOT NULL DEFAULT TRUE,
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    last_used_at TIMESTAMP WITH TIME ZONE,
+    last_used_ref VARCHAR(200),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -2711,6 +2715,7 @@ CREATE TABLE IF NOT EXISTS daily_cash_closes (
     expected_closing NUMERIC(14, 2) NOT NULL DEFAULT 0,
     counted_closing NUMERIC(14, 2) NOT NULL DEFAULT 0,
     variance NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    narration TEXT,
     status VARCHAR(10) NOT NULL DEFAULT 'CLOSED' CHECK (status IN ('CLOSED', 'OPEN')),
     closed_by VARCHAR(150),
     closed_at TIMESTAMP WITH TIME ZONE,
@@ -2727,6 +2732,7 @@ CREATE TABLE IF NOT EXISTS daily_cash_closes (
 
 CREATE INDEX IF NOT EXISTS idx_daily_cash_closes_date ON daily_cash_closes(business_date_ad, branch_id);
 ALTER TABLE daily_cash_closes ADD COLUMN IF NOT EXISTS business_date_bs VARCHAR(20);
+ALTER TABLE daily_cash_closes ADD COLUMN IF NOT EXISTS narration TEXT;
 
 -- ============================================================================
 -- 34b. Cash, bank and wallet custody reconciliation

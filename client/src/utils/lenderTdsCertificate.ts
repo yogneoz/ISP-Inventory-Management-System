@@ -19,20 +19,6 @@ function dateRangeLabel(from: string | null, to: string | null): string {
   return 'All posted repayments';
 }
 
-/** Drop repeated comma-separated address parts (city already inside address). */
-function compactAddress(value: string): string {
-  const seen = new Set<string>();
-  return value
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => {
-      if (!part || seen.has(part.toLowerCase())) return false;
-      seen.add(part.toLowerCase());
-      return true;
-    })
-    .join(', ');
-}
-
 /**
  * A standalone withholding certificate for the posted TDS-bearing repayments
  * in a lender statement. Built as escaped HTML so the browser's print dialog
@@ -45,7 +31,7 @@ export function buildLenderTdsCertificateHtml(
   const withheld = statement.tdsEntries.filter((row) => row.tdsStatus === 'WITHHELD');
   const companyName =
     companyProfile?.legalName || companyProfile?.name || 'Inventory Management System';
-  const companyAddress = compactAddress(getCompanyAddress(companyProfile));
+  const companyAddress = getCompanyAddress(companyProfile);
   const companyContact = [
     companyProfile?.phone ? `Tel: ${companyProfile.phone}` : '',
     companyProfile?.email || '',

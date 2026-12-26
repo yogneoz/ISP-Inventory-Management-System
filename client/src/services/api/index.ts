@@ -460,6 +460,7 @@ export const api = {
   getFixedAssetCursorPage: inventory.getFixedAssetCursorPage,
   getFixedAssetExport: inventory.getFixedAssetExport,
   getFixedAssetOverview: inventory.getFixedAssetOverview,
+  postFixedAssetDepreciation: inventory.postFixedAssetDepreciation,
   getAvailableFixedAssets: inventory.getAvailableFixedAssets,
   lookupFixedAsset: inventory.lookupFixedAsset,
 

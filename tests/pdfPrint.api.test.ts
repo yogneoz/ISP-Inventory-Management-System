@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * PDF reporting — real HTTP routes against PostgreSQL.
@@ -128,6 +129,10 @@ describe('PDF reporting (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
   }
 
   async function cleanup() {
+    await replayOnContention('PDF print fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1::varchar[])', [[BR, OTHER]]);
     await pool!.query("DELETE FROM sales_invoices WHERE id LIKE 'pdf-%'");
     await pool!.query("DELETE FROM purchase_invoices WHERE id LIKE 'pdf-%'");

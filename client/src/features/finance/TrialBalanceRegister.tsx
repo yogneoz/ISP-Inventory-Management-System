@@ -5,7 +5,9 @@
  * with its own branch/as-of scope and `gl-view` gate.
  */
 import React, { useEffect, useState } from 'react';
-import { Scale } from 'lucide-react';
+import { Download, Scale } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { trialBalanceExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type { TrialBalanceResponse } from '../../services/api/accounting';
@@ -120,6 +122,23 @@ export const TrialBalanceRegister: React.FC<AccountingScreenProps> = ({
     setDrilldown(null);
   }, [data, detail, comparative]);
 
+  const exportCsv = () => {
+    if (!data) return;
+    const { rows, columns } = trialBalanceExport(data, detail);
+    const branchName =
+      scope.branchId === 'ALL'
+        ? 'All branches'
+        : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name || scope.branchId;
+    exportToCSV({
+      filename: `trial-balance-${data.to}`,
+      data: rows,
+      columns,
+      reportTitle: 'Trial Balance',
+      branchName,
+      generatedBy: currentUser?.name,
+    });
+  };
+
   return (
     <AccountingRegisterShell
       title="Trial Balance"
@@ -146,6 +165,15 @@ export const TrialBalanceRegister: React.FC<AccountingScreenProps> = ({
         <>
           <ComparativeToggle enabled={comparative} onChange={setComparative} />
           <TrialBalanceDetailToggle detail={detail} onChange={setDetail} />
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!data}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            CSV
+          </button>
         </>
       }
       onRefresh={() => setReloadKey((key) => key + 1)}

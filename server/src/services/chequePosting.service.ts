@@ -33,6 +33,7 @@ import {
   type ChequeSourceDocType,
 } from '../models/chequeRegister.repo';
 import { postJournalLegs, type AccountingClient, type JournalLeg } from './accounting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 
 export interface ChequeInstrumentDocument {
   id: string;
@@ -282,7 +283,18 @@ export async function postChequeClearance(
     ? await loadSettlementAccount(client, chosen)
     : defaults.BANK;
 
-  const memo = chequeMemo(instrument);
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'CHEQUE',
+      {
+        cheque: instrument.chequeNo,
+        party: instrument.party,
+        direction: received ? 'received' : 'issued',
+        amount: amount.toFixed(2),
+      },
+      instrument.chequeNo
+    )) || chequeMemo(instrument);
   const legs: JournalLeg[] = received
     ? [
         { accountId: settlement.id, increase: true, amount, memo },

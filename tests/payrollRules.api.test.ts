@@ -7,6 +7,7 @@
  * partial payments that clear salary payable in installments.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -159,6 +160,10 @@ describe('payroll rules engine (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
   }
 
   async function cleanup() {
+    await replayOnContention('Payroll rules fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query(
       `DELETE FROM gl_journals WHERE branch_id = ANY($1::varchar[])`,
       [[BRANCH, OTHER_BRANCH]]

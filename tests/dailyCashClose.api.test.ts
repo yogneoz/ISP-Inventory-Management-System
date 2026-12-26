@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Daily cash close — real HTTP routes against PostgreSQL.
@@ -112,6 +113,10 @@ describe('daily cash close (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => 
   const post = (path: string, body: unknown, auth = token) => request('POST', path, body, auth);
 
   async function cleanup() {
+    await replayOnContention('Daily cash close fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM daily_cash_closes WHERE branch_id = ANY($1::varchar[])', [BRANCH_IDS]);
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1::varchar[])', [BRANCH_IDS]);
     await pool!.query("DELETE FROM gl_accounts WHERE code = 'CCT-BANK'");

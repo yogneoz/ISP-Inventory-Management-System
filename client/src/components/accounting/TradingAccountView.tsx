@@ -1,7 +1,7 @@
 import React from 'react';
 import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import type { ProfitAndLossResponse, StatementGroupBlock } from '../../services/api/accounting';
-import { SectionBody } from './StatementPrimitives';
+import { SectionBody, StatementAmount } from './StatementPrimitives';
 import { TAccountView } from './TAccountView';
 import { buildTradingAccount, type StatementFormat } from './statementTFormat';
 import { ComparativePanel } from './ComparativePanel';
@@ -116,17 +116,18 @@ export const TradingAccountView: React.FC<{
         <div className="border-t border-slate-200 bg-slate-100 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/80">
           <div className="flex items-center justify-between py-0.5 text-slate-600 dark:text-slate-400">
             <span>Revenue</span>
-            <span className="font-mono">{money(data.revenue)}</span>
+            <StatementAmount value={data.revenue} />
           </div>
           <div className="flex items-center justify-between py-0.5 text-slate-600 dark:text-slate-400">
             <span>Less: cost of sales</span>
-            <span className="font-mono">{money(data.costOfSales)}</span>
+            <StatementAmount value={data.costOfSales} />
           </div>
           <div className="mt-1 flex items-center justify-between border-t border-slate-200 pt-1 text-sm font-bold text-slate-900 dark:border-slate-700 dark:text-white">
             <span>Gross profit</span>
-            <span className={`font-mono ${data.grossProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
-              {money(data.grossProfit)}
-            </span>
+            <StatementAmount
+              value={data.grossProfit}
+              className={data.grossProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}
+            />
           </div>
         </div>
       </div>

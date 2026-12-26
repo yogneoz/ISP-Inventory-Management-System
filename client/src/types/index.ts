@@ -151,14 +151,8 @@ export interface CostCenter {
   isDemo?: boolean;
 }
 
-export type NarrationTransactionType =
-  | 'ALL'
-  | 'MANUAL_JOURNAL'
-  | 'CUSTOMER_RECEIPT'
-  | 'VENDOR_PAYMENT'
-  | 'EXPENSE'
-  | 'PAYROLL'
-  | 'OPENING_BALANCE';
+import type { NarrationTransactionType } from '../../../shared/narrationTemplate';
+export type { NarrationTransactionType };
 
 /** Quick-pick narration text; the journal stores the text, never this id. */
 export interface NarrationTemplate {
@@ -168,6 +162,10 @@ export interface NarrationTemplate {
   transactionType: NarrationTransactionType;
   active: boolean;
   isDemo?: boolean;
+  /** When the template last applied to a posted document. */
+  lastUsedAt?: string | null;
+  /** Reference of that document or journal source. */
+  lastUsedRef?: string | null;
 }
 
 export interface Branch {
@@ -630,6 +628,29 @@ export interface FixedAssetOverview {
   categories?: string[];
 }
 
+/** Result of one branch-and-month fixed-asset depreciation posting run. */
+export interface FixedAssetDepreciationRunResult {
+  periodKey: string;
+  branchId: string;
+  journalDateAD: string;
+  posted: Array<{
+    assetId: string;
+    tagNumber: string;
+    amount: number;
+    journalNo: string;
+    accumulatedBefore: number;
+    accumulatedAfter: number;
+    base: number;
+    netBookValueAfter: number;
+  }>;
+  alreadyPosted: Array<{ assetId: string; tagNumber: string }>;
+  skipped: Array<{ assetId: string; tagNumber: string; reason: string }>;
+  total: number;
+  journalTotal: number;
+  assetCount: number;
+  message: string;
+}
+
 /** VOL-4b: one server-paged slice of the device register. */
 export interface CustomerDevicePage {
   data: CustomerDeviceRecord[];
@@ -907,6 +928,8 @@ export interface PurchaseInvoice {
   status?: 'POSTED' | 'CANCELLED';
   amountPaid: number;
   notes?: string;
+  /** Filled narration template text stored on the invoice's posting journal. */
+  narration?: string | null;
 }
 
 export interface ShipmentItem {
@@ -936,6 +959,8 @@ export interface Shipment {
   status: 'DISPATCHED' | 'IN_TRANSIT' | 'DELIVERED' | 'RECEIVED' | 'DISCREPANCY' | 'CANCELLED';
   items: ShipmentItem[];
   notes?: string;
+  /** Filled narration template text stored on the transfer's posting journal. */
+  narration?: string | null;
   receivedDateAD?: string;
   receivedDateBS?: string;
   receivedByNotes?: string;
@@ -1362,6 +1387,8 @@ export interface SalesInvoice {
    */
   status?: 'POSTED' | 'CANCELLED';
   notes?: string;
+  /** Filled narration template text stored on the invoice's posting journal. */
+  narration?: string | null;
   fiscalYearId?: string;
   isDemo?: boolean;
 }

@@ -310,6 +310,22 @@ export async function fetchJson<T>(endpoint: string, options?: RequestInit, conf
       // throws, which turned a successful call into a rejection every caller
       // had to swallow (POST /api/customer-devices/exchange/refusal).
       if (res.status === 204) return undefined as T;
+      const narrationWarning = res.headers.get('x-narration-warning');
+      if (narrationWarning && !isGet && typeof window !== 'undefined') {
+        let warningMessage = narrationWarning;
+        try {
+          warningMessage = decodeURIComponent(narrationWarning);
+        } catch {
+          // Keep the raw header text when it is not URI-encoded.
+        }
+        if (warningMessage) {
+          const warningToast: ApiToastIntent = {
+            message: `Narration warning: ${warningMessage}`,
+            dismissAfterMs: 12000,
+          };
+          window.dispatchEvent(new CustomEvent(API_TOAST_EVENT, { detail: warningToast }));
+        }
+      }
       const body = await res.json();
       if (reportCacheKey) {
         setCachedReport(reportCacheKey, body, reportCacheTtlMs, requestGeneration);

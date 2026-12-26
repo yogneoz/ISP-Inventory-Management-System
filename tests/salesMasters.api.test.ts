@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Sales Agents & Areas + customer defaults + invoice snapshots (real HTTP + PG).
@@ -64,8 +65,11 @@ describe('sales areas, agents and invoice snapshots (real HTTP + PostgreSQL)', {
   const patch = (path: string, token: string | undefined, body: unknown) => request('PATCH', path, token, body);
   const del = (path: string, token: string | undefined) => request('DELETE', path, token);
 
-  before(async () => {
-    await ensureReferenceData(pool!, TODAY);
+  async function cleanup() {
+    await replayOnContention('Sales masters fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query("DELETE FROM gl_journals WHERE source_id = 'sm-si-1' OR memo LIKE 'SM TEST%'");
     await pool!.query("DELETE FROM sales_invoices WHERE id = 'sm-si-1'");
     await pool!.query("DELETE FROM customer_records WHERE id = 'sm-customer'");
@@ -75,6 +79,11 @@ describe('sales areas, agents and invoice snapshots (real HTTP + PostgreSQL)', {
     await pool!.query("DELETE FROM products WHERE id = 'sm-product'");
     await pool!.query("DELETE FROM branches WHERE id = $1", [BR]);
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%SM TEST%' OR details LIKE '%SM-AR-%' OR details LIKE '%SM-AG-%'");
+  }
+
+  before(async () => {
+    await ensureReferenceData(pool!, TODAY);
+    await cleanup();
 
     await pool!.query(
       `INSERT INTO branches (id, code, name, location) VALUES ($1, 'SMB', 'SM Sales Branch', 'Test')`,
@@ -108,15 +117,7 @@ describe('sales areas, agents and invoice snapshots (real HTTP + PostgreSQL)', {
     if (close) await close();
     setPermissionMatrix({});
     if (pool) {
-      await pool.query("DELETE FROM gl_journals WHERE source_id = 'sm-si-1' OR memo LIKE 'SM TEST%'");
-      await pool.query("DELETE FROM sales_invoices WHERE id = 'sm-si-1'");
-      await pool.query("DELETE FROM customer_records WHERE id = 'sm-customer'");
-      await pool.query("DELETE FROM sales_agents WHERE code LIKE 'SM-AG-%'");
-      await pool.query("DELETE FROM areas WHERE code LIKE 'SM-AR-%'");
-      await pool.query("DELETE FROM inventory_stock WHERE product_id = 'sm-product'");
-      await pool.query("DELETE FROM products WHERE id = 'sm-product'");
-      await pool.query("DELETE FROM branches WHERE id = $1", [BR]);
-      await purgeAuditLogs(pool, "DELETE FROM audit_logs WHERE details LIKE '%SM TEST%' OR details LIKE '%SM-AR-%' OR details LIKE '%SM-AG-%'");
+      await cleanup();
       await pool.end();
     }
   });

@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * ACC-2 — cash, bank and wallet custody over real HTTP + PostgreSQL.
@@ -102,6 +103,10 @@ describe('cash, bank and wallet custody (real HTTP + PostgreSQL)', { skip: skipN
   const post = (path: string, body: unknown, auth = token) => request('POST', path, body, auth);
 
   async function cleanup() {
+    await replayOnContention('Cash custody fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM daily_cash_closes WHERE branch_id = ANY($1::varchar[])', [[BR_A, BR_B]]);
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1::varchar[])', [[BR_A, BR_B]]);
     await pool!.query('DELETE FROM gl_accounts WHERE code LIKE $1', [`${PREFIX}-%`]);

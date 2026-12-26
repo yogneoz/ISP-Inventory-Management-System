@@ -31,6 +31,7 @@ import {
   type JournalLeg,
 } from './accounting.service';
 import { reverseSourceJournal } from './invoicePosting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 
 const SALES_RETURN_ROLES = ['AR_CONTROL', 'SALES_RETURNS', 'TAX_OUTPUT', 'COGS', 'INVENTORY'] as const satisfies readonly PostingRole[];
 const PURCHASE_RETURN_ROLES = ['AP_CONTROL', 'INVENTORY', 'TAX_INPUT'] as const satisfies readonly PostingRole[];
@@ -156,7 +157,17 @@ export async function postSalesReturnJournal(client: AccountingClient, input: Sa
   if (Math.abs(total) < 0.005 && Math.abs(cogsTotal) < 0.005) return null;
 
   const defaults = await loadDefaults(client, SALES_RETURN_ROLES, 'sales returns');
-  const memo = `Sales return ${input.ret.returnNumber}`;
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'CREDIT_NOTE',
+      {
+        return: input.ret.returnNumber,
+        customer: input.ret.customerName,
+        amount: total.toFixed(2),
+      },
+      input.ret.returnNumber
+    )) || `Sales return ${input.ret.returnNumber}`;
   const legs: JournalLeg[] = [];
   if (total > 0) {
     legs.push(
@@ -221,7 +232,17 @@ export async function postPurchaseReturnJournal(client: AccountingClient, input:
   if (Math.abs(total) < 0.005) return null;
 
   const defaults = await loadDefaults(client, PURCHASE_RETURN_ROLES, 'purchase returns');
-  const memo = `Purchase return ${input.ret.returnNumber}`;
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'DEBIT_NOTE',
+      {
+        return: input.ret.returnNumber,
+        supplier: input.ret.supplierName,
+        amount: total.toFixed(2),
+      },
+      input.ret.returnNumber
+    )) || `Purchase return ${input.ret.returnNumber}`;
   const legs: JournalLeg[] = [
     controlLeg(
       defaults.AP_CONTROL,

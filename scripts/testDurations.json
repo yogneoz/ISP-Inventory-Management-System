@@ -566,6 +566,10 @@
       "durationMs": 300
     },
     {
+      "file": "tests/depreciationPosting.ui.test.ts",
+      "durationMs": 443
+    },
+    {
       "file": "tests/df12Cleanup.test.ts",
       "durationMs": 2505
     },
@@ -1132,6 +1136,10 @@
     {
       "file": "tests/money.test.ts",
       "durationMs": 207
+    },
+    {
+      "file": "tests/narrationTemplates.posting.test.ts",
+      "durationMs": 2124
     },
     {
       "file": "tests/navTabKeyGuard.test.ts",

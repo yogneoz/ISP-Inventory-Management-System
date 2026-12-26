@@ -93,7 +93,9 @@ describe('buildPiListSql', () => {
     assert.match(sql, / FROM purchase_invoices WHERE branch_id = \$1 ORDER BY created_at DESC$/);
     assert.deepEqual(params, ['BR02']);
     const unfiltered = buildPiListSql('ALL');
-    assert.ok(!unfiltered.sql.includes(' WHERE '));
+    // Start at the outer FROM: a select column may carry a scalar subquery with its own WHERE.
+    const unfilteredFrom = unfiltered.sql.indexOf(' FROM purchase_invoices');
+    assert.ok(!unfiltered.sql.slice(unfilteredFrom).includes(' WHERE '));
     assert.deepEqual(unfiltered.params, []);
   });
 });

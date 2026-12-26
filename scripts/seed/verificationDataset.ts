@@ -942,7 +942,11 @@ export function buildVerificationDataset(): VerificationDataset {
   };
 
   for (const branch of BRANCHES) {
+    const branchAssets = fixedAssets.filter((asset) => asset.branchId === branch.id);
+    const assetCost = branchAssets.reduce((sum, asset) => sum + asset.acquisitionCost, 0);
     // Opening position: 12,500 capital = 5,250 cash + 1,250 prepaid + 6,000 assets.
+    // Fixed assets get one asset-linked journal each, so the register and the
+    // depreciation posting guard can trace each asset's cost in the ledger.
     post({
       branchId: branch.id,
       date: '2025-07-17',
@@ -952,9 +956,21 @@ export function buildVerificationDataset(): VerificationDataset {
       lines: [
         { code: '2310', debit: 5250, memo: 'Opening cash' },
         { code: '2150', debit: 1250, memo: 'Office rent deposit' },
-        { code: '1000', debit: 6000, memo: 'Office furniture and air conditioner' },
-        { code: '3010', credit: 12500, memo: 'Capital introduced' },
+        { code: '3010', credit: 12500 - assetCost, memo: 'Capital introduced' },
       ],
+    });
+    branchAssets.forEach((asset) => {
+      post({
+        branchId: branch.id,
+        date: '2025-07-17',
+        sourceType: 'OPENING',
+        sourceId: asset.id,
+        memo: `Opening fixed asset — ${asset.tagNumber} ${asset.name}`,
+        lines: [
+          { code: '1000', debit: asset.acquisitionCost, memo: asset.name },
+          { code: '3010', credit: asset.acquisitionCost, memo: 'Capital introduced' },
+        ],
+      });
     });
 
     purchaseInvoices.filter((inv) => inv.branchId === branch.id).forEach((invoice) => {

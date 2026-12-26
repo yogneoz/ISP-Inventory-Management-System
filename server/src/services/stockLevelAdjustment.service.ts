@@ -21,6 +21,7 @@ import {
 import { buildDamagePoolLedgerChange } from './damage.service';
 import { postStockValueJournal } from './stockPosting.service';
 import type { AccountingClient } from './accounting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 import type { DamageRecord, TransactionLog } from '../../../client/src/types';
 
 export interface StockLevelAdjustmentInput {
@@ -121,12 +122,24 @@ export async function applyStockLevelAdjustment(
 
   let journalId: string | null = null;
   if (delta !== 0) {
+    const fallbackMemo = `Stock level correction ${stock.productId}${input.reason ? ` — ${input.reason}` : ''}`;
+    const memo =
+      (await resolveNarrationTemplate(
+        client,
+        'STOCK_ADJUSTMENT',
+        {
+          product: input.product?.name || stock.productId,
+          reason: input.reason || '',
+          quantity: String(delta),
+        },
+        adjustmentId
+      )) || fallbackMemo;
     const journal = await postStockValueJournal(client, {
       branchId: stock.branchId,
       journalDateAD: input.journalDateAD,
       sourceType: 'STOCK_ADJUSTMENT',
       sourceId: adjustmentId,
-      memo: `Stock level correction ${stock.productId}${input.reason ? ` — ${input.reason}` : ''}`,
+      memo,
       movements: [{ productId: stock.productId, quantity: delta, unitCost }],
       actor: input.actor,
     });

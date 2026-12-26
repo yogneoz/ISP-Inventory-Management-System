@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Asset, Branch, CompanyProfile, FixedAssetGroup, FixedAssetTotals } from '../../types';
+import { Asset, Branch, CompanyProfile, FixedAssetGroup, FixedAssetTotals, User } from '../../types';
 import { api } from '../../services/api';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { exportToCSV } from '../../utils/exportUtils';
@@ -10,6 +10,7 @@ import { FilterCard } from '../../components/common/FilterCard';
 import { PageHeader } from '../../components/common/PageHeader';
 import {
   Calculator,
+  CheckCircle2,
   Download,
   Printer,
   TrendingDown,
@@ -19,15 +20,19 @@ import {
   Calendar,
   Layers,
   FileText,
+  X,
 } from 'lucide-react';
 import { KpiStrip } from '../../components/common/KpiStrip';
 import { useKeysetPager } from '../../hooks/useKeysetPager';
 import { KeysetLoadMore } from '../../components/common/KeysetLoadMore';
 import { RegisterLoadError } from '../../components/common/RegisterLoadError';
 import { useDialog } from '../../components/common/DialogProvider';
+import { ModalPanel } from '../../components/common/ModalPanel';
+import { isOperationAllowed } from '../../utils/permissions';
 import { getRowActivationProps, ROW_FOCUS_CLASS } from '../../utils/interactiveRow';
 import { useBootstrapData } from '../../contexts/AppProviders';
 import { useDeferredKey } from '../../components/common/KeepMounted';
+import { businessDateAD } from '../../../../shared/businessDate';
 
 const ZERO_TOTALS: FixedAssetTotals = { acquisitionCost: 0, accumulatedDepreciation: 0, netBookValue: 0 };
 
@@ -37,6 +42,7 @@ interface DepreciationRegisterProps {
   selectedBranchId: string;
   asOfDateAD?: string;
   dateMode: 'BS' | 'AD';
+  currentUser?: User | null;
 }
 
 export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
@@ -44,11 +50,13 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
   selectedBranchId,
   asOfDateAD,
   dateMode,
+  currentUser = null,
 }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches, companyProfile } = useBootstrapData();
   const refreshToken = useDeferredKey('depreciation-register', rawRefreshToken);
-  const { alert: alertDialog } = useDialog();
+  const { alert: alertDialog, confirm: confirmDialog } = useDialog();
+  const canPostDepreciation = isOperationAllowed('fin-depreciation-post', currentUser?.role);
   const [activeTab, setActiveTab] = useState<'SUMMARY' | 'DATE_WISE'>('SUMMARY');
   const [searchQuery, setSearchQuery] = useState('');
   // FilterCard owns the keystroke draft; an export clicked before the debounce
@@ -68,6 +76,11 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
   const [retryToken, setRetryToken] = useState(0);
   const [groupLots, setGroupLots] = useState<Record<string, Asset[]>>({});
   const [groupLoading, setGroupLoading] = useState<Record<string, boolean>>({});
+  const [postOpen, setPostOpen] = useState(false);
+  const [postBranchId, setPostBranchId] = useState('');
+  const [postPeriod, setPostPeriod] = useState('');
+  const [postBusy, setPostBusy] = useState(false);
+  const [postError, setPostError] = useState('');
   const requestSeq = useRef(0);
 
   const scopedParams = {
@@ -241,6 +254,48 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
     }
   };
 
+  const openPostDialog = () => {
+    setPostBranchId(selectedBranchId !== 'ALL' ? selectedBranchId : branches[0]?.id || '');
+    setPostPeriod((asOfDateAD || businessDateAD()).slice(0, 7));
+    setPostError('');
+    setPostOpen(true);
+  };
+
+  const closePostDialog = () => {
+    if (!postBusy) setPostOpen(false);
+  };
+
+  const handlePostDepreciation = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const branchId = postBranchId.trim();
+    if (!branchId) {
+      setPostError('Choose a branch for the depreciation run.');
+      return;
+    }
+    if (!postPeriod) {
+      setPostError('Choose the period month.');
+      return;
+    }
+    const branchName = branches.find((branch) => branch.id === branchId)?.name || branchId;
+    const confirmed = await confirmDialog(
+      `Post depreciation for ${branchName} in ${postPeriod}? This writes one journal entry for each eligible asset.`,
+      { title: 'Post depreciation', confirmLabel: 'Post depreciation', cancelLabel: 'Cancel' }
+    );
+    if (!confirmed) return;
+    setPostBusy(true);
+    setPostError('');
+    try {
+      const result = await api.postFixedAssetDepreciation({ branchId, periodKey: postPeriod });
+      setPostOpen(false);
+      setRetryToken((token) => token + 1);
+      await alertDialog(result.message || 'Depreciation was posted.');
+    } catch (err: any) {
+      setPostError(err?.message || 'Could not post depreciation.');
+    } finally {
+      setPostBusy(false);
+    }
+  };
+
   const handlePrint = () => {
     window.print();
   };
@@ -256,11 +311,23 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
 
       {/* Header — shared PageHeader (single h2 per screen rule). */}
       <PageHeader
+        className="print:hidden"
         title="Tax Depreciation Schedule"
         description="Statutory tax depreciation schedules, lot-level acquisition date calculations, accumulated write-offs, and Net Book Value (NBV)."
         icon={<Calculator className="h-5 w-5 text-indigo-500" />}
         actions={
           <>
+            {canPostDepreciation && (
+              <button
+                type="button"
+                onClick={openPostDialog}
+                className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Post Depreciation</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleExportCSV}
@@ -657,6 +724,103 @@ export const DepreciationRegister: React.FC<DepreciationRegisterProps> = ({
             onLoadMore={loadMore}
             scopeError={scopeError ? pager.error : ''}
           />
+        </div>
+      )}
+
+      {postOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          onClick={closePostDialog}
+        >
+          <ModalPanel
+            label="Post depreciation"
+            onClose={closePostDialog}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-[#0f1218]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Post Fixed Asset Depreciation</h3>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={closePostDialog}
+                disabled={postBusy}
+                className="text-slate-500 hover:text-slate-700 disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handlePostDepreciation} className="space-y-4 p-4">
+              <div>
+                <label
+                  htmlFor="depreciation-post-branch"
+                  className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
+                  Branch
+                </label>
+                <select
+                  id="depreciation-post-branch"
+                  value={postBranchId}
+                  onChange={(e) => setPostBranchId(e.target.value)}
+                  disabled={postBusy || selectedBranchId !== 'ALL'}
+                  required
+                  className="h-9 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:disabled:bg-slate-900/60 dark:disabled:text-slate-400"
+                >
+                  <option value="">Choose a branch</option>
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="depreciation-post-period"
+                  className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
+                  Period (AD month)
+                </label>
+                <input
+                  id="depreciation-post-period"
+                  type="month"
+                  value={postPeriod}
+                  onChange={(e) => setPostPeriod(e.target.value)}
+                  disabled={postBusy}
+                  required
+                  className="h-9 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Posts to the last day of this month. A closed period refuses the run.
+                </p>
+              </div>
+              {postError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"
+                >
+                  {postError}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closePostDialog}
+                  disabled={postBusy}
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={postBusy || !postBranchId || !postPeriod}
+                  className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {postBusy ? 'Posting…' : 'Post depreciation'}
+                </button>
+              </div>
+            </form>
+          </ModalPanel>
         </div>
       )}
     </div>

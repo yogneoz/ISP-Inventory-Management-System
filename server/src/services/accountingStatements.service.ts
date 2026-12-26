@@ -492,14 +492,26 @@ const GROUP_LABELS: Record<StatementGroup, string> = {
   OPERATING_EXPENSE: 'Operating expenses',
   OTHER_INCOME: 'Other income',
   OTHER_EXPENSE: 'Other expenses',
+  BONUS: 'Staff bonus',
+  DEPRECIATION_AMORTISATION: 'Depreciation and amortisation',
+  IMPAIRMENT: 'Impairment loss',
+  FINANCE_COST: 'Finance costs',
+  INCOME_TAX: 'Income tax expense',
+  OTHER_COMPREHENSIVE_INCOME: 'Other comprehensive income',
 };
 
 const PROFIT_AND_LOSS_ORDER: readonly StatementGroup[] = [
   'REVENUE',
-  'OTHER_INCOME',
   'COST_OF_SALES',
   'OPERATING_EXPENSE',
+  'DEPRECIATION_AMORTISATION',
+  'IMPAIRMENT',
+  'FINANCE_COST',
+  'OTHER_INCOME',
   'OTHER_EXPENSE',
+  'BONUS',
+  'INCOME_TAX',
+  'OTHER_COMPREHENSIVE_INCOME',
 ];
 
 /** Which chart side each drill-down statement may open. */
@@ -1195,7 +1207,9 @@ function buildProfitAndLossFromBalances(
 ) {
   const rows = balanceRows.filter(
     (row) =>
-      (row.accountType === 'INCOME' || row.accountType === 'EXPENSE') &&
+      (row.accountType === 'INCOME' ||
+        row.accountType === 'EXPENSE' ||
+        (row.accountType === 'EQUITY' && row.statementGroup === 'OTHER_COMPREHENSIVE_INCOME')) &&
       (row.periodDebit !== 0 || row.periodCredit !== 0)
   );
   const sections = sectionize(groupRows, rows, PROFIT_AND_LOSS_ORDER, (row) =>
@@ -1209,8 +1223,29 @@ function buildProfitAndLossFromBalances(
   const costOfSales = amountOf('COST_OF_SALES');
   const operatingExpense = amountOf('OPERATING_EXPENSE');
   const otherExpense = amountOf('OTHER_EXPENSE');
+  const depreciationAmortisation = amountOf('DEPRECIATION_AMORTISATION');
+  const impairment = amountOf('IMPAIRMENT');
+  const financeCost = amountOf('FINANCE_COST');
+  const bonus = amountOf('BONUS');
+  const incomeTaxExpense = amountOf('INCOME_TAX');
+  const oci = amountOf('OTHER_COMPREHENSIVE_INCOME');
   const totalIncome = roundMoney(revenue + otherIncome);
-  const totalExpenses = roundMoney(costOfSales + operatingExpense + otherExpense);
+  const expensesBeforeBonusAndTax = roundMoney(
+    costOfSales +
+      operatingExpense +
+      otherExpense +
+      depreciationAmortisation +
+      impairment +
+      financeCost
+  );
+  const totalExpenses = roundMoney(expensesBeforeBonusAndTax + bonus + incomeTaxExpense);
+  const grossProfit = roundMoney(revenue - costOfSales);
+  // Other income and finance costs sit below gross profit, matching the
+  // auditor's statutory presentation. OCI is not part of profit or loss.
+  const profitBeforeTaxAndBonus = roundMoney(totalIncome - expensesBeforeBonusAndTax);
+  const profitBeforeTax = roundMoney(profitBeforeTaxAndBonus - bonus);
+  const netProfit = roundMoney(profitBeforeTax - incomeTaxExpense);
+  const totalComprehensiveIncome = roundMoney(netProfit + oci);
 
   return {
     statement: 'PROFIT_AND_LOSS' as const,
@@ -1225,10 +1260,17 @@ function buildProfitAndLossFromBalances(
     operatingExpense,
     otherExpense,
     totalExpenses,
-    // Gross profit is trading revenue less cost of sales; other income is
-    // non-operating and belongs only in net profit.
-    grossProfit: roundMoney(revenue - costOfSales),
-    netProfit: roundMoney(totalIncome - totalExpenses),
+    depreciationAmortisation,
+    impairment,
+    financeCost,
+    bonus,
+    incomeTaxExpense,
+    oci,
+    grossProfit,
+    profitBeforeTaxAndBonus,
+    profitBeforeTax,
+    netProfit,
+    totalComprehensiveIncome,
   };
 }
 
@@ -1507,6 +1549,8 @@ export async function buildBranchProfitAndLossMatrix(
       ['TOTAL_INCOME', 'Total income', pnl.totalIncome],
       ['GROSS_PROFIT', 'Gross profit', pnl.grossProfit],
       ['TOTAL_EXPENSES', 'Total expenses', pnl.totalExpenses],
+      ['PROFIT_BEFORE_TAX', 'Profit before tax', pnl.profitBeforeTax],
+      ['TOTAL_COMPREHENSIVE_INCOME', 'Total comprehensive income', pnl.totalComprehensiveIncome],
       ['NET_PROFIT', 'Net profit', pnl.netProfit],
     ];
     for (const [key, label, amount] of summaries) {
@@ -2294,7 +2338,12 @@ export async function buildStatementGroupLines(
   if (!group) throw new ApiError(404, 'Account group not found.');
 
   const accountType = String(group.accountType) as AccountType;
-  if (!DRILLDOWN_ACCOUNT_TYPES[statement].includes(accountType)) {
+  const allowed =
+    DRILLDOWN_ACCOUNT_TYPES[statement].includes(accountType) ||
+    (statement === 'PROFIT_AND_LOSS' &&
+      accountType === 'EQUITY' &&
+      String(group.statementGroup) === 'OTHER_COMPREHENSIVE_INCOME');
+  if (!allowed) {
     throw new ApiError(
       400,
       statement === 'PROFIT_AND_LOSS'

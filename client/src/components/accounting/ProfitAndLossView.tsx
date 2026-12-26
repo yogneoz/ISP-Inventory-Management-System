@@ -1,7 +1,7 @@
 import React from 'react';
 import { KPI_TONE_TEXT, type KpiStripItem } from '../common/KpiStrip';
 import type { ProfitAndLossResponse, StatementGroupBlock } from '../../services/api/accounting';
-import { SectionBody } from './StatementPrimitives';
+import { SectionBody, StatementAmount } from './StatementPrimitives';
 import { TAccountView } from './TAccountView';
 import { buildProfitAndLossTAccount, type StatementFormat } from './statementTFormat';
 import { ComparativePanel } from './ComparativePanel';
@@ -9,6 +9,49 @@ import { profitAndLossComparisonRows } from './comparative';
 import { money } from './statementFormat';
 import { formatDualDate } from '../../utils/nepaliCalendar';
 import { precedingEqualWindow } from '../../utils/comparativePeriod';
+
+const SECTION_LABELS = {
+  REVENUE: 'Revenue',
+  COST_OF_SALES: 'Cost of sales',
+  OPERATING_EXPENSE: 'Operating expenses',
+  DEPRECIATION_AMORTISATION: 'Depreciation and amortisation',
+  IMPAIRMENT: 'Impairment loss',
+  FINANCE_COST: 'Finance costs',
+  OTHER_INCOME: 'Other income',
+  OTHER_EXPENSE: 'Other expenses',
+  BONUS: 'Staff bonus',
+  INCOME_TAX: 'Income tax expense',
+  OTHER_COMPREHENSIVE_INCOME: 'Other comprehensive income',
+} as const;
+
+type ProfitAndLossGroup = keyof typeof SECTION_LABELS;
+
+const SubtotalRow: React.FC<{
+  label: string;
+  value: number;
+  strong?: boolean;
+  final?: boolean;
+}> = ({ label, value, strong = false, final = false }) => (
+  <div
+    className={`flex items-center justify-between gap-3 border-t px-3 py-2 text-xs ${
+      strong
+        ? 'border-slate-200 bg-slate-100 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900/80 dark:text-white'
+        : 'border-slate-100 bg-slate-50/60 text-slate-600 dark:border-slate-800/60 dark:bg-slate-900/30 dark:text-slate-300'
+    }`}
+  >
+    <span>{label}</span>
+    <StatementAmount
+      value={value}
+      className={
+        final
+          ? value < 0
+            ? 'text-rose-600 dark:text-rose-400'
+            : 'text-emerald-700 dark:text-emerald-400'
+          : 'text-slate-800 dark:text-slate-200'
+      }
+    />
+  </div>
+);
 
 /**
  * The four headline figures, as items for a KpiStrip.
@@ -76,47 +119,76 @@ export const ProfitAndLossView: React.FC<{
           report={buildProfitAndLossTAccount(data)}
           debitLabel="Expenses"
           creditLabel="Income"
-          note="Gross profit is brought down from the trading account; a net profit is carried down on the debit side, and a net loss is carried down on the credit side."
+          note="Gross profit is brought down from the trading account; a net profit is carried down on the debit side, and a net loss is carried down on the credit side. Other comprehensive income is reported after profit for the period in the normal statement."
           onOpenGroup={onOpenGroup}
         />
       </div>
     );
   }
 
+  const renderSection = (group: ProfitAndLossGroup) => {
+    const section = data.sections.find((item) => item.statementGroup === group);
+    if (!section) {
+      return (
+        <div
+          key={group}
+          className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 py-1.5 dark:border-slate-800/60"
+        >
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            {SECTION_LABELS[group]}
+          </span>
+          <StatementAmount value={0} className="text-xs font-bold text-slate-400 dark:text-slate-500" />
+        </div>
+      );
+    }
+    return <SectionBody key={group} sections={[section]} onOpenGroup={onOpenGroup} />;
+  };
+
   return (
     <div className="space-y-2">
       {comparison}
 
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
-      <div className="border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-        <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Statement of profit or loss</h3>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Turnover in the period {data.from ? formatDualDate(data.from) : 'from inception'} →{' '}
-          {formatDualDate(data.to)}, from posted journal lines.
-        </p>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40">
+        <div className="border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+          <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Statement of profit or loss</h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Turnover in the period {data.from ? formatDualDate(data.from) : 'from inception'} →{' '}
+            {formatDualDate(data.to)}, from posted journal lines.
+          </p>
+        </div>
+        <div>
+          {renderSection('REVENUE')}
+          {renderSection('COST_OF_SALES')}
+          <SubtotalRow label="Gross profit" value={data.grossProfit} strong />
+          {renderSection('OPERATING_EXPENSE')}
+          {renderSection('DEPRECIATION_AMORTISATION')}
+          {renderSection('IMPAIRMENT')}
+          {renderSection('FINANCE_COST')}
+          {renderSection('OTHER_INCOME')}
+          {renderSection('OTHER_EXPENSE')}
+          <SubtotalRow
+            label="Profit before tax and bonus"
+            value={data.profitBeforeTaxAndBonus}
+            strong
+          />
+          {renderSection('BONUS')}
+          <SubtotalRow label="Profit before tax" value={data.profitBeforeTax} strong />
+          {renderSection('INCOME_TAX')}
+          <SubtotalRow
+            label="Profit after tax (net profit)"
+            value={data.netProfit}
+            strong
+            final
+          />
+          {renderSection('OTHER_COMPREHENSIVE_INCOME')}
+          <SubtotalRow
+            label="Total comprehensive income"
+            value={data.totalComprehensiveIncome}
+            strong
+            final
+          />
+        </div>
       </div>
-      <SectionBody sections={data.sections} onOpenGroup={onOpenGroup} />
-      <div className="border-t border-slate-200 bg-slate-100 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/80">
-        <div className="flex items-center justify-between py-0.5 text-slate-600 dark:text-slate-400">
-          <span>Gross profit (revenue − cost of sales)</span>
-          <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{money(data.grossProfit)}</span>
-        </div>
-        <div className="flex items-center justify-between py-0.5 text-slate-600 dark:text-slate-400">
-          <span>Other income</span>
-          <span className="font-mono">{money(data.otherIncome)}</span>
-        </div>
-        <div className="flex items-center justify-between py-0.5 text-slate-600 dark:text-slate-400">
-          <span>Other expenses</span>
-          <span className="font-mono">{money(data.otherExpense)}</span>
-        </div>
-        <div className="mt-1 flex items-center justify-between border-t border-slate-200 pt-1 text-sm font-bold text-slate-900 dark:border-slate-700 dark:text-white">
-          <span>Net profit for the period</span>
-          <span className={`font-mono ${data.netProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
-            {money(data.netProfit)}
-          </span>
-        </div>
-      </div>
-    </div>
     </div>
   );
 };
