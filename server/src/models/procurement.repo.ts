@@ -14,7 +14,7 @@ import { businessDateAD } from '../../../shared/businessDate';
 // ---------------------------------------------------------------------------
 
 export const PO_SELECT_COLUMNS =
-  'id, po_number AS "poNumber", supplier_id AS "supplierId", supplier_name AS "supplierName", branch_id AS "branchId", order_date_ad AS "orderDateAD", order_date_bs AS "orderDateBS", expected_delivery_date_ad AS "expectedDeliveryDateAD", expected_delivery_date_bs AS "expectedDeliveryDateBS", status, subtotal_amount AS "subtotalAmount", tax_amount AS "taxAmount", total_amount AS "totalAmount", notes, items, created_at AS "createdAt", (SELECT j.memo FROM gl_journals j WHERE j.source_type = \'PURCHASE_INVOICE\' AND j.source_id = purchase_invoices.id ORDER BY j.created_at DESC LIMIT 1) AS "narration"';
+  'id, po_number AS "poNumber", supplier_id AS "supplierId", supplier_name AS "supplierName", branch_id AS "branchId", order_date_ad AS "orderDateAD", order_date_bs AS "orderDateBS", expected_delivery_date_ad AS "expectedDeliveryDateAD", expected_delivery_date_bs AS "expectedDeliveryDateBS", status, subtotal_amount AS "subtotalAmount", tax_amount AS "taxAmount", total_amount AS "totalAmount", notes, items, created_at AS "createdAt"';
 
 export function buildPoListSql(branchId?: unknown): { sql: string; params: unknown[] } {
   const filter = branchId && branchId !== 'ALL';
