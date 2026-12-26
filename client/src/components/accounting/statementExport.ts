@@ -25,6 +25,14 @@ import type {
   TrialBalanceResponse,
 } from '../../services/api/accounting';
 import type { CSVColumn } from '../../utils/exportUtils';
+import { tryConvertADToBS } from '../../utils/nepaliCalendar';
+
+/** BS half of an exported AD date, from the loaded BS calendar. */
+const bsDate = (adDate: string | null | undefined): string => {
+  if (!adDate) return '';
+  const bs = tryConvertADToBS(String(adDate).split('T')[0]);
+  return bs ? bs.formattedBS : '';
+};
 
 export type ExportRow = Record<string, any>;
 
@@ -123,6 +131,7 @@ export function trialBalanceLineExport(
     rows.push({
       window: 'OPENING',
       journalDateAD: '',
+      journalDateBS: '',
       journalNo: '',
       sourceType: '',
       accountCode: '',
@@ -138,6 +147,7 @@ export function trialBalanceLineExport(
     rows.push({
       window: entry.window,
       journalDateAD: entry.journalDateAD,
+      journalDateBS: bsDate(entry.journalDateAD),
       journalNo: entry.journalNo,
       sourceType: entry.sourceType.replace(/_/g, ' '),
       accountCode: entry.accountCode,
@@ -152,6 +162,7 @@ export function trialBalanceLineExport(
   const columns: CSVColumn[] = [
     { key: 'window', label: 'Window' },
     { key: 'journalDateAD', label: 'Date (AD)' },
+    { key: 'journalDateBS', label: 'Date (BS)' },
     { key: 'journalNo', label: 'Journal No' },
     { key: 'sourceType', label: 'Source' },
     { key: 'accountCode', label: 'Account code' },
@@ -428,6 +439,7 @@ export function cashFlowExport(data: CashFlowResponse): StatementExport {
 export function statementGroupLineExport(entries: StatementGroupLine[]): StatementExport {
   const rows: ExportRow[] = entries.map((entry) => ({
     journalDateAD: entry.journalDateAD,
+    journalDateBS: bsDate(entry.journalDateAD),
     journalNo: entry.journalNo,
     sourceType: entry.sourceType.replace(/_/g, ' '),
     accountCode: entry.accountCode,
@@ -440,6 +452,7 @@ export function statementGroupLineExport(entries: StatementGroupLine[]): Stateme
   }));
   const columns: CSVColumn[] = [
     { key: 'journalDateAD', label: 'Date (AD)' },
+    { key: 'journalDateBS', label: 'Date (BS)' },
     { key: 'journalNo', label: 'Journal No' },
     { key: 'sourceType', label: 'Source' },
     { key: 'accountCode', label: 'Account code' },
@@ -466,7 +479,9 @@ export function agingExport(data: AgingResponse): StatementExport {
         kind: row.kind,
         documentNo: row.documentNo || '',
         documentDateAD: row.documentDateAD,
+        documentDateBS: bsDate(row.documentDateAD),
         dueDateAD: row.dueDateAD || '',
+        dueDateBS: bsDate(row.dueDateAD),
         daysPastDue: row.daysPastDue === null ? '' : row.daysPastDue,
         bucket: row.bucket || 'UNAPPLIED_CREDIT',
         branchId: row.branchId,
@@ -483,7 +498,9 @@ export function agingExport(data: AgingResponse): StatementExport {
     { key: 'kind', label: 'Item type' },
     { key: 'documentNo', label: 'Document No' },
     { key: 'documentDateAD', label: 'Document date (AD)' },
+    { key: 'documentDateBS', label: 'Document date (BS)' },
     { key: 'dueDateAD', label: 'Due date (AD)' },
+    { key: 'dueDateBS', label: 'Due date (BS)' },
     { key: 'daysPastDue', label: 'Days past due' },
     { key: 'bucket', label: 'Bucket' },
     { key: 'branchId', label: 'Branch' },
@@ -535,8 +552,8 @@ export function bsLedgerSummaryExport(data: BsLedgerSummaryResponse): StatementE
     { key: 'fiscalYear', label: 'Fiscal year' },
     { key: 'bsYear', label: 'BS year' },
     { key: 'bsMonth', label: 'BS month' },
-    { key: 'bsRange', label: 'BS date range' },
-    { key: 'adRange', label: 'AD date range' },
+    { key: 'bsRange', label: 'Date range (BS)' },
+    { key: 'adRange', label: 'Date range (AD)' },
     { key: 'quarter', label: 'Quarter' },
     { key: 'debit', label: 'Debit' },
     { key: 'credit', label: 'Credit' },
@@ -557,6 +574,7 @@ export function cashBookExport(data: CashBookResponse): StatementExport {
       rows.push({
         account: accountLabel,
         journalDateAD: entry.journalDateAD,
+        journalDateBS: entry.journalDateBS || bsDate(entry.journalDateAD),
         journalNo: entry.journalNo,
         type: entry.type,
         branch: `${entry.branchCode || entry.branchId}${entry.branchName ? ` ${entry.branchName}` : ''}`,
@@ -573,6 +591,7 @@ export function cashBookExport(data: CashBookResponse): StatementExport {
   const columns: CSVColumn[] = [
     { key: 'account', label: 'Account' },
     { key: 'journalDateAD', label: 'Date (AD)' },
+    { key: 'journalDateBS', label: 'Date (BS)' },
     { key: 'journalNo', label: 'Journal No' },
     { key: 'type', label: 'Receipt / Payment' },
     { key: 'branch', label: 'Branch' },
