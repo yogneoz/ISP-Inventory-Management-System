@@ -308,8 +308,7 @@ function parseArgs(argv: string[]): Record<string, any> {
 }
 
 function clientFromEnv(): pg.Client {
-  const connectionString = process.env.DATABASE_URL || resolveDbTarget().connectionString;
-  return new pg.Client({ connectionString });
+  return new pg.Client({ connectionString: resolveDbTarget().connectionString });
 }
 
 async function main() {

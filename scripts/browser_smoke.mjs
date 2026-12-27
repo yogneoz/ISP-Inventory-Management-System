@@ -28,7 +28,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import pg from 'pg';
-import { withDatabase } from './dbTarget.mjs';
+import { resolveDbTarget, withDatabase } from './dbTarget.mjs';
 import {
   DEFAULT_EMAIL,
   DEFAULT_PASSWORD,
@@ -194,9 +194,7 @@ async function waitForHealth(baseUrl, child, getOutput) {
 }
 
 async function startIsolatedApp() {
-  const adminBaseUrl = (
-    process.env.DATABASE_URL || 'postgres://inventory_user:securepassword@127.0.0.1:5432/inventory_db'
-  ).trim();
+  const adminBaseUrl = resolveDbTarget().connectionString.trim();
   const dbName = `inventory_smoke_${process.pid}_${Date.now().toString(36)}`.toLowerCase();
   const dbUrl = withDatabase(adminBaseUrl, dbName);
   const admin = new pg.Client({ connectionString: withDatabase(adminBaseUrl, 'postgres') });
