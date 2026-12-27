@@ -288,10 +288,10 @@ export function profitAndLossExport(
     const label = PNL_SECTION_LABELS[key];
     if (!section) {
       rows.push({ type: 'SECTION', section: label, code: '', name: label, amount: 0 });
-      continue;
+    } else {
+      rows.push({ type: 'SECTION', section: label, code: '', name: section.label || label, amount: section.amount });
+      for (const group of section.groups) pushStatementGroup(rows, group, label, 0);
     }
-    rows.push({ type: 'SECTION', section: label, code: '', name: section.label || label, amount: section.amount });
-    for (const group of section.groups) pushStatementGroup(rows, group, label, 0);
     if (key === 'COST_OF_SALES') rows.push(summaryRow('Gross profit', data.grossProfit));
     if (key === 'OTHER_EXPENSE') {
       rows.push(summaryRow('Profit before tax and bonus', data.profitBeforeTaxAndBonus));
