@@ -4,6 +4,7 @@ import { UploadCloud, FileSpreadsheet, Download, CheckCircle2, AlertCircle, Arro
 import { formatNPR } from '../../utils/nprFormat';
 import { getDefaultTaxRate } from '../../utils/taxConfig';
 import { findProductGroup, getProductGroups } from '../../utils/productGroupBehavior';
+import { itemCodeComparisonKey, normaliseItemCode } from '../../utils/itemCode';
 import { api } from '../../services/api';
 import { PageHeader } from '../../components/common/PageHeader';
 import { InfoCard } from '../../components/common/InfoCard';
@@ -86,7 +87,9 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
     }
 
     const rows: ParsedImportRow[] = [];
-    const existingSkus = new Set(products.map((p) => (p?.sku || '').toLowerCase().trim()));
+    // Compared on the same twin key the server and the database index use, so
+    // `CPE-123` in the CSV is recognised as `CPE-000123` already in master data.
+    const existingItemCodeKeys = new Set(products.map((p) => itemCodeComparisonKey(p?.sku)).filter(Boolean));
 
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i].trim();
@@ -99,7 +102,7 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
       // is allocated on save by the one shared generator (sequence number +
       // product-group prefix) and a blank barcode stays NULL, so the import can
       // never again contribute a random `INV-######` code or a fake EAN.
-      const sku = cols[0] || '';
+      const sku = normaliseItemCode(cols[0]);
       const barcode = cols[1] || '';
       const name = cols[2] || 'Imported Stock Item';
       const rawGrp = (cols[3] || 'Product Item').toLowerCase();
@@ -155,7 +158,7 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
 
       // Only a supplied code can match an existing product; a blank one is
       // allocated at save time and therefore always creates a new item.
-      const isDuplicateSku = Boolean(sku) && existingSkus.has(sku.toLowerCase());
+      const isDuplicateSku = Boolean(sku) && existingItemCodeKeys.has(itemCodeComparisonKey(sku));
       let isValid = Boolean(name && costPrice >= 0 && productGroup);
       // Say exactly what the save will add to master data, so a typo in the CSV
       // cannot quietly create a category nobody looked at.
@@ -251,7 +254,7 @@ EXM-109283,890102938105,Fusion Splicer Fiber Toolkit Heavy Duty,Fixed Asset,Fixe
         // to the existing product's update instead.
         const existing =
           row.isDuplicate && row.sku
-            ? products.find((p) => (p.sku || '').toLowerCase() === row.sku.toLowerCase())
+            ? products.find((p) => itemCodeComparisonKey(p.sku) === itemCodeComparisonKey(row.sku))
             : undefined;
         if (existing && onUpdateProduct) {
           await onUpdateProduct(existing.id, payload);

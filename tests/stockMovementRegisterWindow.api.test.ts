@@ -355,4 +355,19 @@ describe('stock movement register window (real HTTP + throwaway PostgreSQL)', { 
 
     assert.equal((await read('from=2026-08-01&to=2026-08-31&limit=25')).status, 401);
   });
+
+  test('a renamed item code shows the current master code in the ledger', async () => {
+    const db = throwaway!.pool;
+    await db.query("UPDATE products SET sku = 'SMR-RENAMED-1' WHERE id = $1", [P1]);
+
+    const renamed = await read('from=2026-08-10&to=2026-08-12&limit=200', tokens.super);
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.json));
+    const p1Rows = (renamed.json.items || []).filter((row: any) => row.productId === P1);
+    assert.equal(p1Rows.length, 2, 'both P1 movements are in the read');
+    for (const row of p1Rows) {
+      assert.equal(row.productSku, 'SMR-RENAMED-1', 'a ledger row must show the current item code');
+    }
+    const p2Row = (renamed.json.items || []).find((row: any) => row.productId === P2);
+    assert.equal(p2Row?.productSku, 'SMR-SKU-2', 'the current master code wins over the posting snapshot');
+  });
 });

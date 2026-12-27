@@ -143,4 +143,100 @@ describe('CSV import and the item-code generator', () => {
       (globalThis as any).FileReader = originalFileReader;
     }
   });
+
+  test('a padding twin in the CSV is recognised as the existing item, not a new one', async () => {
+    const originalFileReader = (globalThis as any).FileReader;
+    (globalThis as any).FileReader = class {
+      onload: ((event: any) => void) | null = null;
+      result: string | null = null;
+      readAsText(file: any) {
+        void Promise.resolve(file.text()).then((text: string) => {
+          this.result = text;
+          this.onload?.({ target: { result: text } });
+        });
+      }
+    };
+
+    const created: any[] = [];
+    const updated: Array<{ id: string; product: any }> = [];
+    const tree = mountTree(
+      createElement(
+        DialogProvider as any,
+        null,
+        createElement(
+          BootstrapDataProvider,
+          {
+            initial: {
+              branches: [{ id: 'WH001', code: 'WH001', name: 'Main Warehouse' }] as any,
+              products: [
+                {
+                  id: 'prod-existing',
+                  sku: 'ITM-000007',
+                  name: 'Existing ONU',
+                  category: 'Routers',
+                  productGroup: 'Product Item',
+                  unit: 'Pcs',
+                  costPrice: 1000,
+                  sellingPrice: 1200,
+                  taxRate: 13,
+                  minReorderLevel: 5,
+                } as any,
+              ],
+              stock: [],
+            },
+          },
+          createElement(ImportStock, {
+            onCreateProduct: async (product: any) => {
+              created.push(product);
+            },
+            onUpdateProduct: async (id: string, product: any) => {
+              updated.push({ id, product });
+            },
+          } as any)
+        )
+      )
+    );
+
+    try {
+      const csv = [
+        'SKU,Barcode,ProductName,ProductGroup,Category,Unit,CostPrice,SellingPrice,TaxRate,MinReorder,TargetBranch,InitialQty',
+        ' itm-7 ,,Fiber ONU Model X,Product Item,Routers,Pcs,1000,1200,13,5,ALL,10',
+      ].join('\n');
+
+      const input = tree.container.querySelector('input[type="file"]') as HTMLInputElement | null;
+      assert.ok(input, 'the import screen must offer a file input');
+      const file = new File([csv], 'stock.csv', { type: 'text/csv' });
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      for (let tick = 0; tick < 6 && !/ITM-7/.test(tree.container.textContent || ''); tick += 1) {
+        await settle();
+      }
+
+      assert.match(
+        tree.container.textContent || '',
+        /Existing item code detected/,
+        'the preview must match padded and unpadded codes as the same item'
+      );
+
+      const button = [...tree.container.querySelectorAll('button')].find((node) =>
+        /Execute Smart Import/.test(node.textContent || '')
+      );
+      assert.ok(button, 'the import action must be available once a row is valid');
+      await act(async () => {
+        button!.click();
+      });
+      await settle();
+
+      assert.equal(created.length, 0, 'a twin of an existing code must not be created again');
+      assert.equal(updated.length, 1, 'the row must update the existing product');
+      assert.equal(updated[0].id, 'prod-existing');
+      assert.equal(updated[0].product.sku, 'ITM-7', 'the submitted code is trim+upper');
+    } finally {
+      tree.unmount();
+      (globalThis as any).FileReader = originalFileReader;
+    }
+  });
 });
