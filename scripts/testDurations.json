@@ -1698,6 +1698,10 @@
       "durationMs": 170
     },
     {
+      "file": "tests/statementExport.test.ts",
+      "durationMs": 170
+    },
+    {
       "file": "tests/statementTFormat.test.ts",
       "durationMs": 169
     },
