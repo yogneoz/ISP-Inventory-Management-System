@@ -39,6 +39,7 @@ import {
   type JournalLeg,
 } from './accounting.service';
 import { reverseSourceJournal } from './invoicePosting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 
 interface PostingAccount {
   id: string;
@@ -248,7 +249,21 @@ export async function postCustomerReceiptLedger(
   } else {
     settlementAccount = defaults[settlementRole];
   }
-  const memo = paymentMemo('Customer receipt', input.receipt);
+  const method = String(input.receipt.paymentMethod || 'CASH').trim().toUpperCase();
+  // The active CUSTOMER_RECEIPT template fills the receipt number, customer,
+  // method and amount; the journal stores that text, never the template id.
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'CUSTOMER_RECEIPT',
+      {
+        receipt: input.receipt.paymentNumber,
+        customer: partyName,
+        method,
+        amount: amount.toFixed(2),
+      },
+      input.receipt.paymentNumber
+    )) || paymentMemo('Customer receipt', input.receipt);
 
   return postJournalLegs(client, {
     journalDateAD: input.receipt.paymentDateAD,
@@ -384,7 +399,21 @@ export async function postVendorPaymentLedger(
   const settlementAccount = settlementAccountId
     ? await loadSettlementAccount(client, settlementAccountId, settlementRole, 'supplier payment')
     : defaults[settlementRole];
-  const memo = paymentMemo('Vendor payment', input.payment);
+  const method = String(input.payment.paymentMethod || 'CASH').trim().toUpperCase();
+  // The active VENDOR_PAYMENT template fills the payment number, supplier,
+  // method and amount; the journal stores that text, never the template id.
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'VENDOR_PAYMENT',
+      {
+        payment: input.payment.paymentNumber,
+        supplier: partyName,
+        method,
+        amount: amount.toFixed(2),
+      },
+      input.payment.paymentNumber
+    )) || paymentMemo('Vendor payment', input.payment);
 
   return postJournalLegs(client, {
     journalDateAD: input.payment.paymentDateAD,

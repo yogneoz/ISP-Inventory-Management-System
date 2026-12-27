@@ -9,6 +9,7 @@
  *      later periods to the new branch.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -64,6 +65,10 @@ describe('fixed-asset acquisition and lifecycle (real HTTP + PostgreSQL)', { ski
   const originalBranches = [...branches];
 
   async function cleanup() {
+    await replayOnContention('Fixed-asset lifecycle fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1::text[])', [[BRANCH_A, BRANCH_B]]);
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%P3-%' OR details LIKE '%p3-%'");
     await pool!.query(

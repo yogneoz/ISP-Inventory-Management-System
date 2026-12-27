@@ -219,7 +219,7 @@ export const VatReturn: React.FC<VatReturnProps> = ({ currentUser, dateMode = 'A
         }
       />
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="print:hidden flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-slate-800 dark:text-slate-100">VAT Return</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">

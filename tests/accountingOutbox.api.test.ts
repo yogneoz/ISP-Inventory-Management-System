@@ -14,6 +14,7 @@
  *      refused reimbursement.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,6 +91,10 @@ describe('accounting outbox (PostgreSQL)', { skip: skipNoDb }, () => {
   }
 
   async function cleanup() {
+    await replayOnContention('Accounting outbox fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query("DELETE FROM accounting_outbox WHERE branch_id = $1", [BRANCH]);
     await pool!.query("DELETE FROM hr_expense_claims WHERE branch_id = $1", [BRANCH]);
     const client = await pool!.connect();
@@ -98,6 +103,9 @@ describe('accounting outbox (PostgreSQL)', { skip: skipNoDb }, () => {
       await client.query("SET LOCAL inventory.allow_ledger_purge = 'on'");
       await client.query("DELETE FROM gl_journals WHERE source_type = 'EXPENSE_CLAIM' AND branch_id = $1", [BRANCH]);
       await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
     } finally {
       client.release();
     }

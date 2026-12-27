@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Payment documents → ledger → cash book, driven through the real HTTP routes
@@ -117,6 +118,10 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
   const post = (path: string, body: unknown, token: string = tokens.super) => request('POST', path, token, body);
 
   async function cleanup() {
+    await replayOnContention('Payment cash book fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     // Journals first: their branch FK is RESTRICT. Every PCB journal belongs to
     // this suite, so the branch is a safe cleanup key.
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BR]);
@@ -607,7 +612,9 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
 
     // The vendor fixture is only for the window probe; remove its journal so
     // the later AP reconciliation sees the payment test's own postings.
-    await pool!.query('DELETE FROM gl_journals WHERE id = $1', [vendorPost.json.id]);
+    await replayOnContention('Payment cash book fixture cleanup', () =>
+      pool!.query('DELETE FROM gl_journals WHERE id = $1', [vendorPost.json.id])
+    );
   });
 
   test('reversing each payment posts a contra journal and restores the book', async () => {
@@ -817,7 +824,9 @@ describe('payment documents and the cash/bank book (real HTTP + PostgreSQL)', { 
 
       // The documented cleanup path is explicit and session-local.
       await raw.query("SELECT set_config('inventory.allow_ledger_purge', 'on', false)");
-      const removed = await raw.query('DELETE FROM gl_journals WHERE id = $1', [journalId]);
+      const removed = await replayOnContention('Payment cash book fixture cleanup', () =>
+        raw.query('DELETE FROM gl_journals WHERE id = $1', [journalId])
+      );
       assert.equal(removed.rowCount, 1);
       const lines = await raw.query('SELECT count(*)::int AS n FROM gl_journal_lines WHERE journal_id = $1', [journalId]);
       assert.equal(Number(lines.rows[0].n), 0, 'the journal delete cascades its lines under the maintenance bypass');

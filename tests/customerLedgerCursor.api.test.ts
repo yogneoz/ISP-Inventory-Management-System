@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Customer statement — signed keyset body against real HTTP + PostgreSQL.
@@ -193,6 +194,10 @@ describe('customer ledger statement cursor (real HTTP + PostgreSQL)', { skip: sk
   }
 
   async function cleanup() {
+    await replayOnContention('Customer ledger cursor fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     const ids = (
       await pool!.query('SELECT id FROM gl_journals WHERE branch_id = $1', [BR])
     ).rows.map((row: any) => String(row.id));

@@ -35,6 +35,7 @@ export interface DailyCashCloseRow {
   expectedClosing: number;
   countedClosing: number;
   variance: number;
+  narration: string | null;
   status: 'CLOSED' | 'OPEN';
   closedBy: string | null;
   closedAt: string | null;
@@ -86,6 +87,7 @@ export const DAILY_CASH_CLOSE_COLUMNS = `c.id,
   c.expected_closing::numeric AS "expectedClosing",
   c.counted_closing::numeric AS "countedClosing",
   c.variance::numeric AS variance,
+  c.narration,
   c.status,
   c.closed_by AS "closedBy",
   c.closed_at AS "closedAt",
@@ -113,8 +115,8 @@ export const DAILY_CASH_CLOSE_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext(
 export const DAILY_CASH_CLOSE_INSERT_SQL = `INSERT INTO daily_cash_closes AS c (
   id, branch_id, business_date_ad, business_date_bs, opening_cash, cash_in, cash_out,
   expected_closing, counted_closing, variance, status, closed_by, closed_at,
-  is_demo
-) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, 'CLOSED', $11, CURRENT_TIMESTAMP, FALSE)
+  is_demo, narration
+) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, 'CLOSED', $11, CURRENT_TIMESTAMP, FALSE, $12)
 RETURNING ${DAILY_CASH_CLOSE_COLUMNS}`;
 
 export const DAILY_CASH_CLOSE_UPDATE_CLOSED_SQL = `UPDATE daily_cash_closes c SET
@@ -128,6 +130,7 @@ export const DAILY_CASH_CLOSE_UPDATE_CLOSED_SQL = `UPDATE daily_cash_closes c SE
   status = 'CLOSED',
   closed_by = $9,
   closed_at = CURRENT_TIMESTAMP,
+  narration = $10,
   reopened_by = NULL,
   reopened_at = NULL,
   updated_at = CURRENT_TIMESTAMP
@@ -154,6 +157,7 @@ export function cashCloseInsertParams(input: {
   countedClosing: number;
   variance: number;
   closedBy: string | null;
+  narration: string | null;
 }): unknown[] {
   return [
     input.id,
@@ -167,6 +171,7 @@ export function cashCloseInsertParams(input: {
     input.countedClosing,
     input.variance,
     input.closedBy,
+    input.narration,
   ];
 }
 
@@ -180,6 +185,7 @@ export function cashCloseUpdateParams(input: {
   countedClosing: number;
   variance: number;
   closedBy: string | null;
+  narration: string | null;
 }): unknown[] {
   return [
     input.id,
@@ -191,5 +197,6 @@ export function cashCloseUpdateParams(input: {
     input.countedClosing,
     input.variance,
     input.closedBy,
+    input.narration,
   ];
 }

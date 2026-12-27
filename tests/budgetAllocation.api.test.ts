@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Cost-centre allocation API — real Express app against real PostgreSQL.
@@ -207,6 +208,10 @@ describe('budget allocation API (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
   }
 
   async function cleanup() {
+    await replayOnContention('Budget allocation fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     if (!pool) return;
     await purgeAuditLogs(pool, "DELETE FROM audit_logs WHERE details LIKE '%BGA Allocation%'");
     await pool.query('DELETE FROM gl_budget_allocation_profiles WHERE branch_id IN ($1, $2)', [

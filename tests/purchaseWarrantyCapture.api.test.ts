@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * WTY-4 purchase capture — the supplier warranty comes from the bill that
@@ -117,6 +118,10 @@ describe('purchase warranty capture (real HTTP + PostgreSQL)', { skip: skipNoDb 
   const originalProducts = [...products];
 
   async function cleanup() {
+    await replayOnContention('Purchase warranty fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query("DELETE FROM warranty_coverages WHERE serial_number LIKE 'W4-%'");
     await pool!.query("DELETE FROM purchase_returns WHERE id LIKE 'w4-ret-%'");
     await pool!.query("DELETE FROM purchase_invoices WHERE id LIKE 'w4-inv-%'");

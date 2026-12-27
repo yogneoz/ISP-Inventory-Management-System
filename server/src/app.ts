@@ -36,6 +36,7 @@ import type { SharedStateAccessors } from './sharedState';
 import { pgPool, realPoolInstance, ensurePostgresConnection, setIsPgConnected, readRouterStatus } from '../db';
 import { runWithReadContext } from './db/readRouting';
 import { runWithSerialActor, serialActorOf } from './services/serialActor';
+import { runWithNarrationWarnings } from './services/narrationTemplate.service';
 import {
   withPrepended, withAppended, withReplaced, withSorted, mutable,
 } from './utils/copyHelpers';
@@ -318,6 +319,13 @@ export function createApp(): express.Express {
   // builders read it (services/serialActor.ts) and the register's drill-down
   // prints it as "Action By"; a request with no principal records nothing.
   app.use('/api', (req, _res, next) => runWithSerialActor(serialActorOf((req as any).user), next));
+  // A posting flow that skips a narration template for its default text
+  // reports why in this response header before the body is sent.
+  app.use('/api', (_req, res, next) =>
+    runWithNarrationWarnings((warnings) => {
+      res.setHeader('X-Narration-Warning', encodeURIComponent(warnings.join(' | ')));
+    }, next)
+  );
 
   app.use('/api', (req, res, next) => {
     const publicRoutes = new Set([

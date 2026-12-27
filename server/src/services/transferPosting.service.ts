@@ -29,6 +29,7 @@ import {
   type JournalLeg,
 } from './accounting.service';
 import { reverseSourceJournal } from './invoicePosting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 import { SHIPMENT_ISSUE_COST_SQL } from '../models/shipments.repo';
 
 interface PostingAccount {
@@ -49,6 +50,8 @@ export interface TransferValueLine {
 
 export interface TransferJournalInput {
   shipmentId: string;
+  /** The document number the operator sees; falls back to the shipment id. */
+  trackingCode?: string | null;
   dateAD: string;
   sourceBranchId: string;
   sourceBranchName?: string | null;
@@ -163,7 +166,20 @@ export async function postTransferDispatchJournal(
   if (value < 0.005) return null;
 
   const accounts = await loadTransferAccounts(client);
-  const memo = `Inter-branch transfer ${input.shipmentId} dispatched to ${input.destinationBranchName || input.destinationBranchId}`;
+  const fallbackMemo = `Inter-branch transfer ${input.shipmentId} dispatched to ${input.destinationBranchName || input.destinationBranchId}`;
+  // The active TRANSFER narration template fills the tracking code and both
+  // branch names; the journal stores that final text, never the template id.
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'TRANSFER',
+      {
+        tracking: input.trackingCode || input.shipmentId,
+        source: input.sourceBranchName,
+        destination: input.destinationBranchName,
+      },
+      input.trackingCode || input.shipmentId
+    )) || fallbackMemo;
   const legs: JournalLeg[] = [
     {
       accountId: accounts.dueFrom.id,
@@ -206,7 +222,18 @@ export async function postTransferReceiptJournal(
   if (value < 0.005) return null;
 
   const accounts = await loadTransferAccounts(client);
-  const memo = `Inter-branch transfer ${input.shipmentId} received from ${input.sourceBranchName || input.sourceBranchId}`;
+  const fallbackMemo = `Inter-branch transfer ${input.shipmentId} received from ${input.sourceBranchName || input.sourceBranchId}`;
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'TRANSFER',
+      {
+        tracking: input.trackingCode || input.shipmentId,
+        source: input.sourceBranchName,
+        destination: input.destinationBranchName,
+      },
+      input.trackingCode || input.shipmentId
+    )) || fallbackMemo;
   const legs: JournalLeg[] = [
     {
       accountId: accounts.inventory.id,

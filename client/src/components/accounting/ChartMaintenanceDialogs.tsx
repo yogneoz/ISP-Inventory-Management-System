@@ -88,9 +88,18 @@ export const WALLET_PROVIDER_OPTIONS = [
 export const STATEMENT_GROUPS_BY_TYPE: Record<AccountType, string[]> = {
   ASSET: ['CURRENT_ASSET', 'NON_CURRENT_ASSET'],
   LIABILITY: ['CURRENT_LIABILITY', 'NON_CURRENT_LIABILITY'],
-  EQUITY: ['EQUITY'],
+  EQUITY: ['EQUITY', 'OTHER_COMPREHENSIVE_INCOME'],
   INCOME: ['REVENUE', 'OTHER_INCOME'],
-  EXPENSE: ['COST_OF_SALES', 'OPERATING_EXPENSE', 'OTHER_EXPENSE'],
+  EXPENSE: [
+    'COST_OF_SALES',
+    'OPERATING_EXPENSE',
+    'OTHER_EXPENSE',
+    'BONUS',
+    'DEPRECIATION_AMORTISATION',
+    'IMPAIRMENT',
+    'FINANCE_COST',
+    'INCOME_TAX',
+  ],
 };
 
 /** Legacy GL-master ledger categories, kept on `gl_accounts.master_profile`. */

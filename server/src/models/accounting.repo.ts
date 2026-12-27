@@ -30,7 +30,13 @@ export type StatementGroup =
   | 'COST_OF_SALES'
   | 'OPERATING_EXPENSE'
   | 'OTHER_INCOME'
-  | 'OTHER_EXPENSE';
+  | 'OTHER_EXPENSE'
+  | 'BONUS'
+  | 'DEPRECIATION_AMORTISATION'
+  | 'IMPAIRMENT'
+  | 'FINANCE_COST'
+  | 'INCOME_TAX'
+  | 'OTHER_COMPREHENSIVE_INCOME';
 export type SubledgerType =
   | 'NONE'
   | 'CUSTOMER'
@@ -92,6 +98,12 @@ export const STATEMENT_GROUPS: readonly StatementGroup[] = [
   'OPERATING_EXPENSE',
   'OTHER_INCOME',
   'OTHER_EXPENSE',
+  'BONUS',
+  'DEPRECIATION_AMORTISATION',
+  'IMPAIRMENT',
+  'FINANCE_COST',
+  'INCOME_TAX',
+  'OTHER_COMPREHENSIVE_INCOME',
 ];
 export const SUBLEDGER_TYPES: readonly SubledgerType[] = [
   'NONE',

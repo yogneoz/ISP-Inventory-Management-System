@@ -19,6 +19,7 @@
  * table cell.
  */
 import { businessDateAD } from '../../../shared/businessDate';
+import { joinUniqueAddressParts } from '../../../shared/companyAddress';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -237,17 +238,6 @@ function sectionTitle(label: string): Content {
   } as Content;
 }
 
-function companyAddress(company: PdfCompany): string {
-  return [
-    company.address,
-    company.city,
-    company.country,
-    company.postalCode,
-  ]
-    .filter((part) => typeof part === 'string' && part.trim())
-    .join(', ');
-}
-
 function companyIdentity(company: PdfCompany): Content[] {
   const lines: Content[] = [
     pdfText(company.name || DEFAULT_COMPANY_NAME, { bold: true, fontSize: 17, color: INK }),
@@ -258,7 +248,12 @@ function companyIdentity(company: PdfCompany): Content[] {
   if (company.tagline) {
     lines.push(pdfText(company.tagline, { fontSize: 8, color: MUTED }));
   }
-  const address = companyAddress(company);
+  const address = joinUniqueAddressParts([
+    company.address,
+    company.city,
+    company.country,
+    company.postalCode,
+  ]);
   if (address) lines.push(pdfText(address, { fontSize: 8, color: MUTED, margin: [0, 3, 0, 0] }));
   const contact = [company.phone, company.email, company.website]
     .filter((part) => typeof part === 'string' && part.trim())
@@ -919,24 +914,29 @@ export async function buildStatementPdf(input: {
   /** BS halves derived from bs_day_records by the print controller. */
   fromBS?: string | null;
   toBS?: string | null;
+  /** `TRADING` prints the profit and loss as the Trading Account. */
+  view?: 'PROFIT_AND_LOSS' | 'TRADING' | null;
 }): Promise<Buffer> {
-  const { kind, statement, company, branchName, fromBS, toBS } = input;
+  const { kind, statement, company, branchName, fromBS, toBS, view } = input;
   const isTrial = kind === 'TRIAL_BALANCE';
   const isBalanceSheet = kind === 'BALANCE_SHEET';
   const isCashFlow = kind === 'CASH_FLOW';
+  const isTrading = kind === 'PROFIT_AND_LOSS' && view === 'TRADING';
   const title = isTrial
     ? 'Trial Balance'
     : isBalanceSheet
       ? 'Balance Sheet'
       : isCashFlow
         ? 'Cash Flow'
-        : 'Profit and Loss';
+        : isTrading
+          ? 'Trading Account'
+          : 'Profit and Loss';
   // Dual dating is mandatory on a printed Nepali statement: every period
   // boundary prints its AD date with the BS half beside it.
   const identity = statementPdfMeta({ kind, statement, fromBS, toBS });
   const meta: PdfDocumentMeta = {
     title,
-    documentNumber: `${isTrial ? 'TB' : isBalanceSheet ? 'BS' : isCashFlow ? 'CF' : 'PL'}-${identity.dateAD}`,
+    documentNumber: `${isTrial ? 'TB' : isBalanceSheet ? 'BS' : isCashFlow ? 'CF' : isTrading ? 'TA' : 'PL'}-${identity.dateAD}`,
     dateAD: identity.dateAD,
     dateBS: identity.dateBS,
     branchName,
@@ -1102,6 +1102,23 @@ export async function buildStatementPdf(input: {
         margin: [0, 8, 0, 0],
       }
     );
+  } else if (isTrading) {
+    // The register's Trading view is Revenue and Cost of sales only; the
+    // Trading Account prints those sections and the gross profit it carries.
+    const tradingSections = (statement.sections || []).filter(
+      (section: any) =>
+        section.statementGroup === 'REVENUE' || section.statementGroup === 'COST_OF_SALES'
+    );
+    content.push(
+      sectionTitle('Trading account'),
+      statementSectionsContent(tradingSections),
+      sectionTitle('Summary'),
+      summaryTable([
+        ['Revenue', pdfMoney(statement.revenue)],
+        ['Less: cost of sales', pdfMoney(statement.costOfSales)],
+        ['Gross profit', pdfMoney(statement.grossProfit), true],
+      ])
+    );
   } else {
     content.push(
       sectionTitle('Statement of profit or loss'),
@@ -1114,8 +1131,17 @@ export async function buildStatementPdf(input: {
         ['Cost of sales', pdfMoney(statement.costOfSales)],
         ['Gross profit', pdfMoney(statement.grossProfit)],
         ['Operating expenses', pdfMoney(statement.operatingExpense)],
+        ['Depreciation and amortisation', pdfMoney(statement.depreciationAmortisation)],
+        ['Impairment loss', pdfMoney(statement.impairment)],
+        ['Finance costs', pdfMoney(statement.financeCost)],
         ['Other expenses', pdfMoney(statement.otherExpense)],
+        ['Profit before tax and bonus', pdfMoney(statement.profitBeforeTaxAndBonus)],
+        ['Staff bonus', pdfMoney(statement.bonus)],
+        ['Profit before tax', pdfMoney(statement.profitBeforeTax)],
+        ['Income tax expense', pdfMoney(statement.incomeTaxExpense)],
         ['Net profit', pdfMoney(statement.netProfit), true],
+        ['Other comprehensive income', pdfMoney(statement.oci)],
+        ['Total comprehensive income', pdfMoney(statement.totalComprehensiveIncome), true],
       ])
     );
   }

@@ -20,6 +20,7 @@
  *   9. a delegation cannot cross branches.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -149,6 +150,10 @@ describe('mobile v1 API (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
   }
 
   async function cleanup() {
+    await replayOnContention('Mobile API fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     // Submitting a claim now enqueues its posting, and the outbox holds a branch
     // FK: it has to go before the claim and the branch it names.
     await pool!.query("DELETE FROM accounting_outbox WHERE branch_id LIKE 'mob-test-branch%'");

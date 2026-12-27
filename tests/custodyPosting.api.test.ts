@@ -14,6 +14,7 @@
  *      movement, and the registry makes the posting idempotent.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -135,13 +136,15 @@ describe('custody value journals (API)', { skip: skipNoDb }, () => {
        ON CONFLICT (product_id, branch_id) DO UPDATE SET quantity_on_hand = $4, average_cost = $5`,
       [`stk-${BRANCH.toLowerCase()}-${PRODUCT}`, PRODUCT, BRANCH, START_QTY, UNIT_COST]
     );
-    await pool!.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
-    await pool!.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
-    await pool!.query(
-      `DELETE FROM gl_journal_lines WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id = $1)`,
-      [BRANCH]
-    );
-    await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
+    await replayOnContention('Custody posting fixture cleanup', async () => {
+      await pool!.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
+      await pool!.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
+      await pool!.query(
+        `DELETE FROM gl_journal_lines WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id = $1)`,
+        [BRANCH]
+      );
+      await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
+    });
 
     // A fresh install seeds 7060 with the STOCK_LOSS role; a database that
     // predates it needs one account mapped before a write-off can post. Create
@@ -181,20 +184,22 @@ describe('custody value journals (API)', { skip: skipNoDb }, () => {
       const client = await pool.connect();
       try {
         await client.query("SELECT set_config('inventory.allow_ledger_purge', 'on', false)");
-        await client.query(
-          `DELETE FROM gl_journal_lines WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id = $1)`,
-          [BRANCH]
-        );
-        await client.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
-        await client.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
-        await client.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
-        await client.query('DELETE FROM inventory_stock WHERE product_id = $1', [PRODUCT]);
-        await client.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
-        await client.query('DELETE FROM employees WHERE id = $1', [EMPLOYEE]);
-        await client.query('DELETE FROM branches WHERE id = $1', [BRANCH]);
-        if (createdLossAccount) {
-          await client.query('DELETE FROM gl_accounts WHERE id = $1', [createdLossAccount]);
-        }
+        await replayOnContention('Custody posting fixture cleanup', async () => {
+          await client.query(
+            `DELETE FROM gl_journal_lines WHERE journal_id IN (SELECT id FROM gl_journals WHERE branch_id = $1)`,
+            [BRANCH]
+          );
+          await client.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
+          await client.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
+          await client.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
+          await client.query('DELETE FROM inventory_stock WHERE product_id = $1', [PRODUCT]);
+          await client.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
+          await client.query('DELETE FROM employees WHERE id = $1', [EMPLOYEE]);
+          await client.query('DELETE FROM branches WHERE id = $1', [BRANCH]);
+          if (createdLossAccount) {
+            await client.query('DELETE FROM gl_accounts WHERE id = $1', [createdLossAccount]);
+          }
+        });
       } finally {
         client.release();
       }

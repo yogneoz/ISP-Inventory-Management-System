@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * PDF reporting — real HTTP routes against PostgreSQL.
@@ -128,6 +129,10 @@ describe('PDF reporting (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
   }
 
   async function cleanup() {
+    await replayOnContention('PDF print fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1::varchar[])', [[BR, OTHER]]);
     await pool!.query("DELETE FROM sales_invoices WHERE id LIKE 'pdf-%'");
     await pool!.query("DELETE FROM purchase_invoices WHERE id LIKE 'pdf-%'");
@@ -310,6 +315,13 @@ describe('PDF reporting (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
     );
     assertPdf(pnl, 'profit and loss print');
     assert.match(pnl.disposition, /profit-and-loss-/, 'the P&L filename stays stable');
+
+    const trading = await get(
+      `/api/accounting/statements/profit-and-loss/print?branchId=${BR}&from=${TODAY}&to=${TODAY}&view=TRADING`,
+      TOKENS.accountant
+    );
+    assertPdf(trading, 'trading account print');
+    assert.match(trading.disposition, /trading-account-/, 'the trading view prints with its own filename');
 
     const balance = await get(
       `/api/accounting/statements/balance-sheet/print?branchId=${BR}&asOf=${TODAY}`,

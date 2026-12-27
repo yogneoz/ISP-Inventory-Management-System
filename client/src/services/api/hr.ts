@@ -2729,6 +2729,8 @@ export interface HrPayrollPostingRow {
   status: 'POSTED' | 'PAID';
   journalId: string | null;
   journalNo: string | null;
+  /** Filled PAYROLL narration template text stored on the posting journal. */
+  narration?: string | null;
   journalDateAD: string | null;
   journalDateBS: string | null;
   journalStatus: string | null;

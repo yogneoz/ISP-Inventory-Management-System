@@ -253,6 +253,7 @@ export const AuditTrailReports: React.FC<AuditTrailReportsProps> = ({
 
       {/* Header — shared PageHeader (single h2 per screen rule) */}
       <PageHeader
+        className="print:hidden"
         title="Activities Log (System Audit Trail)"
         description="Realtime security audit trails, user access activities, role permissions changes, and system mutation records."
         icon={<ShieldCheck className="h-5 w-5 text-indigo-500 dark:text-indigo-400" />}

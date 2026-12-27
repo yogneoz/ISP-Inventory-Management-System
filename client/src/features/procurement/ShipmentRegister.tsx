@@ -612,6 +612,14 @@ export const ShipmentRegister: React.FC<ShipmentRegisterProps> = ({
                   }`}>
                     <td className="p-2.5 font-mono font-bold text-indigo-600 dark:text-indigo-400">
                       {sh.trackingCode}
+                      {sh.narration && (
+                        <span
+                          className="mt-0.5 block max-w-[240px] truncate font-sans text-[10px] font-normal text-slate-400 dark:text-slate-500"
+                          title={sh.narration}
+                        >
+                          {sh.narration}
+                        </span>
+                      )}
                     </td>
                     <td className="p-2.5 font-semibold text-slate-800 dark:text-slate-200">
                       {sh.type === 'INTER_BRANCH' ? 'Inter-Branch Transfer' : 'Supplier Inbound'}

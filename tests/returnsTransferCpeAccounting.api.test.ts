@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Returns, inter-branch transfers and CPE moves → ledger, driven through the
@@ -109,6 +110,10 @@ describe('returns, transfers and CPE post to the ledger (real HTTP + PostgreSQL)
   const patch = (path: string, body: unknown) => request('PATCH', path, body);
 
   async function cleanup() {
+    await replayOnContention('Returns transfer CPE fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     // Journals first: their branch FK blocks deleting the test branches.
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1)', [[BR_A, BR_B]]);
     // Finding 8's replay rows are keyed by a test prefix, so a re-run of this

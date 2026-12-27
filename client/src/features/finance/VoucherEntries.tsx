@@ -33,12 +33,13 @@ import { btnGhost, btnPrimary, inputClass, labelClass } from '../../components/c
 import { getActiveBranchId, api } from '../../services/api';
 import { getLenderOptions } from '../../services/api/lenders';
 import type { LenderOption } from '../../services/api/lenders';
+import { renderNarrationTemplate } from '../../../../shared/narrationTemplate';
 import type {
   AccountingAccount,
   AccountingEmployee,
   SettlementAccount,
 } from '../../services/api/accounting';
-import type { Branch, CostCenter, Supplier, User } from '../../types';
+import type { Branch, CostCenter, NarrationTemplate, Supplier, User } from '../../types';
 import { localTodayAD } from '../../utils/localDate';
 import { formatMoney } from '../../utils/nprFormat';
 import { getScopedBranches, isOperationAllowed } from '../../utils/permissions';
@@ -170,6 +171,7 @@ export const VoucherEntryScreen: React.FC<VoucherEntryProps & { mode: VoucherMod
   const [knownAccounts, setKnownAccounts] = useState<Record<string, AccountingAccount>>({});
   const [settlementAccounts, setSettlementAccounts] = useState<SettlementAccount[]>([]);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
+  const [narrationTemplates, setNarrationTemplates] = useState<NarrationTemplate[]>([]);
   const [lenders, setLenders] = useState<LenderOption[]>([]);
   const [currentBalance, setCurrentBalance] = useState<number | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
@@ -208,6 +210,26 @@ export const VoucherEntryScreen: React.FC<VoucherEntryProps & { mode: VoucherMod
       })),
     [settlementAccounts]
   );
+
+  const narrationTemplateOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      narrationTemplates.map((template) => ({
+        value: template.id,
+        label: template.text,
+        description: template.code,
+      })),
+    [narrationTemplates]
+  );
+
+  // The template is only a quick-pick: its text goes into the voucher remarks
+  // field, and the posted journal stores that text, never the template id.
+  // Placeholders the manual voucher already knows are filled as it is picked.
+  const applyNarrationTemplate = (templateId: string) => {
+    const template = narrationTemplates.find((row) => row.id === templateId);
+    if (!template) return;
+    const branchName = scopedBranches.find((branch) => branch.id === branchId)?.name || '';
+    setMemo(renderNarrationTemplate(template.text, { branch: branchName, date: journalDate }));
+  };
 
   const supplierChoices = useMemo<PartyChoice[]>(
     () =>
@@ -261,14 +283,24 @@ export const VoucherEntryScreen: React.FC<VoucherEntryProps & { mode: VoucherMod
       // from the search endpoint as the operator picks them, and employees are
       // searched per branch. Only the small cash/bank settlement list is loaded
       // eagerly so the default till is ready on the cash screen.
-      const [centers, settlement, lenderRows] = await Promise.all([
+      const [centers, settlement, lenderRows, narrationRows] = await Promise.all([
         api.getCostCenters(false),
         isCash ? api.getSettlementAccounts() : Promise.resolve([]),
         getLenderOptions(),
+        // Active templates only: the remarks field is a quick-pick, so a
+        // failure to read them must not block the posting screen.
+        api.getNarrationTemplates(false).catch(() => []),
       ]);
       setCostCenters(centers);
       setSettlementAccounts(settlement);
       setLenders(Array.isArray(lenderRows) ? lenderRows : []);
+      // The API returns active templates only. Prefer manual-entry templates;
+      // when only the flow templates exist, show those so the picker stays usable.
+      const rows = Array.isArray(narrationRows) ? narrationRows : [];
+      const manualRows = rows.filter(
+        (row) => row.transactionType === 'ALL' || row.transactionType === 'MANUAL_JOURNAL'
+      );
+      setNarrationTemplates(manualRows.length > 0 ? manualRows : rows);
     } catch (err: any) {
       setError(err?.message || 'The voucher screen could not load its ledgers.');
     } finally {
@@ -1211,7 +1243,25 @@ export const VoucherEntryScreen: React.FC<VoucherEntryProps & { mode: VoucherMod
             )}
           </div>
           <div>
-            <label className={labelClass} htmlFor={`${tabKey}-remarks`}>Remarks</label>
+            <div className="mb-1 flex flex-wrap items-end justify-between gap-2">
+              <label className={`${labelClass} mb-0`} htmlFor={`${tabKey}-remarks`}>
+                Remarks
+              </label>
+              {narrationTemplateOptions.length > 0 && (
+                <div className="w-full max-w-[22rem]">
+                  <SearchSelect
+                    value=""
+                    options={narrationTemplateOptions}
+                    onChange={applyNarrationTemplate}
+                    allowClear={false}
+                    placeholder="Insert narration template…"
+                    ariaLabel="Insert narration template"
+                    inputId={`${tabKey}-narration-template`}
+                    emptyLabel="No narration template matches this search."
+                  />
+                </div>
+              )}
+            </div>
             <textarea
               id={`${tabKey}-remarks`}
               className={`${inputClass} min-h-[76px]`}

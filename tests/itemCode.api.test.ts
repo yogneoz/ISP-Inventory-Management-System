@@ -298,4 +298,46 @@ describe('item codes (real HTTP + PostgreSQL)', { skip: skipNoDb }, () => {
     assert.equal(blank.status, 200, JSON.stringify(blank.json));
     assert.equal(blank.json.sku, 'ITMC-NEW', 'a blank value on edit keeps the stored code');
   });
+
+  test('a refused SKU update restores the in-memory product list', async () => {
+    const created = await request('POST', '/api/products', productBody({ name: 'ITMC Cache Guard', sku: 'ITMC-CACHE-KEEP' }));
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+
+    // A row the server cache never loaded: direct SQL, so the API's pre-check
+    // cannot see it and the database is the one that refuses the rename.
+    await pool!.query(
+      `INSERT INTO products (id, sku, name, category, product_group) VALUES ($1, $2, $3, $4, 'Product Item')`,
+      ['itmc-direct-row', 'ITMC-CACHE-TAKEN', 'ITMC Direct Row', CATEGORY]
+    );
+    const refused = await request('PUT', `/api/products/${created.json.id}`, { sku: 'ITMC-CACHE-TAKEN' });
+    assert.equal(refused.status, 400, JSON.stringify(refused.json));
+    assert.equal(refused.json.field, 'sku');
+
+    const runtime = await import('../server/src/state/runtimeState');
+    const cached = runtime.products.find((p: any) => p.id === created.json.id);
+    assert.equal(cached?.sku, 'ITMC-CACHE-KEEP', 'the rejected code must not stay in the cache');
+  });
+
+  test('a generated code taken between the check and the insert is retried, not refused', async () => {
+    // Block the next sequence number with a direct row the cache does not know,
+    // so the generator picks it, the insert hits the unique index, and the
+    // create must allocate the following number instead of returning 400.
+    const { rows } = await pool!.query("SELECT nextval('item_code_seq') AS value");
+    const blockedNumber = Number(rows[0].value) + 1;
+    const blockedCode = `ITM-${String(blockedNumber).padStart(6, '0')}`;
+    await pool!.query(
+      `INSERT INTO products (id, sku, name, category, product_group) VALUES ($1, $2, $3, $4, 'Product Item')`,
+      ['itmc-blocker', blockedCode, 'ITMC Blocker Row', CATEGORY]
+    );
+
+    const created = await request('POST', '/api/products', productBody({ name: 'ITMC Retry Create', productGroup: 'Product Item' }));
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.match(created.json.sku, /^ITM-\d{6}$/);
+    assert.notEqual(created.json.sku, blockedCode, 'the taken number must be skipped');
+    assert.ok(
+      Number(created.json.sku.split('-')[1]) > blockedNumber,
+      'the retry allocates the next sequence number'
+    );
+    assert.equal((await stored(created.json.id)).sku, created.json.sku);
+  });
 });

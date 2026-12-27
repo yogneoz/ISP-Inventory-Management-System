@@ -12,6 +12,7 @@
  *        never from a stale in-memory mirror.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -86,6 +87,10 @@ describe('return posting guards (real HTTP + PostgreSQL)', { skip: skipNoDb }, (
   const post = (path: string, body?: unknown) => request('POST', path, body);
 
   async function cleanup() {
+    await replayOnContention('Returns posting guards fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BR]);
     await pool!.query('DELETE FROM document_number_retirements WHERE branch_id = $1', [BR]);
     await pool!.query("DELETE FROM sales_returns WHERE id LIKE 'rpg-%'");

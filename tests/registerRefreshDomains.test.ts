@@ -1082,14 +1082,14 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     // The accounting workspace split into one register per statement. Each
     // register owns exactly the read its tab used to make.
-    'finance/TrialBalanceRegister.tsx': ['getTrialBalance'],
+    'finance/TrialBalanceRegister.tsx': ['getTrialBalance', 'getTrialBalancePdf'],
     'finance/BsLedgerSummaryRegister.tsx': ['getBsLedgerSummary'],
-    'finance/ProfitAndLossRegister.tsx': ['getProfitAndLoss'],
+    'finance/ProfitAndLossRegister.tsx': ['getProfitAndLoss', 'getProfitAndLossPdf'],
     'finance/BranchConsolidatedRegister.tsx': [
       'getBranchBalanceSheetMatrix',
       'getBranchProfitAndLossMatrix',
     ],
-    'finance/BalanceSheetRegister.tsx': ['getBalanceSheet', 'getBalanceSheetMovement'],
+    'finance/BalanceSheetRegister.tsx': ['getBalanceSheet', 'getBalanceSheetMovement', 'getBalanceSheetPdf'],
     'finance/CashFlowRegister.tsx': [
       'getCashFlow',
       'getCashFlowForecast',
@@ -1168,6 +1168,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getCashBook',
       'getCostCenters',
       'getLenderOptions',
+      'getNarrationTemplates',
       'getSettlementAccounts',
       'postAccountingJournal',
       'searchAccountingAccounts',
@@ -1617,7 +1618,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     // grouped summary from /overview; the export is the bounded all=1 read.
     // The fixed-asset register also resolves a `/:tagNumber` deep link through
     // the existing branch-scoped lookup endpoint.
-    'finance/DepreciationRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview'],
+    'finance/DepreciationRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview', 'postFixedAssetDepreciation'],
     'finance/FixedAssetRegister.tsx': ['getFixedAssetCursorPage', 'getFixedAssetExport', 'getFixedAssetOverview', 'lookupFixedAsset'],
     // The register owns its period read: the VAT register endpoint resolves the
     // window before its SQL runs, so the screen never reads purchase invoices

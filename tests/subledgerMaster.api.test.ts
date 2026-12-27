@@ -21,6 +21,7 @@
  * after(). Skips the HTTP half without a reachable PostgreSQL.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -81,6 +82,10 @@ describe('subledger master + chart health', () => {
   const token = issueAuthToken(SUPER_USER);
 
   async function cleanup() {
+    await replayOnContention('Subledger master fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     if (!pool) return;
     await pool.query(
       `DELETE FROM gl_journals WHERE id IN (

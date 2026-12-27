@@ -14,6 +14,7 @@
  * a real regression rather than an edge case.
  */
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -74,6 +75,10 @@ describe('asset capitalisation inherits the product depreciation profile (real H
   let plainProductId = '';
 
   async function cleanup() {
+    await replayOnContention('Asset capitalization fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM gl_journals WHERE branch_id = $1', [BRANCH]);
     await pool!.query("DELETE FROM warranty_coverages WHERE serial_number LIKE 'CAP9-TAG-%'");
     await pool!.query("DELETE FROM fixed_assets WHERE id LIKE 'cap9-asset-%'");

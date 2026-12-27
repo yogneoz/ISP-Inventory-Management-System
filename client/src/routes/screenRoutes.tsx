@@ -1316,6 +1316,7 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
           selectedBranchId={selectedBranchId}
           asOfDateAD={assetReportAsOfDateAD}
           dateMode={dateMode}
+          currentUser={currentUser}
         />
     )),
     screenRoute('audit', (

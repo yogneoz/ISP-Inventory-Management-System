@@ -23,6 +23,24 @@ export const StatusPill: React.FC<{ ok: boolean; okLabel: string; badLabel: stri
 export const statementGroupButtonLabel = (group: StatementGroupBlock): string =>
   `Open journal lines for ${group.groupCode} ${group.groupName}`;
 
+/**
+ * A statement amount with a fixed trailing slot. Clickable group rows put
+ * the drill-down chevron in the slot; other rows leave it empty, so every
+ * amount in the statement ends on the same right edge.
+ */
+export const StatementAmount: React.FC<{
+  value: number;
+  className?: string;
+  chevron?: boolean;
+}> = ({ value, className = '', chevron = false }) => (
+  <span className={`flex shrink-0 items-center gap-1 font-mono ${className}`.trim()}>
+    {money(value)}
+    <span className="flex h-3 w-3 shrink-0 items-center justify-center" aria-hidden="true">
+      {chevron && <ChevronRight className="h-3 w-3 text-slate-400" />}
+    </span>
+  </span>
+);
+
 const GroupLabel: React.FC<{ group: StatementGroupBlock; depth: number }> = ({ group, depth }) => (
   <p className="min-w-0 truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
     {depth > 0 && <span className="mr-1 text-slate-400">↳ </span>}
@@ -30,16 +48,6 @@ const GroupLabel: React.FC<{ group: StatementGroupBlock; depth: number }> = ({ g
     <span className="mx-1 text-slate-300"> · </span>
     {group.groupName}
   </p>
-);
-
-const GroupAmount: React.FC<{ group: StatementGroupBlock; clickable: boolean }> = ({
-  group,
-  clickable,
-}) => (
-  <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300">
-    {money(group.amount)}
-    {clickable && <ChevronRight className="h-3 w-3 text-slate-400" />}
-  </span>
 );
 
 /**
@@ -65,15 +73,15 @@ const StatementGroupRows: React.FC<{
             type="button"
             onClick={() => onOpenGroup(group)}
             aria-label={statementGroupButtonLabel(group)}
-            className="flex w-full items-center justify-between gap-3 rounded-md border-b border-slate-100 pt-1 pr-1 pb-0.5 text-left transition-colors hover:bg-indigo-50/70 dark:border-slate-800/60 dark:hover:bg-indigo-950/20"
+            className="flex w-full items-center justify-between gap-3 rounded-md border-b border-slate-100 pt-1 pb-0.5 text-left transition-colors hover:bg-indigo-50/70 dark:border-slate-800/60 dark:hover:bg-indigo-950/20"
           >
             <GroupLabel group={group} depth={depth} />
-            <GroupAmount group={group} clickable />
+            <StatementAmount value={group.amount} chevron className="text-[11px] font-bold text-slate-700 dark:text-slate-300" />
           </button>
         ) : (
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 pt-1 pb-0.5 dark:border-slate-800/60">
             <GroupLabel group={group} depth={depth} />
-            <GroupAmount group={group} clickable={false} />
+            <StatementAmount value={group.amount} className="text-[11px] font-bold text-slate-700 dark:text-slate-300" />
           </div>
         )}
         {group.accounts.map((account) => (
@@ -85,15 +93,14 @@ const StatementGroupRows: React.FC<{
               <span className="mr-2 font-mono text-[10px] text-slate-400">{account.code}</span>
               {account.name}
             </span>
-            <span
-              className={`shrink-0 font-mono text-xs ${
+            <StatementAmount
+              value={account.amount}
+              className={`text-xs ${
                 account.amount < 0
                   ? 'text-rose-600 dark:text-rose-400'
                   : 'text-slate-700 dark:text-slate-300'
               }`}
-            >
-              {money(account.amount)}
-            </span>
+            />
           </div>
         ))}
         <StatementGroupRows
@@ -121,9 +128,7 @@ export const SectionBody: React.FC<{
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {section.label}
             </h4>
-            <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
-              {money(section.amount)}
-            </span>
+            <StatementAmount value={section.amount} className="text-xs font-bold text-slate-800 dark:text-slate-200" />
           </div>
           <StatementGroupRows groups={section.groups} onOpenGroup={onOpenGroup} />
         </div>

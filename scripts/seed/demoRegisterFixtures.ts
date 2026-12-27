@@ -28,10 +28,10 @@ const SEED = 'seed:verify';
 const BANK_ACCOUNT_ID = 'gla-2321'; // Nabil Bank — Operations
 const CASH_ACCOUNT_ID = 'gla-2310';
 const LOAN_ACCOUNT_ID = 'gla-4010';
-const INTEREST_ACCOUNT_ID = 'gla-7300';
+const INTEREST_ACCOUNT_ID = 'gla-7410';
 const EXPENSE_ACCOUNT_ID = 'gla-7300';
 const ACCRUED_ACCOUNT_ID = 'gla-5020';
-const DEPRECIATION_ACCOUNT_ID = 'gla-7300';
+const DEPRECIATION_ACCOUNT_ID = 'gla-7210';
 const ACCUMULATED_DEPRECIATION_ID = 'gla-1090';
 
 export interface DemoRegisterFixtures {

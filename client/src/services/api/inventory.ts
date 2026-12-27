@@ -17,6 +17,7 @@ import type {
   CustomerDevicePage,
   FixedAssetPage,
   FixedAssetOverview,
+  FixedAssetDepreciationRunResult,
 } from '../../types';
 import { fetchJson, getActiveBranchId } from './http';
 import { buildReportingQuery, type ReportingWindowPayload } from '../../../../shared/bsReporting';
@@ -231,6 +232,21 @@ export async function getFixedAssetOverview(params: FixedAssetOverviewParams = {
   if (params.categories) search.append('categories', '1');
   const queryString = search.toString();
   return fetchJson(`/api/fixed-assets/overview${queryString ? `?${queryString}` : ''}`);
+}
+
+/** Post one AD month of depreciation for every eligible asset in a branch. */
+export interface PostFixedAssetDepreciationInput {
+  branchId: string;
+  periodKey: string;
+}
+
+export async function postFixedAssetDepreciation(
+  input: PostFixedAssetDepreciationInput
+): Promise<FixedAssetDepreciationRunResult> {
+  return fetchJson('/api/fixed-assets/depreciation', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
 
 /** The deployment pickers' bounded ACTIVE/unassigned read. */

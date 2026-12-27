@@ -13,7 +13,7 @@
 // ---------------------------------------------------------------------------
 
 export const SHIPMENT_SELECT_COLUMNS =
-  'id, tracking_code AS "trackingCode", type, source_branch_id AS "sourceBranchId", source_branch_name AS "sourceBranchName", destination_branch_id AS "destinationBranchId", destination_branch_name AS "destinationBranchName", dispatch_date_ad AS "dispatchDateAD", dispatch_date_bs AS "dispatchDateBS", estimated_arrival_ad AS "estimatedArrivalAD", status, notes, items, received_by_notes AS "receivedByNotes", received_date_ad AS "receivedDateAD", received_date_bs AS "receivedDateBS", has_discrepancy AS "hasDiscrepancy", created_at AS "createdAt"';
+  'id, tracking_code AS "trackingCode", type, source_branch_id AS "sourceBranchId", source_branch_name AS "sourceBranchName", destination_branch_id AS "destinationBranchId", destination_branch_name AS "destinationBranchName", dispatch_date_ad AS "dispatchDateAD", dispatch_date_bs AS "dispatchDateBS", estimated_arrival_ad AS "estimatedArrivalAD", status, notes, items, received_by_notes AS "receivedByNotes", received_date_ad AS "receivedDateAD", received_date_bs AS "receivedDateBS", has_discrepancy AS "hasDiscrepancy", created_at AS "createdAt", (SELECT j.memo FROM gl_journals j WHERE j.source_type IN (\'TRANSFER_OUT\', \'TRANSFER_IN\') AND j.source_id = shipments.id ORDER BY j.created_at DESC LIMIT 1) AS "narration"';
 
 /**
  * List/page scope for the shipment register, the receive lanes and the FY

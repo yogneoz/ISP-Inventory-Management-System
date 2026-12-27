@@ -566,6 +566,10 @@
       "durationMs": 300
     },
     {
+      "file": "tests/depreciationPosting.ui.test.ts",
+      "durationMs": 443
+    },
+    {
       "file": "tests/df12Cleanup.test.ts",
       "durationMs": 2505
     },
@@ -1134,6 +1138,10 @@
       "durationMs": 207
     },
     {
+      "file": "tests/narrationTemplates.posting.test.ts",
+      "durationMs": 2124
+    },
+    {
       "file": "tests/navTabKeyGuard.test.ts",
       "durationMs": 666
     },
@@ -1687,6 +1695,10 @@
     },
     {
       "file": "tests/startupPaint.test.ts",
+      "durationMs": 170
+    },
+    {
+      "file": "tests/statementExport.test.ts",
       "durationMs": 170
     },
     {

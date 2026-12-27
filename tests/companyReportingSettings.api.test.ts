@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * The company reporting calendar over real HTTP + PostgreSQL (plan §7, Phase 4).
@@ -108,6 +109,10 @@ describe('company reporting calendar over real HTTP (read, save, typed refusals,
     request('PUT', '/api/company-profile', token, body);
 
   async function cleanup() {
+    await replayOnContention('Company reporting settings fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM gl_journals WHERE memo = $1', [`CRS ${BR} calendar lock journal`]);
     await purgeAuditLogs(pool!, `DELETE FROM audit_logs WHERE details LIKE '%${BR}%'`);
     await pool!.query('DELETE FROM gl_accounts WHERE code LIKE $1', [`CRS-%${RUN}`]);

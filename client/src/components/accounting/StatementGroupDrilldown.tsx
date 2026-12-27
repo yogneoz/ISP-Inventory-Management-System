@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, Download, RefreshCw, X } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { statementGroupLineExport } from './statementExport';
 import { api } from '../../services/api';
 import type {
   StatementGroupBlock,
@@ -89,6 +91,18 @@ export const StatementGroupDrilldown: React.FC<StatementGroupDrilldownProps> = (
     statement === 'PROFIT_AND_LOSS'
       ? `${statementName(statement)} · ${scopeName(branchId)} · ${from || 'from inception'} → ${to}`
       : `${statementName(statement)} · ${scopeName(branchId)} · as of ${to}`;
+  const exportCsv = () => {
+    if (!data) return;
+    const { rows, columns } = statementGroupLineExport(data.entries);
+    exportToCSV({
+      filename: `${statement === 'PROFIT_AND_LOSS' ? 'profit-and-loss' : 'balance-sheet'}-drilldown-${group.groupCode}-${to}`,
+      data: rows,
+      columns,
+      reportTitle: `${statementName(statement)} Drill-down — ${group.groupCode} ${group.groupName}`,
+      branchName: scopeName(branchId),
+    });
+  };
+
   const expected = group.amount;
   const lineTotal = data?.totals.amount ?? 0;
   const difference = data ? Math.round((lineTotal - expected) * 100) / 100 : 0;
@@ -110,14 +124,25 @@ export const StatementGroupDrilldown: React.FC<StatementGroupDrilldownProps> = (
             </h3>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close journal lines"
-            className="shrink-0 rounded-lg p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={!data || data.entries.length === 0}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Download className="h-3.5 w-3.5 text-slate-400" />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close journal lines"
+              className="shrink-0 rounded-lg p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {loading && (

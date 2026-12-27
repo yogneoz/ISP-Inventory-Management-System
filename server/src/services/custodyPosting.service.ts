@@ -21,6 +21,7 @@ import {
   type AccountingClient,
   type JournalLeg,
 } from './accounting.service';
+import { resolveNarrationTemplate } from './narrationTemplate.service';
 
 const LOSS_ROLES = ['STOCK_LOSS', 'STOCK_EXPENSE'] as const satisfies readonly PostingRole[];
 
@@ -39,6 +40,10 @@ export interface CustodyLossJournalInput {
   memo: string;
   value: number;
   actor?: string | null;
+  /** Values available to the CUSTODY narration placeholders. */
+  employeeId?: string | null;
+  productId?: string | null;
+  reason?: string | null;
 }
 
 export async function postCustodyLossJournal(
@@ -63,7 +68,17 @@ export async function postCustodyLossJournal(
     );
   }
 
-  const memo = String(input.memo || 'Custody write-off');
+  const memo =
+    (await resolveNarrationTemplate(
+      client,
+      'CUSTODY',
+      {
+        employee: input.employeeId,
+        product: input.productId,
+        reason: input.reason,
+      },
+      input.sourceId
+    )) || String(input.memo || 'Custody write-off');
   const legs: JournalLeg[] = [
     {
       accountId: byRole.STOCK_LOSS.id,

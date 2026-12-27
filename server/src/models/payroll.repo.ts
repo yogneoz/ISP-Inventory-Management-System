@@ -760,6 +760,7 @@ export function buildPayrollPostingsQuery(opts: PayrollPostingsListOptions = {})
       r.status,
       r.journal_id AS "journalId",
       j.journal_no AS "journalNo",
+      j.memo AS "narration",
       j.journal_date_ad::text AS "journalDateAD",
       j.journal_date_bs AS "journalDateBS",
       j.status AS "journalStatus",

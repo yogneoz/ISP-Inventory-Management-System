@@ -5,7 +5,9 @@
  * the Closing view keeps the statutory point-in-time contract.
  */
 import React, { useEffect, useState } from 'react';
-import { Landmark } from 'lucide-react';
+import { AlertTriangle, Download, Landmark, Printer } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { balanceSheetExport, balanceSheetMovementExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type {
@@ -67,6 +69,8 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
   const [movementLoading, setMovementLoading] = useState(false);
   const [error, setError] = useState('');
   const [movementError, setMovementError] = useState('');
+  const [printing, setPrinting] = useState(false);
+  const [printError, setPrintError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const activationKey = useActivationKey('accounting-balance-sheet');
   const isVisible = useTabActive('accounting-balance-sheet') && scope.allowed;
@@ -163,6 +167,66 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
   const activeLoading = view === 'MOVEMENT' ? movementLoading : loading;
   const activeError = view === 'MOVEMENT' ? movementError : error;
 
+  const branchName =
+    scope.branchId === 'ALL'
+      ? 'All branches'
+      : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name || scope.branchId;
+  const canExport = view === 'MOVEMENT' ? Boolean(movement) : Boolean(data);
+  const exportCsv = () => {
+    if (view === 'MOVEMENT') {
+      if (!movement) return;
+      const { rows, columns } = balanceSheetMovementExport(movement);
+      exportToCSV({
+        filename: `balance-sheet-movement-${movement.asOf}`,
+        data: rows,
+        columns,
+        reportTitle: 'Balance Sheet Movement',
+        branchName,
+        generatedBy: currentUser?.name,
+      });
+      return;
+    }
+    if (!data) return;
+    const { rows, columns } = balanceSheetExport(data);
+    exportToCSV({
+      filename: `balance-sheet-${data.asOf}`,
+      data: rows,
+      columns,
+      reportTitle: 'Balance Sheet',
+      branchName,
+      generatedBy: currentUser?.name,
+    });
+  };
+
+  /**
+   * The server prints the closing balance sheet this register renders, through
+   * the authenticated statement route. The movement presentation has no print
+   * route, so its button is shown only on the Closing view.
+   */
+  const printPdf = async () => {
+    if (!data) return;
+    setPrinting(true);
+    setPrintError('');
+    try {
+      const blob = await api.getBalanceSheetPdf(scope.asOfQuery);
+      if (typeof URL.createObjectURL !== 'function') {
+        throw new Error('This browser cannot open the balance-sheet PDF.');
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `balance-sheet-${data.asOf}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setPrintError(err?.message || 'The balance-sheet PDF could not be generated.');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   return (
     <AccountingRegisterShell
       title="Balance Sheet"
@@ -186,6 +250,26 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
               <ComparativeToggle enabled={comparative} onChange={setComparative} />
               <StatementFormatToggle format={format} onChange={setFormat} />
             </>
+          )}
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!canExport}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            CSV
+          </button>
+          {view === 'CLOSING' && (
+            <button
+              type="button"
+              onClick={printPdf}
+              disabled={printing || !data}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Printer className={`h-3.5 w-3.5 text-slate-400 ${printing ? 'animate-pulse' : ''}`} />
+              {printing ? 'Preparing PDF…' : 'Print / PDF'}
+            </button>
           )}
         </>
       }
@@ -212,6 +296,15 @@ export const BalanceSheetRegister: React.FC<AccountingScreenProps> = ({
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}
     >
+      {printError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{printError}</span>
+        </div>
+      )}
       {view === 'MOVEMENT' ? (
         movement ? (
           <BalanceSheetMovementView data={movement} />

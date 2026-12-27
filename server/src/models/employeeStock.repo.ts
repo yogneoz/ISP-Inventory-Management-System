@@ -960,6 +960,9 @@ export async function recordEmployeeStockLossInTransaction(
       memo: `Custody write-off for ${input.employeeId} — ${reason}`,
       value: roundMoney(unitCost * input.quantity),
       actor: input.actor,
+      employeeId: input.employeeId,
+      productId: input.productId,
+      reason,
     });
     if (journal) await markMovementValuePosted(client, movement.id);
   }

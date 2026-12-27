@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * Reporting windows over real HTTP + PostgreSQL (plan §7, Phase 2).
@@ -135,8 +136,16 @@ describe('reporting window over real HTTP (AD range, asOf, BS month/quarter/FY)'
   };
 
   async function cleanup() {
-    // Journals first: their branch and account FKs are RESTRICT.
-    await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE $1", [`bsw-${RUN.toLowerCase()}-%`]);
+    await replayOnContention('BS reporting window fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
+    // Journals first: their branch and account FKs are RESTRICT. A manual
+    // journal stores source_id NULL, so match the memo as well as the source.
+    await pool!.query(
+      "DELETE FROM gl_journals WHERE branch_id = $1 AND (source_id LIKE $2 OR memo LIKE 'BSW % window journal %')",
+      [BR, `bsw-${RUN.toLowerCase()}-%`]
+    );
     await purgeAuditLogs(pool!, `DELETE FROM audit_logs WHERE details LIKE '%${BR}%'`);
     await pool!.query(
       "DELETE FROM gl_accounts WHERE code LIKE $1",

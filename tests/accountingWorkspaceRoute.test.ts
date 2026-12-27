@@ -389,8 +389,17 @@ const profitAndLoss: ProfitAndLossResponse = {
   operatingExpense: 1000,
   otherExpense: 0,
   totalExpenses: 5000,
+  depreciationAmortisation: 0,
+  impairment: 0,
+  financeCost: 0,
+  bonus: 0,
+  incomeTaxExpense: 0,
+  oci: 0,
   grossProfit: 6000,
+  profitBeforeTaxAndBonus: 5000,
+  profitBeforeTax: 5000,
   netProfit: 5000,
+  totalComprehensiveIncome: 5000,
 };
 
 const branchProfitAndLossMatrix: BranchProfitAndLossMatrixResponse = {

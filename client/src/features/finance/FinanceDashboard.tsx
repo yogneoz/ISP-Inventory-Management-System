@@ -752,6 +752,41 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
       text: 'text-orange-600 dark:text-orange-400',
     },
     {
+      key: 'depreciation-amortisation',
+      label: 'Depreciation and amortisation',
+      value: n(data.pnl.depreciationAmortisation),
+      bar: 'bg-sky-500',
+      text: 'text-sky-600 dark:text-sky-400',
+    },
+    {
+      key: 'impairment',
+      label: 'Impairment loss',
+      value: n(data.pnl.impairment),
+      bar: 'bg-rose-600',
+      text: 'text-rose-600 dark:text-rose-400',
+    },
+    {
+      key: 'finance-cost',
+      label: 'Finance costs',
+      value: n(data.pnl.financeCost),
+      bar: 'bg-violet-500',
+      text: 'text-violet-600 dark:text-violet-400',
+    },
+    {
+      key: 'bonus',
+      label: 'Staff bonus',
+      value: n(data.pnl.bonus),
+      bar: 'bg-amber-500',
+      text: 'text-amber-600 dark:text-amber-400',
+    },
+    {
+      key: 'income-tax',
+      label: 'Income tax expense',
+      value: n(data.pnl.incomeTaxExpense),
+      bar: 'bg-slate-500',
+      text: 'text-slate-600 dark:text-slate-300',
+    },
+    {
       key: 'net',
       label: netProfit >= 0 ? 'Net profit' : 'Net loss',
       value: netProfit,
@@ -1082,10 +1117,19 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     add('Income allocation', 'Total income', totalIncome, 'Revenue and other income');
     add('Income allocation', 'Cost of sales', n(data.pnl.costOfSales), 'Posted cost of sales');
     add('Income allocation', 'Operating expenses', n(data.pnl.operatingExpense), 'Posted operating expenses');
+    add('Income allocation', 'Depreciation and amortisation', n(data.pnl.depreciationAmortisation), 'Posted depreciation and amortisation');
+    add('Income allocation', 'Impairment loss', n(data.pnl.impairment), 'Posted impairment loss');
+    add('Income allocation', 'Finance costs', n(data.pnl.financeCost), 'Posted finance costs');
     add('Income allocation', 'Other expenses', n(data.pnl.otherExpense), 'Posted other expenses');
     add('Income allocation', 'Gross profit', grossProfit, `Gross margin ${formatPercent(grossMargin)}`);
     add('Income allocation', 'Total expenses', totalExpenses, `Expense ratio ${formatPercent(expenseRatio)}`);
+    add('Income allocation', 'Profit before tax and bonus', n(data.pnl.profitBeforeTaxAndBonus), 'Profit before staff bonus and income tax');
+    add('Income allocation', 'Staff bonus', n(data.pnl.bonus), 'Posted statutory staff bonus');
+    add('Income allocation', 'Profit before tax', n(data.pnl.profitBeforeTax), 'Profit after staff bonus');
+    add('Income allocation', 'Income tax expense', n(data.pnl.incomeTaxExpense), 'Posted income tax expense');
     add('Income allocation', netProfit >= 0 ? 'Net profit' : 'Net loss', netProfit, `Net margin ${formatPercent(netMargin)}`);
+    add('Income allocation', 'Other comprehensive income', n(data.pnl.oci), 'Movement in OCI reserves');
+    add('Income allocation', 'Total comprehensive income', n(data.pnl.totalComprehensiveIncome), 'Profit after tax plus other comprehensive income');
 
     if (data.cashBook) {
       add('Cash & bank', 'Opening', n(data.cashBook.opening), data.cashBook.from || 'Period opening');

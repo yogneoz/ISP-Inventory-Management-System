@@ -337,7 +337,7 @@ export const LedgerDrilldownDialog: React.FC<{
                       <th className="px-3 py-2">Date</th>
                       <th className="px-3 py-2">Journal</th>
                       <th className="px-3 py-2">Account</th>
-                      <th className="px-3 py-2">Description</th>
+                      <th className="px-3 py-2">Narration / description</th>
                       <th className="px-3 py-2 text-right">Debit</th>
                       <th className="px-3 py-2 text-right">Credit</th>
                       <th className="px-3 py-2 text-right">{netLabel}</th>

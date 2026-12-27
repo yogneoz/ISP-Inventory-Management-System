@@ -13,6 +13,8 @@ interface PageHeaderProps {
   actions?: React.ReactNode;
   /** Optional extra classes for the actions wrapper (alignment tweaks). */
   actionsClassName?: string;
+  /** Optional extra classes for the header root (for example print:hidden). */
+  className?: string;
 }
 
 /**
@@ -46,9 +48,10 @@ export function PageHeader({
   icon,
   actions,
   actionsClassName = '',
+  className = '',
 }: PageHeaderProps) {
   return (
-    <div className="flex min-h-[3.75rem] w-full flex-col justify-center gap-1 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
+    <div className={`flex min-h-[3.75rem] w-full flex-col justify-center gap-1 xl:flex-row xl:items-center xl:justify-between xl:gap-3 ${className}`}>
       <div className="min-w-0 xl:flex-1">
         <h2 className="text-lg font-serif font-bold tracking-tight flex items-center gap-2 text-slate-900 dark:text-white">
           {icon}

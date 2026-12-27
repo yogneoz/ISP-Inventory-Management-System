@@ -5,7 +5,9 @@
  * with its own branch/as-of scope and `gl-view` gate.
  */
 import React, { useEffect, useState } from 'react';
-import { Scale } from 'lucide-react';
+import { AlertTriangle, Download, Printer, Scale } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
+import { trialBalanceExport } from '../../components/accounting/statementExport';
 import { useActivationKey, useTabActive } from '../../components/common/KeepMounted';
 import { api } from '../../services/api';
 import type { TrialBalanceResponse } from '../../services/api/accounting';
@@ -48,6 +50,8 @@ export const TrialBalanceRegister: React.FC<AccountingScreenProps> = ({
   const [priorError, setPriorError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [printing, setPrinting] = useState(false);
+  const [printError, setPrintError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const activationKey = useActivationKey('accounting');
   const isVisible = useTabActive('accounting') && scope.allowed;
@@ -120,6 +124,51 @@ export const TrialBalanceRegister: React.FC<AccountingScreenProps> = ({
     setDrilldown(null);
   }, [data, detail, comparative]);
 
+  const exportCsv = () => {
+    if (!data) return;
+    const { rows, columns } = trialBalanceExport(data, detail);
+    const branchName =
+      scope.branchId === 'ALL'
+        ? 'All branches'
+        : scope.scopedBranches.find((branch) => branch.id === scope.branchId)?.name || scope.branchId;
+    exportToCSV({
+      filename: `trial-balance-${data.to}`,
+      data: rows,
+      columns,
+      reportTitle: 'Trial Balance',
+      branchName,
+      generatedBy: currentUser?.name,
+    });
+  };
+
+  /**
+   * The server prints the same statement this register renders. Fetch it as a
+   * blob so the PDF download carries the session headers.
+   */
+  const printPdf = async () => {
+    if (!data) return;
+    setPrinting(true);
+    setPrintError('');
+    try {
+      const blob = await api.getTrialBalancePdf(scope.rangeQuery);
+      if (typeof URL.createObjectURL !== 'function') {
+        throw new Error('This browser cannot open the trial balance PDF.');
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `trial-balance-${data.to}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setPrintError(err?.message || 'The trial balance PDF could not be generated.');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   return (
     <AccountingRegisterShell
       title="Trial Balance"
@@ -146,11 +195,38 @@ export const TrialBalanceRegister: React.FC<AccountingScreenProps> = ({
         <>
           <ComparativeToggle enabled={comparative} onChange={setComparative} />
           <TrialBalanceDetailToggle detail={detail} onChange={setDetail} />
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!data}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={printPdf}
+            disabled={printing || !data}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Printer className={`h-3.5 w-3.5 text-slate-400 ${printing ? 'animate-pulse' : ''}`} />
+            {printing ? 'Preparing PDF…' : 'Print / PDF'}
+          </button>
         </>
       }
       onRefresh={() => setReloadKey((key) => key + 1)}
       onRetry={() => setReloadKey((key) => key + 1)}
     >
+      {printError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-300"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{printError}</span>
+        </div>
+      )}
       {data ? (
         <>
           <TrialBalanceView

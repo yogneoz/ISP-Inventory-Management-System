@@ -1,4 +1,5 @@
 import { testDatabaseConnectionString } from '../scripts/dbTarget.mjs';
+import { replayOnContention } from '../server/src/db/transactions';
 import { purgeAuditLogs } from './support/purgeAuditLogs';
 /**
  * ACC-3 — wallet receipts, provider settlements and PSP reconciliation over
@@ -98,6 +99,10 @@ describe('wallet receipts, settlements and PSP reconciliation (real HTTP + Postg
   const post = (path: string, body: unknown, auth = token) => request('POST', path, body, auth);
 
   async function cleanup() {
+    await replayOnContention('Wallet settlement fixture cleanup', cleanupOnce);
+  }
+
+  async function cleanupOnce() {
     await pool!.query('DELETE FROM bank_statement_lines WHERE bank_account_id = ANY($1::varchar[])', [[walletId, khaltiId].filter(Boolean)]);
     await pool!.query(
       'DELETE FROM payment_settlements WHERE customer_payment_id IN (SELECT id FROM customer_payments WHERE branch_id = $1)',
