@@ -1082,14 +1082,14 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
     ],
     // The accounting workspace split into one register per statement. Each
     // register owns exactly the read its tab used to make.
-    'finance/TrialBalanceRegister.tsx': ['getTrialBalance'],
+    'finance/TrialBalanceRegister.tsx': ['getTrialBalance', 'getTrialBalancePdf'],
     'finance/BsLedgerSummaryRegister.tsx': ['getBsLedgerSummary'],
-    'finance/ProfitAndLossRegister.tsx': ['getProfitAndLoss'],
+    'finance/ProfitAndLossRegister.tsx': ['getProfitAndLoss', 'getProfitAndLossPdf'],
     'finance/BranchConsolidatedRegister.tsx': [
       'getBranchBalanceSheetMatrix',
       'getBranchProfitAndLossMatrix',
     ],
-    'finance/BalanceSheetRegister.tsx': ['getBalanceSheet', 'getBalanceSheetMovement'],
+    'finance/BalanceSheetRegister.tsx': ['getBalanceSheet', 'getBalanceSheetMovement', 'getBalanceSheetPdf'],
     'finance/CashFlowRegister.tsx': [
       'getCashFlow',
       'getCashFlowForecast',
