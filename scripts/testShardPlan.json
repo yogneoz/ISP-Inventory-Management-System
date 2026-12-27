@@ -1,7 +1,7 @@
 {
   "shardCount": 6,
-  "fileCount": 473,
-  "totalMs": 5830743,
+  "fileCount": 474,
+  "totalMs": 5830913,
   "shards": [
     {
       "shard": 1,
@@ -28,7 +28,6 @@
         "tests/damage.service.test.ts",
         "tests/demoFinanceLedger.test.ts",
         "tests/depreciation.test.ts",
-        "tests/df14LedgerRefresh.test.ts",
         "tests/df15SerialLookupFailure.test.ts",
         "tests/docnumber.concurrency.test.ts",
         "tests/envGuard.test.ts",
@@ -53,6 +52,7 @@
         "tests/locationPicker.test.ts",
         "tests/partnerIntegration.api.test.ts",
         "tests/paymentCashBook.api.test.ts",
+        "tests/payrollDraftComponents.test.ts",
         "tests/pdfPrint.api.test.ts",
         "tests/permissionSeedMigration.test.ts",
         "tests/permissions.repo.test.ts",
@@ -79,13 +79,13 @@
         "tests/stockAuditWindow.api.test.ts",
         "tests/stockMovementRegisterWindow.api.test.ts",
         "tests/stockOperationCustody.api.test.ts",
-        "tests/syncTestCounts.guard.test.ts",
+        "tests/toolchainAgreement.guard.test.ts",
         "tests/uiUxLowPriority.test.ts",
         "tests/unassignRestock.service.test.ts",
         "tests/vatReturnWindow.api.test.ts",
         "tests/workplaceDispatchEvidence.api.test.ts"
       ],
-      "totalMs": 971865
+      "totalMs": 971728
     },
     {
       "shard": 2,
@@ -115,12 +115,14 @@
         "tests/cpeStatusAuthz.test.ts",
         "tests/customerPaging.api.test.ts",
         "tests/depreciationPosting.ui.test.ts",
+        "tests/df14LedgerRefresh.test.ts",
         "tests/fieldCompletionCustody.api.test.ts",
         "tests/fieldWorkOrderEvidenceScreen.test.ts",
         "tests/financeBsDateReports.test.ts",
         "tests/financeBsDateWriteGuard.test.ts",
         "tests/fixedAssetsOffBootstrap.test.ts",
         "tests/globalSearch.api.test.ts",
+        "tests/globalSearchContract.test.ts",
         "tests/hrEmployeeBenefits.ui.test.ts",
         "tests/hrEmployeeLoans.api.test.ts",
         "tests/hrEmployeeProfile.api.test.ts",
@@ -141,12 +143,10 @@
         "tests/openingStockDraftSeed.test.ts",
         "tests/pageReadIndexes.test.ts",
         "tests/payrollAccounting.api.test.ts",
-        "tests/payrollDraftComponents.test.ts",
         "tests/performanceMetrics.test.ts",
         "tests/periodCloseRace.concurrency.test.ts",
         "tests/permissionMatrixPublish.test.ts",
         "tests/permissionOverrides.test.ts",
-        "tests/productGroupBehaviour.test.ts",
         "tests/productWarranty.api.test.ts",
         "tests/purchaseWarrantyCapture.api.test.ts",
         "tests/referenceCacheInvalidation.test.ts",
@@ -170,7 +170,7 @@
         "tests/warrantySchema.guard.test.ts",
         "tests/xlsxExportPipeline.test.ts"
       ],
-      "totalMs": 971726
+      "totalMs": 971867
     },
     {
       "shard": 3,
@@ -183,7 +183,6 @@
         "tests/backupScript.test.ts",
         "tests/bootstrapPayloadMeasure.test.ts",
         "tests/bootstrapProbe.test.ts",
-        "tests/bootstrapSlices.test.ts",
         "tests/bootstrapTrimStep5.test.ts",
         "tests/branchStock.test.ts",
         "tests/bsDateMarker.test.ts",
@@ -218,6 +217,7 @@
         "tests/partyLedgerBook.service.test.ts",
         "tests/permissionGates.test.ts",
         "tests/physicalAuditDirectReconcile.test.ts",
+        "tests/productGroupBehaviour.test.ts",
         "tests/productPriceHistory.api.test.ts",
         "tests/productWarrantyForm.test.ts",
         "tests/profileHardening.test.ts",
@@ -255,7 +255,7 @@
         "tests/warranty.repo.test.ts",
         "tests/warrantyTerm.test.ts"
       ],
-      "totalMs": 971863
+      "totalMs": 971866
     },
     {
       "shard": 4,
@@ -269,6 +269,7 @@
         "tests/bankReconciliation.parser.test.ts",
         "tests/billTerms.test.ts",
         "tests/bootFailureExit.test.ts",
+        "tests/bootstrapSlices.test.ts",
         "tests/bsCalendarMirrorInvariant.test.ts",
         "tests/bsFiscalYearLink.guard.test.ts",
         "tests/categories.repo.test.ts",
@@ -298,7 +299,6 @@
         "tests/fiscalYearFirstCreation.test.ts",
         "tests/fixedAssetLifecycle.api.test.ts",
         "tests/fixedAssetSchedule.test.ts",
-        "tests/globalSearchContract.test.ts",
         "tests/hrAttendancePolicy.api.test.ts",
         "tests/hrEmployeeLoans.ui.test.ts",
         "tests/hrOrgMasterRename.api.test.ts",
@@ -340,7 +340,7 @@
         "tests/warrantyCapture.test.ts",
         "tests/warrantyExport.test.ts"
       ],
-      "totalMs": 971861
+      "totalMs": 971864
     },
     {
       "shard": 5,
@@ -362,6 +362,7 @@
         "tests/companyReportingSettings.api.test.ts",
         "tests/controlAgreement.test.ts",
         "tests/crossModuleFinanceDualDate.guard.test.ts",
+        "tests/crossModuleHrDualDate.guard.test.ts",
         "tests/custodyAssetChain.api.test.ts",
         "tests/custodyBranchTransfer.api.test.ts",
         "tests/customerDirectoryFailure.test.ts",
@@ -417,7 +418,7 @@
         "tests/serialLogUsage.test.ts",
         "tests/serverBundleBoot.guard.test.ts",
         "tests/shardDrift.guard.test.ts",
-        "tests/statementTFormat.test.ts",
+        "tests/statementExport.test.ts",
         "tests/stockIndex.test.ts",
         "tests/systemAccounts.api.test.ts",
         "tests/transactionLogs.api.test.ts",
@@ -425,7 +426,7 @@
         "tests/warrantyClaims.ui.test.ts",
         "tests/warrantyWindow.api.test.ts"
       ],
-      "totalMs": 971717
+      "totalMs": 971722
     },
     {
       "shard": 6,
@@ -445,7 +446,6 @@
         "tests/cdrSerialSync.test.ts",
         "tests/closeoutResiduals.test.ts",
         "tests/comparativeStatements.test.ts",
-        "tests/crossModuleHrDualDate.guard.test.ts",
         "tests/customerLedgerExport.ui.test.ts",
         "tests/dbAvailability.test.ts",
         "tests/demoSeedCoverage.test.ts",
@@ -499,10 +499,11 @@
         "tests/shipmentCancelReceive.test.ts",
         "tests/shipmentPaging.test.ts",
         "tests/ssfReconciliation.test.ts",
+        "tests/statementTFormat.test.ts",
         "tests/statutoryAnnualisation.test.ts",
         "tests/subledgerGrouping.test.ts",
+        "tests/syncTestCounts.guard.test.ts",
         "tests/testChildEnv.guard.test.ts",
-        "tests/toolchainAgreement.guard.test.ts",
         "tests/uiUxHighPriority.test.ts",
         "tests/userPermissions.test.ts",
         "tests/voucherScreens.test.ts",
@@ -510,7 +511,7 @@
         "tests/warrantyClaims.api.test.ts",
         "tests/warrantyRegisters.test.ts"
       ],
-      "totalMs": 971711
+      "totalMs": 971866
     }
   ]
 }
