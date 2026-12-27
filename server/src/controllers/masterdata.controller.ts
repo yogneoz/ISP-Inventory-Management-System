@@ -589,20 +589,8 @@ try {
 
     const unit = (await ensureUnitSymbol(req, req.body.unit)) || uomList[0]?.symbol || 'Pcs';
 
-    // One generator for every blank-code path (this create and the CSV import,
-    // which posts blank codes to this same handler).
-    const itemCode =
-      submittedItemCode ||
-      (await nextItemCode({
-        groupName: resolvedGroup.group.name,
-        behaviour: resolvedGroup.group.behavior,
-        taken: (code) =>
-          products.some((p) => itemCodeComparisonKey(p.sku) === itemCodeComparisonKey(code)),
-      }));
-
-    const newProd = {
-      id: `prod-${Date.now()}`,
-      sku: itemCode,
+    // Everything except the id and sku, which an allocation attempt decides.
+    const productFields = {
       // Optional, and never derived from the item code: a blank barcode stores
       // NULL, so the scanner matches a real vendor barcode or the code itself
       // and never a copy of one masquerading as the other.
@@ -632,37 +620,68 @@ try {
           }
         : {}),
     };
-    setProducts(withAppended(products, newProd));
 
-    // Initialize 0 stock across all branches
-    const newStockItems: any[] = [];
-    branches.forEach((b) => {
-      const stkItem = {
-        id: `stk-${Date.now()}-${b.id}`,
-        productId: newProd.id,
-        branchId: b.id,
-        quantityOnHand: 0,
-        damagedQty: 0,
-        reservedQty: 0,
-        incomingQty: 0,
-        minReorderLevel: newProd.minReorderLevel,
-        lastUpdated: new Date().toISOString(),
-      };
-      setInventoryStock(withAppended(inventoryStock, stkItem));
-      newStockItems.push(stkItem);
-    });
+    // One generator for every blank-code path (this create and the CSV import,
+    // which posts blank codes to this same handler). A blank code is allocated
+    // inside the attempt loop: a supplied code gets one attempt, while a
+    // generated code retries with the next sequence number when the database
+    // refuses the row (23505) because another write took that number between
+    // the in-memory `taken` check and the insert. The operator typed no code,
+    // so the save must not fail for that reason.
+    const maxAttempts = submittedItemCode ? 1 : 5;
+    let newProd: any = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      // Each attempt starts from the pre-request snapshot: the failed attempt
+      // was rolled back and must not leave a phantom item in the cache.
+      setProducts(productsBefore);
+      setInventoryStock(stockBefore);
+      const itemCode =
+        submittedItemCode ||
+        (await nextItemCode({
+          groupName: resolvedGroup.group.name,
+          behaviour: resolvedGroup.group.behavior,
+          taken: (code) =>
+            products.some((p) => itemCodeComparisonKey(p.sku) === itemCodeComparisonKey(code)),
+        }));
+      newProd = { id: `prod-${Date.now()}`, sku: itemCode, ...productFields };
+      setProducts(withAppended(products, newProd));
 
-    // PostgreSQL database insertion. Product row + per-branch zero-stock rows
-    // commit atomically: a mid-loop failure would otherwise leave stock rows
-    // referencing a product that was never inserted (or vice versa).
-    if (getPgConnected()) {
-      await withTransaction(async (client) => {
-        await client.query(PRODUCT_UPSERT_SQL, productUpsertParams(newProd as any));
-
-        for (const stk of newStockItems) {
-          await client.query(STOCK_INIT_SQL, stockInitParams(stk));
-        }
+      // Initialize 0 stock across all branches
+      const newStockItems: any[] = [];
+      branches.forEach((b) => {
+        const stkItem = {
+          id: `stk-${Date.now()}-${b.id}`,
+          productId: newProd.id,
+          branchId: b.id,
+          quantityOnHand: 0,
+          damagedQty: 0,
+          reservedQty: 0,
+          incomingQty: 0,
+          minReorderLevel: newProd.minReorderLevel,
+          lastUpdated: new Date().toISOString(),
+        };
+        setInventoryStock(withAppended(inventoryStock, stkItem));
+        newStockItems.push(stkItem);
       });
+
+      try {
+        // PostgreSQL database insertion. Product row + per-branch zero-stock
+        // rows commit atomically: a mid-loop failure would otherwise leave
+        // stock rows referencing a product that was never inserted.
+        if (getPgConnected()) {
+          await withTransaction(async (client) => {
+            await client.query(PRODUCT_UPSERT_SQL, productUpsertParams(newProd as any));
+
+            for (const stk of newStockItems) {
+              await client.query(STOCK_INIT_SQL, stockInitParams(stk));
+            }
+          });
+        }
+        break;
+      } catch (err: any) {
+        if (err?.code === '23505' && !submittedItemCode && attempt < maxAttempts) continue;
+        throw err;
+      }
     }
     await logAuditEvent(req, 'CREATE_PRODUCT', 'PRODUCTS', `Created new product item code ${newProd.sku} (${newProd.name}) - Price: NPR ${newProd.sellingPrice}`);
     res.status(201).json(newProd);
@@ -710,6 +729,9 @@ async function recordProductPriceChanges(req: any, previous: any, next: any): Pr
 }
 
 export async function put_Id4(req: any, res: Response): Promise<any> {
+  // Snapshot the cache before any write: a refused update (for example a 23505
+  // from a concurrent create) must not leave the rejected code in it.
+  const productsBefore = products;
 try {
     const { id } = req.params;
     const idx = products.findIndex((p) => p.id === id);
@@ -816,6 +838,8 @@ try {
     await logAuditEvent(req, 'UPDATE_PRODUCT_SKU', 'PRODUCTS', changeMsg);
     res.json(products[idx]);
   } catch (err: any) {
+    // Undo the pre-database cache write (see the snapshot above).
+    setProducts(productsBefore);
     if (err?.code === '23505') {
       return res.status(400).json({
         message: 'That item code already exists. Choose a different code.',

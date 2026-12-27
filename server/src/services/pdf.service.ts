@@ -914,24 +914,29 @@ export async function buildStatementPdf(input: {
   /** BS halves derived from bs_day_records by the print controller. */
   fromBS?: string | null;
   toBS?: string | null;
+  /** `TRADING` prints the profit and loss as the Trading Account. */
+  view?: 'PROFIT_AND_LOSS' | 'TRADING' | null;
 }): Promise<Buffer> {
-  const { kind, statement, company, branchName, fromBS, toBS } = input;
+  const { kind, statement, company, branchName, fromBS, toBS, view } = input;
   const isTrial = kind === 'TRIAL_BALANCE';
   const isBalanceSheet = kind === 'BALANCE_SHEET';
   const isCashFlow = kind === 'CASH_FLOW';
+  const isTrading = kind === 'PROFIT_AND_LOSS' && view === 'TRADING';
   const title = isTrial
     ? 'Trial Balance'
     : isBalanceSheet
       ? 'Balance Sheet'
       : isCashFlow
         ? 'Cash Flow'
-        : 'Profit and Loss';
+        : isTrading
+          ? 'Trading Account'
+          : 'Profit and Loss';
   // Dual dating is mandatory on a printed Nepali statement: every period
   // boundary prints its AD date with the BS half beside it.
   const identity = statementPdfMeta({ kind, statement, fromBS, toBS });
   const meta: PdfDocumentMeta = {
     title,
-    documentNumber: `${isTrial ? 'TB' : isBalanceSheet ? 'BS' : isCashFlow ? 'CF' : 'PL'}-${identity.dateAD}`,
+    documentNumber: `${isTrial ? 'TB' : isBalanceSheet ? 'BS' : isCashFlow ? 'CF' : isTrading ? 'TA' : 'PL'}-${identity.dateAD}`,
     dateAD: identity.dateAD,
     dateBS: identity.dateBS,
     branchName,
@@ -1096,6 +1101,23 @@ export async function buildStatementPdf(input: {
         fontSize: 8,
         margin: [0, 8, 0, 0],
       }
+    );
+  } else if (isTrading) {
+    // The register's Trading view is Revenue and Cost of sales only; the
+    // Trading Account prints those sections and the gross profit it carries.
+    const tradingSections = (statement.sections || []).filter(
+      (section: any) =>
+        section.statementGroup === 'REVENUE' || section.statementGroup === 'COST_OF_SALES'
+    );
+    content.push(
+      sectionTitle('Trading account'),
+      statementSectionsContent(tradingSections),
+      sectionTitle('Summary'),
+      summaryTable([
+        ['Revenue', pdfMoney(statement.revenue)],
+        ['Less: cost of sales', pdfMoney(statement.costOfSales)],
+        ['Gross profit', pdfMoney(statement.grossProfit), true],
+      ])
     );
   } else {
     content.push(

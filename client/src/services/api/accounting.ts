@@ -184,8 +184,11 @@ export interface StatementQuery {
   kind?: 'CASH' | 'BANK' | 'WALLET' | 'CASH_BANK';
   /** Narrow a cash/bank/wallet book to one custody account. */
   accountId?: string;
-  /** Closing or movement presentation for the branch balance-sheet matrix. */
-  view?: 'CLOSING' | 'MOVEMENT';
+  /**
+   * Closing or movement presentation for the branch balance-sheet matrix, or
+   * TRADING to print the profit-and-loss statement as the Trading Account.
+   */
+  view?: 'CLOSING' | 'MOVEMENT' | 'TRADING';
 }
 
 export interface StatementAccountAmount {
@@ -2266,6 +2269,12 @@ export async function getTrialBalance(query: StatementQuery = {}): Promise<Trial
   return fetchJson(`/api/accounting/statements/trial-balance${statementQuery(query)}`);
 }
 
+/** The same trial balance, rendered server-side as a PDF. */
+export async function getTrialBalancePdf(query: StatementQuery = {}): Promise<Blob> {
+  const { fetchBlob } = await import('./blob');
+  return fetchBlob(`/api/accounting/statements/trial-balance/print${statementQuery(query)}`);
+}
+
 export interface BsMonthDimensionRow {
   bsYear: number;
   bsMonth: number;
@@ -2312,6 +2321,15 @@ export async function getProfitAndLoss(query: StatementQuery = {}): Promise<Prof
   return fetchJson(`/api/accounting/statements/profit-and-loss${statementQuery(query)}`);
 }
 
+/**
+ * The same profit-and-loss statement rendered server-side as a PDF. Pass
+ * `view: 'TRADING'` to print the Trading Account instead.
+ */
+export async function getProfitAndLossPdf(query: StatementQuery = {}): Promise<Blob> {
+  const { fetchBlob } = await import('./blob');
+  return fetchBlob(`/api/accounting/statements/profit-and-loss/print${statementQuery(query)}`);
+}
+
 export async function getBranchComparison(
   query: StatementQuery = {}
 ): Promise<BranchComparisonResponse> {
@@ -2335,6 +2353,12 @@ export async function getBalanceSheet(query: StatementQuery = {}): Promise<Balan
   // `bsQuarter`: a balance sheet is read as of the window's end, so dropping
   // the selector here made a BS preset silently mean "today".
   return fetchJson(`/api/accounting/statements/balance-sheet${statementQuery(query)}`);
+}
+
+/** The closing balance sheet, rendered server-side as a PDF. */
+export async function getBalanceSheetPdf(query: StatementQuery = {}): Promise<Blob> {
+  const { fetchBlob } = await import('./blob');
+  return fetchBlob(`/api/accounting/statements/balance-sheet/print${statementQuery(query)}`);
 }
 
 export async function getBalanceSheetMovement(

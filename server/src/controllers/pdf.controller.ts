@@ -154,6 +154,13 @@ async function printStatement(req: any, res: Response, mode: PrintableStatementM
     branchId: scope.branchId || null,
     empty: Boolean(scope.empty),
   });
+  // Profit and loss can also print as the Trading Account (Revenue and Cost of
+  // sales only). The request picks it with `view=TRADING`, the same spelling
+  // the register uses; every other statement has one printed presentation.
+  const statementView =
+    mode === 'PROFIT_AND_LOSS' && String(req.query?.view || '').trim().toUpperCase() === 'TRADING'
+      ? 'TRADING'
+      : null;
   // A printed statement is the same read as the JSON endpoint, so it replays a
   // deadlock victim the same way rather than failing the print with a 500.
   const statement = await withReadReplay<PrintableStatement>(() =>
@@ -183,8 +190,13 @@ async function printStatement(req: any, res: Response, mode: PrintableStatementM
     branchName: scope.branchId ? branchLabel(scope.branchId) : 'All branches',
     fromBS: bsOrNull(fromBS),
     toBS: bsOrNull(toBS),
+    view: statementView,
   });
-  sendPdf(res, buffer, `${mode.toLowerCase().replace(/_/g, '-')}-${window.to}.pdf`);
+  const filename =
+    statementView === 'TRADING'
+      ? `trading-account-${window.to}.pdf`
+      : `${mode.toLowerCase().replace(/_/g, '-')}-${window.to}.pdf`;
+  sendPdf(res, buffer, filename);
 }
 
 /** GET /api/accounting/statements/trial-balance/print */
