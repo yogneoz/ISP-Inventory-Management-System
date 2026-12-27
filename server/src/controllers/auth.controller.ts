@@ -29,6 +29,7 @@ import {
   USER_UPDATE_PROFILE_SQL,
   userUpdatePasswordParams,
   USER_CLEAR_MUST_CHANGE_SQL,
+  USER_BUMP_SESSION_EPOCH_SQL,
 } from '../models/auth.repo';
 import type { AuditLog, User } from '../../../client/src/types';
 import { todayBs } from '../utils/bsDate';
@@ -585,3 +586,86 @@ export async function put_profile(req: any, res: Response): Promise<any> {
   return res.json({ ...userWithoutPass, token: issueAuthToken(sessionUser) });
 }
 
+/**
+ * POST /api/auth/logout-other-sessions
+ *
+ * Increments the account's session epoch, which is part of the signed token
+ * fingerprint. Every token issued before this call is refused on its next
+ * request; the caller gets a fresh token for the current session. The root
+ * marker of an impersonating session is preserved.
+ */
+export async function post_logoutOtherSessions(req: any, res: Response): Promise<any> {
+  const authenticated = req.user;
+  if (!authenticated?.id) {
+    res.status(401).json({ message: 'Not authenticated. Log in again.' });
+    return;
+  }
+
+  try {
+    let updated: any = null;
+    let linked: any = null;
+    if (getPgConnected()) {
+      const result = await pgPool.query(USER_BUMP_SESSION_EPOCH_SQL, [authenticated.id]);
+      updated = result.rows[0] || null;
+      if (!updated) {
+        res.status(401).json({ message: 'Your account no longer exists. Sign in again.' });
+        return;
+      }
+      linked = (await pgPool.query(USER_LINKED_EMPLOYEE_SQL, [updated.id])).rows[0] || null;
+    } else {
+      const index = users.findIndex((u: any) => u.id === authenticated.id);
+      if (index === -1) {
+        res.status(401).json({ message: 'Your account no longer exists. Sign in again.' });
+        return;
+      }
+      updated = {
+        ...users[index],
+        sessionEpoch: (Number((users[index] as any).sessionEpoch) || 0) + 1,
+      };
+      setUsers(withReplaced(users, index, updated));
+    }
+
+    const sessionUser = {
+      ...updated,
+      avatarUrl: linked?.avatarUrl ?? (updated as any).avatarUrl ?? null,
+      employeeId: linked?.employeeId ?? (authenticated as any).employeeId ?? null,
+      employeeCode: linked?.employeeCode ?? (authenticated as any).employeeCode ?? null,
+    };
+    const index = users.findIndex((u: any) => u.id === sessionUser.id);
+    setUsers(index === -1 ? withPrepended(users, sessionUser) : withReplaced(users, index, sessionUser));
+    setActiveUser(sessionUser);
+
+    // The fingerprint changed, so publish the new value for every worker.
+    await rememberSessionVersion(sessionUser);
+    await logAuditEvent(
+      req,
+      'SIGN_OUT_OTHER_SESSIONS',
+      'AUTH',
+      `Signed out other sessions for ${sessionUser.email} (session epoch ${Number(sessionUser.sessionEpoch) || 0})`
+    );
+
+    const root =
+      authenticated.rootId && authenticated.rootId !== sessionUser.id
+        ? {
+            id: authenticated.rootId,
+            email: authenticated.rootEmail || '',
+            canSwitchUser: Boolean(authenticated.rootCanSwitchUser),
+            role: authenticated.rootRole || '',
+          }
+        : null;
+    const { password: _password, ver: _ver, ...safeUser } = sessionUser as any;
+    res.json({
+      token: issueAuthToken(sessionUser, root),
+      user: safeUser,
+      signedOutOtherSessions: true,
+    });
+  } catch (err: any) {
+    if (err instanceof ApiError) {
+      return res.status(err.status).json({ message: err.message });
+    }
+    console.error('Sign out other sessions failed:', err?.message || err);
+    res.status(503).json({
+      message: 'Unable to sign out other sessions because PostgreSQL is unavailable. Try again when the database is online.',
+    });
+  }
+}

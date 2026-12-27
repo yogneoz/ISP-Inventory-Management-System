@@ -41,6 +41,7 @@ export function sessionFingerprint(user: Partial<User> & { status?: string }): s
     user.branchId || '',
     (user.allowedBranchIds || []).join(','),
     user.canSwitchUser ? '1' : '0',
+    String(Number((user as any).sessionEpoch) || 0),
     user.status || 'active',
   ].join('|');
   return crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(material).digest('base64url').slice(0, 22);

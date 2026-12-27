@@ -54,3 +54,7 @@ the rest of this folder is dated evidence unless listed under **Current**.
 - Do not delete a document cited by source comments, tests or session notes
   without updating every reference first: `grep -rn "<filename>"` across the
   repo, including `client/`, `server/`, `tests/` and `scripts/`.
+
+- [audit-log-retention.md](audit-log-retention.md) — audit-log retention period, checksummed monthly archive/export and safe partition drop procedure.
+- [accessibility-checklist.md](accessibility-checklist.md) — manual keyboard, 200% zoom, screen reader, browser, touch and print checks for the ten busiest screens.
+- [accessibility-audit-2026-12-24.md](accessibility-audit-2026-12-24.md) — automated axe run on ten screens (2026-12-24): 0 violations, 0 zoom overflows.

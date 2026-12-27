@@ -14,7 +14,9 @@ import {
   attendance as fetchAttendance,
   cancelLeave,
   claimById,
-  completeJob,
+  claimPayload,
+  completeJobPayload,
+  completeJobPayloadSend,
   decideApproval,
   documents as fetchDocuments,
   evidenceFor,
@@ -23,12 +25,13 @@ import {
   login,
   payslips as fetchPayslips,
   profile as fetchProfile,
-  punch,
+  punchPayload,
+  punchPayloadSend,
   reAuth,
   requestLeave,
   sensitiveProfile,
   stock as fetchStock,
-  submitClaim,
+  submitClaimPayload,
   updateContact,
   uploadEvidence,
   workplaceBootstrap,
@@ -37,12 +40,17 @@ import {
   type BootstrapPayload,
   type EvidenceRow,
   type Holding,
+  type InstalledAsset,
   type LeaveBalance,
   type LeaveRequest,
   type LoginResult,
   type WorkOrder,
 } from './api';
 import { Badge, Body, Button, Card, Field, KeyValue, Loader, Notice, ScreenTitle, SmallButton, styles } from './ui';
+import { OfflineQueue, isRetryableError } from './offlineQueue';
+import { asyncQueueStorage } from './offlineStorage';
+
+const offlineQueue = new OfflineQueue(asyncQueueStorage);
 
 const MAX_EVIDENCE_BYTES = 2 * 1024 * 1024;
 
@@ -149,13 +157,22 @@ export function HomeScreen({
         throw new Error('Location is off. A punch carries the coordinates the fence is judged against.');
       }
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const saved = await punch(token, {
+      const payload = punchPayload({
         action,
         attendanceDateAD: todayAD(),
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
         accuracyMeters: position.coords.accuracy ?? undefined,
       });
+      let saved: any;
+      try {
+        saved = await punchPayloadSend(token, payload);
+      } catch (err) {
+        if (!isRetryableError(err)) throw err;
+        await offlineQueue.enqueue('PUNCH', payload);
+        setPunchNotice('No signal — punch saved on this phone. It will sync when the portal is reachable.');
+        return;
+      }
       const verdict = String(saved?.verdict || '').toUpperCase();
       setPunchNotice(
         `${action === 'CLOCK_IN' ? 'Clocked in' : 'Clocked out'} at ${saved?.checkInTime || saved?.checkOutTime || 'now'} — ${verdict || 'stored'}${
@@ -305,6 +322,7 @@ export function JobScreen({
   const [notes, setNotes] = useState('');
   const [completing, setCompleting] = useState(false);
   const [completeNotice, setCompleteNotice] = useState('');
+  const [queuedNotice, setQueuedNotice] = useState('');
   const [installSerial, setInstallSerial] = useState('');
   // The van's whole units: a CPE carried for this visit is what the closing
   // screen installs, so the serial is chosen from the units the server says are
@@ -357,13 +375,24 @@ export function JobScreen({
       return;
     }
     setCompleting(true);
+    setQueuedNotice('');
     try {
-      const result = await completeJob(token, job.id, {
+      const payload = completeJobPayload(job.id, {
         baseVersion: job.rowVersion,
         notes: notes.trim(),
         serialUsed: installSerial || undefined,
       });
-      const installed = result.installedAssets || [];
+      let result: any;
+      try {
+        result = await completeJobPayloadSend(token, job.id, payload);
+      } catch (err) {
+        if (!isRetryableError(err)) throw err;
+        await offlineQueue.enqueue('WORK_ORDER_COMPLETE', { ...payload, workOrderId: job.id });
+        setQueuedNotice('No signal — job completion saved on this phone. It will sync when the portal is reachable.');
+        onCompleted();
+        return;
+      }
+      const installed: InstalledAsset[] = result.installedAssets || [];
       setCompleteNotice(
         `${result.resultStatus}: ${result.message}` +
           (installed.length
@@ -475,6 +504,7 @@ export function JobScreen({
         </>
       )}
       <Notice error={completeNotice} />
+      <Notice ok={queuedNotice} />
     </Body>
   );
 }
@@ -831,6 +861,7 @@ export function ClaimsScreen({ token }: { token: string }) {
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [queuedNotice, setQueuedNotice] = useState('');
   const [saved, setSaved] = useState<any>(null);
   const [lookup, setLookup] = useState('');
   const [lookupError, setLookupError] = useState('');
@@ -839,15 +870,25 @@ export function ClaimsScreen({ token }: { token: string }) {
 
   const submit = async () => {
     setError('');
+    setQueuedNotice('');
     setBusy(true);
     try {
-      const result = await submitClaim(token, {
+      const payload = claimPayload({
         category,
         amount: Number(amount),
         description: description.trim(),
         receiptAttached: true,
       });
-      setSaved(result);
+      try {
+        const result = await submitClaimPayload(token, payload);
+        setSaved(result);
+        setQueuedNotice('');
+      } catch (err) {
+        if (!isRetryableError(err)) throw err;
+        await offlineQueue.enqueue('CLAIM', payload);
+        setSaved(null);
+        setQueuedNotice('No signal — claim saved on this phone. It will sync from the queue when the portal is reachable.');
+      }
       setAmount('');
       setDescription('');
     } catch (err) {
@@ -882,6 +923,7 @@ export function ClaimsScreen({ token }: { token: string }) {
       <Field label="What for" value={description} onChangeText={setDescription} placeholder="Taxi to the customer site" autoCapitalize="sentences" />
       <Button title="Submit claim" onPress={submit} disabled={!amount || !description.trim()} busy={busy} />
       <Notice error={error} />
+      <Notice ok={queuedNotice} />
       {!!saved && (
         <Card>
           <Text style={styles.cardTitle}>{saved.claimId || saved.id}</Text>

@@ -16,19 +16,24 @@ data model, gates, counts and the live dev state — is
 > not edit, test or commit in it. Work that landed there had to be fetched and
 > copied into the WSL clone by hand, which cost a session.
 
-## Current state (2026-12-23)
+## Current state (2026-12-24)
 
-- `main` is at `0125b46` (`feat(accounting): remediate audit findings and harden
-  posting flows (#97)`), squash-merged from PR #97 on 2026-12-22. The feature
-  branch `feat/accounting-audit-remediation` is deleted on GitHub and locally.
-- The push CI run `51075386066` on `main` passed every job that runs on push.
-  `restore-drill` and `test-suite-unsharded` are scheduled-only; the scheduled
-  CI run on 2026-12-21 passed both.
-- Open worklist:
-  [worklist/2026-12-23-post-97-followups](worklist/2026-12-23-post-97-followups/README.md)
-  tracks the post-#97 follow-ups: upgrade rehearsal and rollout notes for
-  migrations 0107–0110, the ledger-posting audit, the scheduled accounting health
-  check with a webhook alert, and the cheque party backfill (migration 0110).
+- `main` is at `cd0d268` (`docs: tick completed items 1 and 3 and close the
+  login restyle worklist (#111)`). The login restyle worklist is done and only
+  `refs/heads/main` remains on the remote.
+- The ledger-posting audit findings L1–L6 are fixed in PR #99 (`fbc1d55`) and
+  PR #100 (`f3a3086`); see
+  [docs/ledger-posting-audit-2026-12-23.md](docs/ledger-posting-audit-2026-12-23.md).
+- The 2026-12-24 brainstorm follow-up batch is complete on local branch
+  `fix/brainstorm-followups` (not pushed or merged): checked backup control,
+  idle and other-session sign-out, real-browser smoke test (passed), axe
+  accessibility audit (0 violations on ten screens), Nepali UI pilot,
+  audit-log retention and archive, mobile offline queue, slow-test report and
+  fixture batching, plus refreshed state pointers. Worklist:
+  [worklist/2026-12-24-brainstorm-followups](worklist/2026-12-24-brainstorm-followups/README.md).
+  Operational gaps remain on the host: off-host `BACKUP_DIR`, the scheduled
+  backup-control timer, WAL/PITR, alert webhook and manual accessibility
+  sign-off.
 - Next named product feature with no code:
   [worklist/2026-11-20-subscription-billing](worklist/2026-11-20-subscription-billing/README.md).
 

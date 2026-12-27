@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useUiLanguage, t, navLabel, navGroupLabel, navSectionLabel } from '../../i18n';
 import {
   LayoutDashboard,
   Package,
@@ -471,6 +472,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   permissionsVersion,
 }) => {
+  const [language, setLanguage] = useUiLanguage();
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
   const isBranchUser = Boolean(currentUser?.branchId && currentUser.branchId !== 'ALL' && !isSuperAdmin);
 
@@ -647,7 +649,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Reorder Level Manager',
       icon: Bell,
       badge: lowStockCount,
-      badgeColor: 'bg-rose-500 text-white',
+      badgeColor: 'bg-rose-700 text-white',
       section: 'Forms',
     },
     ...(isOperationAllowed('stock-import-export', currentUser?.role)
@@ -1393,16 +1395,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const results: Array<{ child: NavChildDef; group: NavGroupDef }> = [];
     for (const group of groups) {
       for (const child of group.children) {
+        const visibleLabel = navLabel(child.label || '', language);
+        const visibleTitle = navGroupLabel(group.title, language);
         if (
           (child.label || '').toLowerCase().includes(q) ||
-          group.title.toLowerCase().includes(q)
+          group.title.toLowerCase().includes(q) ||
+          visibleLabel.toLowerCase().includes(q) ||
+          visibleTitle.toLowerCase().includes(q)
         ) {
           results.push({ child, group });
         }
       }
     }
     return results;
-  }, [globalSearch, groups]);
+  }, [globalSearch, groups, language]);
 
   const highlightMatch = (text: string, query: string): React.ReactNode => {
     const q = query.trim();
@@ -1448,8 +1454,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <ItemIcon className={`h-4 w-4 flex-shrink-0 ${isActive ? 'text-indigo-500' : 'text-slate-400'}`} />
-          <span className="text-left leading-snug break-words" title={child.label}>
-            {highlightMatch(child.label, opts.query || '')}
+          <span className="text-left leading-snug break-words" title={navLabel(child.label, language)}>
+            {highlightMatch(navLabel(child.label, language), opts.query || '')}
           </span>
         </div>
 
@@ -1470,9 +1476,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {opts.sectionLabel && (
           <h3
             data-nav-section={opts.sectionLabel}
-            className="sticky top-0 z-10 px-3 pt-2.5 pb-1 text-[0.5625rem] font-bold uppercase tracking-[0.14em] text-slate-400/90 bg-white dark:bg-[#0f1218] dark:text-slate-500"
+            className="sticky top-0 z-10 px-3 pt-2.5 pb-1 text-[0.5625rem] font-bold uppercase tracking-[0.14em] text-slate-600 bg-white dark:bg-[#0f1218] dark:text-slate-400"
           >
-            {opts.sectionLabel}
+            {navSectionLabel(opts.sectionLabel, language)}
           </h3>
         )}
         {badgeLink ? (
@@ -1486,7 +1492,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
               title={`${badgeLink.label} — open Login Locks`}
               aria-label={`${badgeLink.label} — open Login Locks`}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-rose-500 px-2 py-0.5 text-[0.625rem] font-bold text-white shadow-xs transition-colors hover:bg-rose-600 cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-rose-700 px-2 py-0.5 text-[0.625rem] font-bold text-white shadow-xs transition-colors hover:bg-rose-800 cursor-pointer"
             >
               {badgeLink.label}
             </button>
@@ -1496,7 +1502,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
         {opts.showGroupLabel && opts.groupTitle && (
           <p className="px-3 pb-1 -mt-0.5 text-[0.625rem] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate text-left">
-            {opts.groupTitle}
+            {navGroupLabel(opts.groupTitle, language)}
           </p>
         )}
       </React.Fragment>
@@ -1607,7 +1613,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <input
             ref={searchInputRef}
             type="text"
-            placeholder="Search menu… ( / )"
+            placeholder={t('nav.searchPlaceholder', language)}
             value={globalSearch}
             onChange={(e) => setGlobalSearch(e.target.value)}
             className="w-full bg-transparent text-xs focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
@@ -1636,13 +1642,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div key={`${group.id}-${child.id}`}>
                 {renderItemButton(child, { query: globalSearch })}
                 <p className="pl-10 pr-3 pb-1 -mt-0.5 text-[0.625rem] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate text-left">
-                  {child.section ? `${group.title} · ${child.section}` : group.title}
+                  {child.section ? `${navGroupLabel(group.title, language)} · ${navSectionLabel(child.section, language)}` : navGroupLabel(group.title, language)}
                 </p>
               </div>
             ))
           ) : (
             <p className="px-3 py-6 text-xs text-slate-400 text-center">
-              No menu items match "{globalSearch.trim()}".
+              {t('nav.noMatch', language, { query: globalSearch.trim() })}
             </p>
           )
         ) : (
@@ -1659,7 +1665,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   id={`nav-group-button-${group.id}`}
                   onClick={() => toggleGroup(group.id)}
-                  title={group.title}
+                  title={navGroupLabel(group.title, language)}
                   aria-expanded={isExpanded}
                   aria-controls={isExpanded ? `nav-group-${group.id}` : undefined}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[0.8125rem] font-semibold transition-all cursor-pointer ${
@@ -1670,13 +1676,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <GroupIcon className={`h-5 w-5 flex-shrink-0 ${containsActive ? 'text-indigo-500' : 'text-slate-400'}`} />
-                    <span className="text-left leading-snug break-words" title={group.title}>
-                      {group.title}
+                    <span className="text-left leading-snug break-words" title={navGroupLabel(group.title, language)}>
+                      {navGroupLabel(group.title, language)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     {group.badgeCount !== undefined && group.badgeCount > 0 && (
-                      <span className="flex h-4.5 min-w-4.5 px-1.5 items-center justify-center rounded-full bg-rose-500 text-[0.625rem] font-bold text-white shadow-xs">
+                      <span className="flex h-4.5 min-w-4.5 px-1.5 items-center justify-center rounded-full bg-rose-700 text-[0.625rem] font-bold text-white shadow-xs">
                         {group.badgeCount > 99 ? '99+' : group.badgeCount}
                       </span>
                     )}
@@ -1706,6 +1712,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* FOOTER: Help link + Company card */}
           <div className="px-2 pb-2 space-y-1">
             <button
+              type="button"
+              data-language-toggle
+              onClick={() => setLanguage(language === 'en' ? 'ne' : 'en')}
+              title={t('language.switch', language)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[0.8125rem] font-semibold transition-all cursor-pointer text-slate-600 hover:text-indigo-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800/50"
+            >
+              <span aria-hidden="true" className="h-4 w-4 flex items-center justify-center text-[10px] font-black text-slate-400">अ</span>
+              <span className="text-left leading-snug truncate">{t('nav.languageName', language)}</span>
+            </button>
+            <button
               onClick={() => handleSubItemClick('help-documentation')}
               aria-current={activeTab === 'help-documentation' ? 'page' : undefined}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[0.8125rem] font-medium transition-all cursor-pointer ${
@@ -1715,8 +1731,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }`}
             >
               <HelpCircle className={`h-4 w-4 ${activeTab === 'help-documentation' ? 'text-indigo-500' : 'text-slate-400'}`} />
-              <span className="text-left leading-snug truncate" title="Help Center & Manual">
-                Help Center & Manual
+              <span className="text-left leading-snug truncate" title={t('nav.help', language)}>
+                {t('nav.help', language)}
               </span>
             </button>
           </div>

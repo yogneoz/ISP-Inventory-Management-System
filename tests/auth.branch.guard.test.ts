@@ -31,7 +31,8 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 
 import { createApp, registerAllRoutes } from '../server/src/app';
-import { hashPassword, issueAuthToken } from '../server/src/middleware/auth';
+import { hashPassword, issueAuthToken, sessionFingerprint } from '../server/src/middleware/auth';
+import { IDLE_TIMEOUT_MS, idleExpired, startIdleMonitor } from '../client/src/utils/idleSession';
 
 dotenv.config();
 
@@ -392,4 +393,97 @@ test.after(async () => {
     await probe.query('DELETE FROM users WHERE email = $1', [LOGIN_TEST_EMAIL]).catch(() => undefined);
   }
   await probe?.end();
+});
+
+
+describe('session control (2026-12-24)', () => {
+  test('session fingerprint changes when the session epoch changes', () => {
+    const base = {
+      id: 'u-epoch',
+      email: 'epoch@example.com',
+      name: 'Epoch User',
+      role: 'INVENTORY_MANAGER',
+      branchId: 'WH001',
+      allowedBranchIds: ['WH001'],
+      canSwitchUser: false,
+      status: 'active',
+      password: 'hash',
+    } as any;
+    assert.notEqual(
+      sessionFingerprint({ ...base, sessionEpoch: 0 }),
+      sessionFingerprint({ ...base, sessionEpoch: 1 })
+    );
+    assert.equal(
+      sessionFingerprint({ ...base, sessionEpoch: 0 }),
+      sessionFingerprint({ ...base, sessionEpoch: undefined })
+    );
+  });
+
+  test('logout-other-sessions keeps this session and revokes the other token', { skip: skipPositive }, async () => {
+    await ensureLoginTestUser(probe!);
+    const app = createApp();
+    registerAllRoutes(app);
+    const { port, close } = await startServer(app);
+    try {
+      const first = await login(port, { email: LOGIN_TEST_EMAIL, password: LOGIN_TEST_PASSWORD });
+      const second = await login(port, { email: LOGIN_TEST_EMAIL, password: LOGIN_TEST_PASSWORD });
+      assert.equal(first.status, 200);
+      assert.equal(second.status, 200);
+      assert.ok(first.token && second.token);
+
+      const rotate = await fetch(`http://127.0.0.1:${port}/api/auth/logout-other-sessions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${first.token}`, 'content-type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(rotate.status, 200);
+      const rotated = await rotate.json();
+      assert.equal(rotated.signedOutOtherSessions, true);
+      assert.ok(rotated.token, 'the caller gets a fresh token');
+      assert.notEqual(rotated.token, first.token);
+
+      const freshMe = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+        headers: { authorization: `Bearer ${rotated.token}` },
+      });
+      assert.equal(freshMe.status, 200, 'the returned token is the caller session');
+
+      for (const stale of [first.token, second.token]) {
+        const res = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+          headers: { authorization: `Bearer ${stale}` },
+        });
+        assert.equal(res.status, 401, 'a token issued before the epoch bump must be refused');
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  test('idle monitor calls onIdle once after the timeout and resets on activity', async () => {
+    assert.equal(idleExpired(0, IDLE_TIMEOUT_MS), true);
+    assert.equal(idleExpired(0, IDLE_TIMEOUT_MS - 1), false);
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); },
+    };
+    const target = new EventTarget();
+    let fired = 0;
+    const stop = startIdleMonitor({
+      timeoutMs: 30,
+      checkEveryMs: 5,
+      storage,
+      target,
+      onIdle: () => { fired += 1; },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    target.dispatchEvent(new Event('keydown'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(fired, 0, 'activity resets the idle clock');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(fired, 1, 'idle fires once');
+    stop();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(fired, 1, 'stop prevents a second call');
+  });
 });

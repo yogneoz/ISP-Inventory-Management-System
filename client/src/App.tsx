@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { t, getUiLanguage } from './i18n';
 import { User, Product, CompanyProfile, PurchaseOrder, FiscalYear } from './types';
 import { api, setAuthToken, setFiscalYearContext, setUserContext, setActiveBranchContext, broadcastLogoutToOtherTabs, getAuthToken } from './services/api';
 import { seedBSYearCalendar, getBsCalendarCoverage, type BsCalendarCoverageStatus } from './utils/nepaliCalendar';
@@ -56,6 +57,7 @@ import { setDefaultTaxRate } from './utils/taxConfig';
 import { setProductGroups } from './utils/productGroupBehavior';
 import { useDarkMode } from './contexts/DarkModeContext';
 import { useSession } from './contexts/SessionContext';
+import { IDLE_TIMEOUT_MS, startIdleMonitor, recordIdleActivity, clearIdleActivity } from './utils/idleSession';
 import { useScope } from './contexts/ScopeContext';
 import { useDialog } from './components/common/DialogProvider';
 import { AppRoutes, DASHBOARD_PREMOUNT_TABS, type AppRoute } from './routes/appRoutes';
@@ -1222,6 +1224,7 @@ export default function App() {
     setCurrentUser(res.user);
     setRootUser(res.user);
     saveUserSession(res.user, res.user, res.token);
+    recordIdleActivity();
     // Switch the view scope in the SAME batch as the identity, exactly as a
     // profile switch does below. `refreshAllData` reads the previous render's
     // scope, so refreshing here would send the LAST account's scope (or the
@@ -1250,6 +1253,7 @@ export default function App() {
     refreshInFlightRef.current = null;
     clearUserSession();
     clearRecentBootstrapCache();
+    clearIdleActivity();
     // Branch stock rows are cached per branch, not per user: the next sign-in
     // may be allowed fewer branches, so drop them with the session.
     resetBranchStock();
@@ -1263,6 +1267,27 @@ export default function App() {
     localStorage.removeItem(ACTIVE_TAB_STORAGE_KEY);
   };
   handleLogoutRef.current = handleLogout;
+
+  // Idle logout for shared computers: 30 minutes without activity ends the
+  // browser session and explains why on the sign-in screen.
+  useEffect(() => {
+    if (!currentUser) return;
+    const minutes = Math.round(IDLE_TIMEOUT_MS / 60000);
+    return startIdleMonitor({
+      timeoutMs: IDLE_TIMEOUT_MS,
+      onIdle: () => {
+        setLoginNotice(t('session.idleNotice', getUiLanguage(), { minutes }));
+        handleLogoutRef.current();
+      },
+    });
+  }, [currentUser?.id]);
+
+  const handleLogoutOtherSessions = async () => {
+    const res = await api.logoutOtherSessions();
+    setAuthToken(res.token);
+    if (res.user) setCurrentUser(res.user);
+    saveUserSession(res.user || currentUser, rootUser || res.user || currentUser, res.token);
+  };
 
   const handleSwitchProfile = async (targetUserId: string) => {
     const nextRoot = rootUser || currentUser;
@@ -1530,6 +1555,7 @@ export default function App() {
       onSwitchBackToRoot={handleSwitchBackToRoot}
       onSwitchProfile={handleSwitchProfile}
       onUpdateProfile={handleUpdateProfile}
+      onLogoutOtherSessions={handleLogoutOtherSessions}
       onLogout={handleLogout}
       onLogin={handleLogin}
       refreshAllData={refreshAllData}

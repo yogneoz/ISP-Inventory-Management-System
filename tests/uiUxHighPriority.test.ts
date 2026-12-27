@@ -266,7 +266,7 @@ describe('UIX-3 — clickable results and rows are keyboard operable', () => {
       activations += 1;
     }, 'Low stock row', true);
     assert.equal(props.tabIndex, 0, 'rows need an explicit tab stop');
-    assert.equal(props['aria-expanded'], true);
+    assert.equal(props['aria-expanded'], undefined, 'native table rows must not carry aria-expanded');
 
     const row = document.createElement('tr');
     const fire = (key: string, target: HTMLElement) => {

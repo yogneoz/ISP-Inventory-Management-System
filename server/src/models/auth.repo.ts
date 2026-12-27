@@ -10,7 +10,7 @@
 
 /** Column list every users row read must return (camelCase aliased). */
 export const USER_SELECT_COLUMNS =
-  'id, email, password, name, role, branch_id AS "branchId", allowed_branch_ids AS "allowedBranchIds", can_switch_user AS "canSwitchUser", must_change_password AS "mustChangePassword", status';
+  'id, email, password, name, role, branch_id AS "branchId", allowed_branch_ids AS "allowedBranchIds", can_switch_user AS "canSwitchUser", must_change_password AS "mustChangePassword", session_epoch AS "sessionEpoch", status';
 
 /** A password change or reset clears the first-sign-in requirement. */
 export const USER_CLEAR_MUST_CHANGE_SQL =
@@ -43,6 +43,10 @@ export const USER_LINKED_AVATAR_SQL =
  */
 export const USER_LINKED_EMPLOYEE_SQL =
   'SELECT id AS "employeeId", employee_code AS "employeeCode", profile_photo AS "avatarUrl" FROM employees WHERE user_id = $1 LIMIT 1';
+
+/** Sign out other sessions: increment the epoch, returning the new row. */
+export const USER_BUMP_SESSION_EPOCH_SQL =
+  `UPDATE users SET session_epoch = COALESCE(session_epoch, 0) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING ${USER_SELECT_COLUMNS}`;
 
 /** Login lookup: case-insensitive match on email. */
 export const USER_FIND_BY_EMAIL_SQL =

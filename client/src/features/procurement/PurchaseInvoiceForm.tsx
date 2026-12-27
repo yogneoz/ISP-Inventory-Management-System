@@ -745,6 +745,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 </label>
                 <select
                   id="pi-branch-select"
+                  aria-label="Destination Branch"
                   value={branchId}
                   onChange={(e) => setBranchId(e.target.value)}
                   className={`w-full rounded-xl border px-2.5 py-1.5 h-9 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`}
@@ -814,6 +815,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                         selectSupplier(null);
                         setIsSupplierDropdownOpen(true);
                       }}
+                      aria-label="Clear vendor selection"
                       className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full cursor-pointer text-slate-400 hover:text-slate-600 hover:bg-slate-200 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800`}
                       title="Clear vendor selection"
                     >
@@ -823,6 +825,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsSupplierDropdownOpen((prev) => !prev)}
+                      aria-label="Toggle supplier list"
                       className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 cursor-pointer text-slate-400 hover:text-slate-600 dark:text-slate-400 dark:hover:text-slate-200`}
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
@@ -917,6 +920,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 </label>
                 <select
                   id="pi-bill-terms-select"
+                  aria-label="Bill Terms"
                   value={billTermsId}
                   onChange={(e) => setBillTermsId(e.target.value)}
                   className={`w-full rounded-xl border px-2.5 py-1.5 h-9 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`}
@@ -937,6 +941,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 <input
                   type="date"
                   id="pi-due-date"
+                  aria-label="Due Date (AD)"
                   value={dueDateAD}
                   min={purchaseDateAD || undefined}
                   onChange={(e) => setDueDateAD(e.target.value)}
@@ -1384,6 +1389,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                   <input
                     type="number"
                     min={0}
+                    aria-label="Bill Discount (NPR)"
                     value={billDiscountValue}
                     onChange={(e) => setBillDiscountValue(Math.max(0, Number(e.target.value)))}
                     className={`w-28 text-right rounded-lg border border-amber-300 bg-white text-amber-600 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-400 px-2 py-1 text-xs font-mono font-bold focus:ring-2 focus:ring-amber-500`}
@@ -1430,6 +1436,7 @@ export const PurchaseInvoiceForm: React.FC<PurchaseInvoiceFormProps> = ({
                 <div className="w-full sm:w-56">
                   <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Payment Method</label>
                   <select
+                    aria-label="Payment Method"
                     value={paymentMethod}
                     onChange={(e) => {
                       const method = e.target.value as typeof paymentMethod;

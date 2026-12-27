@@ -46,7 +46,10 @@ passed.
   - **L6 Medium** Sales return reads the in-memory mirror before PostgreSQL.
 - Payroll posting, fixed-asset depreciation/void, stock valuation and year-end
   close were reviewed with no new finding (reasons recorded in the audit).
-- No code changed in the audit pass; remediation is a separate round.
+- **Closed 2026-12-24:** L1–L6 were fixed by PR #99 (`fbc1d55`) and PR #100
+  (`f3a3086`). `tests/returnsPostingGuards.api.test.ts` covers party/value
+  derivation, cancelled invoices and parallel returns. The audit document marks
+  every finding fixed.
 
 ## 3. Scheduled accounting health check with alert
 

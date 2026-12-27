@@ -695,6 +695,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
           <Filter className="h-3.5 w-3.5 text-slate-400 ml-1" />
           <span className={`text-[11px] font-semibold text-slate-500 dark:text-slate-400`}>Group:</span>
           <select
+            aria-label="Product group"
             value={filterProductGroup}
             onChange={(e) => setFilterProductGroup(e.target.value)}
             className={`rounded-lg border px-2 py-1 text-xs font-medium focus:outline-none focus:border-indigo-500 cursor-pointer bg-slate-50 border-slate-200 text-slate-800 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-200`}
@@ -709,6 +710,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
 
           <span className={`text-[11px] font-semibold text-slate-500 dark:text-slate-400`}>Category:</span>
           <select
+            aria-label="Category"
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
             className={`rounded-lg border px-2 py-1 text-xs font-medium focus:outline-none focus:border-indigo-500 cursor-pointer bg-slate-50 border-slate-200 text-slate-800 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-200`}

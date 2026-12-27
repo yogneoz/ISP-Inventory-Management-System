@@ -899,6 +899,7 @@ export const PurchaseInvoices: React.FC<PurchaseInvoicesProps> = ({
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Vendor / Supplier</label>
                   <select
+                    aria-label="Vendor / Supplier"
                     value={vendorFilter}
                     onChange={(e) => setVendorFilter(e.target.value)}
                     className={`h-8 w-52 px-3 text-xs font-medium rounded-xl border focus:outline-none cursor-pointer bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-200`}

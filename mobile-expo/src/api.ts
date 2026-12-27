@@ -6,6 +6,8 @@
  * to the database. The base URL is the portal on the LAN; set
  * `EXPO_PUBLIC_API_BASE` (see `.env.example`) to point at it.
  */
+import type { SyncPushResponse } from './offlineQueue';
+
 const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || 'http://10.10.2.50:3000').replace(/\/+$/, '');
 
 export const apiBase = API_BASE;
@@ -241,6 +243,15 @@ export const login = (email: string, password: string) => {
 export const logout = (token: string, refreshToken: string) =>
   call<{ loggedOut: boolean }>('/api/v1/auth/logout', { token, body: { refreshToken } });
 
+export const syncPush = (
+  token: string,
+  actions: Array<{ clientId: string; kind: 'PUNCH' | 'CLAIM' | 'WORK_ORDER_COMPLETE'; idempotencyKey: string; payload: Record<string, any> }>
+) =>
+  call<SyncPushResponse>('/api/v1/sync/push', {
+    token,
+    body: { deviceId: activeDeviceId, actions },
+  });
+
 export const registerDevice = (token: string, appVersion: string) =>
   call<{ registered: boolean; deviceId: string; boundAt: string }>('/api/v1/devices/register', {
     token,
@@ -286,10 +297,21 @@ export const uploadEvidence = (
   );
 
 /** One visit closes through its `baseVersion`, so a second phone cannot overwrite. */
-export const completeJob = (
-  token: string,
+export const completeJobPayload = (
   jobId: string,
   input: { baseVersion: number; notes: string; serialUsed?: string; consumedSerials?: string[] }
+) => ({
+  baseVersion: input.baseVersion,
+  notes: input.notes,
+  serialUsed: input.serialUsed || undefined,
+  consumedSerials: input.consumedSerials?.length ? input.consumedSerials : undefined,
+  idempotencyKey: `complete-${jobId}-${input.baseVersion}`,
+});
+
+export const completeJobPayloadSend = (
+  token: string,
+  jobId: string,
+  payload: ReturnType<typeof completeJobPayload>
 ) =>
   call<{
     workOrderId: string;
@@ -297,19 +319,10 @@ export const completeJob = (
     message: string;
     baseVersion: number;
     installedAssets?: InstalledAsset[];
-  }>(
-    `/api/v1/workplace/jobs/${encodeURIComponent(jobId)}/complete`,
-    {
-      token,
-      body: {
-        baseVersion: input.baseVersion,
-        notes: input.notes,
-        serialUsed: input.serialUsed || undefined,
-        consumedSerials: input.consumedSerials?.length ? input.consumedSerials : undefined,
-        idempotencyKey: `complete-${jobId}-${input.baseVersion}`,
-      },
-    }
-  );
+  }>(`/api/v1/workplace/jobs/${encodeURIComponent(jobId)}/complete`, {
+    token,
+    body: payload,
+  });
 
 export const attendance = (token: string) => call<AttendancePayload>('/api/v1/attendance', { token });
 
@@ -344,45 +357,43 @@ export const decideApproval = (
     body: { approve, note: note || undefined },
   });
 
-export const submitClaim = (
-  token: string,
-  input: { category: string; amount: number; description: string; ticketCode?: string; receiptAttached?: boolean }
-) =>
-  call<any>('/api/v1/workplace/claims', {
-    token,
-    body: {
-      claimId: `hr-claim-${Date.now()}`,
-      category: input.category,
-      amount: input.amount,
-      currency: 'NPR',
-      ticketCode: input.ticketCode || undefined,
-      description: input.description,
-      receiptAttached: Boolean(input.receiptAttached),
-      idempotencyKey: `claim-${activeDeviceId}-${Date.now()}`,
-    },
-  });
+export const claimPayload = (
+  input: { category: string; amount: number; description: string; ticketCode?: string; receiptAttached?: boolean },
+  now = Date.now()
+) => ({
+  claimId: `hr-claim-${now}`,
+  category: input.category,
+  amount: input.amount,
+  currency: 'NPR',
+  ticketCode: input.ticketCode || undefined,
+  description: input.description,
+  receiptAttached: Boolean(input.receiptAttached),
+  idempotencyKey: `claim-${activeDeviceId}-${now}`,
+});
+
+export const submitClaimPayload = (token: string, payload: ReturnType<typeof claimPayload>) =>
+  call<any>('/api/v1/workplace/claims', { token, body: payload });
 
 export const claimById = (token: string, id: string) =>
   call<any>(`/api/v1/workplace/claims/${encodeURIComponent(id)}`, { token });
 
 /** One geofenced punch. The server judges the fence; the app never decides. */
-export const punch = (
-  token: string,
-  input: { action: 'CLOCK_IN' | 'CLOCK_OUT'; attendanceDateAD: string; latitude: number; longitude: number; accuracyMeters?: number }
-) =>
-  call<any>('/api/v1/workplace/attendance/punch', {
-    token,
-    body: {
-      action: input.action,
-      attendanceDateAd: input.attendanceDateAD,
-      latitude: input.latitude,
-      longitude: input.longitude,
-      accuracyMeters: input.accuracyMeters,
-      deviceId: activeDeviceId,
-      deviceTimeEpochMs: Date.now(),
-      idempotencyKey: `punch-${activeDeviceId}-${input.action}-${input.attendanceDateAD}-${Date.now()}`,
-    },
-  });
+export const punchPayload = (
+  input: { action: 'CLOCK_IN' | 'CLOCK_OUT'; attendanceDateAD: string; latitude: number; longitude: number; accuracyMeters?: number },
+  now = Date.now()
+) => ({
+  action: input.action,
+  attendanceDateAd: input.attendanceDateAD,
+  latitude: input.latitude,
+  longitude: input.longitude,
+  accuracyMeters: input.accuracyMeters,
+  deviceId: activeDeviceId,
+  deviceTimeEpochMs: now,
+  idempotencyKey: `punch-${activeDeviceId}-${input.action}-${input.attendanceDateAD}-${now}`,
+});
+
+export const punchPayloadSend = (token: string, payload: ReturnType<typeof punchPayload>) =>
+  call<any>('/api/v1/workplace/attendance/punch', { token, body: payload });
 
 export const reAuth = (token: string, password: string) =>
   call<{ reAuthToken: string; expiresInSeconds: number }>('/api/v1/auth/re-auth', {

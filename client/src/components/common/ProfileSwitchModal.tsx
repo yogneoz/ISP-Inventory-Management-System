@@ -32,6 +32,7 @@ interface ProfileSwitchModalProps {
     data: Partial<User> & { newPassword?: string; currentPassword?: string }
   ) => Promise<void>;
   onLogout: () => void;
+  onLogoutOtherSessions?: () => Promise<void>;
 }
 
 export const ProfileSwitchModal: React.FC<ProfileSwitchModalProps> = ({
@@ -45,10 +46,14 @@ export const ProfileSwitchModal: React.FC<ProfileSwitchModalProps> = ({
   onSwitchProfile,
   onUpdateProfile,
   onLogout,
+  onLogoutOtherSessions,
 }) => {
   const [activeTab, setActiveTab] = useState<'switch' | 'edit' | 'info'>('switch');
   const [search, setSearch] = useState('');
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [otherSessionsBusy, setOtherSessionsBusy] = useState(false);
+  const [otherSessionsMsg, setOtherSessionsMsg] = useState('');
+  const [otherSessionsErr, setOtherSessionsErr] = useState('');
 
   // Edit profile form state
   const [editName, setEditName] = useState(currentUser?.name || '');
@@ -148,6 +153,21 @@ export const ProfileSwitchModal: React.FC<ProfileSwitchModalProps> = ({
       setUpdateError(err?.message || 'Could not update the profile.');
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleLogoutOtherSessions = async () => {
+    if (!onLogoutOtherSessions) return;
+    setOtherSessionsBusy(true);
+    setOtherSessionsMsg('');
+    setOtherSessionsErr('');
+    try {
+      await onLogoutOtherSessions();
+      setOtherSessionsMsg('Other sessions signed out. This session is still active.');
+    } catch (err: any) {
+      setOtherSessionsErr(err?.message || 'Could not sign out the other sessions.');
+    } finally {
+      setOtherSessionsBusy(false);
     }
   };
 
@@ -539,22 +559,38 @@ export const ProfileSwitchModal: React.FC<ProfileSwitchModalProps> = ({
         </div>
 
         {/* Modal Footer with Sign Out */}
-        <div className="p-4 bg-slate-50 dark:bg-slate-900/90 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
+        <div className="p-4 bg-slate-50 dark:bg-slate-900/90 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
           <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-            Session ID: <span className="font-mono text-slate-700 dark:text-slate-300">INV-SES-{currentUser.id}</span>
+            <div>Session ID: <span className="font-mono text-slate-700 dark:text-slate-300">INV-SES-{currentUser.id}</span></div>
+            {otherSessionsMsg && <div role="status" className="mt-1 text-emerald-700 dark:text-emerald-300">{otherSessionsMsg}</div>}
+            {otherSessionsErr && <div role="alert" className="mt-1 text-rose-700 dark:text-rose-300">{otherSessionsErr}</div>}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              onLogout();
-              onClose();
-            }}
-            className="flex items-center gap-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900 px-4 py-2 text-xs font-bold transition-all cursor-pointer"
-          >
-            <LogOut className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-            <span>Sign Out</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onLogoutOtherSessions && (
+              <button
+                type="button"
+                onClick={handleLogoutOtherSessions}
+                disabled={otherSessionsBusy}
+                title="Revoke every other signed-in session for this account"
+                className="flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+              >
+                <Lock className="h-4 w-4" />
+                <span>{otherSessionsBusy ? 'Signing out…' : 'Sign out other sessions'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onLogout();
+                onClose();
+              }}
+              className="flex items-center gap-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900 px-4 py-2 text-xs font-bold transition-all cursor-pointer"
+            >
+              <LogOut className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

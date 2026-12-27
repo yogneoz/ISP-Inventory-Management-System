@@ -5,7 +5,7 @@
  * position of this domain's first route.
  */
 import type { Express } from 'express';
-import { get_setupStatus, post_setupSuperadmin, post_forgotPassword, get_me, post_switchProfile, put_profile } from '../controllers/auth.controller';
+import { get_setupStatus, post_setupSuperadmin, post_forgotPassword, get_me, post_switchProfile, put_profile, post_logoutOtherSessions } from '../controllers/auth.controller';
 import {
   auditTrail,
   branches,
@@ -59,5 +59,7 @@ app.get('/api/auth/me', async (req, res, next) => { get_me(req as any, res as an
 app.post('/api/auth/switch-profile', async (req, res, next) => { post_switchProfile(req as any, res as any).catch(next); });
 
 app.put('/api/auth/profile', async (req, res, next) => { put_profile(req as any, res as any).catch(next); });
+
+app.post('/api/auth/logout-other-sessions', async (req, res, next) => { post_logoutOtherSessions(req as any, res as any).catch(next); });
 
 }

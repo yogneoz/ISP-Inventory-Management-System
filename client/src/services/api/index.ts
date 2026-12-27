@@ -422,6 +422,7 @@ export const api = {
   setupSuperAdmin: auth.setupSuperAdmin,
   forgotPassword: auth.forgotPassword,
   login: auth.login,
+  logoutOtherSessions: auth.logoutOtherSessions,
   switchProfile: auth.switchProfile,
   updateProfile: auth.updateProfile,
   getRateLimitBlocks: auth.getRateLimitBlocks,

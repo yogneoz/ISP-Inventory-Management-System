@@ -93,6 +93,8 @@ export async function ensureBsDayRecords(
   adDates: string[]
 ): Promise<Map<string, string>> {
   const resolved = new Map<string, string>();
+  const rows: any[] = [];
+  const seen = new Set<string>();
   for (const adDate of adDates) {
     const record = findBundledDayRecord(adDate);
     if (!record) {
@@ -102,45 +104,58 @@ export async function ensureBsDayRecords(
           'BS). Pick a date the build can resolve, or extend DEFAULT_BS_YEARS_SERVER.'
       );
     }
-    await db.query(
-      `INSERT INTO bs_day_records (
-         ad_date, bs_date, bs_year, bs_month, bs_month_name, bs_month_name_np,
-         bs_day, day_of_week_name, day_of_week_name_np, fiscal_year, fiscal_year_id, quarter, is_weekend
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-               (SELECT id FROM fiscal_years WHERE code = $13), $11, $12)
-       ON CONFLICT (ad_date) DO UPDATE SET
-         bs_date = EXCLUDED.bs_date,
-         bs_year = EXCLUDED.bs_year,
-         bs_month = EXCLUDED.bs_month,
-         bs_month_name = EXCLUDED.bs_month_name,
-         bs_month_name_np = EXCLUDED.bs_month_name_np,
-         bs_day = EXCLUDED.bs_day,
-         day_of_week_name = EXCLUDED.day_of_week_name,
-         day_of_week_name_np = EXCLUDED.day_of_week_name_np,
-         fiscal_year = EXCLUDED.fiscal_year,
-         quarter = EXCLUDED.quarter,
-         is_weekend = EXCLUDED.is_weekend`,
-      [
-        record.adDate,
-        record.bsDate,
-        record.bsYear,
-        record.bsMonth,
-        record.bsMonthName,
-        record.bsMonthNameNp,
-        record.bsDay,
-        record.dayOfWeekName,
-        record.dayOfWeekNameNp,
-        record.fiscalYear,
-        record.quarter,
-        record.isWeekend,
-        // $13: the same code again — PostgreSQL cannot infer one parameter's
-        // type from both a varchar column and a varchar comparison.
-        record.fiscalYear,
-      ]
-    );
     resolved.set(record.adDate, record.bsDate);
+    if (seen.has(record.adDate)) continue;
+    seen.add(record.adDate);
+    rows.push({
+      ad_date: record.adDate,
+      bs_date: record.bsDate,
+      bs_year: record.bsYear,
+      bs_month: record.bsMonth,
+      bs_month_name: record.bsMonthName,
+      bs_month_name_np: record.bsMonthNameNp,
+      bs_day: record.bsDay,
+      day_of_week_name: record.dayOfWeekName,
+      day_of_week_name_np: record.dayOfWeekNameNp,
+      fiscal_year: record.fiscalYear,
+      quarter: record.quarter,
+      is_weekend: record.isWeekend,
+    });
   }
+  if (rows.length === 0) return resolved;
+
+  // One statement for the whole month instead of one round trip per date:
+  // every API suite calls this, and 31 sequential upserts per call added up
+  // under the full run's parallel load. Same ON CONFLICT update semantics.
+  await db.query(
+    `INSERT INTO bs_day_records (
+       ad_date, bs_date, bs_year, bs_month, bs_month_name, bs_month_name_np,
+       bs_day, day_of_week_name, day_of_week_name_np, fiscal_year, fiscal_year_id, quarter, is_weekend
+     )
+     SELECT t.ad_date, t.bs_date, t.bs_year, t.bs_month, t.bs_month_name, t.bs_month_name_np,
+            t.bs_day, t.day_of_week_name, t.day_of_week_name_np, t.fiscal_year,
+            (SELECT id FROM fiscal_years WHERE code = t.fiscal_year),
+            t.quarter, t.is_weekend
+       FROM jsonb_to_recordset($1::jsonb) AS t(
+         ad_date date, bs_date text, bs_year integer, bs_month integer,
+         bs_month_name text, bs_month_name_np text, bs_day integer,
+         day_of_week_name text, day_of_week_name_np text, fiscal_year text,
+         quarter text, is_weekend boolean
+       )
+     ON CONFLICT (ad_date) DO UPDATE SET
+       bs_date = EXCLUDED.bs_date,
+       bs_year = EXCLUDED.bs_year,
+       bs_month = EXCLUDED.bs_month,
+       bs_month_name = EXCLUDED.bs_month_name,
+       bs_month_name_np = EXCLUDED.bs_month_name_np,
+       bs_day = EXCLUDED.bs_day,
+       day_of_week_name = EXCLUDED.day_of_week_name,
+       day_of_week_name_np = EXCLUDED.day_of_week_name_np,
+       fiscal_year = EXCLUDED.fiscal_year,
+       quarter = EXCLUDED.quarter,
+       is_weekend = EXCLUDED.is_weekend`,
+    [JSON.stringify(rows)]
+  );
   return resolved;
 }
 

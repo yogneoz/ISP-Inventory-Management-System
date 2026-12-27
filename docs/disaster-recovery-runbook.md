@@ -23,7 +23,8 @@ BAK-4). A clean checkout is **not** a provisioned disaster-recovery site. As of
 | Weekly drill timer | **NOT PROVISIONED.** The example timer below is not installed. |
 | Backup encryption | **OPTIONAL, NOT CONFIGURED.** The code supports GPG recipient, passphrase-file and env-key modes; no key is provisioned here. |
 | WAL archiving and PITR | **NOT PROVISIONED.** `archive_mode`/`archive_command` and a pgBackRest or WAL-G repository are not configured on this host. |
-| Automated monitoring/alert delivery | **NOT PROVISIONED.** The thresholds and queries below must be wired to the operator's monitoring system. |
+| Automated backup control check — `npm run check:backup-control` | **Implemented; schedule it on the host.** Checks off-host path, complete backup group, SHA-256/manifest agreement, 26 h freshness and 80% disk use; exits non-zero and POSTs to `BACKUP_ALERT_WEBHOOK` when set. The host timer below is **NOT INSTALLED** by this repository. |
+| Automated monitoring/alert delivery | **NOT PROVISIONED for WAL/disk dashboards.** The backup control check sends its own webhook alert; the thresholds and queries below still must be wired to the operator's monitoring system. |
 | Production restore authorization | **DEFINED BELOW.** The roles and two-person rule are the procedure, not an installed access control. |
 
 ### What the RPO and RTO mean here
@@ -228,6 +229,55 @@ A drill exit code of `0` is a pass, `1` is a failed check (for example a table o
 ledger mismatch), and `2` is a preflight/setup failure (missing tools, key,
 database or permission). Any non-zero drill result is an incident until it is
 explained and logged.
+
+### Checked backup control timer
+
+`npm run check:backup-control` is the production control for the daily logical
+backup. It fails when the newest complete group is missing, older than 26 hours,
+has a bad SHA-256 or manifest, sits inside the repository, is on the same
+filesystem device as the repository, or the backup disk is above 80% used. Set
+`BACKUP_ALERT_WEBHOOK` (Slack-compatible JSON `{text}` endpoint) and, when the
+encryption key is held off host, `BACKUP_MAX_AGE_HOURS` to the agreed limit.
+Exit `0` is pass, `1` is a failed control, `2` is a preflight/config error.
+
+```ini
+# /etc/systemd/system/isp-backup-check.service
+[Unit]
+Description=Inventory ERP backup control check
+After=isp-backup.service
+
+[Service]
+Type=oneshot
+User=postgres
+WorkingDirectory=/opt/isp
+EnvironmentFile=/opt/isp/.env
+ExecStart=/usr/bin/npm run check:backup-control
+StandardOutput=append:/var/log/isp-backup-control.log
+StandardError=append:/var/log/isp-backup-control.log
+```
+
+```ini
+# /etc/systemd/system/isp-backup-check.timer
+[Unit]
+Description=Check the Inventory ERP backup daily at 03:17
+
+[Timer]
+OnCalendar=*-*-* 03:17
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now isp-backup-check.timer
+systemctl list-timers isp-backup-check.timer
+```
+
+A clean run prints `backup control: PASS`. Any non-zero exit is an incident
+until the cause is fixed and a fresh verified backup exists.
 
 ## 5. WAL archiving and point-in-time recovery
 
@@ -462,7 +512,17 @@ database step; the **RTO ≤ 2 h** target covers the full incident.
 | Backup disk | > **80%** used | Free space or move `BACKUP_DIR`; never delete the last complete group. |
 | Off-host copy | Missing or not writable | Treat as total-loss risk; restore the mount before the next backup window. |
 
-Useful checks:
+Run the checked production control first:
+
+```bash
+npm run check:backup-control
+# JSON for a monitoring system:
+node scripts/check_backup_control.mjs --json
+# Optional alert destination (Slack-compatible {text} webhook):
+export BACKUP_ALERT_WEBHOOK='https://hooks.example/backup'
+```
+
+Additional checks:
 
 ```bash
 # No output means the newest verified marker is older than 26 hours.

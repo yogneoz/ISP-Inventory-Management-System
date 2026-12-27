@@ -11,11 +11,13 @@
  * point of this client is to prove the contract on a phone, not to grow a
  * second app framework. Everything it calls exists under `/api/v1` today.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { logout, registerDevice, type LoginResult, type WorkOrder } from './src/api';
+import { logout, registerDevice, syncPush, type LoginResult, type WorkOrder } from './src/api';
+import { OfflineQueue } from './src/offlineQueue';
+import { asyncQueueStorage, subscribeOfflineQueue } from './src/offlineStorage';
 import {
   ApprovalsScreen,
   AttendanceScreen,
@@ -54,6 +56,8 @@ const TITLES: Record<MoreScreenId, string> = {
   profile: 'Profile',
 };
 
+const offlineQueue = new OfflineQueue(asyncQueueStorage);
+
 interface Session {
   token: string;
   refreshToken: string;
@@ -74,6 +78,49 @@ function WorkplaceApp() {
   const [job, setJob] = useState<WorkOrder | null>(null);
   const [moreScreen, setMoreScreen] = useState<MoreScreenId | null>(null);
   const [jobVersion, setJobVersion] = useState(0);
+  const [queueCount, setQueueCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const count = await offlineQueue.count();
+        if (!cancelled) setQueueCount(count);
+      } catch {
+        /* storage unavailable: keep the last shown count */
+      }
+    };
+    void refresh();
+    const unsubscribe = subscribeOfflineQueue(() => {
+      void refresh();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [session]);
+
+  const flushOffline = useCallback(async () => {
+    if (!session || syncing) return;
+    setSyncing(true);
+    setSyncNotice('');
+    try {
+      const { remaining, summary } = await offlineQueue.flush((batch) => syncPush(session.token, batch));
+      setQueueCount(remaining.length);
+      const done = summary.accepted + summary.flagged + summary.held;
+      const parts: string[] = [];
+      if (done > 0) parts.push(`${done} synced`);
+      if (summary.rejected > 0) parts.push(`${summary.rejected} rejected by server`);
+      if (summary.kept > 0) parts.push(`${summary.kept} kept for retry`);
+      setSyncNotice(parts.join(' · ') || summary.error || 'Queue is empty.');
+    } catch (err: any) {
+      setSyncNotice(String(err?.message || err || 'Sync failed'));
+    } finally {
+      setSyncing(false);
+    }
+  }, [session, syncing]);
 
   const signOut = useCallback(async () => {
     const current = session;
@@ -135,6 +182,23 @@ function WorkplaceApp() {
           </Pressable>
         )}
       </View>
+
+      {(queueCount > 0 || syncing || syncNotice) && (
+        <View style={styles.syncBar}>
+          <Text style={styles.syncBarText}>
+            {syncing
+              ? 'Syncing saved actions…'
+              : queueCount > 0
+                ? `${queueCount} action${queueCount === 1 ? '' : 's'} waiting to sync${syncNotice ? ` · ${syncNotice}` : ''}`
+                : syncNotice}
+          </Text>
+          {queueCount > 0 && !syncing && (
+            <Pressable onPress={() => void flushOffline()} style={styles.syncButton}>
+              <Text style={styles.syncButtonText}>Sync now</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
 
       <View style={{ flex: 1 }}>
         {job ? (

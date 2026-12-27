@@ -287,7 +287,6 @@ export function FilterCard({
                     if (e.key === 'Enter') commitSearch(draft);
                     if (e.key === 'Escape') closePreview();
                   }}
-                  aria-expanded={previewOpen}
                   autoComplete="off"
                   title="Type to search, then press Enter or Filter — the table only filters when you commit"
                   placeholder={searchPlaceholder}

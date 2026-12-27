@@ -31,6 +31,7 @@ import { PurchaseInvoices } from '../client/src/features/procurement/PurchaseInv
 import { api } from '../client/src/services/api';
 import { formatDualDate } from '../client/src/utils/nepaliCalendar';
 import { BootstrapDataProvider } from '../client/src/contexts/AppProviders';
+import { messages, t, navLabel, navGroupLabel, getUiLanguage, setUiLanguage, translateCommonError, UI_LANGUAGE_STORAGE_KEY } from '../client/src/i18n';
 
 const user = {
   id: 'u-medium',
@@ -695,5 +696,133 @@ describe('UIX-5 — purchase-bill actions stay reachable', () => {
     } finally {
       tree.unmount();
     }
+  });
+});
+
+
+describe('Nepali UI pilot — login, navigation and common errors', () => {
+  afterEach(() => {
+    try {
+      window.localStorage.removeItem(UI_LANGUAGE_STORAGE_KEY);
+    } catch {
+      /* jsdom without storage */
+    }
+  });
+
+  test('every English message has a Nepali message and English stays the default', () => {
+    for (const key of Object.keys(messages.en) as Array<keyof typeof messages.en>) {
+      assert.ok(messages.ne[key], `missing Nepali text for ${key}`);
+      assert.notEqual(messages.ne[key], messages.en[key], `Nepali text for ${key} must be translated`);
+    }
+    assert.equal(getUiLanguage(), 'en');
+    assert.equal(t('login.submit', 'en'), 'Sign In to System');
+    assert.equal(t('login.submit', 'ne'), 'प्रणालीमा साइन इन गर्नुहोस्');
+    assert.equal(t('login.retryIn', 'ne', { seconds: 12 }), '12 सेकेन्डमा पुनः प्रयास गर्नुहोस्');
+  });
+
+  test('navigation labels and common errors translate, unknown errors stay as sent', () => {
+    assert.equal(navLabel('Create Sales Invoice', 'en'), 'Create Sales Invoice');
+    assert.equal(navLabel('Create Sales Invoice', 'ne'), 'बिक्री इनभ्वाइस बनाउनुहोस्');
+    assert.equal(navGroupLabel('Sales & Customers', 'ne'), 'बिक्री र ग्राहक');
+    assert.equal(navLabel('Unmapped screen', 'ne'), 'Unmapped screen');
+    assert.equal(translateCommonError('Failed to fetch', 'ne'), messages.ne['error.network']);
+    assert.equal(translateCommonError('Invalid email or password.', 'ne'), messages.ne['error.invalidCredentialsShort']);
+    assert.equal(translateCommonError('Invalid email or password.', 'en'), 'Invalid email or password.');
+    assert.equal(translateCommonError('Invoice #42 is locked', 'ne'), 'Invoice #42 is locked');
+  });
+
+  test('the login screen switches to Nepali and persists the choice', async () => {
+    const tree = mountTree(
+      h(LoginModal, {
+        onLoginSuccess: async () => {},
+      })
+    );
+    try {
+      await settle();
+      const toggle = tree.container.querySelector('button[data-language-toggle]') as HTMLButtonElement | null;
+      assert.ok(toggle, 'the login screen must offer a language toggle');
+      const submit = () => tree.container.querySelector('button[type="submit"]') as HTMLButtonElement;
+      assert.match(submit().textContent || '', /Sign In to System/);
+      await act(async () => {
+        toggle!.click();
+      });
+      assert.equal(window.localStorage.getItem(UI_LANGUAGE_STORAGE_KEY), 'ne');
+      assert.match(submit().textContent || '', /प्रणालीमा साइन इन गर्नुहोस्/);
+      assert.ok(tree.container.querySelector('#login-email'), 'login field IDs stay stable');
+      await act(async () => {
+        toggle!.click();
+      });
+      assert.equal(window.localStorage.getItem(UI_LANGUAGE_STORAGE_KEY), 'en');
+      assert.match(submit().textContent || '', /Sign In to System/);
+    } finally {
+      tree.unmount();
+    }
+  });
+});
+
+
+describe('real-browser smoke and accessibility tooling stay wired', () => {
+  const read = (relativePath: string): string =>
+    fs.readFileSync(path.resolve(process.cwd(), relativePath), 'utf8');
+
+  test('the browser smoke script logs in, posts an invoice and checks stock and journal', () => {
+    const script = read('scripts/browser_smoke.mjs');
+    const helpers = read('scripts/browser_helpers.mjs');
+    for (const required of [
+      '/sales/invoices/new',
+      'Post Invoice',
+      'Confirm',
+      '/api/sales-invoices',
+      '/api/stock',
+      '/api/accounting/journals',
+      'SALES_INVOICE',
+      'launchBrowser',
+      'attachErrorCapture',
+      'CREATE DATABASE',
+      'DROP DATABASE',
+      'inventory_smoke_',
+      'seed_verification_data.ts',
+      'isolated',
+    ]) {
+      assert.ok((script + helpers).includes(required), `browser smoke tooling is missing ${required}`);
+    }
+    assert.match(helpers, /playwright-core/);
+    assert.match(helpers, /google-chrome/);
+    const pkg = JSON.parse(read('package.json'));
+    assert.equal(pkg.scripts['smoke:browser'], 'node scripts/browser_smoke.mjs');
+    assert.ok(pkg.devDependencies['playwright-core'], 'playwright-core must be a declared devDependency');
+  });
+
+  test('the axe audit covers ten screens and the manual checklist names every check', () => {
+    const script = read('scripts/accessibility_audit.mjs');
+    const checklist = read('docs/accessibility-checklist.md');
+    assert.match(script, /axe-core/);
+    assert.match(script, /wcag2a/);
+    assert.match(script, /wcag21aa/);
+    const screenCount = (script.match(/path: '\//g) || []).length;
+    assert.ok(screenCount >= 10, `the axe audit must cover at least ten screens, found ${screenCount}`);
+    for (const pathRequired of [
+      '/dashboard',
+      '/sales/invoices/new',
+      '/sales/invoices',
+      '/purchasing/invoices/new',
+      '/purchasing/invoices',
+      '/inventory/stock',
+      '/finance/accounting/journal-entry',
+      '/finance/accounting',
+      '/finance/ledger/customers',
+      '/service/work-orders',
+    ]) {
+      assert.ok(script.includes(`'${pathRequired}'`), `axe audit is missing ${pathRequired}`);
+      assert.ok(checklist.includes(pathRequired), `manual checklist is missing ${pathRequired}`);
+    }
+    for (const check of ['Keyboard only', '200% zoom', 'Screen reader', 'Firefox and Safari', 'Touch', 'Print']) {
+      assert.ok(checklist.includes(check), `manual checklist is missing ${check}`);
+    }
+    assert.match(script, /width: 720/);
+    assert.match(script, /scrollWidth > window\.innerWidth/);
+    const pkg = JSON.parse(read('package.json'));
+    assert.equal(pkg.scripts['check:accessibility'], 'node scripts/accessibility_audit.mjs');
+    assert.ok(pkg.devDependencies['axe-core'], 'axe-core must be a declared devDependency');
   });
 });
