@@ -36,6 +36,17 @@ export function safeParseHistory(v: unknown): SerialLog['history'] {
   return [];
 }
 
+/**
+ * Normalises one serial_log row for the screens. The server sends the movement
+ * history as the JSON string `historyJson`; every screen reads `history`.
+ */
+function parseSerialLogRow(r: any): SerialLog {
+  return {
+    ...r,
+    history: typeof r.history === 'string' ? safeParseHistory(r.history) : (r.historyJson ? safeParseHistory(r.historyJson) : (r.history || [])),
+  };
+}
+
 // Stock
 /**
  * One branch's stock rows (or every branch when the caller may read all).
@@ -757,10 +768,6 @@ export async function getSerialLogs(params?: {
     if (params.pageSize) search.append('pageSize', String(params.pageSize));
   }
   const queryString = search.toString() ? `?${search.toString()}` : '';
-  const parseRow = (r: any) => ({
-    ...r,
-    history: typeof r.history === 'string' ? safeParseHistory(r.history) : (r.historyJson ? safeParseHistory(r.historyJson) : (r.history || [])),
-  });
   // A cursor/limit read is a page too: the server answers the keyset route with
   // an envelope, so asking for one without entering this branch made
   // `(rows || []).map` run on an object ("is not a function").
@@ -772,14 +779,14 @@ export async function getSerialLogs(params?: {
   if (wantsEnvelope) {
     const payload = await fetchJson<any>(`/api/serial-log${queryString}`);
     // Accept both shapes: the legacy endpoint returns a bare array.
-    if (Array.isArray(payload)) return payload.map(parseRow);
-    const items = (payload?.items ?? payload?.data ?? []).map(parseRow);
+    if (Array.isArray(payload)) return payload.map(parseSerialLogRow);
+    const items = (payload?.items ?? payload?.data ?? []).map(parseSerialLogRow);
     // Both aliases point at the same parsed rows, so a caller reading `items`
     // (the register) gets parsed history like a caller reading `data`.
     return { ...payload, items, data: items };
   }
   const rows = await fetchJson<any[]>(`/api/serial-log${queryString}`);
-  return (rows || []).map(parseRow);
+  return (rows || []).map(parseSerialLogRow);
 }
 
 // Customer Master Database (paged server-side queries)
@@ -1181,7 +1188,10 @@ export async function getSerialRegisterPage(params: SerialRegisterQuery = {}): P
     if (params.limit !== undefined) search.append('limit', String(params.limit));
   }
   const queryString = search.toString() ? `?${search.toString()}` : '';
-  return fetchJson<SerialRegisterPage>(`/api/serial-log/register${queryString}`);
+  const payload = await fetchJson<SerialRegisterPage>(`/api/serial-log/register${queryString}`);
+  const items = (payload?.items ?? payload?.data ?? []).map(parseSerialLogRow);
+  // The register page renders `history`; both row aliases carry the parsed list.
+  return { ...payload, items, data: items };
 }
 
 /** One product/branch opening balance for the movement window. */
