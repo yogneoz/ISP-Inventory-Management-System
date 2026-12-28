@@ -161,6 +161,23 @@ describe('DF-15 — the serial field distinguishes the three outcomes', () => {
     await scan(elsewhere.container, 'SN-5');
     assert.match(elsewhere.container.textContent || '', /Held at branch BRH02/);
     elsewhere.unmount();
+
+    const named = mountTree(
+      h(DeviceSerialInput, {
+        value: { deviceSerial: 'SN-6' },
+        onChange: () => {},
+        branchId: 'WH001',
+        lookup: async () => ({
+          deviceSerial: 'SN-6',
+          status: 'IN_STOCK',
+          branchId: 'BRH02',
+          branchName: 'Pokhara Branch',
+        }),
+      })
+    );
+    await scan(named.container, 'SN-6');
+    assert.match(named.container.textContent || '', /Held at branch Pokhara Branch/);
+    named.unmount();
   });
 
   test('a resolved row still fills PON and MAC in the register’s canonical form', async () => {

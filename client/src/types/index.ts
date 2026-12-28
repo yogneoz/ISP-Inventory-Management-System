@@ -459,6 +459,7 @@ export interface SerialLookupResult {
   productId?: string | null;
   productName?: string | null;
   branchId?: string | null;
+  branchName?: string | null;
   customerId?: string | null;
   customerName?: string | null;
   status?: string | null;
