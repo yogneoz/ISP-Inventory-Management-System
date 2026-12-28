@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { t, getUiLanguage } from './i18n';
 import { User, Product, CompanyProfile, PurchaseOrder, FiscalYear } from './types';
 import { api, setAuthToken, setFiscalYearContext, setUserContext, setActiveBranchContext, broadcastLogoutToOtherTabs, getAuthToken } from './services/api';
 import { seedBSYearCalendar, getBsCalendarCoverage, type BsCalendarCoverageStatus } from './utils/nepaliCalendar';
@@ -1276,7 +1275,7 @@ export default function App() {
     return startIdleMonitor({
       timeoutMs: IDLE_TIMEOUT_MS,
       onIdle: () => {
-        setLoginNotice(t('session.idleNotice', getUiLanguage(), { minutes }));
+        setLoginNotice(`You were signed out after ${minutes} minutes with no activity. Sign in again to continue.`);
         handleLogoutRef.current();
       },
     });

@@ -43,7 +43,8 @@ is the plan, not a second source of truth.
 - **Brainstorm follow-ups (2026-12-24) — done on local branch
   `fix/brainstorm-followups`.** Backup control check, idle/other-session
   sign-out, real-browser smoke test (passed), axe accessibility audit (0
-  violations on ten screens), Nepali UI pilot, audit-log retention/archive,
+  violations on ten screens), Nepali UI pilot (removed 2026-12-27),
+  audit-log retention/archive,
   mobile offline queue and slow-test reporting with fixture batching. Host
   provisioning gaps are listed in the note:
   [2026-12-24-brainstorm-followups/README.md](2026-12-24-brainstorm-followups/README.md).

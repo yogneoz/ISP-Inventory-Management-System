@@ -27,7 +27,8 @@ data model, gates, counts and the live dev state — is
 - The 2026-12-24 brainstorm follow-up batch is complete on local branch
   `fix/brainstorm-followups` (not pushed or merged): checked backup control,
   idle and other-session sign-out, real-browser smoke test (passed), axe
-  accessibility audit (0 violations on ten screens), Nepali UI pilot,
+  accessibility audit (0 violations on ten screens), Nepali UI pilot (removed
+  2026-12-27; interface is English only),
   audit-log retention and archive, mobile offline queue, slow-test report and
   fixture batching, plus refreshed state pointers. Worklist:
   [worklist/2026-12-24-brainstorm-followups](worklist/2026-12-24-brainstorm-followups/README.md).

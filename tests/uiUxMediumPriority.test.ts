@@ -31,7 +31,6 @@ import { PurchaseInvoices } from '../client/src/features/procurement/PurchaseInv
 import { api } from '../client/src/services/api';
 import { formatDualDate } from '../client/src/utils/nepaliCalendar';
 import { BootstrapDataProvider } from '../client/src/contexts/AppProviders';
-import { messages, t, navLabel, navGroupLabel, getUiLanguage, setUiLanguage, translateCommonError, UI_LANGUAGE_STORAGE_KEY } from '../client/src/i18n';
 
 const user = {
   id: 'u-medium',
@@ -700,38 +699,11 @@ describe('UIX-5 — purchase-bill actions stay reachable', () => {
 });
 
 
-describe('Nepali UI pilot — login, navigation and common errors', () => {
-  afterEach(() => {
-    try {
-      window.localStorage.removeItem(UI_LANGUAGE_STORAGE_KEY);
-    } catch {
-      /* jsdom without storage */
-    }
-  });
+describe('English-only interface — no language toggle or dictionary', () => {
+  const read = (relativePath: string): string =>
+    fs.readFileSync(path.resolve(process.cwd(), relativePath), 'utf8');
 
-  test('every English message has a Nepali message and English stays the default', () => {
-    for (const key of Object.keys(messages.en) as Array<keyof typeof messages.en>) {
-      assert.ok(messages.ne[key], `missing Nepali text for ${key}`);
-      assert.notEqual(messages.ne[key], messages.en[key], `Nepali text for ${key} must be translated`);
-    }
-    assert.equal(getUiLanguage(), 'en');
-    assert.equal(t('login.submit', 'en'), 'Sign In to System');
-    assert.equal(t('login.submit', 'ne'), 'प्रणालीमा साइन इन गर्नुहोस्');
-    assert.equal(t('login.retryIn', 'ne', { seconds: 12 }), '12 सेकेन्डमा पुनः प्रयास गर्नुहोस्');
-  });
-
-  test('navigation labels and common errors translate, unknown errors stay as sent', () => {
-    assert.equal(navLabel('Create Sales Invoice', 'en'), 'Create Sales Invoice');
-    assert.equal(navLabel('Create Sales Invoice', 'ne'), 'बिक्री इनभ्वाइस बनाउनुहोस्');
-    assert.equal(navGroupLabel('Sales & Customers', 'ne'), 'बिक्री र ग्राहक');
-    assert.equal(navLabel('Unmapped screen', 'ne'), 'Unmapped screen');
-    assert.equal(translateCommonError('Failed to fetch', 'ne'), messages.ne['error.network']);
-    assert.equal(translateCommonError('Invalid email or password.', 'ne'), messages.ne['error.invalidCredentialsShort']);
-    assert.equal(translateCommonError('Invalid email or password.', 'en'), 'Invalid email or password.');
-    assert.equal(translateCommonError('Invoice #42 is locked', 'ne'), 'Invoice #42 is locked');
-  });
-
-  test('the login screen switches to Nepali and persists the choice', async () => {
+  test('the login screen shows English text and has no language toggle', async () => {
     const tree = mountTree(
       h(LoginModal, {
         onLoginSuccess: async () => {},
@@ -739,24 +711,20 @@ describe('Nepali UI pilot — login, navigation and common errors', () => {
     );
     try {
       await settle();
-      const toggle = tree.container.querySelector('button[data-language-toggle]') as HTMLButtonElement | null;
-      assert.ok(toggle, 'the login screen must offer a language toggle');
-      const submit = () => tree.container.querySelector('button[type="submit"]') as HTMLButtonElement;
-      assert.match(submit().textContent || '', /Sign In to System/);
-      await act(async () => {
-        toggle!.click();
-      });
-      assert.equal(window.localStorage.getItem(UI_LANGUAGE_STORAGE_KEY), 'ne');
-      assert.match(submit().textContent || '', /प्रणालीमा साइन इन गर्नुहोस्/);
+      assert.equal(tree.container.querySelector('[data-language-toggle]'), null);
+      const submit = tree.container.querySelector('button[type="submit"]') as HTMLButtonElement;
+      assert.match(submit.textContent || '', /Sign In to System/);
       assert.ok(tree.container.querySelector('#login-email'), 'login field IDs stay stable');
-      await act(async () => {
-        toggle!.click();
-      });
-      assert.equal(window.localStorage.getItem(UI_LANGUAGE_STORAGE_KEY), 'en');
-      assert.match(submit().textContent || '', /Sign In to System/);
     } finally {
       tree.unmount();
     }
+  });
+
+  test('the dictionary is gone and the sidebar has no language toggle', () => {
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), 'client/src/i18n/index.ts')), false);
+    const sidebar = read('client/src/components/layout/Sidebar.tsx');
+    assert.ok(!sidebar.includes('data-language-toggle'));
+    assert.ok(!sidebar.includes('i18n'));
   });
 });
 
