@@ -1449,6 +1449,7 @@ export function buildSerialLookupSql(value: string, exclude: string[]): {
     params,
     serialLogSql: `SELECT device_serial AS "deviceSerial", pon_serial AS "ponSerial", mac_address AS "macAddress",
               product_id AS "productId", product_name AS "productName", branch_id AS "branchId",
+              (SELECT b.name FROM branches b WHERE b.id = serial_log.branch_id) AS "branchName",
               customer_id AS "customerId", customer_name AS "customerName", status
        FROM serial_log
        WHERE (lower(trim(device_serial)) = lower(trim($1))
@@ -1457,13 +1458,15 @@ export function buildSerialLookupSql(value: string, exclude: string[]): {
        LIMIT 1`,
     customerDeviceSql: `SELECT device_serial AS "deviceSerial", pon_serial AS "ponSerial", mac_address AS "macAddress",
               product_name AS "productName", branch_id AS "branchId",
+              (SELECT b.name FROM branches b WHERE b.id = customer_device_records.branch_id) AS "branchName",
               customer_id AS "customerId", customer_name AS "customerName", status
        FROM customer_device_records
        WHERE (lower(trim(device_serial)) = lower(trim($1))
            OR lower(trim(pon_serial)) = lower(trim($1))
            OR lower(trim(mac_address)) = lower(trim($1)))${notSelf}
        LIMIT 1`,
-    fixedAssetSql: `SELECT tag_number AS "deviceSerial", name AS "productName", branch_id AS "branchId"
+    fixedAssetSql: `SELECT tag_number AS "deviceSerial", name AS "productName", branch_id AS "branchId",
+              (SELECT b.name FROM branches b WHERE b.id = fixed_assets.branch_id) AS "branchName"
        FROM fixed_assets
        WHERE lower(trim(tag_number)) = lower(trim($1))${notSelfAsset}
        LIMIT 1`,
@@ -1475,7 +1478,7 @@ export function buildSerialLookupSql(value: string, exclude: string[]): {
 // ---------------------------------------------------------------------------
 
 export const SERIAL_LOG_SELECT_PREFIX =
-  'SELECT id, device_serial AS "deviceSerial", pon_serial AS "ponSerial", mac_address AS "macAddress", product_id AS "productId", product_name AS "productName", branch_id AS "branchId", customer_id AS "customerId", customer_name AS "customerName", status, holder_employee_id AS "holderEmployeeId", (SELECT e.name FROM employees e WHERE e.id = serial_log.holder_employee_id) AS "holderEmployeeName", source_type AS "sourceType", source_id AS "sourceId", history_json AS "historyJson", created_at AS "createdAt", updated_at AS "updatedAt" FROM serial_log';
+  'SELECT id, device_serial AS "deviceSerial", pon_serial AS "ponSerial", mac_address AS "macAddress", product_id AS "productId", product_name AS "productName", branch_id AS "branchId", (SELECT b.name FROM branches b WHERE b.id = serial_log.branch_id) AS "branchName", customer_id AS "customerId", customer_name AS "customerName", status, holder_employee_id AS "holderEmployeeId", (SELECT e.name FROM employees e WHERE e.id = serial_log.holder_employee_id) AS "holderEmployeeName", source_type AS "sourceType", source_id AS "sourceId", history_json AS "historyJson", created_at AS "createdAt", updated_at AS "updatedAt" FROM serial_log';
 
 /** Counts serial_log rows with the same filter fragment (pagination totals). */
 /**
@@ -1776,7 +1779,7 @@ export function buildSerialLogWhere(opts: SerialLogQueryOptions): { whereSql: st
   if (opts.query && typeof opts.query === 'string' && opts.query.trim()) {
     const like = `%${opts.query.trim().toLowerCase()}%`;
     params.push(like);
-    whereSql += ` AND (LOWER(device_serial) LIKE $${params.length} OR LOWER(COALESCE(pon_serial, '')) LIKE $${params.length} OR LOWER(COALESCE(mac_address, '')) LIKE $${params.length} OR LOWER(product_name) LIKE $${params.length} OR LOWER(COALESCE(customer_name, '')) LIKE $${params.length})`;
+    whereSql += ` AND (LOWER(device_serial) LIKE $${params.length} OR LOWER(COALESCE(pon_serial, '')) LIKE $${params.length} OR LOWER(COALESCE(mac_address, '')) LIKE $${params.length} OR LOWER(product_name) LIKE $${params.length} OR LOWER(COALESCE(customer_name, '')) LIKE $${params.length} OR EXISTS (SELECT 1 FROM branches b WHERE b.id = serial_log.branch_id AND (LOWER(b.name) LIKE $${params.length} OR LOWER(b.code) LIKE $${params.length})))`;
   }
   if (typeof opts.dateFromAD === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(opts.dateFromAD)) {
     params.push(opts.dateFromAD);

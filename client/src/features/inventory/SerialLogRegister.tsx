@@ -179,10 +179,7 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
       limit: 20,
     });
     return {
-      items: (envelope.items || envelope.data || []).map((row) => ({
-        ...row,
-        branchName: branches.find((b) => b.id === row.branchId)?.name,
-      })),
+      items: envelope.items || envelope.data || [],
       nextCursor: envelope.nextCursor ?? null,
       hasMore: Boolean(envelope.hasMore),
       meta: { statusCounts: envelope.statusCounts || {} },
@@ -261,10 +258,7 @@ export const SerialLogRegister: React.FC<SerialLogRegisterProps> = ({
         query: searchDraftRef.current ?? appliedSearch,
         all: true,
       });
-      exportRows = (envelope.data || []).map((row) => ({
-        ...row,
-        branchName: branches.find((b) => b.id === row.branchId)?.name,
-      }));
+      exportRows = envelope.data || [];
     } catch (err: any) {
       utilityAlert(
         `Export cancelled: ${err?.message || 'the full register could not be loaded'}. No file was written.`

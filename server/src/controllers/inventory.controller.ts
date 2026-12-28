@@ -4031,6 +4031,7 @@ async function resolveSerialRow(value: string, exclude: string[]): Promise<any |
       macAddress: null,
       productName: faRes.rows[0].productName,
       branchId: faRes.rows[0].branchId,
+      branchName: faRes.rows[0].branchName,
       customerId: null,
       customerName: null,
       status: 'IN_STOCK',

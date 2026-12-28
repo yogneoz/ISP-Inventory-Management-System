@@ -27,6 +27,7 @@ export interface SerialResolvable {
   productId?: string | null;
   productName?: string | null;
   branchId?: string | null;
+  branchName?: string | null;
   status?: string | null;
 }
 
@@ -134,7 +135,7 @@ const RESOLVE_DEBOUNCE_MS = 400;
  */
 function describeInlineState(
   state: Exclude<DeviceSerialState, 'idle' | 'checking' | 'ok'>,
-  resolved: { status: string; branchId: string } | null
+  resolved: { status: string; branchId: string; branchName: string } | null
 ): string {
   switch (state) {
     case 'not-in-stock': {
@@ -142,7 +143,7 @@ function describeInlineState(
       return label === 'UNKNOWN' ? STATE_TEXT['not-in-stock'] : `${label} — not IN_STOCK`;
     }
     case 'other-branch':
-      return resolved?.branchId ? `Held at branch ${resolved.branchId}` : STATE_TEXT['other-branch'];
+      return resolved?.branchId ? `Held at branch ${resolved.branchName || resolved.branchId}` : STATE_TEXT['other-branch'];
     default:
       return STATE_TEXT[state];
   }
@@ -164,7 +165,7 @@ export const DeviceSerialInput: React.FC<DeviceSerialInputProps> = ({
   placeholder = 'Device Serial #',
 }) => {
   const [state, setState] = useState<DeviceSerialState>('idle');
-  const [resolved, setResolved] = useState<{ ponSerial: string; macAddress: string; status: string; branchId: string } | null>(null);
+  const [resolved, setResolved] = useState<{ ponSerial: string; macAddress: string; status: string; branchId: string; branchName: string } | null>(null);
 
   const deviceSerial = value?.deviceSerial || '';
   // Latest typed value, so a slow lookup for an earlier serial cannot land on
@@ -181,6 +182,7 @@ export const DeviceSerialInput: React.FC<DeviceSerialInputProps> = ({
       macAddress: nextMac,
       status: String(row.status || ''),
       branchId: String(row.branchId || ''),
+      branchName: String(row.branchName || ''),
     });
     if (deviceSerial !== (row.deviceSerial || fallback) || (value?.ponSerial || '') !== nextPon || (value?.macAddress || '') !== nextMac) {
       onChange({ deviceSerial: row.deviceSerial || fallback, ponSerial: nextPon, macAddress: nextMac });

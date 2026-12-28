@@ -10,7 +10,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSerialLogs } from '../client/src/services/api/inventory';
+import { act } from 'react';
+import { getSerialLogs, getSerialRegisterPage } from '../client/src/services/api/inventory';
 import { clearRecentBootstrapCache } from '../client/src/utils/sessionCache';
 import { inAct } from './harness/mount';
 import {
@@ -54,6 +55,42 @@ test('a cursor read is an envelope, with parsed history on both row aliases', as
     assert.deepEqual(page.data, page.items, 'both aliases carry the parsed rows');
     assert.match(requested, /\/api\/serial-log\?/);
     assert.match(requested, /limit=20/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('the all=1 register export parses history and keeps branch names on its data rows', async () => {
+  const realFetch = globalThis.fetch;
+  let requested = '';
+  globalThis.fetch = (async (input: any) => {
+    requested = String(input);
+    return new Response(
+      JSON.stringify({
+        data: [
+          {
+            id: 'sl-export-1',
+            deviceSerial: 'EXP-1',
+            branchId: 'WH001',
+            branchName: 'Warehouse',
+            historyJson: '[{"status":"IN_STOCK"}]',
+          },
+        ],
+        statusCounts: { IN_STOCK: 1 },
+        window: { calendar: 'AD', fromAd: '2026-01-01', toAd: '2026-01-31' },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }) as any;
+
+  try {
+    const page = await getSerialRegisterPage({ all: true, from: '2026-01-01', to: '2026-01-31' });
+    assert.match(requested, /\/api\/serial-log\/register\?/);
+    assert.match(requested, /all=1/);
+    assert.equal(page.data?.length, 1, 'the export row must survive the envelope read');
+    assert.deepEqual(page.items, page.data, 'both aliases carry the parsed export rows');
+    assert.deepEqual(page.items?.[0].history, [{ status: 'IN_STOCK' }]);
+    assert.equal(page.items?.[0].branchName, 'Warehouse');
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -103,6 +140,7 @@ test('the serial register drill-down shows the events of an expanded row', async
     macAddress: 'HWTC-SWT0006',
     productName: '8-Port Gigabit Switch',
     branchId: 'WH001',
+    branchName: 'Warehouse',
     customerName: 'Pokhara Customer 03',
     status: 'SOLD',
     historyJson,
@@ -174,6 +212,33 @@ test('the serial register drill-down shows the events of an expanded row', async
     assert.match(text, /SALE/);
     assert.match(text, /Sold on invoice SI-001/);
     assert.match(text, /Action By: Seed Admin/);
+
+    // The typeahead preview reads the same rows, so it must show the branch
+    // name from the row instead of printing the raw branch id.
+    const search = tree.container.querySelector('input[placeholder^="Search serial"]') as HTMLInputElement | null;
+    assert.ok(search, 'the register search box must render');
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+    inAct(() => {
+      setValue.call(search, 'SN-SW');
+      search!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    assert.ok(
+      await settleUntil(
+        () => Array.from(tree.container.querySelectorAll('[role="option"]')).some((option) =>
+          (option.textContent || '').includes('SN-SWT-008-PKR-06')
+        ),
+        20
+      ),
+      'typing must show the register preview'
+    );
+    const previewText = Array.from(tree.container.querySelectorAll('[role="option"]'))
+      .map((option) => option.textContent || '')
+      .find((value) => value.includes('SN-SWT-008-PKR-06')) || '';
+    assert.match(previewText, /Warehouse/, 'the preview must show the branch name');
+    assert.equal(previewText.includes('WH001'), false, 'the preview must not show the raw branch id');
   } finally {
     tree.unmount();
     restoreApi();

@@ -78,6 +78,7 @@ import {
   CDR_CUSTOMER_COUNT_UPSERT_SQL,
   customerCountUpsertParams,
   buildSerialLookupSql,
+  SERIAL_LOG_SELECT_PREFIX,
   buildSerialLogQuery,
   buildSerialLogCountQuery,
   buildSerialLogKeysetQuery,
@@ -576,6 +577,13 @@ describe('serial lookup (three-statement resolution)', () => {
     }
   });
 
+  test('every lookup source selects the branch name for the conflict panel', () => {
+    const { serialLogSql, customerDeviceSql, fixedAssetSql } = buildSerialLookupSql('SN-1', []);
+    assert.match(serialLogSql, /\(SELECT b\.name FROM branches b WHERE b\.id = serial_log\.branch_id\) AS "branchName"/);
+    assert.match(customerDeviceSql, /\(SELECT b\.name FROM branches b WHERE b\.id = customer_device_records\.branch_id\) AS "branchName"/);
+    assert.match(fixedAssetSql, /\(SELECT b\.name FROM branches b WHERE b\.id = fixed_assets\.branch_id\) AS "branchName"/);
+  });
+
   test('excluded values add lower(trim()) NOT-IN clauses from $2 onward', () => {
     const { params, serialLogSql, fixedAssetSql } = buildSerialLookupSql('SN-1', ['OLD-A', 'OLD-B']);
     assert.deepEqual(params, ['SN-1', 'OLD-A', 'OLD-B']);
@@ -587,6 +595,13 @@ describe('serial lookup (three-statement resolution)', () => {
 });
 
 describe('serial log register', () => {
+  test('rows select branchName and search matches the branch name or code', () => {
+    assert.match(SERIAL_LOG_SELECT_PREFIX, /\(SELECT b\.name FROM branches b WHERE b\.id = serial_log\.branch_id\) AS "branchName"/);
+    const { sql, params } = buildSerialLogQuery({ query: 'pokhara' });
+    assert.match(sql, /EXISTS \(SELECT 1 FROM branches b WHERE b\.id = serial_log\.branch_id AND \(LOWER\(b\.name\) LIKE \$1 OR LOWER\(b\.code\) LIKE \$1\)\)/);
+    assert.deepEqual(params, ['%pokhara%']);
+  });
+
   test('branch scope emits an IN-list; global branch emits equality; status/query follow', () => {
     const { sql, params } = buildSerialLogQuery({
       branchScope: ['WH001', 'BR01'],

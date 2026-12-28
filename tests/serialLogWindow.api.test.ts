@@ -217,6 +217,11 @@ describe('serial log register window (real HTTP + throwaway PostgreSQL)', { skip
     assert.equal(adMonth.json.window.calendar, 'AD');
     assert.deepEqual(rowsOf(byMonth.json), rowsOf(adMonth.json), 'the BS month must list its AD twin rows');
     assert.deepEqual(rowsOf(byMonth.json), ['SR-SN-1', 'SR-SN-2']);
+    assert.equal(
+      byMonth.json.items.find((row: any) => row.deviceSerial === 'SR-SN-1')?.branchName,
+      'Serial Branch A',
+      'register rows carry the branch name beside the raw branch id'
+    );
     assert.deepEqual(byMonth.json.statusCounts, { IN_STOCK: 1, SOLD: 1 }, 'the KPI counts are that month\'s own');
     assert.equal(counted(byMonth.json), 2);
 
@@ -256,6 +261,11 @@ describe('serial log register window (real HTTP + throwaway PostgreSQL)', { skip
     );
     assert.deepEqual(csvMonth.json.statusCounts, byMonth.json.statusCounts);
     assert.equal(csvMonth.json.window.fromAd, monthRow.adFrom);
+    assert.equal(
+      (csvMonth.json.data || []).find((row: any) => row.deviceSerial === 'SR-SN-1')?.branchName,
+      'Serial Branch A',
+      'the export rows carry the same branch name as the list'
+    );
 
     // 5. A window the serials are not in lists nothing and counts nothing.
     const emptyMonth = (
@@ -282,6 +292,21 @@ describe('serial log register window (real HTTP + throwaway PostgreSQL)', { skip
     const own = await read(`calendar=BS&bsQuarter=${quarter}&limit=50`, tokens.frontdeskA);
     assert.equal(own.status, 200, JSON.stringify(own.json));
     assert.deepEqual(rowsOf(own.json), ['SR-SN-1', 'SR-SN-2', 'SR-SN-4']);
+
+    // 8. The search box's "branch" promise filters by branch name and code.
+    const byBranchName = await read(
+      `calendar=BS&bsQuarter=${quarter}&query=${encodeURIComponent('Serial Branch B')}&limit=50`,
+      tokens.super
+    );
+    assert.equal(byBranchName.status, 200, JSON.stringify(byBranchName.json));
+    assert.deepEqual(rowsOf(byBranchName.json), ['SR-SN-3']);
+    assert.equal(byBranchName.json.items[0].branchName, 'Serial Branch B');
+    const byBranchCode = await read(
+      `calendar=BS&bsQuarter=${quarter}&query=srbrb&limit=50`,
+      tokens.super
+    );
+    assert.equal(byBranchCode.status, 200, JSON.stringify(byBranchCode.json));
+    assert.deepEqual(rowsOf(byBranchCode.json), ['SR-SN-3']);
   });
 
   test('refuses a bare, unseeded, conflicting or malformed period with the coded error', async () => {
