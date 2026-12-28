@@ -26,11 +26,13 @@ merged yet). `main` stays at `cd0d268`.
    gzip NDJSON plus a SHA-256 manifest. `--drop` re-verifies the archive, then
    detaches and drops only the monthly partition in a transaction. Tests in
    `tests/auditModuleVocabulary.guard.test.ts`.
-5. **Nepali UI pilot** — local dictionaries for English and Nepali
-   (`client/src/i18n/index.ts`), stored under `inventory_ui_language`, default
-   English. A language toggle on the login screen and sidebar footer switches
-   login labels, navigation labels/groups/sections, common errors and the idle
-   notice. Tests in `tests/uiUxMediumPriority.test.ts`.
+5. **Nepali UI pilot — removed (2026-12-27).** The pilot shipped a partial
+   English/Nepali dictionary and a language toggle on the login screen and
+   sidebar footer, so the menu mixed two languages. The dictionary
+   (`client/src/i18n/index.ts`), the toggle and the saved language key were
+   deleted. The interface is English only. Tests in
+   `tests/uiUxMediumPriority.test.ts` guard that no dictionary or toggle
+   exists.
 6. **Mobile offline queue** — `mobile-expo/src/offlineQueue.ts` is a pure queue
    with an AsyncStorage adapter in `offlineStorage.ts`. The API push hook syncs
    queued work; screens queue `PUNCH`, `CLAIM` and `WORK_ORDER_COMPLETE` on
@@ -54,8 +56,8 @@ merged yet). `main` stays at `cd0d268`.
    runs axe-core (WCAG 2.0/2.1 A/AA) on ten busy screens at 1440 px and checks
    horizontal overflow at 720 px (200% zoom surrogate). The run recorded in
    `docs/accessibility-audit-2026-12-24.md` has **0 violations and 0 zoom
-   overflows**. Shared fixes cover contrast, language toggle names, table-row
-   ARIA, and labels on sales, purchase and stock controls. Manual keyboard,
+   overflows**. Shared fixes cover contrast, table-row ARIA, and labels on
+   sales, purchase and stock controls. Manual keyboard,
    screen-reader, browser, touch and print checks are in
    `docs/accessibility-checklist.md`.
 9. **Slow-test feedback and fixture batching** — `npm run test:slowest` reports
