@@ -56,6 +56,7 @@ const OTHER_BRANCH = 'iv-other';
 const PRODUCT = 'iv-prod';
 const UNBACKED = 'iv-unbacked';
 const CUSTOMER = 'iv-customer';
+const EMPLOYEE = 'iv-emp';
 // The business day is Kathmandu's calendar day: that is what the posting
 // services stamp and what the reconciliation report reads back. Formatting the
 // machine clock instead names yesterday between 00:00 and 05:45 Nepal time, and
@@ -107,6 +108,9 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
       await client.query("DELETE FROM sales_invoices WHERE id LIKE 'iv-%'");
       await client.query("DELETE FROM purchase_invoices WHERE id LIKE 'iv-%'");
       await client.query("DELETE FROM customer_records WHERE id LIKE 'iv-%'");
+      await client.query("DELETE FROM employee_stock_movements WHERE employee_id LIKE 'iv-%'");
+      await client.query("DELETE FROM employee_stock_holdings WHERE employee_id LIKE 'iv-%'");
+      await client.query("DELETE FROM employees WHERE id LIKE 'iv-%'");
       await client.query("DELETE FROM inventory_stock WHERE product_id LIKE 'iv-%'");
       await client.query("DELETE FROM transaction_logs WHERE product_id LIKE 'iv-%'");
       await purgeAuditLogs(client, "DELETE FROM audit_logs WHERE details LIKE '%IV-%'");
@@ -153,6 +157,11 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
       `INSERT INTO customer_records (id, customer_id, customer_name, contact_number, branch_id, status)
        VALUES ($1, $1, 'IV Customer', '9800000001', $2, 'ACTIVE')`,
       [CUSTOMER, BR]
+    );
+    await pool!.query(
+      `INSERT INTO employees (id, employee_code, name, branch_id)
+       VALUES ($1, 'IV-CUSTODY-1', 'IV Custody Tech', $2)`,
+      [EMPLOYEE, BR]
     );
     await pool!.query(
       `INSERT INTO products
@@ -294,6 +303,92 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
     assert.equal(view.totals.valuation, 700, 'the probe is a ledger-only journal; it does not move stock');
     assert.equal(view.totals.control, 710, 'the first probe posted once');
     assert.equal(view.totals.difference, -10, 'the replay did not post a second 10-unit journal');
+  });
+
+  test('direct custody issue and return tie out in inventory stock expense', async () => {
+    const before = await report();
+    const beforeProduct = before.products.find((row: any) => row.productId === PRODUCT);
+    assert.ok(beforeProduct, 'the stock correction leaves the product in the report');
+    const beforeQty = Number(beforeProduct.quantity);
+    assert.equal(before.stockExpense.reconciled, true, 'the prior adjustment ties before the custody moves');
+
+    const issued = await post('/api/employee-stock/issue', {
+      employeeId: EMPLOYEE,
+      productId: PRODUCT,
+      quantity: 2,
+      reason: 'IV custody tie-out issue',
+    });
+    assert.equal(issued.status, 201, JSON.stringify(issued.json));
+    const unitCost = Number(issued.json.unit_cost);
+    assert.equal(unitCost, 100, 'the issue uses the stock moving-average cost');
+
+    const issueRow = (
+      await pool!.query(
+        `SELECT quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged",
+                quantity_after AS "quantityAfter", unit_cost AS "unitCost"
+           FROM transaction_logs
+          WHERE product_id = $1 AND branch_id = $2 AND change_type = 'CUSTODY_ISSUE'`,
+        [PRODUCT, BR]
+      )
+    ).rows[0];
+    assert.ok(issueRow, 'the direct issue writes a CUSTODY_ISSUE Stock Movement Ledger row');
+    assert.equal(Number(issueRow.quantityBefore), beforeQty);
+    assert.equal(Number(issueRow.quantityChanged), -2);
+    assert.equal(Number(issueRow.quantityAfter), beforeQty - 2);
+    assert.equal(Number(issueRow.unitCost), unitCost);
+
+    const issueExpense = Number((before.stockExpense.posted + 2 * unitCost).toFixed(2));
+    const afterIssue = await report();
+    assert.equal(Number(afterIssue.products.find((row: any) => row.productId === PRODUCT).quantity), beforeQty - 2);
+    assert.equal(afterIssue.stockExpense.posted, issueExpense, 'the issue posts stock expense at the same cost');
+    assert.equal(afterIssue.stockExpense.sourceAmount, issueExpense, 'the CUSTODY_ISSUE row is in the stock-expense source');
+    assert.equal(afterIssue.stockExpense.difference, 0);
+    assert.equal(afterIssue.stockExpense.reconciled, true);
+    const issueBranch = afterIssue.stockExpense.branches.find((row: any) => row.branchId === BR);
+    assert.equal(issueBranch?.posted, issueExpense);
+    assert.equal(issueBranch?.sourceAmount, issueExpense);
+    assert.equal(issueBranch?.reconciled, true);
+    assert.equal(afterIssue.totals.valuation, Number((before.totals.valuation - 2 * unitCost).toFixed(2)));
+    assert.equal(afterIssue.totals.control, Number((before.totals.control - 2 * unitCost).toFixed(2)));
+    assert.equal(afterIssue.totals.difference, before.totals.difference);
+
+    const returned = await post('/api/employee-stock/return', {
+      employeeId: EMPLOYEE,
+      productId: PRODUCT,
+      quantity: 1,
+      reason: 'IV custody tie-out return',
+    });
+    assert.equal(returned.status, 201, JSON.stringify(returned.json));
+
+    const returnRow = (
+      await pool!.query(
+        `SELECT quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged",
+                quantity_after AS "quantityAfter", unit_cost AS "unitCost"
+           FROM transaction_logs
+          WHERE product_id = $1 AND branch_id = $2 AND change_type = 'CUSTODY_RETURN'`,
+        [PRODUCT, BR]
+      )
+    ).rows[0];
+    assert.ok(returnRow, 'the direct return writes a CUSTODY_RETURN Stock Movement Ledger row');
+    assert.equal(Number(returnRow.quantityBefore), beforeQty - 2);
+    assert.equal(Number(returnRow.quantityChanged), 1);
+    assert.equal(Number(returnRow.quantityAfter), beforeQty - 1);
+    assert.equal(Number(returnRow.unitCost), unitCost);
+
+    const returnExpense = Number((issueExpense - unitCost).toFixed(2));
+    const afterReturn = await report();
+    assert.equal(Number(afterReturn.products.find((row: any) => row.productId === PRODUCT).quantity), beforeQty - 1);
+    assert.equal(afterReturn.stockExpense.posted, returnExpense, 'the return reverses one unit of stock expense');
+    assert.equal(afterReturn.stockExpense.sourceAmount, returnExpense, 'the CUSTODY_RETURN row is in the stock-expense source');
+    assert.equal(afterReturn.stockExpense.difference, 0);
+    assert.equal(afterReturn.stockExpense.reconciled, true);
+    const returnBranch = afterReturn.stockExpense.branches.find((row: any) => row.branchId === BR);
+    assert.equal(returnBranch?.posted, returnExpense);
+    assert.equal(returnBranch?.sourceAmount, returnExpense);
+    assert.equal(returnBranch?.reconciled, true);
+    assert.equal(afterReturn.totals.valuation, Number((afterIssue.totals.valuation + unitCost).toFixed(2)));
+    assert.equal(afterReturn.totals.control, Number((afterIssue.totals.control + unitCost).toFixed(2)));
+    assert.equal(afterReturn.totals.difference, before.totals.difference);
   });
 
   test('the close guard refuses a non-zero inventory difference unless overridden', async () => {
