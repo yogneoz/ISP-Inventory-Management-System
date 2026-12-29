@@ -565,8 +565,9 @@ describe('stock operations post value to the ledger (real HTTP + PostgreSQL)', {
               quantity_after AS "quantityAfter"
          FROM transaction_logs
         WHERE product_id = $1 AND branch_id = $2 AND change_type = 'MANUAL_ADJUSTMENT'
+          AND reference_doc_id = $3
         ORDER BY timestamp_ad DESC LIMIT 1`,
-      [PRODUCT, BR]
+      [PRODUCT, BR, 'SA direct level correction']
     );
     assert.deepEqual(txn[0], { quantityBefore: 10, quantityChanged: 2, quantityAfter: 12 });
 
