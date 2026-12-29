@@ -79,7 +79,7 @@ WHERE jl.account_id = $1
 GROUP BY jl.branch_id
 ORDER BY jl.branch_id ASC`;
 
-/** Adjustment and damage documents with the same signed value convention. */
+/** Stock-expense movements with the signed value convention: a positive quantity credits stock expense. */
 export const INVENTORY_STOCK_EXPENSE_SOURCE_SQL = `SELECT tl.branch_id AS "branchId",
   COALESCE(SUM(-tl.quantity_changed * tl.unit_cost), 0)::float8 AS amount
 FROM transaction_logs tl
