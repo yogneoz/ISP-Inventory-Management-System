@@ -2165,10 +2165,12 @@ try {
     // movement happened). DISPOSAL rows carry the DAMAGED pool before/after
     // (quantity_on_hand never held those units); every other row is
     // quantity_on_hand semantics with before + changed = after.
+    const operationTransactionItems: any[] = [];
     const operationTransactions: TransactionLog[] = operationItems
       .filter((item: any) => !(opType === 'PULLOUT' && item.condition === 'DAMAGED_STOCK'))
       .filter((item: any) => !(opType === 'MANUAL_ADJUSTMENT' && (Number(item.quantity) || 0) === 0))
       .map((item: any, index: number) => {
+        operationTransactionItems.push(item);
         const stockRecord = inventoryStock.find(
           (entry) => entry.productId === item.productId && entry.branchId === newOp.branchId
         );
@@ -2276,6 +2278,18 @@ try {
           newOp.branchId,
           operationItems.map((item: any) => String(item.productId || ''))
         );
+        const resolvedOperationUnitCost = (item: any): number => {
+          const average = stockValueCosts.get(String(item.productId));
+          const explicitCost = Number(item.unitCost ?? item.costPerUnit ?? newOp.costPerUnit) || 0;
+          const fallback =
+            explicitCost > 0
+              ? explicitCost
+              : Number(products.find((entry) => entry.id === item.productId)?.costPrice) || 0;
+          return average && average > 0 ? average : fallback;
+        };
+        for (let index = 0; index < operationTransactions.length; index++) {
+          operationTransactions[index].unitCost = resolvedOperationUnitCost(operationTransactionItems[index]);
+        }
 
         // Slice 2: resolve every unit this operation consumes against the
         // register, inside the same transaction that moves the stock. Locks the
@@ -2377,14 +2391,10 @@ try {
                   ? -qty
                   : qty;
             if (signedQty === 0) return [];
-            const product = products.find((entry) => entry.id === item.productId);
-            const average = stockValueCosts.get(String(item.productId));
-            const explicitCost = Number(item.unitCost ?? item.costPerUnit ?? newOp.costPerUnit) || 0;
-            const fallback = explicitCost > 0 ? explicitCost : Number(product?.costPrice) || 0;
             return [{
               productId: String(item.productId),
               quantity: signedQty,
-              unitCost: average && average > 0 ? average : fallback,
+              unitCost: resolvedOperationUnitCost(item),
             }];
           });
           await postStockValueJournal(client, {
@@ -3188,9 +3198,10 @@ try {
       return;
     }
 
-    // Ledger rows for the destination credit: TRANSFER_IN at the receiving
-    // warehouse, with before/after read from the row LOCKED in the same
-    // transaction (PG) or from the mirror (demo mode).
+    // Receiving a pullout reverses the source branch's stock-expense debit,
+    // so the destination row uses PULLOUT with a positive signed quantity and
+    // the source branch's weighted-average cost. The stock-expense source
+    // query then subtracts it, matching the destination's GL credit.
     const receiveTxns: TransactionLog[] = [];
     const buildReceiveTxn = (
       receiveOp: { id: string; referenceNumber?: string },
@@ -3198,7 +3209,8 @@ try {
       idx: number,
       whId: string,
       qty: number,
-      before: number
+      before: number,
+      unitCostOverride?: number
     ): TransactionLog => {
       const product = products.find((entry) => entry.id === item.productId);
       return {
@@ -3208,11 +3220,13 @@ try {
         productSku: product?.sku || item.sku || '',
         productName: product?.name || item.productName || 'Product',
         branchId: whId,
-        changeType: 'TRANSFER_IN',
+        changeType: 'PULLOUT',
         quantityBefore: before,
         quantityChanged: qty,
         quantityAfter: before + qty,
-        unitCost: Number(item.unitCost ?? item.costPerUnit ?? product?.costPrice) || 0,
+        unitCost:
+          unitCostOverride ??
+          (Number(item.unitCost ?? item.costPerUnit ?? product?.costPrice) || 0),
         referenceDocId: receiveOp.id,
         timestampAD: new Date(`${op?.dateAD || businessDateAD()}T00:00:00.000Z`).toISOString(),
         timestampBS: op?.dateBS || '',
@@ -3227,7 +3241,7 @@ try {
         await client.query(STOCK_OPERATION_SET_STATUS_SQL, ['RECEIVED', id]);
         const whId = current.rows[0].destinationWarehouseId || op?.destinationWarehouseId || 'WH001';
         const items = typeof current.rows[0].items === 'string' ? JSON.parse(current.rows[0].items) : (current.rows[0].items || op?.items || []);
-        // Lock the destination rows so each TRANSFER_IN row records the TRUE
+        // Lock the destination rows so each receipt PULLOUT row records the TRUE
         // quantity before/after inside this same transaction.
         const lockedRows = await client.query(
           STOCK_LOCK_FOR_UPDATE_SQL,
@@ -3250,23 +3264,39 @@ try {
         for (const item of items) {
           const qty = Number(item.quantity) || 1;
           const before = beforeByProduct.get(String(item.productId)) || 0;
+          const product = products.find((entry) => entry.id === item.productId);
+          const sourceAverage = sourceCosts.get(String(item.productId));
+          const fallback = Number(item.unitCost ?? item.costPerUnit) || Number(product?.costPrice) || 0;
+          const receiptCost =
+            item.condition === 'DAMAGED_STOCK'
+              ? 0
+              : sourceAverage && sourceAverage > 0
+                ? sourceAverage
+                : fallback;
           await client.query(PULLOUT_RECEIVE_STOCK_SQL, pulloutReceiveStockParams(whId, item));
-          receiveTxns.push(buildReceiveTxn(current.rows[0], item, lineIdx++, whId, qty, before));
+          receiveTxns.push(
+            buildReceiveTxn(
+              { id, referenceNumber: op?.referenceNumber },
+              item,
+              lineIdx++,
+              whId,
+              qty,
+              before,
+              receiptCost
+            )
+          );
           if (item.condition !== 'DAMAGED_STOCK') {
-            const product = products.find((entry) => entry.id === item.productId);
-            const sourceAverage = sourceCosts.get(String(item.productId));
-            const fallback = Number(item.unitCost ?? item.costPerUnit) || Number(product?.costPrice) || 0;
             receiveValueMovements.push({
               productId: String(item.productId),
               quantity: qty,
-              unitCost: sourceAverage && sourceAverage > 0 ? sourceAverage : fallback,
+              unitCost: receiptCost,
             });
           }
         }
         // The dispatch relieved the source branch's inventory at weighted
         // average; the receipt restores the same value at the destination. A
         // damaged-pool pullout carried no value when it left, so it carries
-        // none back. Same transaction as the TRANSFER_IN row and status flip.
+        // none back. Same transaction as the destination PULLOUT row and status flip.
         if (String(current.rows[0].type) === 'PULLOUT' && receiveValueMovements.length > 0) {
           const rawDate = current.rows[0].dateAD || op?.dateAD || businessDateAD();
           const journalDateAD = rawDate instanceof Date
@@ -3298,8 +3328,8 @@ try {
     } else {
       // Demo mode: the destination warehouse credit previously never happened
       // at all here — only the status flipped, so received pullouts silently
-      // vanished from stock. Credit the mirror and record the same TRANSFER_IN
-      // rows the PG path writes.
+      // vanished from stock. Credit the mirror and record the same PULLOUT
+      // receipt rows the PG path writes.
       const whId = op?.destinationWarehouseId || 'WH001';
       const items = (op?.items || []) as any[];
       items.forEach((item: any, idx: number) => {

@@ -26,7 +26,7 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { createApp, registerAllRoutes } from '../server/src/app';
 import { issueAuthToken } from '../server/src/middleware/auth';
-import { setPermissionMatrix } from '../server/src/state/runtimeState';
+import { setBranches, setPermissionMatrix, setProducts } from '../server/src/state/runtimeState';
 import { DEFAULT_PERMISSIONS_MATRIX } from '../client/src/utils/permissionMatrixData';
 import { ensureBsDayRecords, ensureReferenceData } from './fixtures/referenceData';
 import { businessDateAD } from '../shared/businessDate';
@@ -107,13 +107,18 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
       await client.query("DELETE FROM gl_journals WHERE branch_id IN ($1, $2) OR source_id LIKE 'iv-%'", [BR, OTHER_BRANCH]);
       await client.query("DELETE FROM sales_invoices WHERE id LIKE 'iv-%'");
       await client.query("DELETE FROM purchase_invoices WHERE id LIKE 'iv-%'");
+      await client.query("DELETE FROM stock_operations WHERE id LIKE 'iv-%'");
+      await client.query("DELETE FROM damage_records WHERE branch_id IN ($1, $2) OR id LIKE 'dmr-iv-%'", [BR, OTHER_BRANCH]);
       await client.query("DELETE FROM customer_records WHERE id LIKE 'iv-%'");
       await client.query("DELETE FROM employee_stock_movements WHERE employee_id LIKE 'iv-%'");
       await client.query("DELETE FROM employee_stock_holdings WHERE employee_id LIKE 'iv-%'");
       await client.query("DELETE FROM employees WHERE id LIKE 'iv-%'");
       await client.query("DELETE FROM inventory_stock WHERE product_id LIKE 'iv-%'");
       await client.query("DELETE FROM transaction_logs WHERE product_id LIKE 'iv-%'");
-      await purgeAuditLogs(client, "DELETE FROM audit_logs WHERE details LIKE '%IV-%'");
+      await purgeAuditLogs(
+        client,
+        "DELETE FROM audit_logs WHERE details LIKE '%IV-%' OR (action = 'RECEIVE_PULLOUT_BIN' AND user_email = 'iv-admin@example.com')"
+      );
       await client.query("DELETE FROM products WHERE id LIKE 'iv-%'");
       await client.query('DELETE FROM branches WHERE id IN ($1, $2)', [BR, OTHER_BRANCH]);
     } finally {
@@ -144,6 +149,17 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
     return res.json;
   }
 
+  function assertStockExpenseTie(view: any, label: string) {
+    assert.equal(view.stockExpense.difference, 0, `${label}: no stock-expense difference`);
+    assert.equal(view.stockExpense.reconciled, true, `${label}: stock expense reconciles`);
+    assert.equal(view.stockExpense.posted, view.stockExpense.sourceAmount, `${label}: posted equals source`);
+    for (const branch of view.stockExpense.branches) {
+      assert.equal(branch.difference, 0, `${label}: branch ${branch.branchId} difference`);
+      assert.equal(branch.reconciled, true, `${label}: branch ${branch.branchId} reconciles`);
+      assert.equal(branch.posted, branch.sourceAmount, `${label}: branch ${branch.branchId} posted equals source`);
+    }
+  }
+
   before(async () => {
     await ensureReferenceData(pool!, TODAY);
     await cleanup();
@@ -170,6 +186,24 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
        VALUES ($1, 'IV Router', 'IV-SKU', 'Equipment', 'Product Item', 'Pcs', 90, 150, FALSE, 'QUANTITY_ONLY')`,
       [PRODUCT]
     );
+    setBranches([
+      { id: BR, code: 'IVB', name: 'IV Ledger Branch', location: 'Test' } as any,
+      { id: OTHER_BRANCH, code: 'IVO', name: 'IV Other Branch', location: 'Test' } as any,
+    ]);
+    setProducts([
+      {
+        id: PRODUCT,
+        name: 'IV Router',
+        sku: 'IV-SKU',
+        category: 'Equipment',
+        productGroup: 'Product Item',
+        unit: 'Pcs',
+        costPrice: 90,
+        sellingPrice: 150,
+        requiresSerialTracking: false,
+        trackingType: 'QUANTITY_ONLY',
+      } as any,
+    ]);
     const matrix = JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS_MATRIX));
     setPermissionMatrix(matrix);
 
@@ -389,6 +423,170 @@ describe('inventory-to-finance coverage (real HTTP + PostgreSQL)', { skip: skipN
     assert.equal(afterReturn.totals.valuation, Number((afterIssue.totals.valuation + unitCost).toFixed(2)));
     assert.equal(afterReturn.totals.control, Number((afterIssue.totals.control + unitCost).toFixed(2)));
     assert.equal(afterReturn.totals.difference, before.totals.difference);
+  });
+
+  test('stock operations use the weighted-average cost in the movement ledger and stock-expense tie', async () => {
+    const opening = await report();
+    const openingProduct = opening.products.find((row: any) => row.productId === PRODUCT);
+    assert.ok(openingProduct, 'the custody scenario leaves the product in the report');
+    const openingQty = Number(openingProduct.quantity);
+    const openingExpense = Number(opening.stockExpense.posted);
+    const unitCost = 100;
+    assert.equal(Number(openingProduct.averageCost), unitCost, 'the fixture stock carries the weighted average');
+    assertStockExpenseTie(opening, 'before stock operations');
+
+    const postOperation = async (body: Record<string, unknown>) => {
+      const res = await post('/api/stock-operations', {
+        branchId: BR,
+        dateAD: TODAY,
+        destinationWarehouseId: BR,
+        ...body,
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.json));
+      return res.json;
+    };
+
+    const movementCost = async (referenceDocId: string, changeType: string) => {
+      const { rows } = await pool!.query(
+        `SELECT quantity_changed AS "quantityChanged", unit_cost AS "unitCost"
+           FROM transaction_logs
+          WHERE product_id = $1 AND branch_id = $2 AND reference_doc_id = $3 AND change_type = $4
+          ORDER BY timestamp_ad DESC LIMIT 1`,
+        [PRODUCT, BR, referenceDocId, changeType]
+      );
+      return rows[0];
+    };
+
+    await postOperation({
+      id: 'iv-so-manual-down',
+      referenceNumber: 'IV-SO-MANUAL-DOWN',
+      type: 'MANUAL_ADJUSTMENT',
+      reason: 'IV stock-op manual decrease',
+      items: [{ productId: PRODUCT, productName: 'IV Router', quantity: -1 }],
+    });
+    const manualDownRow = await movementCost('IV-SO-MANUAL-DOWN', 'MANUAL_ADJUSTMENT');
+    assert.equal(Number(manualDownRow?.quantityChanged), -1);
+    assert.equal(Number(manualDownRow?.unitCost), unitCost, 'manual decrease uses the weighted average');
+    let view = await report();
+    assert.equal(Number(view.products.find((row: any) => row.productId === PRODUCT).quantity), openingQty - 1);
+    assert.equal(view.stockExpense.posted, Number((openingExpense + unitCost).toFixed(2)));
+    assert.equal(view.stockExpense.sourceAmount, Number((openingExpense + unitCost).toFixed(2)));
+    assertStockExpenseTie(view, 'after the negative manual adjustment');
+
+    await postOperation({
+      id: 'iv-so-manual-up',
+      referenceNumber: 'IV-SO-MANUAL-UP',
+      type: 'MANUAL_ADJUSTMENT',
+      reason: 'IV stock-op manual increase',
+      items: [{ productId: PRODUCT, productName: 'IV Router', quantity: 1 }],
+    });
+    const manualUpRow = await movementCost('IV-SO-MANUAL-UP', 'MANUAL_ADJUSTMENT');
+    assert.equal(Number(manualUpRow?.quantityChanged), 1);
+    assert.equal(Number(manualUpRow?.unitCost), unitCost, 'manual increase uses the weighted average');
+    view = await report();
+    assert.equal(Number(view.products.find((row: any) => row.productId === PRODUCT).quantity), openingQty);
+    assert.equal(view.stockExpense.posted, Number(openingExpense.toFixed(2)));
+    assert.equal(view.stockExpense.sourceAmount, Number(openingExpense.toFixed(2)));
+    assertStockExpenseTie(view, 'after the positive manual adjustment');
+
+    await postOperation({
+      id: 'iv-so-damage',
+      referenceNumber: 'IV-SO-DAMAGE',
+      type: 'DAMAGE',
+      reason: 'IV stock-op damage',
+      items: [{ productId: PRODUCT, productName: 'IV Router', quantity: 1 }],
+    });
+    const damageRow = await movementCost('IV-SO-DAMAGE', 'DAMAGE');
+    assert.equal(Number(damageRow?.quantityChanged), -1);
+    assert.equal(Number(damageRow?.unitCost), unitCost, 'damage uses the weighted average');
+    view = await report();
+    assert.equal(Number(view.products.find((row: any) => row.productId === PRODUCT).quantity), openingQty - 1);
+    assert.equal(view.stockExpense.posted, Number((openingExpense + unitCost).toFixed(2)));
+    assert.equal(view.stockExpense.sourceAmount, Number((openingExpense + unitCost).toFixed(2)));
+    assertStockExpenseTie(view, 'after damage');
+
+    await postOperation({
+      id: 'iv-so-consumable',
+      referenceNumber: 'IV-SO-CONSUMABLE',
+      type: 'CONSUMABLE_ISSUE',
+      employeeId: EMPLOYEE,
+      reason: 'IV stock-op consumable issue',
+      items: [{ productId: PRODUCT, productName: 'IV Router', quantity: 1 }],
+    });
+    const consumableRow = await movementCost('IV-SO-CONSUMABLE', 'CONSUMABLE_ISSUE');
+    assert.equal(Number(consumableRow?.quantityChanged), -1);
+    assert.equal(Number(consumableRow?.unitCost), unitCost, 'consumable issue uses the weighted average');
+    view = await report();
+    assert.equal(Number(view.products.find((row: any) => row.productId === PRODUCT).quantity), openingQty - 2);
+    assert.equal(view.stockExpense.posted, Number((openingExpense + 2 * unitCost).toFixed(2)));
+    assert.equal(view.stockExpense.sourceAmount, Number((openingExpense + 2 * unitCost).toFixed(2)));
+    assertStockExpenseTie(view, 'after the consumable issue');
+
+    await postOperation({
+      id: 'iv-so-pullout',
+      referenceNumber: 'IV-SO-PULLOUT',
+      type: 'PULLOUT',
+      destinationWarehouseId: OTHER_BRANCH,
+      reason: 'IV stock-op pullout',
+      items: [{ productId: PRODUCT, productName: 'IV Router', quantity: 1, condition: 'USABLE' }],
+    });
+    const pulloutRow = await movementCost('IV-SO-PULLOUT', 'PULLOUT');
+    assert.equal(Number(pulloutRow?.quantityChanged), -1);
+    assert.equal(Number(pulloutRow?.unitCost), unitCost, 'pullout dispatch uses the weighted average');
+    view = await report();
+    assert.equal(Number(view.products.find((row: any) => row.productId === PRODUCT).quantity), openingQty - 3);
+    assert.equal(view.stockExpense.posted, Number((openingExpense + 3 * unitCost).toFixed(2)));
+    assert.equal(view.stockExpense.sourceAmount, Number((openingExpense + 3 * unitCost).toFixed(2)));
+    assertStockExpenseTie(view, 'after the pullout dispatch');
+  });
+
+  test('receiving a pullout ties the destination stock-expense credit to the movement ledger', async () => {
+    const unitCost = 100;
+    const sourceBefore = await report();
+    const destBefore = await report(OTHER_BRANCH);
+    assertStockExpenseTie(sourceBefore, 'source before receipt');
+    assertStockExpenseTie(destBefore, 'destination before receipt');
+    const beforeDestQty = Number(
+      destBefore.products.find((row: any) => row.productId === PRODUCT)?.quantity ?? 0
+    );
+    const beforeDestExpense = Number(destBefore.stockExpense.posted);
+
+    const received = await post('/api/stock-operations/iv-so-pullout/receive', {});
+    assert.equal(received.status, 200, JSON.stringify(received.json));
+
+    const receivedRow = (
+      await pool!.query(
+        `SELECT quantity_changed AS "quantityChanged", unit_cost AS "unitCost"
+           FROM transaction_logs
+          WHERE product_id = $1 AND branch_id = $2 AND reference_doc_id = $3 AND change_type = 'PULLOUT'`,
+        [PRODUCT, OTHER_BRANCH, 'iv-so-pullout']
+      )
+    ).rows[0];
+    assert.ok(receivedRow, 'receiving a pullout writes a positive PULLOUT movement row at the destination');
+    assert.equal(Number(receivedRow.quantityChanged), 1);
+    assert.equal(Number(receivedRow.unitCost), unitCost, 'the receipt row uses the source weighted average');
+
+    const sourceAfter = await report();
+    assertStockExpenseTie(sourceAfter, 'source after receipt');
+    assert.equal(sourceAfter.stockExpense.posted, sourceBefore.stockExpense.posted);
+    assert.equal(sourceAfter.stockExpense.sourceAmount, sourceBefore.stockExpense.sourceAmount);
+
+    const destAfter = await report(OTHER_BRANCH);
+    const destProduct = destAfter.products.find((row: any) => row.productId === PRODUCT);
+    assert.ok(destProduct, 'receiving a pullout credits the destination stock row');
+    assert.equal(Number(destProduct.quantity), beforeDestQty + 1);
+    const expectedDestExpense = Number((beforeDestExpense - unitCost).toFixed(2));
+    assert.equal(destAfter.stockExpense.posted, expectedDestExpense);
+    assert.equal(destAfter.stockExpense.sourceAmount, expectedDestExpense);
+    assertStockExpenseTie(destAfter, 'destination after receipt');
+    const destBranch = destAfter.stockExpense.branches.find((row: any) => row.branchId === OTHER_BRANCH);
+    assert.equal(destBranch?.posted, expectedDestExpense);
+    assert.equal(destBranch?.sourceAmount, expectedDestExpense);
+    assert.equal(destBranch?.reconciled, true);
+    assert.equal(destAfter.totals.valuation, unitCost);
+    assert.equal(destAfter.totals.control, unitCost);
+    assert.equal(destAfter.totals.difference, 0);
+    assert.equal(destAfter.totals.reconciled, true);
   });
 
   test('the close guard refuses a non-zero inventory difference unless overridden', async () => {
