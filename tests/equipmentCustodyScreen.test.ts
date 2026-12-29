@@ -108,6 +108,19 @@ const typeInto = (root: HTMLElement, placeholder: string, value: string) => {
   });
 };
 
+const PRODUCTS = [
+  {
+    id: 'p1',
+    sku: 'SKU-1',
+    name: 'Fiber router',
+    category: 'Devices',
+    productGroup: 'Product Item',
+    trackingType: 'QUANTITY_ONLY',
+    requiresSerialTracking: false,
+    costPrice: 50,
+  },
+];
+
 describe('equipment custody screen', () => {
   let mounted: ReturnType<typeof mountTree> | null = null;
   const real = {
@@ -150,6 +163,42 @@ describe('equipment custody screen', () => {
     assert.match(text, /Who holds what/);
     assert.match(text, /Custody tie-out/);
     assert.match(text, /both books agree/i);
+  });
+
+  test('issuing stock calls the direct employee-stock issue route for the ledger', async () => {
+    const calls: any[] = [];
+    api.recordEmployeeStockMovement = (async (action: any, input: any) => {
+      calls.push({ action, input });
+      return { id: 'm1', movement_type: 'ISSUE', quantity: input.quantity, product_name: 'Fiber router' };
+    }) as any;
+
+    mounted = mountTree(
+      createElement(EquipmentCustody, {
+        currentUser: user,
+        selectedBranchId: 'b1',
+        products: PRODUCTS as any,
+      })
+    );
+    await settle();
+
+    chooseOption(mounted.container, 'To', 'e1');
+    chooseOption(mounted.container, 'Product', 'p1');
+    clickButton(mounted.container, 'Issue units');
+    await settle();
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].action, 'issue');
+    assert.deepEqual(
+      {
+        employeeId: calls[0].input.employeeId,
+        productId: calls[0].input.productId,
+        quantity: calls[0].input.quantity,
+      },
+      { employeeId: 'e1', productId: 'p1', quantity: 1 }
+    );
+    const status = mounted.container.querySelector('[role="status"]');
+    assert.ok(status, 'a stored issue must confirm itself');
+    assert.match(status.textContent || '', /Issued 1 unit to Asha Rai \(EMP-1\)/);
   });
 
   test('the cross-branch refusal is shown with its code and remedy, not swallowed', async () => {

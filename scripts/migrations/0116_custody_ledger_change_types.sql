@@ -1,0 +1,11 @@
+-- Direct custody issue and return now write Stock Movement Ledger rows.
+-- Widen the ledger change-type CHECK so existing databases accept both types.
+ALTER TABLE transaction_logs DROP CONSTRAINT IF EXISTS transaction_logs_change_type_check;
+ALTER TABLE transaction_logs ADD CONSTRAINT transaction_logs_change_type_check CHECK (
+  change_type IN ('INBOUND_PO', 'PURCHASE_INVOICE', 'SALES_INVOICE', 'PURCHASE_RETURN', 'SALES_RETURN',
+    'STOCK_ADJUSTMENT', 'MANUAL_ADJUSTMENT',
+    'DAMAGE', 'DAMAGE_REVERSED', 'DISPOSAL', 'PHYSICAL_AUDIT_EXCESS', 'PHYSICAL_AUDIT_SHORTAGE', 'PULLOUT',
+    'CONSUMABLE_ISSUE', 'CUSTODY_ISSUE', 'CUSTODY_RETURN', 'STOCK_OUT', 'TRANSFER_OUT', 'TRANSFER_IN', 'SALE', 'RETURN',
+    'TRANSFER_CANCELLED', 'TRANSFER_RECEIPT_CANCELLED', 'SALES_INVOICE_CANCELLED',
+    'PURCHASE_INVOICE_CANCELLED', 'PURCHASE_RETURN_CANCELLED', 'SALES_RETURN_CANCELLED')
+);
