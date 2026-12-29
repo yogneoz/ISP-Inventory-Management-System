@@ -86,7 +86,7 @@ FROM transaction_logs tl
 WHERE tl.change_type IN (
   'STOCK_ADJUSTMENT', 'MANUAL_ADJUSTMENT', 'DAMAGE', 'DAMAGE_REVERSED',
   'PHYSICAL_AUDIT_EXCESS', 'PHYSICAL_AUDIT_SHORTAGE', 'PULLOUT',
-  'CONSUMABLE_ISSUE', 'STOCK_OUT', 'DISPOSAL'
+  'CONSUMABLE_ISSUE', 'CUSTODY_ISSUE', 'CUSTODY_RETURN', 'STOCK_OUT', 'DISPOSAL'
 )
   AND tl.timestamp_ad::date >= $2::date
   AND tl.timestamp_ad::date <= $3::date

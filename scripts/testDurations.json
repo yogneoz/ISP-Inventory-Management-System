@@ -1138,6 +1138,10 @@
       "durationMs": 207
     },
     {
+      "file": "tests/myStockScreen.test.ts",
+      "durationMs": 3351
+    },
+    {
       "file": "tests/narrationTemplates.posting.test.ts",
       "durationMs": 2124
     },

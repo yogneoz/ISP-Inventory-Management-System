@@ -800,8 +800,10 @@ export const StockMovementLedger: React.FC<StockMovementLedgerProps> = ({
                               ? `bg-rose-500/10 border border-rose-500/20 text-rose-500 dark:text-rose-400`
                               : log.changeType === 'DAMAGE_REVERSED'
                               ? `bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 dark:text-emerald-400`
-                              : log.changeType === 'CONSUMABLE_ISSUE'
+                              : log.changeType === 'CONSUMABLE_ISSUE' || log.changeType === 'CUSTODY_ISSUE'
                               ? `bg-amber-600/10 border border-amber-600/20 text-amber-600 dark:text-amber-400`
+                              : log.changeType === 'CUSTODY_RETURN'
+                              ? `bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 dark:text-emerald-400`
                               : `bg-sky-500/10 border border-sky-500/20 text-sky-500 dark:text-sky-400`
                           }`}>
                             {log.changeType}

@@ -282,6 +282,8 @@ describe('ledger change_type pool-routing guard', () => {
     PHYSICAL_AUDIT_SHORTAGE: 'QOH',
     PULLOUT: 'QOH',
     CONSUMABLE_ISSUE: 'QOH',
+    CUSTODY_ISSUE: 'QOH',
+    CUSTODY_RETURN: 'QOH',
     STOCK_OUT: 'QOH',
     TRANSFER_OUT: 'QOH',
     TRANSFER_IN: 'QOH',

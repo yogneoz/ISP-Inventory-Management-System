@@ -25,8 +25,10 @@ import { installHeldAssetAtCustomer, type InstallHeldAssetResult } from '../serv
 import { postStockValueJournal, resolveStockUnitCost } from '../services/stockPosting.service';
 import { postCustodyLossJournal } from '../services/custodyPosting.service';
 import { roundMoney } from '../utils/money';
+import { resolveBsDateForLedger } from '../utils/bsDate';
+import { TXN_INSERT_ON_CONFLICT_SQL, txnInsertOnConflictParams } from './inventory.repo';
 import { AR_INSERT_SQL, arInsertParams } from './misc.repo';
-import type { ApprovalRequest } from '../../../client/src/types';
+import type { ApprovalRequest, TransactionLog } from '../../../client/src/types';
 
 export type EmployeeStockMovementType =
   | 'ISSUE'
@@ -79,6 +81,8 @@ export interface EmployeeStockMovementRow {
   transfer_group_id: string | null;
   /** The stock operation that issued these units, when one did. */
   custody_group_id: string | null;
+  /** Cost per unit captured on the movement; numeric columns arrive as text. */
+  unit_cost?: number | string | null;
   created_at: string;
 }
 
@@ -618,6 +622,48 @@ function custodyDateAD(): string {
 }
 
 /**
+ * Write the Stock Movement Ledger row for a direct custody issue or return.
+ *
+ * The stock operation path owns its own transaction_logs row, so only the
+ * public custody wrappers below call this. It runs on the caller's transaction
+ * client: the custody movement, inventory_stock update, serial move and this
+ * ledger row commit or roll back together.
+ */
+async function writeCustodyStockMovement(
+  client: any,
+  movement: EmployeeStockMovementRow,
+  kind: 'ISSUE' | 'RETURN'
+): Promise<void> {
+  // The stock UPDATE already ran on this transaction and holds the row lock,
+  // so reading the row back gives the after quantity without a second lock.
+  const stock = await client.query(
+    'SELECT quantity_on_hand::int AS quantity_on_hand FROM inventory_stock WHERE product_id = $1 AND branch_id = $2',
+    [movement.product_id, movement.branch_id]
+  );
+  const quantity = Number(movement.quantity) || 0;
+  const quantityAfter = Number(stock.rows[0].quantity_on_hand);
+  const quantityBefore = kind === 'ISSUE' ? quantityAfter + quantity : quantityAfter - quantity;
+  const quantityChanged = kind === 'ISSUE' ? -quantity : quantity;
+  const txn: TransactionLog = {
+    id: `txn-custody-${kind.toLowerCase()}-${movement.id}`,
+    transactionNumber: `CUSTODY-${kind === 'ISSUE' ? 'ISS' : 'RET'}-${movement.id}`,
+    productId: movement.product_id,
+    productSku: movement.product_code,
+    productName: movement.product_name,
+    branchId: movement.branch_id,
+    changeType: kind === 'ISSUE' ? 'CUSTODY_ISSUE' : 'CUSTODY_RETURN',
+    quantityBefore,
+    quantityChanged,
+    quantityAfter,
+    unitCost: Number(movement.unit_cost ?? 0) || 0,
+    referenceDocId: `CUSTODY-${movement.id}`,
+    timestampAD: new Date().toISOString(),
+    timestampBS: await resolveBsDateForLedger(custodyDateAD(), client),
+  };
+  await client.query(TXN_INSERT_ON_CONFLICT_SQL, txnInsertOnConflictParams(txn));
+}
+
+/**
  * Records which units a movement carried. Written after the register moved, so a
  * lenient release (the phone's completion) never claims a serial it left behind.
  */
@@ -714,9 +760,13 @@ export async function issueEmployeeStockInTransaction(
   return movement;
 }
 
-/** ISSUE: branch stock out, employee holding up. */
+/** ISSUE: branch stock out, employee holding up, Stock Movement Ledger row. */
 export async function issueEmployeeStock(input: MovementInput): Promise<EmployeeStockMovementRow> {
-  return withTransaction((client) => issueEmployeeStockInTransaction(client, input));
+  return withTransaction(async (client) => {
+    const movement = await issueEmployeeStockInTransaction(client, input);
+    await writeCustodyStockMovement(client, movement, 'ISSUE');
+    return movement;
+  });
 }
 
 export async function returnEmployeeStockInTransaction(
@@ -769,9 +819,13 @@ export async function returnEmployeeStockInTransaction(
   return movement;
 }
 
-/** RETURN: employee holding down, branch stock back up. */
+/** RETURN: employee holding down, branch stock back up, Stock Movement Ledger row. */
 export async function returnEmployeeStock(input: MovementInput): Promise<EmployeeStockMovementRow> {
-  return withTransaction((client) => returnEmployeeStockInTransaction(client, input));
+  return withTransaction(async (client) => {
+    const movement = await returnEmployeeStockInTransaction(client, input);
+    await writeCustodyStockMovement(client, movement, 'RETURN');
+    return movement;
+  });
 }
 
 export async function consumeEmployeeStockInTransaction(

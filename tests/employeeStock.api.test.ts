@@ -25,6 +25,11 @@ import dotenv from 'dotenv';
 import { createApp, registerAllRoutes } from '../server/src/app';
 import { issueAuthToken } from '../server/src/middleware/auth';
 import { setPermissionMatrix, setUsers } from '../server/src/state/runtimeState';
+import { pgPool } from '../server/db';
+import {
+  issueEmployeeStock,
+  returnEmployeeStock,
+} from '../server/src/models/employeeStock.repo';
 
 dotenv.config();
 
@@ -92,8 +97,86 @@ async function heldQty(): Promise<number> {
   return Number(result.rows[0].held);
 }
 
+async function purgeBranchJournals(): Promise<void> {
+  await pool!.query('DELETE FROM gl_journals WHERE branch_id = ANY($1::text[])', [[BRANCH, OTHER_BRANCH]]);
+}
+
+async function ledgerRows(): Promise<any[]> {
+  const result = await pool!.query(
+    `SELECT id, transaction_number AS "transactionNumber", product_sku AS "productSku",
+            product_name AS "productName", branch_id AS "branchId", change_type AS "changeType",
+            quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged",
+            quantity_after AS "quantityAfter", unit_cost AS "unitCost",
+            reference_doc_id AS "referenceDocId"
+       FROM transaction_logs
+      WHERE product_id = $1 AND branch_id = $2
+      ORDER BY timestamp_ad ASC, id ASC`,
+    [PRODUCT, BRANCH]
+  );
+  return result.rows;
+}
+
+async function rollbackState(): Promise<Record<string, number>> {
+  const movements = await pool!.query(
+    'SELECT count(*)::int AS n FROM employee_stock_movements WHERE employee_id = $1 AND product_id = $2',
+    [EMPLOYEE, PRODUCT]
+  );
+  const journals = await pool!.query(
+    `SELECT count(*)::int AS n FROM gl_journals
+      WHERE branch_id = $1 AND source_type IN ('CUSTODY_ISSUE', 'CUSTODY_RETURN')`,
+    [BRANCH]
+  );
+  return {
+    branch: await branchQty(),
+    held: await heldQty(),
+    movements: Number(movements.rows[0].n),
+    ledger: (await ledgerRows()).length,
+    journals: Number(journals.rows[0].n),
+  };
+}
+
+/**
+ * Runs a direct custody write on a real transaction whose ledger insert fails.
+ * The returned client delegates every other query to PostgreSQL, so the custody
+ * movement, stock update and journal really execute before the injected error
+ * and only a working ROLLBACK can undo them.
+ */
+async function failCustodyLedgerWrite(
+  changeType: 'CUSTODY_ISSUE' | 'CUSTODY_RETURN',
+  run: () => Promise<unknown>
+): Promise<void> {
+  const originalConnect = pgPool.connect;
+  pgPool.connect = async () => {
+    const client = await pool!.connect();
+    return {
+      query: async (text: string, params?: any[]) => {
+        if (
+          typeof text === 'string' &&
+          text.includes('INSERT INTO transaction_logs') &&
+          params?.includes(changeType)
+        ) {
+          throw new Error(`injected ${changeType} ledger failure`);
+        }
+        return client.query(text, params);
+      },
+      release: () => client.release(),
+    } as any;
+  };
+  try {
+    await assert.rejects(
+      run,
+      (err: any) => String(err?.message || '').includes(`injected ${changeType} ledger failure`),
+      `the ${changeType} ledger write must be attempted inside the transaction`
+    );
+  } finally {
+    pgPool.connect = originalConnect;
+  }
+}
+
 describe('employee stock custody (API)', { skip: skipNoDb }, () => {
   before(async () => {
+    // Custody issue/return post value journals, and the branch FK is RESTRICT.
+    await purgeBranchJournals();
     await pool!.query(
       `INSERT INTO branches (id, code, name, location) VALUES ($1, 'ES1', 'Custody branch', 'Kathmandu')
        ON CONFLICT (id) DO NOTHING`,
@@ -115,10 +198,11 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
       [OTHER_EMPLOYEE, OTHER_BRANCH]
     );
     await pool!.query(
-      `INSERT INTO products (id, sku, name, category, product_group) VALUES ($1, 'ES-PROD-1', 'ONT device', 'Devices', 'Product Item')
+      `INSERT INTO products (id, sku, name, category, product_group, cost_price) VALUES ($1, 'ES-PROD-1', 'ONT device', 'Devices', 'Product Item', 50)
        ON CONFLICT (id) DO NOTHING`,
       [PRODUCT]
     );
+    await pool!.query('UPDATE products SET cost_price = 50 WHERE id = $1', [PRODUCT]);
     await pool!.query(
       `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand) VALUES ($1, $2, $3, 10)
        ON CONFLICT (product_id, branch_id) DO UPDATE SET quantity_on_hand = 10`,
@@ -126,6 +210,10 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     );
     await pool!.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
     await pool!.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
+    await pool!.query('DELETE FROM transaction_logs WHERE product_id = $1 OR branch_id = ANY($2::text[])', [
+      PRODUCT,
+      [BRANCH, OTHER_BRANCH],
+    ]);
 
     setUsers([MANAGER, AUDITOR, OUTSIDER]);
     setPermissionMatrix({
@@ -151,6 +239,11 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     if (pool) {
       await pool.query('DELETE FROM employee_stock_movements WHERE employee_id = ANY($1::text[])', [[EMPLOYEE, OTHER_EMPLOYEE]]);
       await pool.query('DELETE FROM employee_stock_holdings WHERE employee_id = ANY($1::text[])', [[EMPLOYEE, OTHER_EMPLOYEE]]);
+      await pool.query('DELETE FROM transaction_logs WHERE product_id = $1 OR branch_id = ANY($2::text[])', [
+        PRODUCT,
+        [BRANCH, OTHER_BRANCH],
+      ]);
+      await purgeBranchJournals();
       await pool.query('DELETE FROM inventory_stock WHERE product_id = $1', [PRODUCT]);
       await pool.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
       await pool.query('DELETE FROM employees WHERE id = ANY($1::text[])', [[EMPLOYEE, OTHER_EMPLOYEE]]);
@@ -163,6 +256,7 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
   test('issue, consume and return move branch stock and the holding together', async () => {
     const token = issueAuthToken(MANAGER);
     assert.equal(await branchQty(), 10);
+    assert.equal((await ledgerRows()).length, 0, 'the Stock Movement Ledger starts clean');
 
     const issued = await movement(token, 'issue', { employeeId: EMPLOYEE, productId: PRODUCT, quantity: 3 });
     assert.equal(issued.status, 201, JSON.stringify(issued.body));
@@ -171,6 +265,19 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     assert.equal(issued.headers.get('cache-control'), 'private, no-store');
     assert.equal(await branchQty(), 7, 'branch stock leaves on issue');
     assert.equal(await heldQty(), 3, 'the employee now holds the units');
+
+    const afterIssue = await ledgerRows();
+    assert.equal(afterIssue.length, 1, 'direct issue writes one Stock Movement Ledger row');
+    assert.equal(afterIssue[0].id, `txn-custody-issue-${issued.body.id}`);
+    assert.equal(afterIssue[0].changeType, 'CUSTODY_ISSUE');
+    assert.equal(afterIssue[0].productSku, 'ES-PROD-1');
+    assert.equal(afterIssue[0].productName, 'ONT device');
+    assert.equal(afterIssue[0].branchId, BRANCH);
+    assert.equal(afterIssue[0].quantityBefore, 10);
+    assert.equal(afterIssue[0].quantityChanged, -3);
+    assert.equal(afterIssue[0].quantityAfter, 7);
+    assert.equal(Number(afterIssue[0].unitCost), 50);
+    assert.equal(afterIssue[0].referenceDocId, `CUSTODY-${issued.body.id}`);
 
     const consumed = await movement(token, 'consume', {
       employeeId: EMPLOYEE,
@@ -182,12 +289,33 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     assert.equal(consumed.body.movement_type, 'CONSUME');
     assert.equal(await heldQty(), 2, 'consumed units leave custody');
     assert.equal(await branchQty(), 7, 'consume does not put units back');
+    assert.equal((await ledgerRows()).length, 1, 'consume does not change branch stock, so it writes no ledger row');
 
     const returned = await movement(token, 'return', { employeeId: EMPLOYEE, productId: PRODUCT, quantity: 2 });
     assert.equal(returned.status, 201, JSON.stringify(returned.body));
     assert.equal(returned.body.movement_type, 'RETURN');
     assert.equal(await heldQty(), 0, 'a used-up holding leaves no zero row');
     assert.equal(await branchQty(), 9, 'return restores branch stock');
+
+    const afterReturn = await ledgerRows();
+    assert.equal(afterReturn.length, 2, 'direct return writes its own Stock Movement Ledger row');
+    const returnRow = afterReturn.find((row) => row.changeType === 'CUSTODY_RETURN');
+    assert.ok(returnRow, 'the return row uses the custody return type');
+    assert.equal(returnRow.id, `txn-custody-return-${returned.body.id}`);
+    assert.equal(returnRow.quantityBefore, 7);
+    assert.equal(returnRow.quantityChanged, 2);
+    assert.equal(returnRow.quantityAfter, 9);
+    assert.equal(Number(returnRow.unitCost), 50);
+
+    const todayAD = new Date().toISOString().slice(0, 10);
+    const ledger = await call(
+      `/api/stock-movements/register?from=${todayAD}&to=${todayAD}&branchId=${BRANCH}`,
+      token
+    );
+    assert.equal(ledger.status, 200, JSON.stringify(ledger.body));
+    const ledgerIds = (ledger.body.items || []).map((row: any) => row.id);
+    assert.ok(ledgerIds.includes(`txn-custody-issue-${issued.body.id}`), 'the ledger endpoint shows the direct issue');
+    assert.ok(ledgerIds.includes(`txn-custody-return-${returned.body.id}`), 'the ledger endpoint shows the direct return');
 
     const holdings = await call(`/api/employee-stock?employeeId=${EMPLOYEE}`, token);
     assert.equal(holdings.status, 200);
@@ -232,6 +360,7 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
   test('neither branch stock nor a holding can go negative', async () => {
     const token = issueAuthToken(MANAGER);
     const before = { branch: await branchQty(), held: await heldQty() };
+    const ledgerBefore = (await ledgerRows()).length;
 
     const tooMuchStock = await movement(token, 'issue', { employeeId: EMPLOYEE, productId: PRODUCT, quantity: 999 });
     assert.equal(tooMuchStock.status, 409, JSON.stringify(tooMuchStock.body));
@@ -242,6 +371,7 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     assert.equal(tooMuchHeld.body.code, 'INSUFFICIENT_HOLDING');
 
     assert.deepEqual({ branch: await branchQty(), held: await heldQty() }, before, 'a refusal writes nothing');
+    assert.equal((await ledgerRows()).length, ledgerBefore, 'a refused issue or return writes no stock movement row');
     const refused = await pool!.query(
       "SELECT count(*)::int AS n FROM employee_stock_movements WHERE employee_id = $1 AND quantity IN (999, 99)",
       [EMPLOYEE]
@@ -251,6 +381,7 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
 
   test('a loss needs a reason, and with one it leaves custody', async () => {
     const token = issueAuthToken(MANAGER);
+    const ledgerBefore = (await ledgerRows()).length;
     const silent = await movement(token, 'loss', { employeeId: EMPLOYEE, productId: PRODUCT, quantity: 1 });
     assert.equal(silent.status, 400, JSON.stringify(silent.body));
     assert.equal(silent.body.code, 'REASON_REQUIRED');
@@ -268,6 +399,7 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     assert.equal(lost.body.reason, 'Dropped and destroyed on site');
     assert.equal(await heldQty(), 3);
     assert.equal(await branchQty(), branchBeforeLoss, 'a loss does not return the units to branch stock');
+    assert.equal((await ledgerRows()).length, ledgerBefore, 'a loss does not change branch stock, so it writes no ledger row');
   });
 
   test('validation refuses an unknown employee, a foreign employee and a missing quantity', async () => {
@@ -301,5 +433,33 @@ describe('employee stock custody (API)', { skip: skipNoDb }, () => {
     const crossWrite = await movement(outsider, 'issue', { employeeId: EMPLOYEE, productId: PRODUCT, quantity: 1 });
     assert.equal(crossWrite.status, 400, JSON.stringify(crossWrite.body));
     assert.equal(crossWrite.body.code, 'UNKNOWN_EMPLOYEE');
+  });
+
+  test('a failed Stock Movement Ledger write rolls back the direct issue and return transaction', async () => {
+    const base = {
+      employeeId: EMPLOYEE,
+      productId: PRODUCT,
+      branchId: BRANCH,
+      actor: MANAGER.email,
+      reason: 'Rollback probe',
+    };
+
+    const beforeIssue = await rollbackState();
+    await failCustodyLedgerWrite('CUSTODY_ISSUE', () => issueEmployeeStock({ ...base, quantity: 2 }));
+    assert.deepEqual(
+      await rollbackState(),
+      beforeIssue,
+      'the failed issue rolls back branch stock, holding, movement row, journal and ledger row'
+    );
+
+    // Give the employee one unit to return, so this test also works when it runs alone.
+    await issueEmployeeStock({ ...base, quantity: 1, reason: 'Rollback return setup' });
+    const beforeReturn = await rollbackState();
+    await failCustodyLedgerWrite('CUSTODY_RETURN', () => returnEmployeeStock({ ...base, quantity: 1 }));
+    assert.deepEqual(
+      await rollbackState(),
+      beforeReturn,
+      'the failed return rolls back branch stock, holding, movement row, journal and ledger row'
+    );
   });
 });
