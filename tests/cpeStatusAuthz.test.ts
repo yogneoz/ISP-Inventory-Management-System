@@ -267,7 +267,7 @@ describe('CPE status PATCH authorization', () => {
     assert.equal(asset.rows[0]?.status, 'ACTIVE', 'a collection returns the asset to ACTIVE');
     assert.equal(asset.rows[0]?.device_serial, null, 'the collected serial must leave the asset');
     assert.equal(asset.rows[0]?.assigned_customer_id, null, 'the assignment is cleared');
-    assert.match(String(asset.rows[0]?.assignment_notes), /COLLECTED 2026-/);
+    assert.match(String(asset.rows[0]?.assignment_notes), /COLLECTED \d{4}-\d{2}-\d{2}/);
 
     const stock = await pool!.query(
       'SELECT quantity_on_hand FROM inventory_stock WHERE id = $1',

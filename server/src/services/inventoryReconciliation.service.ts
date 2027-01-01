@@ -22,6 +22,11 @@ import {
   INVENTORY_COGS_GL_SQL,
   INVENTORY_COGS_SOURCE_SQL,
   INVENTORY_CONTROL_SQL,
+  INVENTORY_INTEGRITY_COST_MISMATCH_SQL,
+  INVENTORY_INTEGRITY_DOCUMENT_JOURNALS_SQL,
+  INVENTORY_INTEGRITY_MOVEMENTS_SQL,
+  INVENTORY_RECONCILIATION_JOURNAL_LINES_SQL,
+  INVENTORY_RECONCILIATION_MOVEMENTS_SQL,
   INVENTORY_STOCK_EXPENSE_GL_SQL,
   INVENTORY_STOCK_EXPENSE_SOURCE_SQL,
   INVENTORY_VALUATION_ROWS_SQL,
@@ -146,6 +151,30 @@ export async function readInventoryReconciliation(
     from,
     to,
   ])).rows as any[];
+  const movementRows = (await client.query(INVENTORY_RECONCILIATION_MOVEMENTS_SQL, [
+    branchId,
+    from,
+    to,
+  ])).rows as any[];
+  const journalLineRows = (await client.query(INVENTORY_RECONCILIATION_JOURNAL_LINES_SQL, [
+    branchId,
+    inventoryAccount.id,
+    cogsAccount.id,
+    stockExpenseAccount.id,
+    asOf,
+    from,
+    to,
+  ])).rows as any[];
+  const integrityMovementRows = (await client.query(INVENTORY_INTEGRITY_MOVEMENTS_SQL, [
+    branchId,
+  ])).rows as any[];
+  const integrityCostRows = (await client.query(INVENTORY_INTEGRITY_COST_MISMATCH_SQL, [
+    branchId,
+  ])).rows as any[];
+  const integrityDocumentRows = (await client.query(INVENTORY_INTEGRITY_DOCUMENT_JOURNALS_SQL, [
+    branchId,
+    inventoryAccount.id,
+  ])).rows as any[];
 
   const valuation = valuationRows.map((row) => ({
     branchId: String(row.branchId),
@@ -194,6 +223,126 @@ export async function readInventoryReconciliation(
   const totalExpensePosted = money(expenseGlRows.reduce((sum, row) => sum + money(row.amount), 0));
   const totalExpenseSource = money(expenseSourceRows.reduce((sum, row) => sum + money(row.amount), 0));
 
+  const movements = movementRows.map((row) => ({
+    id: String(row.id),
+    transactionNumber: String(row.transactionNumber || ''),
+    productId: String(row.productId || ''),
+    sku: String(row.sku || ''),
+    productName: String(row.productName || ''),
+    branchId: String(row.branchId || ''),
+    changeType: String(row.changeType || ''),
+    quantityBefore: Number(row.quantityBefore) || 0,
+    quantityChanged: Number(row.quantityChanged) || 0,
+    quantityAfter: Number(row.quantityAfter) || 0,
+    unitCost: money(row.unitCost),
+    value: money(row.value),
+    referenceDocId: row.referenceDocId == null ? null : String(row.referenceDocId),
+    timestampAD: row.timestampAD,
+    timestampBS: row.timestampBS,
+    recordedAt: row.recordedAt,
+  }));
+  const journalLines = journalLineRows.map((row) => ({
+    id: String(row.id),
+    journalId: String(row.journalId),
+    journalNo: String(row.journalNo || ''),
+    journalDateAD: row.journalDateAD,
+    branchId: String(row.branchId || ''),
+    accountId: String(row.accountId),
+    accountCode: String(row.accountCode || ''),
+    accountName: String(row.accountName || ''),
+    debit: money(row.debit),
+    credit: money(row.credit),
+    memo: row.memo == null ? null : String(row.memo),
+    sourceType: String(row.sourceType || ''),
+    sourceId: row.sourceId == null ? null : String(row.sourceId),
+    status: String(row.status || ''),
+    postedAt: row.postedAt,
+  }));
+
+  interface IntegrityIssue {
+    code: string;
+    message: string;
+    branchId: string | null;
+    transactionId?: string;
+    documentId?: string | null;
+    referenceDocId?: string | null;
+    changeType?: string;
+    expected?: number | null;
+    actual?: number | null;
+  }
+  const issues: IntegrityIssue[] = [];
+  for (const row of integrityMovementRows) {
+    const before = Number(row.quantityBefore) || 0;
+    const changed = Number(row.quantityChanged) || 0;
+    const after = Number(row.quantityAfter) || 0;
+    if (before + changed !== after) {
+      issues.push({
+        code: 'MOVEMENT_BALANCE',
+        message: `Movement ${row.id}: before ${before} + changed ${changed} does not equal after ${after}.`,
+        branchId: row.branchId ? String(row.branchId) : null,
+        transactionId: String(row.id),
+        referenceDocId: row.referenceDocId == null ? null : String(row.referenceDocId),
+        changeType: String(row.changeType || ''),
+        expected: before + changed,
+        actual: after,
+      });
+    }
+    if (before < 0 || after < 0) {
+      issues.push({
+        code: 'NEGATIVE_QUANTITY',
+        message: `Movement ${row.id}: quantity is negative (before ${before}, after ${after}).`,
+        branchId: row.branchId ? String(row.branchId) : null,
+        transactionId: String(row.id),
+        referenceDocId: row.referenceDocId == null ? null : String(row.referenceDocId),
+        changeType: String(row.changeType || ''),
+        expected: 0,
+        actual: Math.min(before, after),
+      });
+    }
+    if (row.unitCost == null || Number(row.unitCost) <= 0) {
+      issues.push({
+        code: 'MISSING_COST',
+        message: `Movement ${row.id}: unit cost is ${row.unitCost == null ? 'missing' : row.unitCost}.`,
+        branchId: row.branchId ? String(row.branchId) : null,
+        transactionId: String(row.id),
+        referenceDocId: row.referenceDocId == null ? null : String(row.referenceDocId),
+        changeType: String(row.changeType || ''),
+        expected: null,
+        actual: row.unitCost == null ? null : Number(row.unitCost),
+      });
+    }
+  }
+  for (const row of integrityCostRows) {
+    issues.push({
+      code: 'COST_MISMATCH',
+      message: `Movement ${row.id} for ${row.referenceNumber || row.documentId} uses cost ${row.actualCost}, but the stored item cost is ${row.expectedCost}.`,
+      branchId: row.branchId ? String(row.branchId) : null,
+      transactionId: String(row.id),
+      documentId: String(row.documentId),
+      referenceDocId: row.referenceNumber == null ? null : String(row.referenceNumber),
+      changeType: String(row.changeType || ''),
+      expected: Number(row.expectedCost),
+      actual: Number(row.actualCost),
+    });
+  }
+  for (const row of integrityDocumentRows) {
+    const movementValue = money(row.movementValue);
+    const journalValue = money(row.journalValue);
+    const journalCount = Number(row.journalCount) || 0;
+    const missingJournal = journalCount === 0 && Math.abs(movementValue) >= MONEY_TOLERANCE;
+    issues.push({
+      code: missingJournal ? 'MISSING_JOURNAL' : 'JOURNAL_MISMATCH',
+      message: missingJournal
+        ? `Stock document ${row.referenceNumber || row.documentId} moves value ${movementValue}, but has no posted inventory journal.`
+        : `Stock document ${row.referenceNumber || row.documentId} movement value ${movementValue} does not equal GL inventory movement ${journalValue}.`,
+      branchId: row.branchId ? String(row.branchId) : null,
+      documentId: String(row.documentId),
+      referenceDocId: row.referenceNumber == null ? null : String(row.referenceNumber),
+      expected: movementValue,
+      actual: journalValue,
+    });
+  }
+
   return {
     from,
     to,
@@ -233,6 +382,13 @@ export async function readInventoryReconciliation(
           ...tie(money(expenseGl.get(id)), money(expenseSource.get(id))),
         };
       }),
+    },
+    movements,
+    journalLines,
+    integrity: {
+      ok: issues.length === 0,
+      issueCount: issues.length,
+      issues,
     },
   };
 }

@@ -130,7 +130,7 @@ export async function get_stockMovementRegister(req: any, res: Response): Promis
     table: 'transaction_logs', cursor, limit,
   })) return;
 
-  const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'transaction_logs', 2);
+  const parsedCursor = cursor === undefined ? undefined : decodeKeysetCursor(cursor, 'transaction_logs', 3);
   if (cursor !== undefined && !parsedCursor) {
     throw new ApiError(400, 'The movement ledger cursor is invalid. Reload the ledger and retry.', {
       code: 'INVALID_CURSOR',
@@ -143,7 +143,9 @@ export async function get_stockMovementRegister(req: any, res: Response): Promis
       scope,
       from,
       to,
-      parsedCursor ? [String(parsedCursor[0]), String(parsedCursor[1])] : undefined,
+      parsedCursor
+        ? [String(parsedCursor[0]), String(parsedCursor[1]), String(parsedCursor[2])]
+        : undefined,
       size
     )
   )]);
@@ -154,7 +156,7 @@ export async function get_stockMovementRegister(req: any, res: Response): Promis
   const nextCursor = hasMore && last
     ? encodeKeysetCursor(
         'transaction_logs',
-        [cursorTimestamp(last.timestampAD), String(last.id)],
+        [cursorTimestamp(last.recordedAt ?? last.timestampAD), cursorTimestamp(last.timestampAD), String(last.id)],
         keysetRowsSoFar(cursor, 'transaction_logs') + items.length
       )
     : null;

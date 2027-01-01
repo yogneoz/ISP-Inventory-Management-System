@@ -797,6 +797,7 @@ export const api = {
   getOpeningReadiness: accounting.getOpeningReadiness,
   getAccountingOutbox: accounting.getAccountingOutbox,
   requeueAccountingOutbox: accounting.requeueAccountingOutbox,
+  getInventoryReconciliation: accounting.getInventoryReconciliation,
   getBillTerms: accounting.getBillTerms,
   createBillTerm: accounting.createBillTerm,
   updateBillTerm: accounting.updateBillTerm,

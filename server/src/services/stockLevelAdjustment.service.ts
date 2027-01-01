@@ -18,7 +18,6 @@ import {
   miscPulloutTxnParams,
   stockUpsertLevelsParams,
 } from '../models/inventory.repo';
-import { buildDamagePoolLedgerChange } from './damage.service';
 import { postStockValueJournal } from './stockPosting.service';
 import type { AccountingClient } from './accounting.service';
 import { resolveNarrationTemplate } from './narrationTemplate.service';
@@ -53,6 +52,7 @@ export interface StockLevelAdjustmentResult {
     damagedQty: number;
     reservedQty: number;
     incomingQty: number;
+    averageCost: number;
     minReorderLevel: number;
     lastUpdated: string;
   };
@@ -63,6 +63,10 @@ export interface StockLevelAdjustmentResult {
 }
 
 /** Pure delta calculation, shared with the demo-mode mirror path. */
+export function stockLabel(value: unknown): string {
+  return String(value || 'stock item');
+}
+
 export function computeStockLevelAdjustment(
   current: { quantityOnHand: number; damagedQty: number },
   input: Pick<StockLevelAdjustmentInput, 'quantityOnHand' | 'damagedQty'>
@@ -102,8 +106,24 @@ export async function applyStockLevelAdjustment(
   const averageCost = Number(row.averageCost) || 0;
   const fallbackCost = Math.max(0, Number(input.product?.costPrice) || 0);
   const unitCost = averageCost > 0 ? averageCost : fallbackCost;
+  if (delta !== 0 && !(unitCost > 0)) {
+    throw new ApiError(
+      400,
+      `Cannot adjust stock for ${input.product?.name || stockLabel(row.productId)}: no usable stock cost is available. Set a product cost or stock average cost first.`
+    );
+  }
   const adjustmentId = `stock-adjustment-${crypto.randomUUID()}`;
   const updatedAt = new Date().toISOString();
+
+  // A positive correction adds value at the carried cost. When the row had no
+  // cost basis yet, the new units join the existing quantity at a weighted
+  // average instead of repricing stock that was already on hand.
+  const nextAverageCost =
+    delta > 0 && next.quantityOnHand > 0
+      ? Math.round(
+          ((before.quantityOnHand * averageCost + delta * unitCost) / next.quantityOnHand) * 10000
+        ) / 10000
+      : averageCost;
 
   const stock = {
     id: String(row.id),
@@ -113,6 +133,7 @@ export async function applyStockLevelAdjustment(
     damagedQty: next.damagedQty,
     reservedQty: Number(row.reservedQty) || 0,
     incomingQty: Number(row.incomingQty) || 0,
+    averageCost: nextAverageCost,
     minReorderLevel:
       input.minReorderLevel === undefined
         ? Number(row.minReorderLevel) || 0
@@ -152,8 +173,10 @@ export async function applyStockLevelAdjustment(
     input.changeType === 'DAMAGE' ||
     (input.damagedQty !== undefined && next.damagedQty !== before.damagedQty);
   let transactionLog: TransactionLog | null = null;
-  if (isDamageChange || delta !== 0) {
-    const damagePool = buildDamagePoolLedgerChange(before.damagedQty, next.damagedQty);
+  // The movement ledger tracks quantity_on_hand only. A damage correction that
+  // also moves usable stock records the QOH delta and QOH before/after, never
+  // the damaged-pool delta under a QOH-typed row.
+  if (delta !== 0) {
     transactionLog = {
       id: `txn-${adjustmentId}`,
       transactionNumber: `TXN-ADJ-${Math.floor(10000 + Math.random() * 90000)}`,
@@ -162,10 +185,10 @@ export async function applyStockLevelAdjustment(
       productName: input.product?.name || '',
       branchId: stock.branchId,
       changeType: isDamageChange ? 'DAMAGE' : 'MANUAL_ADJUSTMENT',
-      quantityBefore: isDamageChange ? before.damagedQty : before.quantityOnHand,
-      quantityChanged: isDamageChange ? damagePool.quantityChanged : delta,
-      quantityAfter: isDamageChange ? next.damagedQty : next.quantityOnHand,
-      unitCost: unitCost || fallbackCost,
+      quantityBefore: before.quantityOnHand,
+      quantityChanged: delta,
+      quantityAfter: next.quantityOnHand,
+      unitCost,
       referenceDocId: input.reason || 'STOCK_ADJUSTMENT',
       timestampAD: new Date().toISOString(),
       timestampBS: input.timestampBS,
@@ -178,7 +201,7 @@ export async function applyStockLevelAdjustment(
     const affectedQty = Math.abs(next.damagedQty - before.damagedQty);
     const todayAD = input.journalDateAD;
     const damageRef = `DMR-ADJ-${stock.id}-${Date.now()}`;
-    const damageRecordId = `dmr-adj-${stock.id}-${crypto.randomUUID()}`;
+    const damageRecordId = `dmr-adj-${crypto.randomBytes(8).toString('hex')}`;
     const knownReason = (input.reason || 'Damaged stock balance verification').toUpperCase();
     const damageReason =
       ['PHYSICAL_DAMAGE', 'TRANSIT_DAMAGE', 'STORAGE_DAMAGE', 'EXPIRED', 'RETURN_DAMAGE', 'QUALITY_DEFECT', 'OTHER']

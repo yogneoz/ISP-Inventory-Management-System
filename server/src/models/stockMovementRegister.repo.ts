@@ -33,7 +33,7 @@ export interface MovementScope {
  * must not show the old code beside the current master record.
  */
 export const MOVEMENT_SELECT_PREFIX =
-  'SELECT tl.id, tl.transaction_number AS "transactionNumber", tl.product_id AS "productId", COALESCE(p.sku, tl.product_sku) AS "productSku", tl.product_name AS "productName", tl.branch_id AS "branchId", tl.change_type AS "changeType", tl.quantity_before AS "quantityBefore", tl.quantity_changed AS "quantityChanged", tl.quantity_after AS "quantityAfter", tl.unit_cost AS "unitCost", tl.reference_doc_id AS "referenceDocId", tl.timestamp_ad AS "timestampAD", tl.timestamp_bs AS "timestampBS" FROM transaction_logs tl LEFT JOIN products p ON p.id = tl.product_id';
+  'SELECT tl.id, tl.transaction_number AS "transactionNumber", tl.product_id AS "productId", COALESCE(p.sku, tl.product_sku) AS "productSku", tl.product_name AS "productName", tl.branch_id AS "branchId", tl.change_type AS "changeType", tl.quantity_before AS "quantityBefore", tl.quantity_changed AS "quantityChanged", tl.quantity_after AS "quantityAfter", tl.unit_cost AS "unitCost", tl.reference_doc_id AS "referenceDocId", tl.timestamp_ad AS "timestampAD", tl.timestamp_bs AS "timestampBS", tl.recorded_at AS "recordedAt" FROM transaction_logs tl LEFT JOIN products p ON p.id = tl.product_id';
 
 function scopeSql(scope: MovementScope, params: unknown[], column = 'branch_id'): string {
   if (Array.isArray(scope.branchScope)) {
@@ -100,17 +100,17 @@ export function buildMovementKeysetQuery(
   scope: MovementScope,
   fromAD: string,
   toAD: string,
-  cursor: [string, string] | undefined,
+  cursor: [string, string, string] | undefined,
   limit: number
 ): { sql: string; params: unknown[] } {
   const params: unknown[] = [fromAD, toAD];
   let where = ' WHERE tl.timestamp_ad >= $1::date AND tl.timestamp_ad < ($2::date + INTERVAL \'1 day\')';
   where += scopeSql(scope, params, 'tl.branch_id');
   if (cursor) {
-    params.push(cursor[0], cursor[1]);
-    where += ` AND (tl.timestamp_ad, tl.id) < ($${params.length - 1}::timestamptz, $${params.length})`;
+    params.push(cursor[0], cursor[1], cursor[2]);
+    where += ` AND (tl.recorded_at, tl.timestamp_ad, tl.id) < ($${params.length - 2}::timestamptz, $${params.length - 1}::timestamptz, $${params.length})`;
   }
-  const sql = `${MOVEMENT_SELECT_PREFIX}${where} ORDER BY tl.timestamp_ad DESC, tl.id DESC LIMIT ${Math.max(1, Math.floor(limit)) + 1}`;
+  const sql = `${MOVEMENT_SELECT_PREFIX}${where} ORDER BY tl.recorded_at DESC, tl.timestamp_ad DESC, tl.id DESC LIMIT ${Math.max(1, Math.floor(limit)) + 1}`;
   return { sql, params };
 }
 
@@ -124,7 +124,7 @@ export function buildMovementExportQuery(
   const params: unknown[] = [fromAD, toAD];
   let where = ' WHERE tl.timestamp_ad >= $1::date AND tl.timestamp_ad < ($2::date + INTERVAL \'1 day\')';
   where += scopeSql(scope, params, 'tl.branch_id');
-  const sql = `${MOVEMENT_SELECT_PREFIX}${where} ORDER BY tl.timestamp_ad DESC, tl.id DESC LIMIT ${Math.max(1, Math.floor(cap))}`;
+  const sql = `${MOVEMENT_SELECT_PREFIX}${where} ORDER BY tl.recorded_at DESC, tl.timestamp_ad DESC, tl.id DESC LIMIT ${Math.max(1, Math.floor(cap))}`;
   return { sql, params };
 }
 

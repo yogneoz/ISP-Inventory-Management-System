@@ -16,6 +16,7 @@ import {
   GitBranch,
   Inbox,
   Layers,
+  Package,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -31,6 +32,7 @@ import type {
   AccountingSubledger,
   ChartHealth,
   ControlReconciliationResponse,
+  InventoryReconciliationResponse,
   PostingDefault,
 } from '../../services/api/accounting';
 import { isOperationAllowed } from '../../utils/permissions';
@@ -68,7 +70,7 @@ const EMPTY_STATE: RulesState = {
   health: null,
 };
 
-type RulesTab = 'RULES' | 'CONTROL' | 'OUTBOX';
+type RulesTab = 'RULES' | 'CONTROL' | 'INVENTORY' | 'OUTBOX';
 
 const panel =
   'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900/40';
@@ -614,6 +616,211 @@ const AccountControlView: React.FC<{ state: RulesState; branchId: string }> = ({
   );
 };
 
+
+const InventoryReconciliationView: React.FC<{
+  report: InventoryReconciliationResponse | null;
+  loading: boolean;
+  error: string;
+  branchId: string;
+  onRefresh: () => void;
+}> = ({ report, loading, error, branchId, onRefresh }) => {
+  return (
+    <div className="space-y-4">
+      <div className={`${panel} overflow-hidden`}>
+        <div className={`${panelHeader} flex flex-wrap items-center justify-between gap-2`}>
+          <div>
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+              Inventory reconciliation detail
+            </h3>
+            <p className={subtle}>
+              Totals by branch, the movement rows behind them, related GL journal lines and automatic ledger integrity checks.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          </button>
+        </div>
+        {error ? (
+          <p className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+            {error}
+          </p>
+        ) : null}
+        {!report ? (
+          <p className="px-4 py-8 text-center text-xs text-slate-500">
+            {loading ? 'Loading inventory reconciliation…' : 'No inventory reconciliation data is loaded.'}
+          </p>
+        ) : (
+          <div className="space-y-4 p-4">
+            <KpiStrip
+              items={[
+                {
+                  label: 'VALUATION',
+                  value: money(report.totals.valuation),
+                  tone: KPI_TONE_TEXT.indigo,
+                  hint: `Stock register value · scope ${branchId === 'ALL' ? 'all branches' : branchId}`,
+                },
+                {
+                  label: 'CONTROL',
+                  value: money(report.totals.control),
+                  tone: KPI_TONE_TEXT.indigo,
+                  hint: 'Posted INVENTORY control account',
+                },
+                {
+                  label: 'DIFFERENCE',
+                  value: money(report.totals.difference),
+                  tone: KPI_TONE_TEXT[Math.abs(report.totals.difference) < 0.005 ? 'emerald' : 'rose'],
+                  hint: report.totals.reconciled ? 'Register and control agree' : 'Fix the source rows below',
+                },
+                {
+                  label: 'INTEGRITY ISSUES',
+                  value: String(report.integrity.issueCount),
+                  tone: KPI_TONE_TEXT[report.integrity.ok ? 'emerald' : 'rose'],
+                  hint: 'Before/after, cost and journal checks',
+                },
+              ]}
+            />
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/20">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-200">Automatic ledger integrity</p>
+                <StatusPill
+                  ok={report.integrity.ok}
+                  okLabel="Integrity OK"
+                  badLabel={`${report.integrity.issueCount} issue${report.integrity.issueCount === 1 ? '' : 's'}`}
+                />
+              </div>
+              {report.integrity.issues.length > 0 ? (
+                <ul className="mt-2 space-y-1 text-[11px] text-rose-700 dark:text-rose-300">
+                  {report.integrity.issues.slice(0, 25).map((issue, index) => (
+                    <li key={`${issue.code}-${issue.transactionId || issue.documentId || index}`}>
+                      <span className="mr-1 font-mono font-bold">{issue.code}</span>
+                      {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Every checked movement balances, carries a positive cost and matches its stock document journal.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {report ? (
+        <>
+          <div className={`${panel} overflow-hidden`}>
+            <div className={panelHeader}>
+              <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Related movements</h3>
+              <p className={subtle}>
+                Newest first. Use the reference document to open and correct the source row.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Branch</th>
+                    <th className="px-3 py-2">Product</th>
+                    <th className="px-3 py-2">Type</th>
+                    <th className="px-3 py-2 text-right">Before</th>
+                    <th className="px-3 py-2 text-right">Changed</th>
+                    <th className="px-3 py-2 text-right">After</th>
+                    <th className="px-3 py-2 text-right">Unit cost</th>
+                    <th className="px-3 py-2 text-right">Value</th>
+                    <th className="px-3 py-2">Reference</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {report.movements.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="px-4 py-6 text-center text-slate-400">
+                        No movements in this window.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.movements.map((row) => (
+                      <tr key={`${row.id}-${row.timestampAD}`} className="align-top">
+                        <td className="whitespace-nowrap px-3 py-2 font-mono">{String(row.timestampAD).slice(0, 10)}</td>
+                        <td className="px-3 py-2 font-mono">{row.branchId}</td>
+                        <td className="px-3 py-2">{row.productName || row.productId}</td>
+                        <td className="px-3 py-2 font-mono text-[10px]">{row.changeType}</td>
+                        <td className="px-3 py-2 text-right font-mono">{row.quantityBefore}</td>
+                        <td className="px-3 py-2 text-right font-mono">{row.quantityChanged}</td>
+                        <td className="px-3 py-2 text-right font-mono">{row.quantityAfter}</td>
+                        <td className="px-3 py-2 text-right font-mono">{money(row.unitCost)}</td>
+                        <td className="px-3 py-2 text-right font-mono">{money(row.value)}</td>
+                        <td className="px-3 py-2 font-mono text-[10px]">{row.referenceDocId || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className={`${panel} overflow-hidden`}>
+            <div className={panelHeader}>
+              <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Related journal lines</h3>
+              <p className={subtle}>
+                INVENTORY lines through the as-of date, plus COGS and stock-expense lines for the selected period.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Journal</th>
+                    <th className="px-3 py-2">Branch</th>
+                    <th className="px-3 py-2">Account</th>
+                    <th className="px-3 py-2">Source</th>
+                    <th className="px-3 py-2 text-right">Debit</th>
+                    <th className="px-3 py-2 text-right">Credit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {report.journalLines.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                        No related journal lines in this window.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.journalLines.map((row) => (
+                      <tr key={`${row.id}-${row.journalDateAD}`} className="align-top">
+                        <td className="whitespace-nowrap px-3 py-2 font-mono">{String(row.journalDateAD).slice(0, 10)}</td>
+                        <td className="px-3 py-2 font-mono">{row.journalNo}</td>
+                        <td className="px-3 py-2 font-mono">{row.branchId}</td>
+                        <td className="px-3 py-2">
+                          <span className="mr-1 font-mono text-[10px] text-slate-400">{row.accountCode}</span>
+                          {row.accountName}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[10px]">
+                          {row.sourceType}{row.sourceId ? `:${row.sourceId}` : ''}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">{money(row.debit)}</td>
+                        <td className="px-3 py-2 text-right font-mono">{money(row.credit)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
 export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
   dateMode,
   currentUser,
@@ -636,6 +843,10 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
   const [outboxStatus, setOutboxStatus] = useState('ALL');
   const [outboxReloadKey, setOutboxReloadKey] = useState(0);
   const [requeueingId, setRequeueingId] = useState<string | null>(null);
+  const [inventoryReport, setInventoryReport] = useState<InventoryReconciliationResponse | null>(null);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState('');
+  const [inventoryReloadKey, setInventoryReloadKey] = useState(0);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -717,6 +928,33 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible, scope.branchId, activationKey, outboxReloadKey, outboxStatus]);
+
+  useEffect(() => {
+    if (!isVisible || tab !== 'INVENTORY') return;
+    let live = true;
+    setInventoryLoading(true);
+    setInventoryError('');
+    void api.getInventoryReconciliation({
+      branchId: scope.branchId === 'ALL' ? undefined : scope.branchId,
+      from: scope.fromDate || undefined,
+      to: scope.asOfDate,
+      asOf: scope.asOfDate,
+    })
+      .then((result) => {
+        if (live) setInventoryReport(result);
+      })
+      .catch((err: any) => {
+        if (!live) return;
+        setInventoryError(err?.message || 'The inventory reconciliation could not be read.');
+      })
+      .finally(() => {
+        if (live) setInventoryLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVisible, tab, scope.branchId, scope.fromDate, scope.asOfDate, activationKey, inventoryReloadKey]);
 
   const canPost = isOperationAllowed('gl-post', currentUser?.role);
 
@@ -878,6 +1116,19 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
             <button
               type="button"
               role="tab"
+              aria-selected={tab === 'INVENTORY'}
+              onClick={() => setTab('INVENTORY')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                tab === 'INVENTORY'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Package className="h-3.5 w-3.5" /> Inventory
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === 'OUTBOX'}
               onClick={() => setTab('OUTBOX')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
@@ -901,6 +1152,14 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
             />
           ) : tab === 'CONTROL' ? (
             <AccountControlView state={state} branchId={scope.branchId} />
+          ) : tab === 'INVENTORY' ? (
+            <InventoryReconciliationView
+              report={inventoryReport}
+              loading={inventoryLoading}
+              error={inventoryError}
+              branchId={scope.branchId}
+              onRefresh={() => setInventoryReloadKey((key) => key + 1)}
+            />
           ) : (
             <div className={`${panel} overflow-hidden`}>
               <div className={`${panelHeader} flex flex-wrap items-center justify-between gap-2`}>

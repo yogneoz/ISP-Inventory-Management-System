@@ -359,6 +359,8 @@ test('leave request form offers half-day flags only when the type allows them', 
 });
 
 test('Leave Policy tab runs accrual, carry-forward and delegation actions', async () => {
+  const currentYear = new Date().getFullYear();
+  const currentMonth = new Date().getMonth() + 1;
   const accrualCalls: any[] = [];
   const carryCalls: any[] = [];
   const delegationCalls: any[] = [];
@@ -367,11 +369,11 @@ test('Leave Policy tab runs accrual, carry-forward and delegation actions', asyn
     baseStubs({
       runHrLeaveAccrual: async (input: any) => {
         accrualCalls.push(input);
-        return { year: 2026, month: 12, updated: 3 };
+        return { year: input.year, month: input.month, updated: 3 };
       },
       runHrLeaveCarryForward: async (input: any) => {
         carryCalls.push(input);
-        return { fromYear: 2026, toYear: 2027, carried: 1, totalDays: 5 };
+        return { fromYear: input.fromYear, toYear: input.fromYear + 1, carried: 1, totalDays: 5 };
       },
       createHrLeaveDelegation: async (input: any) => {
         delegationCalls.push(input);
@@ -401,18 +403,28 @@ test('Leave Policy tab runs accrual, carry-forward and delegation actions', asyn
     await click(buttonByText('Run accrual')!);
     await settle();
     assert.equal(accrualCalls.length, 1);
-    assert.equal(accrualCalls[0].year, 2026);
-    assert.equal(accrualCalls[0].month, 12);
+    assert.equal(accrualCalls[0].year, currentYear);
+    assert.equal(accrualCalls[0].month, currentMonth);
     assert.equal(accrualCalls[0].branchId, undefined);
-    assert.match(bodyText(), /Accrual updated 3 balance row\(s\) for 2026-12/);
+    assert.match(
+      bodyText(),
+      new RegExp(
+        `Accrual updated 3 balance row\\(s\\) for ${currentYear}-${String(currentMonth).padStart(2, '0')}`
+      )
+    );
     await click(buttonByText('OK')!);
     await settle();
 
     await click(buttonByText('Run carry-forward')!);
     await settle();
     assert.equal(carryCalls.length, 1);
-    assert.equal(carryCalls[0].fromYear, 2025);
-    assert.match(bodyText(), /Carry-forward 2026 → 2027: 1 balance row\(s\), 5 day\(s\)/);
+    assert.equal(carryCalls[0].fromYear, currentYear - 1);
+    assert.match(
+      bodyText(),
+      new RegExp(
+        `Carry-forward ${currentYear - 1} → ${currentYear}: 1 balance row\\(s\\), 5 day\\(s\\)`
+      )
+    );
     await click(buttonByText('OK')!);
     await settle();
 

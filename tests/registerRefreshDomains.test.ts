@@ -1156,6 +1156,7 @@ describe('Feature-screen coverage — every screen\'s server-call surface is pin
       'getAccountingSubledgers',
       'getChartHealth',
       'getControlReconciliation',
+      'getInventoryReconciliation',
       'getPostingDefaults',
       'requeueAccountingOutbox',
     ],

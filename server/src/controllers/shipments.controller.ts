@@ -678,6 +678,14 @@ try {
         const qtySent = Number(item.quantitySent || item.quantity || 1);
         let sourceStk = inventoryStock.find((s) => s.productId === item.productId && s.branchId === newShipment.sourceBranchId);
         const before = Number(sourceStk?.quantityOnHand) || 0;
+        const sourceAverage = Number(sourceStk?.averageCost) || 0;
+        const productCost = Number(products.find((p) => p.id === item.productId)?.costPrice) || 0;
+        item.unitCost =
+          sourceAverage > 0
+            ? sourceAverage
+            : Number(item.unitCost ?? item.costPerUnit) > 0
+              ? Number(item.unitCost ?? item.costPerUnit)
+              : productCost;
         if (sourceStk) {
           sourceStk.quantityOnHand = Math.max(0, sourceStk.quantityOnHand - qtySent);
           sourceStk.lastUpdated = new Date().toISOString();
@@ -940,13 +948,28 @@ try {
             damagedQty: 0,
             reservedQty: 0,
             incomingQty: 0,
+            averageCost: 0,
             minReorderLevel: 5,
             lastUpdated: new Date().toISOString(),
           };
           setInventoryStock([...inventoryStock, destStk]);
         }
         const before = Number(destStk.quantityOnHand) || 0;
-        destStk.quantityOnHand = before + receivedQty;
+        const unitCost =
+          Number(
+            item.unitCost ??
+              item.costPerUnit ??
+              products.find((entry: any) => entry.id === item.productId)?.costPrice
+          ) || 0;
+        const previousAverage = Number(destStk.averageCost) || 0;
+        const nextQty = before + receivedQty;
+        destStk.averageCost =
+          nextQty > 0
+            ? Math.round(
+                ((before * previousAverage + receivedQty * unitCost) / nextQty) * 10000
+              ) / 10000
+            : previousAverage;
+        destStk.quantityOnHand = nextQty;
         destStk.incomingQty = Math.max(0, (destStk.incomingQty || 0) - receivedQty);
         destStk.lastUpdated = new Date().toISOString();
         receiveTxns.push(buildTransferTxn(sh, item, idx, receiveDestId, 'TRANSFER_IN', before, receivedQty, sh.receivedDateAD || businessDateAD(), receivedDateBS || ''));
@@ -1111,7 +1134,21 @@ try {
         const sourceStk = inventoryStock.find((s) => s.productId === item.productId && s.branchId === sh.sourceBranchId);
         const before = Number(sourceStk?.quantityOnHand) || 0;
         if (sourceStk) {
-          sourceStk.quantityOnHand = before + qtySent;
+          const unitCost =
+            Number(
+              item.unitCost ??
+                item.costPerUnit ??
+                products.find((entry: any) => entry.id === item.productId)?.costPrice
+            ) || 0;
+          const previousAverage = Number(sourceStk.averageCost) || 0;
+          const nextQty = before + qtySent;
+          sourceStk.averageCost =
+            nextQty > 0
+              ? Math.round(
+                  ((before * previousAverage + qtySent * unitCost) / nextQty) * 10000
+                ) / 10000
+              : previousAverage;
+          sourceStk.quantityOnHand = nextQty;
           sourceStk.lastUpdated = new Date().toISOString();
         }
         cancelTxns.push(buildTransferTxn(sh, item, idx, sh.sourceBranchId, 'TRANSFER_CANCELLED', before, qtySent, cancelDateAD, cancelDateBS));
@@ -1254,7 +1291,24 @@ try {
         const destStk = inventoryStock.find((s) => s.productId === item.productId && s.branchId === undoDestId);
         const before = Number(destStk?.quantityOnHand) || 0;
         if (destStk) {
-          destStk.quantityOnHand = Math.max(0, before - qty);
+          const unitCost =
+            Number(
+              item.unitCost ??
+                item.costPerUnit ??
+                products.find((entry: any) => entry.id === item.productId)?.costPrice
+            ) || 0;
+          const previousAverage = Number(destStk.averageCost) || 0;
+          const afterQty = Math.max(0, before - qty);
+          destStk.averageCost =
+            afterQty > 0
+              ? Math.max(
+                  0,
+                  Math.round(
+                    ((before * previousAverage - qty * unitCost) / afterQty) * 10000
+                  ) / 10000
+                )
+              : 0;
+          destStk.quantityOnHand = afterQty;
           destStk.incomingQty = (destStk.incomingQty || 0) + qty;
           destStk.lastUpdated = new Date().toISOString();
         }

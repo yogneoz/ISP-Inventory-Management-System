@@ -122,7 +122,7 @@ describe('buildTransactionLogQuery', () => {
     });
     assert.match(
       sql,
-      / WHERE branch_id = \$1 AND product_id = \$2 AND timestamp_ad >= \$3::date AND timestamp_ad < \(\$4::date \+ INTERVAL '1 day'\) ORDER BY timestamp_ad DESC, id DESC LIMIT \$5$/
+      / WHERE branch_id = \$1 AND product_id = \$2 AND timestamp_ad >= \$3::date AND timestamp_ad < \(\$4::date \+ INTERVAL '1 day'\) ORDER BY recorded_at DESC, timestamp_ad DESC, id DESC LIMIT \$5$/
     );
     assert.deepEqual(params, ['BR01', 'p1', '2081-01-01', '2081-12-30', 10]);
   });
@@ -130,23 +130,23 @@ describe('buildTransactionLogQuery', () => {
   test('ALL filters are ignored; the legacy limit still lands last', () => {
     const { sql, params } = buildTransactionLogQuery({ branchId: 'ALL', productId: 'ALL', limit: 5 });
     assert.ok(!sql.includes(' WHERE '));
-    assert.match(sql, / ORDER BY timestamp_ad DESC, id DESC LIMIT \$1$/);
+    assert.match(sql, / ORDER BY recorded_at DESC, timestamp_ad DESC, id DESC LIMIT \$1$/);
     assert.deepEqual(params, [5]);
   });
 
   test('paged mode emits LIMIT then OFFSET and can order oldest first', () => {
     const { sql, params } = buildTransactionLogQuery({ pageSize: 15, offset: 30, order: 'asc' });
-    assert.match(sql, / ORDER BY timestamp_ad ASC, id ASC LIMIT \$1 OFFSET \$2$/);
+    assert.match(sql, / ORDER BY recorded_at ASC, timestamp_ad ASC, id ASC LIMIT \$1 OFFSET \$2$/);
     assert.deepEqual(params, [15, 30]);
   });
 
   test('an allowed-branch array uses one ANY parameter and an empty scope reads nothing', () => {
     const scoped = buildTransactionLogQuery({ branchScope: ['BR01', 'BR02'], limit: 10 });
-    assert.match(scoped.sql, / WHERE branch_id = ANY\(\$1\) ORDER BY timestamp_ad DESC, id DESC LIMIT \$2$/);
+    assert.match(scoped.sql, / WHERE branch_id = ANY\(\$1\) ORDER BY recorded_at DESC, timestamp_ad DESC, id DESC LIMIT \$2$/);
     assert.deepEqual(scoped.params, [['BR01', 'BR02'], 10]);
 
     const empty = buildTransactionLogQuery({ branchScope: [], limit: 10 });
-    assert.match(empty.sql, / WHERE FALSE ORDER BY timestamp_ad DESC, id DESC LIMIT \$1$/);
+    assert.match(empty.sql, / WHERE FALSE ORDER BY recorded_at DESC, timestamp_ad DESC, id DESC LIMIT \$1$/);
   });
 
   test('the count query reuses the same filters', () => {
@@ -309,9 +309,10 @@ describe('misc.repo SQL constants', () => {
     assert.equal(maxPlaceholder(MISC_PULLOUT_TXN_SQL), 13);
   });
 
-  test('audit reconcile sets the absolute counted quantity', () => {
-    assert.match(AUDIT_RECONCILE_STOCK_SQL, /ON CONFLICT \(id\) DO UPDATE SET quantity_on_hand = EXCLUDED\.quantity_on_hand/);
-    assert.equal(maxPlaceholder(AUDIT_RECONCILE_STOCK_SQL), 4);
+  test('audit reconcile sets the absolute counted quantity and carries average cost', () => {
+    assert.match(AUDIT_RECONCILE_STOCK_SQL, /quantity_on_hand = EXCLUDED\.quantity_on_hand/);
+    assert.match(AUDIT_RECONCILE_STOCK_SQL, /EXCLUDED\.quantity_on_hand > inventory_stock\.quantity_on_hand/);
+    assert.equal(maxPlaceholder(AUDIT_RECONCILE_STOCK_SQL), 5);
   });
 });
 
@@ -370,13 +371,14 @@ describe('miscPulloutTxnParams', () => {
 describe('auditReconcileStockParams', () => {
   test('builds deterministic stock id and coerces counted quantity', () => {
     assert.deepEqual(
-      auditReconcileStockParams('WH001', { productId: 'p1', countedQty: '7' }),
-      ['stk-wh001-p1', 'p1', 'WH001', 7]
+      auditReconcileStockParams('WH001', { productId: 'p1', countedQty: '7' }, 12.5),
+      ['stk-wh001-p1', 'p1', 'WH001', 7, 12.5]
     );
   });
 
   test('missing counted quantity reconciles to zero', () => {
     assert.equal(auditReconcileStockParams('WH001', { productId: 'p1' })[3], 0);
+    assert.equal(auditReconcileStockParams('WH001', { productId: 'p1' })[4], 0);
   });
 
   test('lowercases the branch segment of the stock id', () => {

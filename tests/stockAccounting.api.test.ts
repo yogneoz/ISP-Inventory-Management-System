@@ -34,6 +34,7 @@ import { issueAuthToken } from '../server/src/middleware/auth';
 import { setPermissionMatrix } from '../server/src/state/runtimeState';
 import {
   approvalRequests as liveApprovalRequests,
+  products as liveProducts,
   setApprovalRequests,
   setBranches,
   setInventoryStock,
@@ -89,12 +90,18 @@ describe('stock operations post value to the ledger (real HTTP + PostgreSQL)', {
   let stockExpenseCode = '';
   let retainedEarningsAccountId = '';
 
-  async function request(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown) {
+  async function request(
+    method: 'GET' | 'POST' | 'PATCH',
+    path: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {}
+  ) {
     const res = await fetch('http://127.0.0.1:' + port + path, {
       method,
       headers: {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         authorization: 'Bearer ' + token,
+        ...extraHeaders,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -104,21 +111,23 @@ describe('stock operations post value to the ledger (real HTTP + PostgreSQL)', {
   }
 
   const get = (path: string) => request('GET', path);
-  const post = (path: string, body: unknown) => request('POST', path, body);
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    request('POST', path, body, headers);
   const patch = (path: string, body: unknown) => request('PATCH', path, body);
 
   async function cleanup() {
     await pool!.query("DELETE FROM approval_requests WHERE request_number LIKE 'APR-SA-%'");
+    await pool!.query("DELETE FROM idempotency_keys WHERE scope = 'stock.operations.receive' AND idempotency_key LIKE 'sa-%'");
     await pool!.query('DELETE FROM gl_journals WHERE branch_id IN ($1, $2) OR LOWER(source_id) LIKE \'sa-%\' OR memo LIKE \'SA %\'', [BR, DEST]);
     await pool!.query("DELETE FROM stock_operations WHERE id LIKE 'sa-%'");
     await pool!.query('DELETE FROM damage_records WHERE branch_id = $1 OR id LIKE \'dmr-sa-%\' OR damage_reference LIKE \'SA-%\'', [BR]);
-    await pool!.query("DELETE FROM transaction_logs WHERE product_id = $1", [PRODUCT]);
-    await pool!.query("DELETE FROM inventory_stock WHERE product_id = $1", [PRODUCT]);
+    await pool!.query("DELETE FROM transaction_logs WHERE product_id LIKE 'sa-%'");
+    await pool!.query("DELETE FROM inventory_stock WHERE product_id LIKE 'sa-%'");
     await purgeAuditLogs(pool!, "DELETE FROM audit_logs WHERE details LIKE '%SA-%'");
     await pool!.query('DELETE FROM employee_stock_movements WHERE employee_id = $1', [EMPLOYEE]);
     await pool!.query('DELETE FROM employee_stock_holdings WHERE employee_id = $1', [EMPLOYEE]);
     await pool!.query('DELETE FROM employees WHERE id = $1', [EMPLOYEE]);
-    await pool!.query('DELETE FROM products WHERE id = $1', [PRODUCT]);
+    await pool!.query("DELETE FROM products WHERE id LIKE 'sa-%'");
     await pool!.query('DELETE FROM branches WHERE id IN ($1, $2)', [BR, DEST]);
   }
 
@@ -737,5 +746,515 @@ describe('stock operations post value to the ledger (real HTTP + PostgreSQL)', {
     // Source relieved 75, destination restored 75: the branch P&L and the
     // company inventory account net to zero for the transfer.
     await assertInventoryTiesToStatements(before.quantityOnHand * AVG_COST - AVG_COST);
+  });
+
+  async function reconciliationReport() {
+    const res = await get(
+      `/api/accounting/inventory-reconciliation?branchId=${encodeURIComponent(BR)}&from=${TODAY.slice(0, 7)}-01&to=${TODAY}&asOf=${TODAY}`
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    return res.json;
+  }
+
+  test('a stock-out posts value and a disposal writes off damaged units without a value journal', async () => {
+    const beforeOut = await stockRow();
+    const saleOp = await postStockOperation({
+      id: 'sa-stockout',
+      referenceNumber: 'SA-OUT-1',
+      type: 'STOCK_OUT',
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1, unitCost: 999 }],
+    });
+    assert.equal(saleOp.items[0].unitCost, AVG_COST, 'dispatch stores the weighted average, not the client cost');
+    let row = await stockRow();
+    assert.equal(row.quantityOnHand, beforeOut.quantityOnHand - 1);
+    await assertStockJournal('sa-stockout', AVG_COST, 'decrease');
+
+    await postStockOperation({
+      id: 'sa-dmg-for-disposal',
+      referenceNumber: 'SA-DMG-DSP',
+      type: 'DAMAGE',
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1 }],
+    });
+    const afterDamage = await stockRow();
+    await postStockOperation({
+      id: 'sa-disposal',
+      referenceNumber: 'SA-DSP-1',
+      type: 'DISPOSAL',
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1 }],
+    });
+    row = await stockRow();
+    assert.equal(row.quantityOnHand, afterDamage.quantityOnHand, 'disposal does not touch usable stock');
+    assert.equal(row.damagedQty, afterDamage.damagedQty - 1);
+    assert.equal((await journalsFor('sa-disposal')).length, 0, 'disposal must not post a second value loss');
+
+    await assertInventoryTiesToStatements(row.quantityOnHand * AVG_COST);
+  });
+
+  test('a damaged pullout carries no value and credits only the destination damaged pool', async () => {
+    await postStockOperation({
+      id: 'sa-dmg-for-pullout',
+      referenceNumber: 'SA-DMG-PLT',
+      type: 'DAMAGE',
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1 }],
+    });
+    const afterDamage = await stockRow();
+    await postStockOperation({
+      id: 'sa-dmg-pullout',
+      referenceNumber: 'SA-DMG-PLT-OUT',
+      type: 'PULLOUT',
+      destinationWarehouseId: DEST,
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1, condition: 'DAMAGED_STOCK' }],
+    });
+    const afterDispatch = await stockRow();
+    assert.equal(afterDispatch.quantityOnHand, afterDamage.quantityOnHand, 'damaged pool dispatch does not touch usable stock');
+    assert.equal(afterDispatch.damagedQty, afterDamage.damagedQty - 1);
+    assert.equal((await journalsFor('sa-dmg-pullout')).length, 0, 'damaged pullout has no value journal');
+    const dispatchLedger = await pool!.query(
+      `SELECT count(*)::int AS count FROM transaction_logs WHERE reference_doc_id = 'sa-dmg-pullout'`
+    );
+    assert.equal(dispatchLedger.rows[0].count, 0, 'damaged pullout is not a QOH movement row');
+
+    const destBefore = await pool!.query(
+      `SELECT quantity_on_hand AS "quantityOnHand", damaged_qty AS "damagedQty"
+         FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, DEST]
+    );
+    const received = await post('/api/stock-operations/sa-dmg-pullout/receive', {});
+    assert.equal(received.status, 200, JSON.stringify(received.json));
+    const destAfter = await pool!.query(
+      `SELECT quantity_on_hand AS "quantityOnHand", damaged_qty AS "damagedQty"
+         FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, DEST]
+    );
+    assert.equal(
+      Number(destAfter.rows[0]?.quantityOnHand),
+      Number(destBefore.rows[0]?.quantityOnHand),
+      'receiving damaged stock must not credit usable quantity'
+    );
+    assert.equal(
+      Number(destAfter.rows[0]?.damagedQty),
+      Number(destBefore.rows[0]?.damagedQty) + 1,
+      'receiving damaged stock credits the damaged pool'
+    );
+    const receiptLedger = await pool!.query(
+      `SELECT count(*)::int AS count FROM transaction_logs WHERE reference_doc_id = 'sa-dmg-pullout'`
+    );
+    assert.equal(receiptLedger.rows[0].count, 0, 'damaged receipt writes no QOH movement row');
+    assert.equal((await journalsFor('sa-dmg-pullout')).length, 0, 'damaged receipt writes no journal');
+    const again = await post('/api/stock-operations/sa-dmg-pullout/receive', {});
+    assert.equal(again.status, 409, 'a second receive is refused');
+
+    await assertInventoryTiesToStatements((await stockRow()).quantityOnHand * AVG_COST);
+  });
+
+  test('a pullout receipt uses the stored dispatch cost after the source average changes, and retries are idempotent', async () => {
+    const dispatch = await postStockOperation({
+      id: 'sa-frozen-cost',
+      referenceNumber: 'SA-RCV-FROZEN',
+      type: 'PULLOUT',
+      destinationWarehouseId: DEST,
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1, condition: 'USABLE' }],
+    });
+    assert.equal(dispatch.items[0].unitCost, AVG_COST, 'dispatch cost is stamped on the document');
+
+    const destBefore = await pool!.query(
+      `SELECT quantity_on_hand AS "quantityOnHand" FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, DEST]
+    );
+    const beforeQty = Number(destBefore.rows[0]?.quantityOnHand) || 0;
+    await pool!.query(
+      `UPDATE inventory_stock SET average_cost = 150 WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, BR]
+    );
+    try {
+      const headers = { 'Idempotency-Key': 'sa-receive-key-1' };
+      const first = await post('/api/stock-operations/sa-frozen-cost/receive', { note: 'first attempt' }, headers);
+      assert.equal(first.status, 200, JSON.stringify(first.json));
+      const replay = await post('/api/stock-operations/sa-frozen-cost/receive', { note: 'first attempt' }, headers);
+      assert.equal(replay.status, 200, JSON.stringify(replay.json));
+      assert.deepEqual(replay.json, first.json, 'the replay returns the recorded first response');
+
+      const conflict = await post('/api/stock-operations/sa-frozen-cost/receive', { note: 'different body' }, headers);
+      assert.equal(conflict.status, 409, JSON.stringify(conflict.json));
+
+      const secondKey = await post(
+        '/api/stock-operations/sa-frozen-cost/receive',
+        { note: 'new key' },
+        { 'Idempotency-Key': 'sa-receive-key-2' }
+      );
+      assert.equal(secondKey.status, 409, 'already received is refused with a new key too');
+    } finally {
+      await pool!.query(
+        `UPDATE inventory_stock SET average_cost = $3 WHERE product_id = $1 AND branch_id = $2`,
+        [PRODUCT, BR, AVG_COST]
+      );
+    }
+
+    const destAfter = await pool!.query(
+      `SELECT quantity_on_hand AS "quantityOnHand" FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, DEST]
+    );
+    assert.equal(Number(destAfter.rows[0]?.quantityOnHand), beforeQty + 1, 'one receipt only, even after retries');
+
+    const ledgerRows = await pool!.query(
+      `SELECT quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged",
+              quantity_after AS "quantityAfter", unit_cost::numeric AS "unitCost"
+         FROM transaction_logs
+        WHERE reference_doc_id = 'sa-frozen-cost' AND change_type = 'PULLOUT' AND branch_id = $1`,
+      [DEST]
+    );
+    assert.equal(ledgerRows.rows.length, 1);
+    assert.equal(Number(ledgerRows.rows[0].quantityBefore), beforeQty);
+    assert.equal(Number(ledgerRows.rows[0].quantityChanged), 1);
+    assert.equal(Number(ledgerRows.rows[0].quantityAfter), beforeQty + 1);
+    assert.equal(Number(ledgerRows.rows[0].unitCost), AVG_COST, 'receipt keeps the dispatch cost, not the later source average');
+
+    const receiptJournal = (
+      await pool!.query(
+        `SELECT id FROM gl_journals WHERE source_id = 'sa-frozen-cost' AND source_type = 'STOCK_OPERATION_RECEIPT'`
+      )
+    ).rows[0];
+    assert.ok(receiptJournal, 'receipt journal exists');
+    const lines = await journalLines(receiptJournal.id);
+    assert.equal(lineFor(lines, inventoryCode).debit, AVG_COST, 'receipt restores the stored dispatch value');
+  });
+
+  test('a legacy pullout line with no stored cost falls back to the source average', async () => {
+    const bsRow = (await pool!.query(`SELECT date_bs AS bs FROM stock_operations WHERE id = 'sa-stockout'`)).rows[0];
+    const dateBS = String(bsRow?.bs || '');
+    await pool!.query('SELECT ensure_stock_operation_month_partition($1::date)', [TODAY]);
+    await pool!.query(
+      `INSERT INTO stock_operations
+         (id, reference_number, type, branch_id, branch_name,
+          destination_warehouse_id, destination_warehouse_name, date_ad, date_bs,
+          status, reason, items)
+       VALUES ($1, 'SA-LEGACY-RCV', 'PULLOUT', $2, 'SA Stock Branch',
+               $3, 'SA Destination Branch', $4, $5, 'DISPATCHED', 'SA legacy receipt probe', $6::jsonb)`,
+      [
+        'sa-legacy-cost',
+        BR,
+        DEST,
+        TODAY,
+        dateBS,
+        JSON.stringify([{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1, condition: 'USABLE' }]),
+      ]
+    );
+    const destBefore = await pool!.query(
+      `SELECT quantity_on_hand AS "quantityOnHand" FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, DEST]
+    );
+    const beforeQty = Number(destBefore.rows[0]?.quantityOnHand) || 0;
+    const received = await post('/api/stock-operations/sa-legacy-cost/receive', {});
+    assert.equal(received.status, 200, JSON.stringify(received.json));
+    const ledger = await pool!.query(
+      `SELECT quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged",
+              quantity_after AS "quantityAfter", unit_cost::numeric AS "unitCost"
+         FROM transaction_logs
+        WHERE reference_doc_id = 'sa-legacy-cost' AND change_type = 'PULLOUT' AND branch_id = $1`,
+      [DEST]
+    );
+    assert.equal(ledger.rows.length, 1);
+    assert.equal(Number(ledger.rows[0].quantityBefore), beforeQty);
+    assert.equal(Number(ledger.rows[0].quantityChanged), 1);
+    assert.equal(Number(ledger.rows[0].quantityAfter), beforeQty + 1);
+    assert.equal(Number(ledger.rows[0].unitCost), AVG_COST, 'legacy line falls back to the source weighted average');
+  });
+
+  test('multiple lines for one product record a running quantity before and after', async () => {
+    const before = await stockRow();
+    const op = await postStockOperation({
+      id: 'sa-multi-lines',
+      referenceNumber: 'SA-MULTI-1',
+      type: 'MANUAL_ADJUSTMENT',
+      items: [
+        { productId: PRODUCT, productName: PRODUCT_NAME, quantity: -1 },
+        { productId: PRODUCT, productName: PRODUCT_NAME, quantity: -2 },
+      ],
+    });
+    assert.equal(op.items.length, 2);
+    assert.ok(op.items.every((item: any) => Number(item.unitCost) === AVG_COST));
+    const row = await stockRow();
+    assert.equal(row.quantityOnHand, before.quantityOnHand - 3);
+
+    const rows = (
+      await pool!.query(
+        `SELECT quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged",
+                quantity_after AS "quantityAfter", unit_cost::numeric AS "unitCost"
+           FROM transaction_logs
+          WHERE id LIKE 'txn-sa-multi-lines-%'
+          ORDER BY quantity_before DESC, id ASC`
+      )
+    ).rows;
+    assert.equal(rows.length, 2);
+    assert.equal(Number(rows[0].quantityBefore), before.quantityOnHand);
+    assert.equal(Number(rows[0].quantityChanged), -1);
+    assert.equal(Number(rows[0].quantityAfter), before.quantityOnHand - 1);
+    assert.equal(Number(rows[1].quantityBefore), before.quantityOnHand - 1);
+    assert.equal(Number(rows[1].quantityChanged), -2);
+    assert.equal(Number(rows[1].quantityAfter), before.quantityOnHand - 3);
+    for (const entry of rows) {
+      assert.equal(Number(entry.quantityBefore) + Number(entry.quantityChanged), Number(entry.quantityAfter));
+      assert.equal(Number(entry.unitCost), AVG_COST);
+    }
+  });
+
+  test('reversal paths refuse a received pullout and a repeated reversal', async () => {
+    await postStockOperation({
+      id: 'sa-received-guard',
+      referenceNumber: 'SA-RCV-GUARD',
+      type: 'PULLOUT',
+      destinationWarehouseId: DEST,
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1, condition: 'USABLE' }],
+    });
+    const received = await post('/api/stock-operations/sa-received-guard/receive', {});
+    assert.equal(received.status, 200, JSON.stringify(received.json));
+    const beforeBlocked = await stockRow();
+    const blocked = await post('/api/stock-operations/sa-received-guard/reverse-pullout', { reason: 'SA blocked' });
+    assert.ok(blocked.status >= 400 && blocked.status < 500, JSON.stringify(blocked.json));
+    assert.deepEqual(await stockRow(), beforeBlocked, 'a received pullout cannot be returned from the source');
+
+    await postStockOperation({
+      id: 'sa-dmg-rev-twice',
+      referenceNumber: 'SA-DMG-REV2',
+      type: 'DAMAGE',
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1 }],
+    });
+    const firstReverse = await post('/api/stock-operations/sa-dmg-rev-twice/reverse', { reason: 'SA reverse once' });
+    assert.equal(firstReverse.status, 200, JSON.stringify(firstReverse.json));
+    const afterFirstReverse = await stockRow();
+    const secondReverse = await post('/api/stock-operations/sa-dmg-rev-twice/reverse', { reason: 'SA reverse twice' });
+    assert.ok(secondReverse.status >= 400 && secondReverse.status < 500, JSON.stringify(secondReverse.json));
+    assert.deepEqual(await stockRow(), afterFirstReverse, 'a damage reversal cannot be applied twice');
+
+    await postStockOperation({
+      id: 'sa-con-rev-twice',
+      referenceNumber: 'SA-CON-REV2',
+      type: 'CONSUMABLE_ISSUE',
+      employeeId: EMPLOYEE,
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1 }],
+    });
+    const conReverse = await post('/api/stock-operations/sa-con-rev-twice/reverse-consumable', { reason: 'SA con once' });
+    assert.equal(conReverse.status, 200, JSON.stringify(conReverse.json));
+    const afterConReverse = await stockRow();
+    const conAgain = await post('/api/stock-operations/sa-con-rev-twice/reverse-consumable', { reason: 'SA con twice' });
+    assert.ok(conAgain.status >= 400 && conAgain.status < 500, JSON.stringify(conAgain.json));
+    assert.deepEqual(await stockRow(), afterConReverse, 'a consumable reversal cannot be applied twice');
+  });
+
+  test('a direct damaged-level correction writes no phantom quantity ledger row', async () => {
+    const before = await stockRow();
+    const res = await patch(`/api/stock/stk-${BR.toLowerCase()}-${PRODUCT}`, {
+      quantityOnHand: before.quantityOnHand,
+      damagedQty: before.damagedQty + 1,
+      changeType: 'DAMAGE',
+      reason: 'SA damaged pool direct check',
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const row = await stockRow();
+    assert.equal(row.quantityOnHand, before.quantityOnHand);
+    assert.equal(row.damagedQty, before.damagedQty + 1);
+    const phantom = await pool!.query(
+      `SELECT count(*)::int AS count FROM transaction_logs
+        WHERE product_id = $1 AND branch_id = $2 AND reference_doc_id = 'SA damaged pool direct check'`,
+      [PRODUCT, BR]
+    );
+    assert.equal(phantom.rows[0].count, 0, 'a damaged-pool-only edit is not a quantity-on-hand movement');
+    await assertInventoryTiesToStatements(row.quantityOnHand * AVG_COST);
+  });
+
+  test('movements with no usable cost are refused before any stock changes', async () => {
+    const previousProducts = [...liveProducts];
+    await pool!.query(
+      `INSERT INTO products
+        (id, name, sku, category, product_group, unit, cost_price, selling_price,
+         requires_serial_tracking, tracking_type)
+       VALUES ('sa-nocost', 'SA No Cost', 'SA-NOCOST', 'Equipment', 'Product Item', 'Pcs', 0, 0, FALSE, 'QUANTITY_ONLY')`
+    );
+    setProducts([
+      ...previousProducts,
+      {
+        id: 'sa-nocost',
+        name: 'SA No Cost',
+        sku: 'SA-NOCOST',
+        category: 'Equipment',
+        productGroup: 'Product Item',
+        unit: 'Pcs',
+        costPrice: 0,
+        sellingPrice: 0,
+        requiresSerialTracking: false,
+        trackingType: 'QUANTITY_ONLY',
+      } as any,
+    ]);
+    await pool!.query(
+      `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost, min_reorder_level)
+       VALUES ('stk-br-sa-nocost', 'sa-nocost', $1, 5, 0, 5)`,
+      [BR]
+    );
+    try {
+      const pull = await post('/api/stock-operations', {
+        id: 'sa-nocost-pull',
+        referenceNumber: 'SA-NOCOST-PULL',
+        type: 'PULLOUT',
+        branchId: BR,
+        dateAD: TODAY,
+        destinationWarehouseId: 'WH001',
+        items: [{ productId: 'sa-nocost', productName: 'SA No Cost', quantity: 1, condition: 'USABLE' }],
+      });
+      assert.equal(pull.status, 400, JSON.stringify(pull.json));
+      assert.match(String(pull.json.message), /no usable stock cost/i);
+
+      const adjust = await post('/api/stock-operations', {
+        id: 'sa-nocost-adjust',
+        referenceNumber: 'SA-NOCOST-ADJ',
+        type: 'MANUAL_ADJUSTMENT',
+        branchId: BR,
+        dateAD: TODAY,
+        destinationWarehouseId: 'WH001',
+        items: [{ productId: 'sa-nocost', productName: 'SA No Cost', quantity: 1 }],
+      });
+      assert.equal(adjust.status, 400, JSON.stringify(adjust.json));
+
+      const direct = await patch('/api/stock/stk-br-sa-nocost', {
+        quantityOnHand: 4,
+        reason: 'SA no cost correction',
+      });
+      assert.equal(direct.status, 400, JSON.stringify(direct.json));
+
+      const row = await pool!.query(
+        `SELECT quantity_on_hand AS "quantityOnHand", average_cost::numeric AS "averageCost"
+           FROM inventory_stock WHERE product_id = 'sa-nocost' AND branch_id = $1`,
+        [BR]
+      );
+      assert.equal(Number(row.rows[0].quantityOnHand), 5, 'refusals leave stock untouched');
+      assert.equal(Number(row.rows[0].averageCost), 0);
+      const ops = await pool!.query(
+        `SELECT count(*)::int AS count FROM stock_operations WHERE id LIKE 'sa-nocost%'`
+      );
+      assert.equal(ops.rows[0].count, 0, 'refused operations are not stored');
+      const txns = await pool!.query(
+        `SELECT count(*)::int AS count FROM transaction_logs WHERE product_id = 'sa-nocost'`
+      );
+      assert.equal(txns.rows[0].count, 0);
+    } finally {
+      await pool!.query("DELETE FROM transaction_logs WHERE product_id = 'sa-nocost'");
+      await pool!.query("DELETE FROM inventory_stock WHERE product_id = 'sa-nocost'");
+      await pool!.query("DELETE FROM products WHERE id = 'sa-nocost'");
+      setProducts(previousProducts);
+    }
+  });
+
+  test('reconciliation returns movements, journal lines and automatic integrity checks', async () => {
+    const report = await reconciliationReport();
+    assert.ok(Array.isArray(report.movements), 'movement detail is returned');
+    assert.ok(Array.isArray(report.journalLines), 'journal line detail is returned');
+    assert.equal(typeof report.integrity?.ok, 'boolean');
+    const stockoutMove = report.movements.find(
+      (row: any) => row.referenceDocId === 'SA-OUT-1' && row.changeType === 'STOCK_OUT'
+    );
+    assert.ok(stockoutMove, 'the stock-out movement is in the detail list');
+    assert.equal(stockoutMove.unitCost, AVG_COST);
+    assert.ok(stockoutMove.recordedAt, 'movement rows carry the wall-clock recording timestamp');
+    assert.equal(
+      Number(stockoutMove.quantityBefore) + Number(stockoutMove.quantityChanged),
+      Number(stockoutMove.quantityAfter)
+    );
+    const stockoutJournal = report.journalLines.find(
+      (row: any) => row.sourceId === 'sa-stockout' && row.accountCode === inventoryCode
+    );
+    assert.ok(stockoutJournal, 'related inventory journal line is in the detail list');
+    assert.equal(report.integrity.ok, true, `clean fixture integrity: ${JSON.stringify(report.integrity.issues)}`);
+
+    const bsRow = (await pool!.query(`SELECT date_bs AS bs FROM stock_operations WHERE id = 'sa-stockout'`)).rows[0];
+    const dateBS = String(bsRow?.bs || '');
+    await pool!.query(
+      `INSERT INTO transaction_logs
+         (id, transaction_number, product_id, product_sku, product_name, branch_id, change_type,
+          quantity_before, quantity_changed, quantity_after, unit_cost, reference_doc_id, timestamp_ad, timestamp_bs)
+       VALUES ('sa-broken-move', 'TXN-BROKEN', $1, 'SA-SKU', $2, $3, 'MANUAL_ADJUSTMENT',
+               5, -1, 5, 0, 'SA-BROKEN', $4, $5)`,
+      [PRODUCT, PRODUCT_NAME, BR, TODAY, dateBS]
+    );
+    try {
+      const broken = await reconciliationReport();
+      assert.equal(broken.integrity.ok, false);
+      const codes = broken.integrity.issues.map((issue: any) => issue.code);
+      assert.ok(codes.includes('MOVEMENT_BALANCE'), `expected MOVEMENT_BALANCE in ${JSON.stringify(codes)}`);
+      assert.ok(codes.includes('MISSING_COST'), `expected MISSING_COST in ${JSON.stringify(codes)}`);
+      const issue = broken.integrity.issues.find((entry: any) => entry.transactionId === 'sa-broken-move');
+      assert.ok(issue, 'the broken movement is named in the integrity issues');
+    } finally {
+      await pool!.query("DELETE FROM transaction_logs WHERE id = 'sa-broken-move'");
+    }
+    const cleanAgain = await reconciliationReport();
+    assert.equal(cleanAgain.integrity.ok, true, JSON.stringify(cleanAgain.integrity.issues));
+  });
+
+  test('a cancelled pullout cannot be received and a receipt reweights destination stock', async () => {
+    await postStockOperation({
+      id: 'sa-cancelled-receive',
+      referenceNumber: 'SA-RCV-CANCEL',
+      type: 'PULLOUT',
+      destinationWarehouseId: DEST,
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1, condition: 'USABLE' }],
+    });
+    await pool!.query("UPDATE stock_operations SET status = 'CANCELLED' WHERE id = 'sa-cancelled-receive'");
+    const cancelled = await post('/api/stock-operations/sa-cancelled-receive/receive', {});
+    assert.equal(cancelled.status, 409, JSON.stringify(cancelled.json));
+
+    await pool!.query(
+      `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost)
+       VALUES ($1, $2, $3, 2, 100)
+       ON CONFLICT (product_id, branch_id) DO UPDATE SET quantity_on_hand = 2, average_cost = 100`,
+      [`stk-${DEST.toLowerCase()}-${PRODUCT}`, PRODUCT, DEST]
+    );
+    await postStockOperation({
+      id: 'sa-reweight',
+      referenceNumber: 'SA-RCV-REWEIGHT',
+      type: 'PULLOUT',
+      destinationWarehouseId: DEST,
+      items: [{ productId: PRODUCT, productName: PRODUCT_NAME, quantity: 1, condition: 'USABLE' }],
+    });
+    const received = await post('/api/stock-operations/sa-reweight/receive', {});
+    assert.equal(received.status, 200, JSON.stringify(received.json));
+    const dest = await pool!.query(
+      `SELECT quantity_on_hand AS "quantityOnHand", average_cost::numeric AS "averageCost"
+         FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, DEST]
+    );
+    assert.equal(Number(dest.rows[0]?.quantityOnHand), 3);
+    const expectedAverage = Math.round(((2 * 100 + AVG_COST) / 3) * 10000) / 10000;
+    assert.equal(Number(dest.rows[0]?.averageCost), expectedAverage, 'destination average blends old value and receipt cost');
+    await syncMirror();
+  });
+
+  test('a positive stock correction with no average cost blends the carried cost', async () => {
+    const { rows: beforeRows } = await pool!.query(
+      `SELECT quantity_on_hand AS "quantityOnHand" FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, BR]
+    );
+    const beforeQty = Number(beforeRows[0]?.quantityOnHand) || 0;
+    await pool!.query(
+      'UPDATE inventory_stock SET average_cost = 0 WHERE product_id = $1 AND branch_id = $2',
+      [PRODUCT, BR]
+    );
+    try {
+      const res = await patch(`/api/stock/stk-${BR.toLowerCase()}-${PRODUCT}`, {
+        quantityOnHand: beforeQty + 1,
+        reason: 'SA zero-average correction',
+      });
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      const row = await stockRow();
+      const expectedAverage = Math.round(((1 * 120) / (beforeQty + 1)) * 10000) / 10000;
+      assert.equal(row.quantityOnHand, beforeQty + 1);
+      assert.equal(row.averageCost, expectedAverage, 'the carried product cost blends into the zero-cost row');
+      assert.equal(res.json.averageCost, expectedAverage);
+      await syncMirror();
+    } finally {
+      await pool!.query(
+        'UPDATE inventory_stock SET average_cost = $3 WHERE product_id = $1 AND branch_id = $2',
+        [PRODUCT, BR, AVG_COST]
+      );
+      await syncMirror();
+    }
   });
 });

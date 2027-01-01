@@ -100,7 +100,7 @@ export function buildAuditTrailQuery(
 // ---------------------------------------------------------------------------
 
 export const TXN_LOG_SELECT_PREFIX =
-  'SELECT id, transaction_number AS "transactionNumber", product_id AS "productId", product_sku AS "productSku", product_name AS "productName", branch_id AS "branchId", change_type AS "changeType", quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged", quantity_after AS "quantityAfter", unit_cost AS "unitCost", reference_doc_id AS "referenceDocId", timestamp_ad AS "timestampAD", timestamp_bs AS "timestampBS" FROM transaction_logs';
+  'SELECT id, transaction_number AS "transactionNumber", product_id AS "productId", product_sku AS "productSku", product_name AS "productName", branch_id AS "branchId", change_type AS "changeType", quantity_before AS "quantityBefore", quantity_changed AS "quantityChanged", quantity_after AS "quantityAfter", unit_cost AS "unitCost", reference_doc_id AS "referenceDocId", timestamp_ad AS "timestampAD", timestamp_bs AS "timestampBS", recorded_at AS "recordedAt" FROM transaction_logs';
 
 /**
  * Legacy-array safety cap. The dashboard, Audit Trail and movement ledger all
@@ -167,7 +167,7 @@ function buildTransactionLogWhere(opts: TransactionLogQueryOptions): { where: st
 export function buildTransactionLogQuery(opts: TransactionLogQueryOptions = {}): { sql: string; params: unknown[] } {
   const { where, params } = buildTransactionLogWhere(opts);
   const direction = opts.order === 'asc' ? 'ASC' : 'DESC';
-  let sql = `${TXN_LOG_SELECT_PREFIX}${where} ORDER BY timestamp_ad ${direction}, id ${direction}`;
+  let sql = `${TXN_LOG_SELECT_PREFIX}${where} ORDER BY recorded_at ${direction}, timestamp_ad ${direction}, id ${direction}`;
   if (opts.pageSize !== undefined) {
     params.push(Math.max(1, Math.floor(opts.pageSize)));
     sql += ` LIMIT $${params.length}`;
@@ -346,15 +346,26 @@ export const AUDIT_RECONCILE_LOCK_STOCK_SQL = `SELECT id, quantity_on_hand AS "q
  FROM inventory_stock WHERE product_id = $1 AND branch_id = $2 FOR UPDATE`;
 
 /** Sets the absolute counted quantity per variance item; id = stk-<branch>-<product>. */
-export const AUDIT_RECONCILE_STOCK_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand)
- VALUES ($1, $2, $3, $4)
- ON CONFLICT (id) DO UPDATE SET quantity_on_hand = EXCLUDED.quantity_on_hand;`;
+export const AUDIT_RECONCILE_STOCK_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, average_cost)
+ VALUES ($1, $2, $3, $4, $5)
+ ON CONFLICT (id) DO UPDATE SET
+   quantity_on_hand = EXCLUDED.quantity_on_hand,
+   average_cost = CASE
+     WHEN EXCLUDED.quantity_on_hand > inventory_stock.quantity_on_hand
+     THEN EXCLUDED.average_cost
+     ELSE inventory_stock.average_cost
+   END;`;
 
-export function auditReconcileStockParams(branchId: string, item: Record<string, any>): unknown[] {
+export function auditReconcileStockParams(
+  branchId: string,
+  item: Record<string, any>,
+  averageCost = 0
+): unknown[] {
   return [
     `stk-${branchId.toLowerCase()}-${item.productId}`,
     item.productId,
     branchId,
     Number(item.countedQty) || 0,
+    Math.max(0, Number(averageCost) || 0),
   ];
 }

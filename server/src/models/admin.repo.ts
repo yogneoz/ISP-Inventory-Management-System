@@ -452,7 +452,7 @@ export const LIVE_STOCK_RECALC_SQL = `WITH latest AS (
    SELECT DISTINCT ON (product_id, branch_id) product_id, branch_id, GREATEST(quantity_after, 0) AS quantity_after
    FROM transaction_logs
    WHERE change_type <> 'DAMAGE'
-   ORDER BY product_id, branch_id, timestamp_ad DESC, id DESC
+   ORDER BY product_id, branch_id, recorded_at DESC, timestamp_ad DESC, id DESC
  )
  UPDATE inventory_stock s
  SET quantity_on_hand = latest.quantity_after, last_updated = CURRENT_TIMESTAMP
@@ -471,7 +471,7 @@ export const LIVE_STOCK_RECALC_SQL = `WITH latest AS (
  * resets the running balance at each (product, branch) boundary.
  */
 export const LEDGER_BALANCE_SELECT_SQL =
-  'SELECT id, product_id AS "productId", branch_id AS "branchId", change_type AS "changeType", quantity_changed AS "quantityChanged", timestamp_ad AS "timestampAD" FROM transaction_logs ORDER BY timestamp_ad ASC, id ASC';
+  'SELECT id, product_id AS "productId", branch_id AS "branchId", change_type AS "changeType", quantity_changed AS "quantityChanged", timestamp_ad AS "timestampAD", recorded_at AS "recordedAt" FROM transaction_logs ORDER BY recorded_at ASC, timestamp_ad ASC, id ASC';
 
 /**
  * Applies one reconstructed (before, after) pair back onto its ledger row,

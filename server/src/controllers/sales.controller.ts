@@ -646,12 +646,16 @@ export async function post_salesInvoices(req: any, res: Response): Promise<any> 
         const item = items[itemIdx];
         const qty = Math.abs(Number(item.quantity)) || 0;
         const { stock, before } = findOrCreateDemoStock(inventoryStock, setInventoryStock, item.productId, targetBranchId);
+        const issueCost =
+          Number(stock.averageCost) > 0
+            ? Number(stock.averageCost)
+            : resolveLedgerUnitCost(products, item);
         stock.quantityOnHand = Math.max(0, before - qty);
         stock.lastUpdated = new Date().toISOString();
         newTxns.push(demoSalesInvoiceTxn(itemIdx, {
           productId: item.productId, productSku: item.sku, productName: item.productName,
           branchId: targetBranchId, quantityBefore: before, quantityChanged: -qty,
-          unitCost: resolveLedgerUnitCost(products, item), referenceDocId: invoiceNumber,
+          unitCost: issueCost, referenceDocId: invoiceNumber,
           timestampAD: newInv.invoiceDateAD, timestampBS: newInv.invoiceDateBS,
         }));
       }
@@ -1135,13 +1139,20 @@ export async function post_salesReturns(req: any, res: Response): Promise<any> {
         const demoTxns: TransactionLog[] = [];
         items.forEach((item: any, itemIdx: number) => {
           const qty = Math.abs(Number(item.quantity)) || 0;
+          const unitCost = resolveLedgerUnitCost(products, item);
           const { stock, before } = findOrCreateDemoStock(inventoryStock, setInventoryStock, item.productId, targetBranchId);
-          stock.quantityOnHand = before + qty;
+          const previousAverage = Number(stock.averageCost) || 0;
+          const nextQty = before + qty;
+          if (nextQty > 0) {
+            stock.averageCost =
+              Math.round(((before * previousAverage + qty * unitCost) / nextQty) * 10000) / 10000;
+          }
+          stock.quantityOnHand = nextQty;
           stock.lastUpdated = new Date().toISOString();
           demoTxns.push(demoSalesReturnTxn(itemIdx, {
             productId: item.productId, productSku: item.sku, productName: item.productName,
             branchId: targetBranchId, quantityBefore: before, quantityChanged: qty,
-            unitCost: resolveLedgerUnitCost(products, item), referenceDocId: returnNumber,
+            unitCost, referenceDocId: returnNumber,
             timestampAD: newRet.returnDateAD, timestampBS: newRet.returnDateBS,
           }));
         });
@@ -1281,13 +1292,25 @@ export async function post_salesReturnCancel(req: any, res: Response): Promise<a
       let demoCancelLine = 0;
       (ret.items || []).forEach((item: any) => {
         const redeductQty = Math.abs(Number(item.quantity)) || 0;
+        const unitCost = resolveLedgerUnitCost(products, item);
         const { stock, before } = findOrCreateDemoStock(inventoryStock, setInventoryStock, item.productId, ret.branchId);
-        stock.quantityOnHand = Math.max(0, before - redeductQty);
+        const previousAverage = Number(stock.averageCost) || 0;
+        const afterQty = Math.max(0, before - redeductQty);
+        stock.averageCost =
+          afterQty > 0
+            ? Math.max(
+                0,
+                Math.round(
+                  ((before * previousAverage - redeductQty * unitCost) / afterQty) * 10000
+                ) / 10000
+              )
+            : 0;
+        stock.quantityOnHand = afterQty;
         stock.lastUpdated = new Date().toISOString();
         demoCancelTxns.push(demoSalesReturnCancelTxn(demoCancelLine++, {
           productId: item.productId, productSku: item.sku, productName: item.productName,
           branchId: ret.branchId, quantityBefore: before, quantityChanged: -redeductQty,
-          unitCost: resolveLedgerUnitCost(products, item), referenceDocId: ret.returnNumber,
+          unitCost, referenceDocId: ret.returnNumber,
           timestampAD: srCancelAD, timestampBS: srCancelBS,
         }));
       });

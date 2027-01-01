@@ -391,22 +391,43 @@ export function buildReversalLedgerFromRestoredRows(
   }
 ): TransactionLog[] {
   const ledger: TransactionLog[] = [];
+  const totalsByProduct = new Map<string, number>();
   for (const item of items) {
     const qty = Number(item.quantity) || 0;
     if (qty <= 0) continue;
+    const productId = String(item.productId);
+    totalsByProduct.set(productId, (totalsByProduct.get(productId) || 0) + qty);
+  }
+  const restoredByProduct = new Map<string, number>();
+  for (const row of opts.restoredRows) restoredByProduct.set(String(row.productId), Number(row.quantityOnHand) || 0);
+  const running = new Map<string, number>();
+  for (const [productId, total] of totalsByProduct) {
+    const restored = restoredByProduct.get(productId);
+    if (restored !== undefined) {
+      running.set(productId, Math.max(0, restored - total));
+    } else {
+      const fallback = Number(
+        opts.fallbackStockRows.find(
+          (s) => s.productId === productId && s.branchId === op.branchId
+        )?.quantityOnHand
+      ) || 0;
+      running.set(productId, fallback);
+    }
+  }
+  const seenByProduct = new Map<string, number>();
+  for (const item of items) {
+    const qty = Number(item.quantity) || 0;
+    if (qty <= 0) continue;
+    const productId = String(item.productId);
     const product = opts.products.find((p) => p.id === item.productId);
-    const restoredRow = opts.restoredRows.find((r) => r.productId === item.productId);
-    const quantityAfter = restoredRow
-      ? restoredRow.quantityOnHand
-      : Number(
-          opts.fallbackStockRows.find(
-            (s) => s.productId === item.productId && s.branchId === op.branchId
-          )?.quantityOnHand
-        ) || 0;
-    const quantityBefore = restoredRow ? Math.max(0, quantityAfter - qty) : quantityAfter;
+    const seen = seenByProduct.get(productId) || 0;
+    seenByProduct.set(productId, seen + 1);
+    const quantityBefore = running.get(productId) ?? 0;
+    const quantityAfter = quantityBefore + qty;
+    running.set(productId, quantityAfter);
     const unitCost = Number(item.unitCost ?? item.costPerUnit ?? op.costPerUnit) || product?.costPrice || 0;
     ledger.push({
-      id: `txn-${op.id}-rev-${item.productId}`,
+      id: `txn-${op.id}-rev-${item.productId}${seen === 0 ? '' : `-${seen}`}`,
       transactionNumber: `${op.referenceNumber}-REV`,
       productId: item.productId,
       productSku: item.sku || product?.sku || '',
@@ -440,17 +461,26 @@ export function buildReversalLedgerWithStock(
   }
 ): TransactionLog[] {
   const ledger: TransactionLog[] = [];
+  const running = new Map<string, number>();
+  const seenByProduct = new Map<string, number>();
   for (const item of items) {
     const qty = Number(item.quantity) || 0;
     if (qty <= 0) continue;
+    const productId = String(item.productId);
     const product = opts.products.find((p) => p.id === item.productId);
     const stockRecord = opts.stockRows.find(
       (s) => s.productId === item.productId && s.branchId === op.branchId
     );
     const unitCost = Number(item.unitCost ?? item.costPerUnit ?? op.costPerUnit) || product?.costPrice || 0;
-    const quantityBefore = Number(stockRecord?.quantityOnHand) || 0;
+    const quantityBefore = running.has(productId)
+      ? (running.get(productId) as number)
+      : Number(stockRecord?.quantityOnHand) || 0;
+    const quantityAfter = quantityBefore + qty;
+    running.set(productId, quantityAfter);
+    const seen = seenByProduct.get(productId) || 0;
+    seenByProduct.set(productId, seen + 1);
     ledger.push({
-      id: `txn-${op.id}-rev-${item.productId}`,
+      id: `txn-${op.id}-rev-${item.productId}${seen === 0 ? '' : `-${seen}`}`,
       transactionNumber: `${op.referenceNumber}-REV`,
       productId: item.productId,
       productSku: item.sku || product?.sku || '',
@@ -459,7 +489,7 @@ export function buildReversalLedgerWithStock(
       changeType: 'DAMAGE_REVERSED',
       quantityBefore,
       quantityChanged: qty,
-      quantityAfter: quantityBefore + qty,
+      quantityAfter,
       unitCost,
       referenceDocId: op.referenceNumber,
       timestampAD: new Date(`${opts.reversalDateAD}T00:00:00.000Z`).toISOString(),
