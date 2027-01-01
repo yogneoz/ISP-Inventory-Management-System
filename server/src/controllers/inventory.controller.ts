@@ -16,7 +16,7 @@ import { getPgConnected, pgPool, inventoryStock, products, setTransactionLogs, w
 import { DamageRecord, TransactionLog, CustomerDeviceRecord } from '../../../client/src/types';
 import { calculateFixedAssetValues } from '../../../client/src/utils/depreciation';
 import { effectivePermission } from '../services/permissionOverrides.service';
-import { buildDamageRecordInsert, quarantineSerialsInDb, quarantineInMemorySerials, deriveDamageItems, validateReversalAvailability, buildReversalLedgerWithStock, buildReversalLedgerFromRestoredRows, restoreSerialsInDb, mirrorReversal, restoreInMemorySerials, buildDamagePoolLedgerChange } from '../services/damage.service';
+import { buildDamageRecordInsert, quarantineSerialsInDb, quarantineInMemorySerials, deriveDamageItems, validateReversalAvailability, buildReversalLedgerWithStock, buildReversalLedgerFromRestoredRows, restoreSerialsInDb, mirrorReversal, restoreInMemorySerials } from '../services/damage.service';
 import { shouldRestockOnUnassign, buildRestockTransaction, restoreInMemorySerial, cpeFindPatterns, buildCpeReversalClose } from '../services/unassignRestock.service';
 import { buildAssetCollectionNotes, collectCpeFixedAsset, exchangeCpeFixedAsset, exchangeOutLedgerId } from '../services/cpeAssetLifecycle.service';
 import {
@@ -88,6 +88,8 @@ import {
   LockedStockRow,
   STOCK_RETURN_QOH_BATCH_SQL,
   stockReturnQohBatchParams,
+  PULLOUT_RECEIVE_DAMAGED_SQL,
+  pulloutReceiveDamagedParams,
   DAMAGE_RECORD_CANCEL_BATCH_SQL,
   damageRecordCancelBatchParams,
   buildTxnMultiRowInsertSql,
@@ -269,13 +271,29 @@ export async function patch_Id(req: any, res: Response): Promise<any> {
       damagedQty: Number(mirror.damagedQty) || 0,
     };
     const next = computeStockLevelAdjustment(before, { quantityOnHand, damagedQty });
+    const delta = next.quantityOnHand - before.quantityOnHand;
+    const averageCost = Number(mirror.averageCost) || 0;
+    const productCost = Number(product?.costPrice) || 0;
+    const unitCost = averageCost > 0 ? averageCost : productCost;
+    if (delta !== 0 && !(unitCost > 0)) {
+      res.status(400).json({
+        message: `Cannot adjust stock for ${product?.name || mirror.productId}: no usable stock cost is available. Set a product cost or stock average cost first.`,
+      });
+      return;
+    }
     mirror.quantityOnHand = next.quantityOnHand;
     mirror.damagedQty = next.damagedQty;
+    if (delta > 0 && next.quantityOnHand > 0) {
+      mirror.averageCost =
+        Math.round(
+          ((before.quantityOnHand * averageCost + delta * unitCost) / next.quantityOnHand) * 10000
+        ) / 10000;
+    }
     if (minReorderLevel !== undefined) mirror.minReorderLevel = Number(minReorderLevel);
     mirror.lastUpdated = new Date().toISOString();
 
     const isDamageChange = changeType === 'DAMAGE' || next.damagedQty !== before.damagedQty;
-    if (isDamageChange || next.quantityOnHand !== before.quantityOnHand) {
+    if (delta !== 0) {
       const txn: TransactionLog = {
         id: `txn-stock-adjustment-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         transactionNumber: `TXN-ADJ-${Math.floor(10000 + Math.random() * 90000)}`,
@@ -284,12 +302,10 @@ export async function patch_Id(req: any, res: Response): Promise<any> {
         productName: product?.name || '',
         branchId: mirror.branchId,
         changeType: isDamageChange ? 'DAMAGE' : 'MANUAL_ADJUSTMENT',
-        quantityBefore: isDamageChange ? before.damagedQty : before.quantityOnHand,
-        quantityChanged: isDamageChange
-          ? buildDamagePoolLedgerChange(before.damagedQty, next.damagedQty).quantityChanged
-          : next.quantityOnHand - before.quantityOnHand,
-        quantityAfter: isDamageChange ? next.damagedQty : next.quantityOnHand,
-        unitCost: Number(product?.costPrice) || 0,
+        quantityBefore: before.quantityOnHand,
+        quantityChanged: delta,
+        quantityAfter: next.quantityOnHand,
+        unitCost,
         referenceDocId: reason || 'STOCK_ADJUSTMENT',
         timestampAD: new Date().toISOString(),
         timestampBS: todayBsForLedger,
@@ -522,6 +538,7 @@ try {
               damagedQty: 0,
               reservedQty: 0,
               incomingQty: 0,
+              averageCost: 0,
               lastUpdated: new Date().toISOString(),
             };
             setInventoryStock(withAppended(inventoryStock, stk));
@@ -537,11 +554,29 @@ try {
           const delta = targetCounted - qtyBefore;
           const prod = products.find((p) => p.id === item.productId);
           const average = auditValueCosts.get(String(item.productId));
+          const previousAverage =
+            average !== undefined ? average : Number(stk?.averageCost) || 0;
           // One cost basis for the journal, the movement row, the damage
           // register and the response: the branch's weighted average, with
           // the entered/product cost only as a legacy-row fallback.
           const movementCost =
-            average && average > 0 ? average : Number(item.unitCost) || prod?.costPrice || 0;
+            average && average > 0
+              ? average
+              : Number(item.unitCost) || Number(prod?.costPrice) || 0;
+          if (delta !== 0 && !(movementCost > 0)) {
+            throw new ApiError(
+              400,
+              `Cannot reconcile stock for ${prod?.name || item.productName || item.productId}: no usable stock cost is available. Set a product cost or stock average cost first.`
+            );
+          }
+          if (stk) {
+            stk.averageCost =
+              delta > 0 && targetCounted > 0
+                ? Math.round(
+                    ((qtyBefore * previousAverage + delta * movementCost) / targetCounted) * 10000
+                  ) / 10000
+                : previousAverage;
+          }
           if (delta !== 0) {
             auditMovements.push({
               productId: String(item.productId),
@@ -634,6 +669,20 @@ try {
       // rows were written, so the ledger silently missed every reconciliation
       // that ran without PG. Record them with the same real before/after the
       // PG path persists.
+      for (const item of varianceItems) {
+        const existing = inventoryStock.find((s) => s.productId === item.productId && s.branchId === branchId);
+        const qtyBefore = Number(existing?.quantityOnHand) || 0;
+        const delta = (Number(item.countedQty) || 0) - qtyBefore;
+        const prod = products.find((p) => p.id === item.productId);
+        const averageCost = Number(existing?.averageCost) || 0;
+        const cost = averageCost > 0 ? averageCost : Number(item.unitCost) || Number(prod?.costPrice) || 0;
+        if (delta !== 0 && !(cost > 0)) {
+          throw new ApiError(
+            400,
+            `Cannot reconcile stock for ${prod?.name || item.productName || item.productId}: no usable stock cost is available. Set a product cost or stock average cost first.`
+          );
+        }
+      }
       const auditTxns: TransactionLog[] = [];
       for (const item of varianceItems) {
         let stk = inventoryStock.find((s) => s.productId === item.productId && s.branchId === branchId);
@@ -646,6 +695,7 @@ try {
             damagedQty: 0,
             reservedQty: 0,
             incomingQty: 0,
+            averageCost: 0,
             lastUpdated: new Date().toISOString(),
           };
           setInventoryStock(withAppended(inventoryStock, createdRow));
@@ -655,13 +705,21 @@ try {
         const qtyBefore = auditedStk.quantityOnHand || 0;
         const targetCounted = Number(item.countedQty) || 0;
         const delta = targetCounted - qtyBefore;
-        const unitCost = item.unitCost || 0;
+        const prod = products.find((p) => p.id === item.productId);
+        const averageCost = Number(auditedStk.averageCost) || 0;
+        const unitCost =
+          averageCost > 0 ? averageCost : Number(item.unitCost) || Number(prod?.costPrice) || 0;
+        if (delta > 0 && targetCounted > 0) {
+          auditedStk.averageCost =
+            Math.round(
+              ((qtyBefore * averageCost + delta * unitCost) / targetCounted) * 10000
+            ) / 10000;
+        }
         auditedStk.quantityOnHand = targetCounted;
         auditedStk.lastUpdated = new Date().toISOString();
         totalAdjusted += 1;
         netFinancialImpact += delta * unitCost;
         if (delta === 0) continue;
-        const prod = products.find((p) => p.id === item.productId);
         auditTxns.push({
           id: `txn-${Date.now()}-${item.productId}-aud`,
           transactionNumber: `TXN-AUD-${Math.floor(10000 + Math.random() * 90000)}`,
@@ -673,7 +731,7 @@ try {
           quantityBefore: qtyBefore,
           quantityChanged: delta,
           quantityAfter: targetCounted,
-          unitCost: unitCost || prod?.costPrice || 0,
+          unitCost,
           referenceDocId: auditRefNumber || `AUDIT-${Date.now()}`,
           timestampAD: new Date().toISOString(),
           timestampBS: auditBsDate,
@@ -2212,6 +2270,33 @@ try {
         };
       });
 
+    // Resolve and stamp the dispatch cost on every line before any stock or
+    // journal write. A usable line with no usable cost is refused; a damaged
+    // pullout carries zero value. Receipts read this stored dispatch cost, so
+    // a later source-average change cannot break the transfer tie.
+    const stampOperationCosts = (costOfItem: (item: any) => number): void => {
+      for (const item of operationItems as any[]) {
+        const damagedPullout =
+          opType === 'PULLOUT' && String(item.condition || '').toUpperCase() === 'DAMAGED_STOCK';
+        const zeroManual = opType === 'MANUAL_ADJUSTMENT' && manualDeltaOf(item) === 0;
+        const resolved = damagedPullout || zeroManual ? 0 : Number(costOfItem(item)) || 0;
+        if (!damagedPullout && !zeroManual && !(resolved > 0)) {
+          throw new ApiError(
+            400,
+            `Cannot post ${opType} for ${item.productName || item.productId || 'item'}: no usable stock cost is available. Set a product cost or stock average cost first.`
+          );
+        }
+        item.unitCost = resolved;
+      }
+      totalValue = computeOperationTotalValue(operationItems as any[], (it: any) => Number(it.unitCost) || 0);
+      newOp.items = operationItems;
+      newOp.totalValue = totalValue;
+      for (let index = 0; index < operationTransactions.length; index++) {
+        const item = operationTransactionItems[index];
+        operationTransactions[index].unitCost = Number(item?.unitCost) || 0;
+      }
+    };
+
     if (getPgConnected()) {
       await withTransaction(async (client) => {
         // C3 (mirror step 4): lock the affected inventory_stock rows and
@@ -2231,14 +2316,18 @@ try {
           // the mirror the rows were drafted from can be stale, and an
           // inaccurate quantity_before/after would break the ledger's
           // before + changed = after invariant for concurrent movements.
+          const runningBefore = new Map<string, number>();
           for (const txn of operationTransactions) {
             const row = lockedMap.get(txn.productId);
-            if (!row) continue; // credit creates the row; mirror 0 is correct
-            const before = opType === 'DISPOSAL'
-              ? Number(row.damaged_qty) || 0
-              : Number(row.quantity_on_hand) || 0;
+            const pool = opType === 'DISPOSAL' ? 'damaged' : 'qoh';
+            const key = `${pool}:${txn.productId}`;
+            const initial = opType === 'DISPOSAL'
+              ? Number(row?.damaged_qty) || 0
+              : Number(row?.quantity_on_hand) || 0;
+            const before = runningBefore.has(key) ? (runningBefore.get(key) as number) : initial;
             txn.quantityBefore = before;
             txn.quantityAfter = Math.max(0, before + txn.quantityChanged);
+            runningBefore.set(key, txn.quantityAfter);
           }
           // Availability is aggregated PER PRODUCT (and pool): two lines of the
           // same product must not each fit inside the same locked balance. The
@@ -2278,7 +2367,7 @@ try {
           newOp.branchId,
           operationItems.map((item: any) => String(item.productId || ''))
         );
-        const resolvedOperationUnitCost = (item: any): number => {
+        stampOperationCosts((item: any) => {
           const average = stockValueCosts.get(String(item.productId));
           const explicitCost = Number(item.unitCost ?? item.costPerUnit ?? newOp.costPerUnit) || 0;
           const fallback =
@@ -2286,10 +2375,7 @@ try {
               ? explicitCost
               : Number(products.find((entry) => entry.id === item.productId)?.costPrice) || 0;
           return average && average > 0 ? average : fallback;
-        };
-        for (let index = 0; index < operationTransactions.length; index++) {
-          operationTransactions[index].unitCost = resolvedOperationUnitCost(operationTransactionItems[index]);
-        }
+        });
 
         // Slice 2: resolve every unit this operation consumes against the
         // register, inside the same transaction that moves the stock. Locks the
@@ -2307,7 +2393,7 @@ try {
         await client.query(ENSURE_STOCK_OPERATION_PARTITION_SQL, [newOp.dateAD]);
         await client.query(
           STOCK_OPERATION_INSERT_SQL,
-          stockOperationInsertParams(newOp, opType, totalValue, JSON.stringify(items))
+          stockOperationInsertParams(newOp, opType, totalValue, JSON.stringify(operationItems))
         );
 
         // One writer for the physical move: the custody ledger takes the units
@@ -2368,6 +2454,7 @@ try {
                 item.productId,
                 newOp.branchId,
                 manualDelta,
+                Number(item.unitCost) || 0,
               ]);
             }
           }
@@ -2376,25 +2463,25 @@ try {
           }
         }
 
-        // Stock-value journal. Damage, pullouts (usable lines), consumables and
-        // signed manual adjustments move inventory value; a pullout from the
-        // damaged pool does not (those units left inventory when damaged), and
-        // stock-out/disposal are valued by their own document path.
-        if (['DAMAGE', 'PULLOUT', 'CONSUMABLE_ISSUE', 'MANUAL_ADJUSTMENT'].includes(opType)) {
+        // Stock-value journal. Damage, usable pullouts, stock-out, consumables
+        // and signed manual adjustments move inventory value; a pullout from
+        // the damaged pool carries zero, and disposal writes off a unit that
+        // was already expensed when it was damaged.
+        if (['DAMAGE', 'PULLOUT', 'STOCK_OUT', 'CONSUMABLE_ISSUE', 'MANUAL_ADJUSTMENT'].includes(opType)) {
           const valueMovements = operationItems.flatMap((item: any) => {
             const qty = Number(item.quantity) || 0;
             const signedQty = opType === 'DAMAGE'
               ? -qty
               : opType === 'PULLOUT'
-                ? (item.condition === 'DAMAGED_STOCK' ? 0 : -qty)
-                : opType === 'CONSUMABLE_ISSUE'
+                ? (String(item.condition || '').toUpperCase() === 'DAMAGED_STOCK' ? 0 : -qty)
+                : opType === 'CONSUMABLE_ISSUE' || opType === 'STOCK_OUT'
                   ? -qty
                   : qty;
             if (signedQty === 0) return [];
             return [{
               productId: String(item.productId),
               quantity: signedQty,
-              unitCost: resolvedOperationUnitCost(item),
+              unitCost: Number(item.unitCost) || 0,
             }];
           });
           await postStockValueJournal(client, {
@@ -2454,6 +2541,20 @@ try {
         productName: (entry) => entry.productName,
       });
     }
+    if (!getPgConnected()) {
+      stampOperationCosts((item: any) => {
+        const mirrorStock = inventoryStock.find(
+          (entry) => entry.productId === item.productId && entry.branchId === newOp.branchId
+        );
+        const average = Number(mirrorStock?.averageCost) || 0;
+        const explicitCost = Number(item.unitCost ?? item.costPerUnit ?? newOp.costPerUnit) || 0;
+        const fallback =
+          explicitCost > 0
+            ? explicitCost
+            : Number(products.find((entry) => entry.id === item.productId)?.costPrice) || 0;
+        return average > 0 ? average : fallback;
+      });
+    }
     // Demo twin of the sale's seller coverage write (PG path wrote above).
     if (!getPgConnected() && opType === 'STOCK_OUT') {
       for (const capture of sellerWarrantyPlan.captures) recordWarrantyCoverageMirror(capture);
@@ -2476,6 +2577,7 @@ try {
             damagedQty: 0,
             reservedQty: 0,
             incomingQty: 0,
+            averageCost: 0,
             minReorderLevel: 5,
             lastUpdated: new Date().toISOString(),
           };
@@ -2488,7 +2590,18 @@ try {
           } else if (opType === 'PULLOUT' && item.condition === 'DAMAGED_STOCK') {
             stockRecord.damagedQty = Math.max(0, (stockRecord.damagedQty || 0) - quantity);
           } else if (opType === 'MANUAL_ADJUSTMENT') {
-            stockRecord.quantityOnHand = Math.max(0, (stockRecord.quantityOnHand || 0) + manualDelta);
+            const previousQty = Number(stockRecord.quantityOnHand) || 0;
+            const previousAverage = Number(stockRecord.averageCost) || 0;
+            const nextQty = Math.max(0, previousQty + manualDelta);
+            if (manualDelta > 0 && nextQty > 0) {
+              stockRecord.averageCost =
+                Math.round(
+                  ((previousQty * previousAverage + manualDelta * (Number(item.unitCost) || 0)) /
+                    nextQty) *
+                    10000
+                ) / 10000;
+            }
+            stockRecord.quantityOnHand = nextQty;
           } else {
             stockRecord.quantityOnHand -= quantity;
           }
@@ -2610,12 +2723,23 @@ try {
 
     if (getPgConnected()) {
       await withTransaction(async (client) => {
+        const lockedOp = await client.query(STOCK_OPERATION_FIND_FOR_RECEIVE_SQL, [op.id]);
+        const currentOp = lockedOp.rows[0];
+        if (!currentOp) throw new OperationError(404, 'Stock operation not found.');
+        if (String(currentOp.type) !== 'DAMAGE') throw new OperationError(400, 'Only DAMAGE stock operations can be reversed.');
+        if (currentOp.status === 'CANCELLED') throw new OperationError(400, 'This damage record has already been reversed.');
         // Batched stock restore: one set-based UPDATE restores every item's
         // damaged qty back to available stock (previously one UPDATE per
-        // item, holding the pooled client for the whole loop).
-        const stockDeltas = operationItems
-          .map((item: any) => ({ productId: item.productId, quantity: Number(item.quantity) || 0 }))
-          .filter((d: { productId: any; quantity: number }) => d.productId && d.quantity > 0);
+        // item, holding the pooled client for the whole loop). Aggregate
+        // duplicate product lines so one product is restored by its full qty.
+        const damageDeltaByProduct = new Map<string, number>();
+        for (const item of operationItems) {
+          const productId = String(item.productId || '');
+          const quantity = Number(item.quantity) || 0;
+          if (!productId || quantity <= 0) continue;
+          damageDeltaByProduct.set(productId, (damageDeltaByProduct.get(productId) || 0) + quantity);
+        }
+        const stockDeltas = [...damageDeltaByProduct].map(([productId, quantity]) => ({ productId, quantity }));
         let returnedRows: Array<{ product_id: string; quantity_on_hand: number | string }> = [];
         if (stockDeltas.length > 0) {
           // C3 (mirror step 4): lock the damaged-stock rows and re-verify
@@ -2816,29 +2940,44 @@ export async function post_reverseConsumable(req: any, res: Response): Promise<a
     const bsDayForRev = await findBsDayRecordForAdDate(reversalDateAD);
     const reversalDateBS = bsDayForRev.found ? `${bsDayForRev.record.bsDate} BS` : op.dateBS;
 
-    const reversalLedger: TransactionLog[] = operationItems.map((item: any) => {
-      const qty = Number(item.quantity) || 0;
-      const product = products.find((p) => p.id === item.productId);
-      const stockRecord = inventoryStock.find((s) => s.productId === item.productId && s.branchId === op.branchId);
-      const unitCost = Number(item.unitCost ?? item.costPerUnit ?? op.costPerUnit) || product?.costPrice || 0;
-      const quantityBefore = Number(stockRecord?.quantityOnHand) || 0;
-      return {
-        id: `txn-${op.id}-crev-${item.productId}`,
-        transactionNumber: `${op.referenceNumber}-CREV`,
-        productId: item.productId,
-        productSku: item.sku || product?.sku || '',
-        productName: product?.name || item.productName || 'Product',
-        branchId: op.branchId,
-        changeType: 'CONSUMABLE_ISSUE',
-        quantityBefore,
-        quantityChanged: qty,
-        quantityAfter: quantityBefore + qty,
-        unitCost,
-        referenceDocId: op.referenceNumber,
-        timestampAD: new Date(`${reversalDateAD}T00:00:00.000Z`).toISOString(),
-        timestampBS: reversalDateBS,
-      } as TransactionLog;
-    });
+    const buildConsumableReversalLedger = (beforeByProduct?: Map<string, number>): TransactionLog[] => {
+      const ledger: TransactionLog[] = [];
+      const running = new Map<string, number>();
+      const seenByProduct = new Map<string, number>();
+      for (const item of operationItems) {
+        const qty = Number(item.quantity) || 0;
+        if (qty <= 0) continue;
+        const productId = String(item.productId);
+        const product = products.find((p) => p.id === item.productId);
+        const mirrorRow = inventoryStock.find((s) => s.productId === item.productId && s.branchId === op.branchId);
+        const quantityBefore = running.has(productId)
+          ? (running.get(productId) as number)
+          : beforeByProduct?.get(productId) ?? (Number(mirrorRow?.quantityOnHand) || 0);
+        const quantityAfter = quantityBefore + qty;
+        running.set(productId, quantityAfter);
+        const seen = seenByProduct.get(productId) || 0;
+        seenByProduct.set(productId, seen + 1);
+        const unitCost = Number(item.unitCost ?? item.costPerUnit ?? op.costPerUnit) || Number(product?.costPrice) || 0;
+        ledger.push({
+          id: `txn-${op.id}-crev-${productId}${seen === 0 ? '' : `-${seen}`}`,
+          transactionNumber: `${op.referenceNumber}-CREV`,
+          productId: item.productId,
+          productSku: item.sku || product?.sku || '',
+          productName: product?.name || item.productName || 'Product',
+          branchId: op.branchId,
+          changeType: 'CONSUMABLE_ISSUE',
+          quantityBefore,
+          quantityChanged: qty,
+          quantityAfter,
+          unitCost,
+          referenceDocId: op.referenceNumber,
+          timestampAD: new Date(`${reversalDateAD}T00:00:00.000Z`).toISOString(),
+          timestampBS: reversalDateBS,
+        } as TransactionLog);
+      }
+      return ledger;
+    };
+    let reversalLedger: TransactionLog[] = [];
 
     const updatedOp: any = {
       ...op,
@@ -2851,12 +2990,32 @@ export async function post_reverseConsumable(req: any, res: Response): Promise<a
 
     if (getPgConnected()) {
       await withTransaction(async (client) => {
+        const lockedOp = await client.query(STOCK_OPERATION_FIND_FOR_RECEIVE_SQL, [op.id]);
+        const currentOp = lockedOp.rows[0];
+        if (!currentOp) throw new OperationError(404, 'Stock operation not found.');
+        if (String(currentOp.type) !== 'CONSUMABLE_ISSUE') throw new OperationError(400, 'Only CONSUMABLE_ISSUE stock operations can be reversed here.');
+        if (currentOp.status === 'CANCELLED') throw new OperationError(409, 'This consumable issue has already been reversed.');
         // Batched stock return: one set-based UPDATE returns every item's
         // quantity to branch stock (previously one UPDATE per item, holding
-        // the pooled client for the whole loop).
-        const stockDeltas = operationItems
-          .map((item: any) => ({ productId: item.productId, quantity: Number(item.quantity) || 0 }))
-          .filter((d: { productId: any; quantity: number }) => d.productId && d.quantity > 0);
+        // the pooled client for the whole loop). Aggregate duplicate lines.
+        const returnDeltaByProduct = new Map<string, number>();
+        for (const item of operationItems) {
+          const productId = String(item.productId || '');
+          const quantity = Number(item.quantity) || 0;
+          if (!productId || quantity <= 0) continue;
+          returnDeltaByProduct.set(productId, (returnDeltaByProduct.get(productId) || 0) + quantity);
+        }
+        const stockDeltas = [...returnDeltaByProduct].map(([productId, quantity]) => ({ productId, quantity }));
+        const beforeByProduct = new Map<string, number>();
+        if (stockDeltas.length > 0) {
+          const locked = await client.query(
+            STOCK_LOCK_FOR_UPDATE_SQL,
+            stockLockForUpdateParams(stockDeltas, op.branchId)
+          );
+          for (const row of (locked.rows || []) as LockedStockRow[]) {
+            beforeByProduct.set(String(row.product_id), Number(row.quantity_on_hand) || 0);
+          }
+        }
         // A person-directed issue put the units into custody, so the reversal
         // puts them back through the same ledger (holding down, branch stock up)
         // instead of crediting the shelf twice. Rows written before that link
@@ -2886,6 +3045,7 @@ export async function post_reverseConsumable(req: any, res: Response): Promise<a
             stockReturnQohBatchParams(stockDeltas, op.branchId)
           );
         }
+        reversalLedger = buildConsumableReversalLedger(beforeByProduct);
         await client.query(STOCK_OPERATION_CANCEL_SQL, [reversedBy, op.id]);
         // SER-1/D2: units this issue marked CONSUMED return to the branch's
         // IN_STOCK register. Only rows still attributed to this operation move.
@@ -2905,6 +3065,8 @@ export async function post_reverseConsumable(req: any, res: Response): Promise<a
           );
         }
       });
+    } else {
+      reversalLedger = buildConsumableReversalLedger();
     }
 
     // SER-1 demo-mode twin of the register restore.
@@ -3027,14 +3189,25 @@ async function reverseIssuedOperation(
     const bsDayForRev = await findBsDayRecordForAdDate(reversalDateAD);
     const reversalDateBS = bsDayForRev.found ? `${bsDayForRev.record.bsDate} BS` : op.dateBS;
 
-    const buildLedger = (beforeByProduct?: Map<string, number>): TransactionLog[] =>
-      usableItems.map((item: any) => {
+    const buildLedger = (beforeByProduct?: Map<string, number>): TransactionLog[] => {
+      const ledger: TransactionLog[] = [];
+      const running = new Map<string, number>();
+      const seenByProduct = new Map<string, number>();
+      for (const item of usableItems) {
         const qty = Number(item.quantity) || 0;
+        if (qty <= 0) continue;
+        const productId = String(item.productId);
         const product = products.find((p) => p.id === item.productId);
         const mirrorRow = inventoryStock.find((s) => s.productId === item.productId && s.branchId === op.branchId);
-        const quantityBefore = beforeByProduct?.get(String(item.productId)) ?? (Number(mirrorRow?.quantityOnHand) || 0);
-        return {
-          id: `txn-${op.id}-irev-${item.productId}`,
+        const quantityBefore = running.has(productId)
+          ? (running.get(productId) as number)
+          : beforeByProduct?.get(productId) ?? (Number(mirrorRow?.quantityOnHand) || 0);
+        const quantityAfter = quantityBefore + qty;
+        running.set(productId, quantityAfter);
+        const seen = seenByProduct.get(productId) || 0;
+        seenByProduct.set(productId, seen + 1);
+        ledger.push({
+          id: `txn-${op.id}-irev-${productId}${seen === 0 ? '' : `-${seen}`}`,
           transactionNumber: `${op.referenceNumber}-IREV`,
           productId: item.productId,
           productSku: item.sku || product?.sku || '',
@@ -3043,18 +3216,32 @@ async function reverseIssuedOperation(
           changeType: expectedType,
           quantityBefore,
           quantityChanged: qty,
-          quantityAfter: quantityBefore + qty,
-          unitCost: Number(item.unitCost ?? item.costPerUnit ?? op.costPerUnit) || product?.costPrice || 0,
+          quantityAfter,
+          unitCost: Number(item.unitCost ?? item.costPerUnit ?? op.costPerUnit) || Number(product?.costPrice) || 0,
           referenceDocId: op.referenceNumber,
           timestampAD: new Date(`${reversalDateAD}T00:00:00.000Z`).toISOString(),
           timestampBS: reversalDateBS,
-        } as TransactionLog;
-      });
+        } as TransactionLog);
+      }
+      return ledger;
+    };
 
     let reversalLedger: TransactionLog[] = [];
 
     if (getPgConnected()) {
       await withTransaction(async (client) => {
+        const lockedOp = await client.query(STOCK_OPERATION_FIND_FOR_RECEIVE_SQL, [op.id]);
+        const currentOp = lockedOp.rows[0];
+        if (!currentOp) throw new OperationError(404, 'Stock operation not found.');
+        if (String(currentOp.type || '').toUpperCase() !== expectedType) {
+          throw new OperationError(400, `Only ${expectedType} stock operations can be reversed here.`);
+        }
+        if (currentOp.status === 'CANCELLED') {
+          throw new OperationError(400, 'This stock operation has already been reversed.');
+        }
+        if (expectedType === 'PULLOUT' && currentOp.status === 'RECEIVED') {
+          throw new OperationError(400, 'This pullout has already been received at its destination and can no longer be reversed.');
+        }
         const beforeByProduct = new Map<string, number>();
         if (usableItems.length > 0) {
           const locked = await client.query(
@@ -3064,9 +3251,14 @@ async function reverseIssuedOperation(
           for (const row of (locked.rows || []) as LockedStockRow[]) {
             beforeByProduct.set(String(row.product_id), Number(row.quantity_on_hand) || 0);
           }
-          const stockDeltas = usableItems
-            .map((item: any) => ({ productId: item.productId, quantity: Number(item.quantity) || 0 }))
-            .filter((d: { productId: any; quantity: number }) => d.productId && d.quantity > 0);
+          const returnDeltaByProduct = new Map<string, number>();
+          for (const item of usableItems) {
+            const productId = String(item.productId || '');
+            const quantity = Number(item.quantity) || 0;
+            if (!productId || quantity <= 0) continue;
+            returnDeltaByProduct.set(productId, (returnDeltaByProduct.get(productId) || 0) + quantity);
+          }
+          const stockDeltas = [...returnDeltaByProduct].map(([productId, quantity]) => ({ productId, quantity }));
           if (stockDeltas.length > 0) {
             await client.query(
               STOCK_RETURN_QOH_BATCH_SQL,
@@ -3183,6 +3375,12 @@ export async function post_reverseStockOut(req: any, res: Response): Promise<any
 /** Forwarded from inventory.routes.ts (post_receive). */
 export async function post_receive(req: any, res: Response): Promise<any> {
 try {
+    const idemKey = idempotencyKeyOf(req);
+    const idemScope = 'stock.operations.receive';
+    const idemSnapshot = idempotencySnapshot(req);
+    const replayed = await replayStockRequest(idemScope, idemSnapshot, idemKey);
+    if (replayed) return res.status(200).json(replayed.body);
+
     const { id } = req.params;
     // Mirror step 3: PG-first read — DB truth drives the 409 pre-check, the
     // transaction fallbacks and the response body; the mirror below only
@@ -3193,121 +3391,162 @@ try {
       const r = await pgPool.query(STOCK_OPERATION_FIND_BY_ID_SQL, [id]);
       if (r.rows.length > 0) op = r.rows[0];
     }
+    if (!op) {
+      res.status(404).json({ message: 'Stock operation not found.' });
+      return;
+    }
     if (op && op.status === 'RECEIVED') {
       res.status(409).json({ message: 'This stock operation has already been received.' });
       return;
     }
+    if (op && op.status === 'CANCELLED') {
+      res.status(409).json({ message: 'This stock operation has been cancelled and cannot be received.' });
+      return;
+    }
 
-    // Receiving a pullout reverses the source branch's stock-expense debit,
-    // so the destination row uses PULLOUT with a positive signed quantity and
-    // the source branch's weighted-average cost. The stock-expense source
-    // query then subtracts it, matching the destination's GL credit.
+    // Receiving a pullout reverses the source branch's stock-expense debit at
+    // the dispatch cost stored on each line. The destination row uses PULLOUT
+    // with a positive signed quantity; the stock-expense source query then
+    // subtracts it, matching the destination's GL credit. A legacy line with
+    // no stored dispatch cost falls back to the source average/product cost.
     const receiveTxns: TransactionLog[] = [];
-    const buildReceiveTxn = (
-      receiveOp: { id: string; referenceNumber?: string },
-      item: any,
-      idx: number,
-      whId: string,
-      qty: number,
-      before: number,
-      unitCostOverride?: number
-    ): TransactionLog => {
-      const product = products.find((entry) => entry.id === item.productId);
-      return {
-        id: `txn-${receiveOp.id}-recv-${item.productId}`,
-        transactionNumber: `${receiveOp.referenceNumber || receiveOp.id}-RCV-${idx + 1}`,
-        productId: item.productId,
-        productSku: product?.sku || item.sku || '',
-        productName: product?.name || item.productName || 'Product',
-        branchId: whId,
-        changeType: 'PULLOUT',
-        quantityBefore: before,
-        quantityChanged: qty,
-        quantityAfter: before + qty,
-        unitCost:
-          unitCostOverride ??
-          (Number(item.unitCost ?? item.costPerUnit ?? product?.costPrice) || 0),
-        referenceDocId: receiveOp.id,
-        timestampAD: new Date(`${op?.dateAD || businessDateAD()}T00:00:00.000Z`).toISOString(),
-        timestampBS: op?.dateBS || '',
-      } as TransactionLog;
+    const lineOccurrences = new Map<string, number>();
+    const lineIdxByCall = { value: 0 };
+    const receiveTxnId = (receiveOpId: string, productId: string): string => {
+      const seen = lineOccurrences.get(productId) || 0;
+      lineOccurrences.set(productId, seen + 1);
+      const base = `txn-${receiveOpId}-recv-${productId}`;
+      return seen === 0 ? base : `${base}-${seen}`;
     };
+    interface ReceivePlan {
+      item: any;
+      qty: number;
+      damaged: boolean;
+      cost: number;
+      before: number;
+      productId: string;
+    }
 
     if (getPgConnected()) {
       await withTransaction(async (client) => {
         const current = await client.query(STOCK_OPERATION_FIND_FOR_RECEIVE_SQL, [id]);
-        if (!current.rows[0]) throw new Error('Stock operation not found.');
-        if (current.rows[0].status === 'RECEIVED') throw new Error('This stock operation has already been received.');
-        await client.query(STOCK_OPERATION_SET_STATUS_SQL, ['RECEIVED', id]);
-        const whId = current.rows[0].destinationWarehouseId || op?.destinationWarehouseId || 'WH001';
-        const items = typeof current.rows[0].items === 'string' ? JSON.parse(current.rows[0].items) : (current.rows[0].items || op?.items || []);
-        // Lock the destination rows so each receipt PULLOUT row records the TRUE
-        // quantity before/after inside this same transaction.
+        const row = current.rows[0];
+        if (!row) throw new OperationError(404, 'Stock operation not found.');
+        if (row.status === 'RECEIVED') {
+          throw new OperationError(409, 'This stock operation has already been received.');
+        }
+        if (row.status === 'CANCELLED') {
+          throw new OperationError(409, 'This stock operation has been cancelled and cannot be received.');
+        }
+        const whId = row.destinationWarehouseId || op?.destinationWarehouseId || 'WH001';
+        const items: any[] =
+          typeof row.items === 'string' ? JSON.parse(row.items) : (row.items || op?.items || []);
+        // Lock the destination rows so each receipt PULLOUT row records the
+        // TRUE quantity before/after inside this same transaction.
         const lockedRows = await client.query(
           STOCK_LOCK_FOR_UPDATE_SQL,
           stockLockForUpdateParams(items as Array<{ productId: string }>, whId)
         );
-        const beforeByProduct = new Map<string, number>(
-          (lockedRows.rows || []).map((row: any) => [String(row.product_id), Number(row.quantity_on_hand) || 0])
+        const lockedQtyByProduct = new Map<string, number>(
+          (lockedRows.rows || []).map((locked: any) => [
+            String(locked.product_id),
+            Number(locked.quantity_on_hand) || 0,
+          ])
         );
-        const sourceBranchId = String(current.rows[0].branchId || op?.branchId || '');
+        const sourceBranchId = String(row.branchId || op?.branchId || '');
         const valuedItems = items.filter(
-          (item: any) => item.condition !== 'DAMAGED_STOCK' && (Number(item.quantity) || 0) > 0
+          (item: any) =>
+            String(item.condition || '').toUpperCase() !== 'DAMAGED_STOCK' &&
+            (Number(item.quantity) || 0) > 0
         );
         const sourceCosts = await loadStockAverageCosts(
           client,
           sourceBranchId,
           valuedItems.map((item: any) => String(item.productId || ''))
         );
-        const receiveValueMovements: Array<{ productId: string; quantity: number; unitCost: number }> = [];
-        let lineIdx = 0;
+        const rawDate = row.dateAD || op?.dateAD || businessDateAD();
+        const receiptDateAD = rawDate instanceof Date
+          ? rawDate.toISOString().slice(0, 10)
+          : String(rawDate).slice(0, 10);
+        const receiptDateBS = row.dateBS || op?.dateBS || '';
+        const receiveOpRef = {
+          id,
+          referenceNumber: row.referenceNumber || op?.referenceNumber || id,
+        };
+        const runningBefore = new Map<string, number>();
+        const plans: ReceivePlan[] = [];
         for (const item of items) {
           const qty = Number(item.quantity) || 1;
-          const before = beforeByProduct.get(String(item.productId)) || 0;
+          const productId = String(item.productId);
+          const damaged = String(item.condition || '').toUpperCase() === 'DAMAGED_STOCK';
           const product = products.find((entry) => entry.id === item.productId);
-          const sourceAverage = sourceCosts.get(String(item.productId));
-          const fallback = Number(item.unitCost ?? item.costPerUnit) || Number(product?.costPrice) || 0;
-          const receiptCost =
-            item.condition === 'DAMAGED_STOCK'
-              ? 0
+          const storedCost = Number(item.unitCost ?? item.costPerUnit) || 0;
+          const sourceAverage = sourceCosts.get(productId);
+          const receiptCost = damaged
+            ? 0
+            : storedCost > 0
+              ? storedCost
               : sourceAverage && sourceAverage > 0
                 ? sourceAverage
-                : fallback;
-          await client.query(PULLOUT_RECEIVE_STOCK_SQL, pulloutReceiveStockParams(whId, item));
-          receiveTxns.push(
-            buildReceiveTxn(
-              { id, referenceNumber: op?.referenceNumber },
-              item,
-              lineIdx++,
-              whId,
-              qty,
-              before,
-              receiptCost
-            )
-          );
-          if (item.condition !== 'DAMAGED_STOCK') {
-            receiveValueMovements.push({
-              productId: String(item.productId),
-              quantity: qty,
-              unitCost: receiptCost,
-            });
+                : Number(product?.costPrice) || 0;
+          if (!damaged && qty > 0 && !(receiptCost > 0)) {
+            throw new OperationError(
+              400,
+              `Cannot receive pullout for ${item.productName || productId}: no usable stock cost is available.`
+            );
           }
+          const before = runningBefore.has(productId)
+            ? (runningBefore.get(productId) as number)
+            : lockedQtyByProduct.get(productId) ?? 0;
+          if (!damaged) runningBefore.set(productId, before + qty);
+          plans.push({ item, qty, damaged, cost: receiptCost, before, productId });
+        }
+        await client.query(STOCK_OPERATION_SET_STATUS_SQL, ['RECEIVED', id]);
+        const receiveValueMovements: Array<{ productId: string; quantity: number; unitCost: number }> = [];
+        for (const plan of plans) {
+          const { item, qty, damaged, cost, before, productId } = plan;
+          if (damaged) {
+            await client.query(PULLOUT_RECEIVE_DAMAGED_SQL, pulloutReceiveDamagedParams(whId, item));
+            continue;
+          }
+          await client.query(
+            PULLOUT_RECEIVE_STOCK_SQL,
+            pulloutReceiveStockParams(whId, item, cost)
+          );
+          const product = products.find((entry) => entry.id === item.productId);
+          receiveTxns.push({
+            id: receiveTxnId(id, productId),
+            transactionNumber: `${receiveOpRef.referenceNumber}-RCV-${++lineIdxByCall.value}`,
+            productId: item.productId,
+            productSku: product?.sku || item.sku || '',
+            productName: product?.name || item.productName || 'Product',
+            branchId: whId,
+            changeType: 'PULLOUT',
+            quantityBefore: before,
+            quantityChanged: qty,
+            quantityAfter: before + qty,
+            unitCost: cost,
+            referenceDocId: id,
+            timestampAD: new Date(`${receiptDateAD}T00:00:00.000Z`).toISOString(),
+            timestampBS: receiptDateBS,
+          } as TransactionLog);
+          receiveValueMovements.push({
+            productId,
+            quantity: qty,
+            unitCost: cost,
+          });
         }
         // The dispatch relieved the source branch's inventory at weighted
         // average; the receipt restores the same value at the destination. A
         // damaged-pool pullout carried no value when it left, so it carries
         // none back. Same transaction as the destination PULLOUT row and status flip.
-        if (String(current.rows[0].type) === 'PULLOUT' && receiveValueMovements.length > 0) {
-          const rawDate = current.rows[0].dateAD || op?.dateAD || businessDateAD();
-          const journalDateAD = rawDate instanceof Date
-            ? rawDate.toISOString().slice(0, 10)
-            : String(rawDate).slice(0, 10);
+        if (String(row.type) === 'PULLOUT' && receiveValueMovements.length > 0) {
           await postStockValueJournal(client, {
             branchId: whId,
-            journalDateAD,
+            journalDateAD: receiptDateAD,
             sourceType: 'STOCK_OPERATION_RECEIPT',
             sourceId: id,
-            memo: `Pullout receipt ${op?.referenceNumber || id}`,
+            memo: `Pullout receipt ${receiveOpRef.referenceNumber}`,
             movements: receiveValueMovements,
             actor: stockActor(req),
           });
@@ -3329,15 +3568,51 @@ try {
       // Demo mode: the destination warehouse credit previously never happened
       // at all here — only the status flipped, so received pullouts silently
       // vanished from stock. Credit the mirror and record the same PULLOUT
-      // receipt rows the PG path writes.
+      // receipt rows the PG path writes, using the same stored dispatch cost.
       const whId = op?.destinationWarehouseId || 'WH001';
       const items = (op?.items || []) as any[];
-      items.forEach((item: any, idx: number) => {
+      const rawDate = op?.dateAD || businessDateAD();
+      const receiptDateAD = String(rawDate).slice(0, 10);
+      const receiptDateBS = op?.dateBS || '';
+      const runningBefore = new Map<string, number>();
+      const plans: ReceivePlan[] = [];
+      for (const item of items) {
         const qty = Number(item.quantity) || 1;
+        const productId = String(item.productId);
+        const damaged = String(item.condition || '').toUpperCase() === 'DAMAGED_STOCK';
+        const product = products.find((entry) => entry.id === item.productId);
+        const storedCost = Number(item.unitCost ?? item.costPerUnit) || 0;
+        const sourceAverage =
+          Number(
+            inventoryStock.find((s) => s.productId === item.productId && s.branchId === op?.branchId)?.averageCost
+          ) || 0;
+        const cost = damaged
+          ? 0
+          : storedCost > 0
+            ? storedCost
+            : sourceAverage > 0
+              ? sourceAverage
+              : Number(product?.costPrice) || 0;
+        if (!damaged && qty > 0 && !(cost > 0)) {
+          throw new OperationError(
+            400,
+            `Cannot receive pullout for ${item.productName || productId}: no usable stock cost is available.`
+          );
+        }
+        const destExisting = inventoryStock.find(
+          (entry) => entry.productId === item.productId && entry.branchId === whId
+        );
+        const before = runningBefore.has(productId)
+          ? (runningBefore.get(productId) as number)
+          : Number(destExisting?.quantityOnHand) || 0;
+        if (!damaged) runningBefore.set(productId, before + qty);
+        plans.push({ item, qty, damaged, cost, before, productId });
+      }
+      for (const plan of plans) {
+        const { item, qty, damaged, cost, before, productId } = plan;
         let destStk = inventoryStock.find(
           (entry) => entry.productId === item.productId && entry.branchId === whId
         );
-        const before = Number(destStk?.quantityOnHand) || 0;
         if (!destStk) {
           const creditedRow: any = {
             id: `stk-${whId.toLowerCase()}-${item.productId}`,
@@ -3347,6 +3622,7 @@ try {
             damagedQty: 0,
             reservedQty: 0,
             incomingQty: 0,
+            averageCost: 0,
             minReorderLevel: 5,
             lastUpdated: new Date().toISOString(),
           };
@@ -3354,10 +3630,37 @@ try {
           destStk = creditedRow;
         }
         const creditedStk = destStk as NonNullable<typeof destStk>;
-        creditedStk.quantityOnHand = before + qty;
+        if (damaged) {
+          creditedStk.damagedQty = (creditedStk.damagedQty || 0) + qty;
+          creditedStk.lastUpdated = new Date().toISOString();
+          continue;
+        }
+        const previousAverage = Number(creditedStk.averageCost) || 0;
+        const nextQty = before + qty;
+        creditedStk.averageCost =
+          nextQty > 0
+            ? Math.round(((before * previousAverage + qty * cost) / nextQty) * 10000) / 10000
+            : previousAverage;
+        creditedStk.quantityOnHand = nextQty;
         creditedStk.lastUpdated = new Date().toISOString();
-        if (op) receiveTxns.push(buildReceiveTxn(op, item, idx, whId, qty, before));
-      });
+        const product = products.find((entry) => entry.id === item.productId);
+        receiveTxns.push({
+          id: receiveTxnId(op!.id, productId),
+          transactionNumber: `${op!.referenceNumber || op!.id}-RCV-${++lineIdxByCall.value}`,
+          productId: item.productId,
+          productSku: product?.sku || item.sku || '',
+          productName: product?.name || item.productName || 'Product',
+          branchId: whId,
+          changeType: 'PULLOUT',
+          quantityBefore: before,
+          quantityChanged: qty,
+          quantityAfter: before + qty,
+          unitCost: cost,
+          referenceDocId: op!.id,
+          timestampAD: new Date(`${receiptDateAD}T00:00:00.000Z`).toISOString(),
+          timestampBS: receiptDateBS,
+        } as TransactionLog);
+      }
       // Demo-mode twin of the PG receive transition.
       if (op) {
         setSerialLogs(
@@ -3375,10 +3678,13 @@ try {
       if (fresh.length > 0) setTransactionLogs([...fresh, ...transactionLogs]);
     }
     await logAuditEvent(req, 'RECEIVE_PULLOUT_BIN', 'STOCK_OPERATIONS', `Received Pullout Bin`);
-    res.json(op || { message: 'Stock operation received' });
+    const responseBody = op || { message: 'Stock operation received' };
+    await rememberStockResponse(idemScope, idemSnapshot, idemKey, 200, responseBody);
+    res.json(responseBody);
   } catch (err: any) {
-    console.error('Error receiving stock operation:', err);
-    res.status(500).json({ message: `Database error: ${err.message}` });
+    const mapped = errorResponse(err);
+    if (mapped.status >= 500) console.error('Error receiving stock operation:', err);
+    res.status(mapped.status).json({ message: mapped.message });
   }
 
 }
@@ -4655,6 +4961,7 @@ try {
             damagedQty: 0,
             reservedQty: 0,
             incomingQty: 0,
+            averageCost: 0,
             lastUpdated: new Date().toISOString(),
           };
           setInventoryStock(withAppended(inventoryStock, stk));

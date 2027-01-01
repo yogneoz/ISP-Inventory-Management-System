@@ -230,7 +230,7 @@ ISP-Inventory-Management-System/
 │                                      #   (legacy entry compatibility)
 └── tests/                             # Unit + integration tests (node:test) for services,
                                         #   repo query builders, HTTP middleware and the
-                                        #   drift/concurrency guards — 3697 tests; CI runs
+                                        #   drift/concurrency guards — 3708 tests; CI runs
                                         #   tsc + npm test + the source guards + the
                                         #   production build + the boot-timing gate +
                                         #   npm audit on every push/PR
@@ -1639,7 +1639,7 @@ fiscal-year states over real HTTP against a throwaway database built from `schem
 fails with the old 503 body on the pre-fix code.
 
 1. `npx tsc --noEmit` — type errors
-2. `npm test` — 3697 tests against a real PostgreSQL 18 service container
+2. `npm test` — 3708 tests against a real PostgreSQL 18 service container
    (schema.sql is applied first: it doubles as the fresh-install proof and the
    drift-guard baseline). Zero DB skips — no-DB skips are history. The two
    unconditional skips are Windows-only real-signal checks (a real OS SIGTERM
@@ -1704,7 +1704,7 @@ fails with the old 503 body on the pre-fix code.
    `secrets.guard`, plus new cases in `overrides.guard` and `ciLocal`) carry an
    estimated duration until the next measured run, so read `measuredAt` in
    `testDurations.json` to know which day the table describes. The gate is green
-   for today's 3697-test suite: run it before any session that adds or splits a
+   for today's 3708-test suite: run it before any session that adds or splits a
    test file, and do not leave a red `check:shard-plan` behind for the next one.
 
    The table is a measurement, not a constant, so a monthly job
@@ -1895,10 +1895,10 @@ the upgrade and delete the row.
 | override | consumer (who asks for it) | advisory | pinned | resolution | remove when | last reviewed |
 | --- | --- | --- | --- | --- | --- | --- |
 | `exceljs > uuid` | exceljs 4.4.0 → `uuid@^8.3.0` (spreadsheet export) | none — a version floor: uuid 8 is out of support and the rest of the tree is on 14 | `^11.1.1` | active | exceljs declares uuid >= 11 | 2026-12-09 |
-| `exceljs > minimatch` | exceljs → archiver → archiver-utils / readdir-glob → `minimatch@^5.1.0` | the ReDoS advisories the weekly audit reports against the 10.x line; no 10.x release is patched | `^11.0.10` | active | readdir-glob declares minimatch >= 11 | 2026-12-09 |
+| `exceljs > minimatch` | exceljs → archiver → archiver-utils / readdir-glob → `minimatch@^5.1.0` | the ReDoS advisories the weekly audit reports against the 10.x line; no 10.x release is patched | `^11.0.33` | active | readdir-glob declares minimatch >= 11 | 2027-01-01 |
 | `exceljs > unzipper` | exceljs 4.4.0 → `unzipper@^0.10.11` | the zip path-traversal advisory, fixed in 0.12.4 | `^0.12.5` | active | exceljs declares unzipper ^0.12 | 2026-12-09 |
 | `source-map-js` | @tailwindcss/node, postcss and css-tree all ask `^1.2.1` | GHSA-68fv-2mgg-jv7q (source-map-js < 1.2.2), and tailwindcss/vite is a production dependency | `^1.2.2` | inert | on the next lockfile refresh: every parent already allows 1.2.2, so delete the line and keep the resolved version | 2026-12-09 |
-| `glob` | rimraf 3.0.2 → `glob@^7.1.3`, archiver-utils → `^7.1.4` | the command-injection advisory against glob < 10 | `^14.0.6` | active | rimraf 4+ (it drops glob) or archiver asks >= 14 | 2026-12-09 |
+| `glob` | rimraf 3.0.2 → `glob@^7.1.3`, archiver-utils → `^7.1.4` | the command-injection advisory against glob < 10, and the 2027-01 glob advisories fixed by 15.0.14+ | `^15.0.21` | active | rimraf 4+ (it drops glob) or archiver asks >= 15 | 2027-01-01 |
 | `express > qs` | express 4.22.3 → `qs@~6.16.0` | the `qs` denial-of-service advisory below 6.16.1: express pinned the vulnerable minor with a tilde | `^6.17.1` | active | express asks >= 6.16.1 | 2026-12-09 |
 | `body-parser > qs` | body-parser 2.4.0 → `qs@^6.16.1`, and the body-parser 1.20.9 copy express ships → `qs@~6.16.0` | the same advisory, reached through both parsers — the tilde in the 1.20 line is the one that needed the pin | `^6.17.1` | active | express ships body-parser 2, or the 1.20 line widens past the vulnerable minor | 2026-12-09 |
 | `@expo/fingerprint > minimatch` | expo 58 → @expo/fingerprint → `minimatch@^10.2.6` | the two 10.x ReDoS advisories (see the paragraph above) | `^11.0.12` | active | @expo/fingerprint declares minimatch >= 11 | 2026-12-09 |

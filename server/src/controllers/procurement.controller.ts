@@ -1034,6 +1034,7 @@ try {
             damagedQty: 0,
             reservedQty: 0,
             incomingQty: 0,
+            averageCost: 0,
             minReorderLevel: 5,
             lastUpdated: new Date().toISOString(),
           };
@@ -1041,7 +1042,15 @@ try {
         }
         const before = Number(stk.quantityOnHand) || 0;
         const qty = Number(item.quantity) || 0;
-        stk.quantityOnHand = before + qty;
+        const netUnitCost = qty > 0 ? (lineNetAmounts[itemIdx] || 0) / qty : 0;
+        const nextQty = before + qty;
+        stk.averageCost =
+          nextQty > 0
+            ? Math.round(
+                (((Number(stk.averageCost) || 0) * before + netUnitCost * qty) / nextQty) * 10000
+              ) / 10000
+            : 0;
+        stk.quantityOnHand = nextQty;
         stk.lastUpdated = new Date().toISOString();
         // PURCHASE_INVOICE ledger row at the document's unit price (the cost
         // the business actually paid), mirroring the PG path's before/after.

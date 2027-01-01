@@ -716,8 +716,27 @@ try {
                 averageCost > 0
                   ? averageCost
                   : Number(item.unitCost) || Number(product?.costPrice) || 0;
+              if (delta !== 0 && !(unitCost > 0)) {
+                throw new ApiError(
+                  400,
+                  `Cannot reconcile stock for ${product?.name || item.productName || item.productId}: no usable stock cost is available. Set a product cost or stock average cost first.`
+                );
+              }
 
-              await client.query(AUDIT_RECONCILE_STOCK_SQL, auditReconcileStockParams(targetBranchId, item));
+              // Excess units add value at the carried cost without repricing the
+              // units already on hand; a shortage leaves the weighted average.
+              const nextAverageCost =
+                delta > 0 && targetCounted > 0
+                  ? Math.round(
+                      ((quantityBefore * averageCost + delta * unitCost) / targetCounted) * 10000
+                    ) / 10000
+                  : quantityBefore === 0
+                    ? 0
+                    : averageCost;
+              await client.query(
+                AUDIT_RECONCILE_STOCK_SQL,
+                auditReconcileStockParams(targetBranchId, item, nextAverageCost)
+              );
               if (delta !== 0) {
                 movements.push({ productId: String(item.productId), quantity: delta, unitCost });
               }

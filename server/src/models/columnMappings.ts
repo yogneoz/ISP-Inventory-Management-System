@@ -123,6 +123,7 @@ export const BOOTSTRAP_TABLES = {
       ['damaged_qty', 'damagedQty'],
       ['reserved_qty', 'reservedQty'],
       ['incoming_qty', 'incomingQty'],
+      ['average_cost', 'averageCost', '::float8'],
       ['min_reorder_level', 'minReorderLevel'],
     ],
   },
@@ -680,7 +681,7 @@ export const BOOTSTRAP_TABLES = {
   // longer include it.
   transactionLogs: {
     table: 'transaction_logs',
-    orderBy: 'timestamp_ad DESC',
+    orderBy: 'recorded_at DESC, timestamp_ad DESC, id DESC',
     cache: {},
     columns: [
       ['id', 'id'],
@@ -696,6 +697,7 @@ export const BOOTSTRAP_TABLES = {
       ['unit_cost', 'unitCost'],
       ['reference_doc_id', 'referenceDocId'],
       ['timestamp_ad', 'timestampAD'],
+      ['recorded_at', 'recordedAt'],
       ['timestamp_bs', 'timestampBS'],
     ],
   },

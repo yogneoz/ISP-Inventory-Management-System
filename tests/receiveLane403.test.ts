@@ -110,7 +110,7 @@ describe('receive lane 403s (route gate + handler lane gate)', () => {
   // unitCost is the issue cost a real dispatch stamps onto the line; without
   // it a receipt refuses rather than valuing the goods at zero.
   const shipItem = JSON.stringify([{ productId: PRODUCT, productName: 'RLT Product', quantitySent: 2, unitCost: 100 }]);
-  const opItem = JSON.stringify([{ productId: PRODUCT, quantity: 3 }]);
+  const opItem = JSON.stringify([{ productId: PRODUCT, quantity: 3, unitCost: 100 }]);
 
   before(async () => {
     if (!dbReachable) return;
@@ -123,6 +123,8 @@ describe('receive lane 403s (route gate + handler lane gate)', () => {
     await ensureReferenceData(pool!);
 
     // Clear leftovers from aborted runs, then seed idempotently.
+    await pool!.query("DELETE FROM gl_journals WHERE source_id LIKE 'rlt-%'");
+    await pool!.query("DELETE FROM transaction_logs WHERE product_id = 'rlt-prod' OR id LIKE 'txn-rlt-%'");
     await pool!.query("DELETE FROM stock_operations WHERE id LIKE 'rlt-%'");
     await pool!.query("DELETE FROM shipments WHERE id LIKE 'rlt-%' OR tracking_code LIKE 'ST-RLT-%'");
     await pool!.query("DELETE FROM inventory_stock WHERE product_id = 'rlt-prod'");
@@ -215,6 +217,8 @@ describe('receive lane 403s (route gate + handler lane gate)', () => {
     setShipments(shipments.filter((s) => !(s.id || '').startsWith('rlt-')) as any);
     setPermissionMatrix({});
     if (pool && dbReachable) {
+      await pool.query("DELETE FROM gl_journals WHERE source_id LIKE 'rlt-%'");
+      await pool.query("DELETE FROM transaction_logs WHERE product_id = 'rlt-prod' OR id LIKE 'txn-rlt-%'");
       await pool.query("DELETE FROM stock_operations WHERE id LIKE 'rlt-%'");
       await pool.query("DELETE FROM shipments WHERE id LIKE 'rlt-%' OR tracking_code LIKE 'ST-RLT-%'");
       await pool.query("DELETE FROM inventory_stock WHERE product_id = 'rlt-prod'");

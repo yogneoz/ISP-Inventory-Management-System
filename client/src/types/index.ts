@@ -264,6 +264,8 @@ export interface InventoryStock {
   damagedQty?: number;
   reservedQty: number;
   incomingQty: number;
+  /** Moving weighted-average cost, mirrored from inventory_stock.average_cost. */
+  averageCost?: number;
   lastUpdated: string;
   minReorderLevel?: number;
 }
@@ -1216,6 +1218,8 @@ export interface TransactionLog {
   referenceDocId?: string;
   timestampAD: string;
   timestampBS: string;
+  /** Wall-clock insert timestamp; timestampAD is the Nepal business date. */
+  recordedAt?: string;
 }
 
 export interface FinancialSummary {

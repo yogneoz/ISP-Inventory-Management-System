@@ -142,16 +142,18 @@ describe('stock upserts', () => {
   const stk = {
     id: 'stk-wh001-p1', productId: 'p1', branchId: 'WH001',
     quantityOnHand: 3, damagedQty: 1, reservedQty: 0, incomingQty: 2, minReorderLevel: 5,
+    averageCost: 6.5,
   };
 
-  test('levels upsert stamps NOW() server-side and refreshes qty/damaged/reorder', () => {
-    assert.match(STOCK_UPSERT_LEVELS_SQL, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, NOW\(\)\)/);
+  test('levels upsert stamps NOW() server-side and refreshes qty/damaged/reorder/cost', () => {
+    assert.match(STOCK_UPSERT_LEVELS_SQL, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, NOW\(\)\)/);
     assert.match(STOCK_UPSERT_LEVELS_SQL, /quantity_on_hand = EXCLUDED\.quantity_on_hand/);
     assert.match(STOCK_UPSERT_LEVELS_SQL, /damaged_qty = EXCLUDED\.damaged_qty/);
     assert.match(STOCK_UPSERT_LEVELS_SQL, /min_reorder_level = EXCLUDED\.min_reorder_level/);
-    assert.equal(maxPlaceholder(STOCK_UPSERT_LEVELS_SQL), 8);
+    assert.match(STOCK_UPSERT_LEVELS_SQL, /average_cost = EXCLUDED\.average_cost/);
+    assert.equal(maxPlaceholder(STOCK_UPSERT_LEVELS_SQL), 9);
     assert.deepEqual(stockUpsertLevelsParams({ ...stk, minReorderLevel: undefined }), [
-      'stk-wh001-p1', 'p1', 'WH001', 3, 1, 0, 2, 5,
+      'stk-wh001-p1', 'p1', 'WH001', 3, 1, 0, 2, 5, 6.5,
     ]);
   });
 
@@ -163,11 +165,13 @@ describe('stock upserts', () => {
     ]);
   });
 
-  test('reconcile upsert sets the absolute counted quantity', () => {
-    assert.match(STOCK_RECONCILE_UPSERT_SQL, /ON CONFLICT \(id\) DO UPDATE SET quantity_on_hand = EXCLUDED\.quantity_on_hand;/);
-    assert.equal(maxPlaceholder(STOCK_RECONCILE_UPSERT_SQL), 7);
+  test('reconcile upsert sets the absolute counted quantity and carries average cost on excess', () => {
+    assert.match(STOCK_RECONCILE_UPSERT_SQL, /quantity_on_hand = EXCLUDED\.quantity_on_hand/);
+    assert.match(STOCK_RECONCILE_UPSERT_SQL, /EXCLUDED\.quantity_on_hand > inventory_stock\.quantity_on_hand/);
+    assert.match(STOCK_RECONCILE_UPSERT_SQL, /THEN EXCLUDED\.average_cost/);
+    assert.equal(maxPlaceholder(STOCK_RECONCILE_UPSERT_SQL), 8);
     assert.deepEqual(stockReconcileUpsertParams(stk), [
-      'stk-wh001-p1', 'p1', 'WH001', 3, 1, 0, 2,
+      'stk-wh001-p1', 'p1', 'WH001', 3, 1, 0, 2, 6.5,
     ]);
   });
 });
@@ -371,14 +375,16 @@ describe('stock operations', () => {
     assert.equal(STOCK_OPERATION_SET_STATUS_SQL, 'UPDATE stock_operations SET status = $1 WHERE id = $2');
   });
 
-  test('receive upsert settles incoming units keyed on (product, branch)', () => {
-    assert.match(PULLOUT_RECEIVE_STOCK_SQL, /ON CONFLICT \(product_id, branch_id\) DO UPDATE SET\s*\n\s*quantity_on_hand = inventory_stock\.quantity_on_hand \+ \$4/);
-    assert.equal(maxPlaceholder(PULLOUT_RECEIVE_STOCK_SQL), 4);
+  test('receive upsert settles incoming units keyed on (product, branch) and reweights cost', () => {
+    assert.match(PULLOUT_RECEIVE_STOCK_SQL, /ON CONFLICT \(product_id, branch_id\) DO UPDATE SET\s*\n\s*average_cost = CASE/);
+    assert.match(PULLOUT_RECEIVE_STOCK_SQL, /quantity_on_hand = inventory_stock\.quantity_on_hand \+ \$4/);
+    assert.equal(maxPlaceholder(PULLOUT_RECEIVE_STOCK_SQL), 5);
     assert.deepEqual(
-      pulloutReceiveStockParams('WH001', { productId: 'p9', quantity: '2' }),
-      ['stk-wh001-p9', 'p9', 'WH001', 2]
+      pulloutReceiveStockParams('WH001', { productId: 'p9', quantity: '2' }, 75),
+      ['stk-wh001-p9', 'p9', 'WH001', 2, 75]
     );
     assert.equal(pulloutReceiveStockParams('WH001', { productId: 'p9' })[3], 1);
+    assert.equal(pulloutReceiveStockParams('WH001', { productId: 'p9' })[4], 0);
   });
 });
 

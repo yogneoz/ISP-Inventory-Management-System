@@ -280,6 +280,31 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
         );
       }
 
+      // A legacy pullout receipt row (TRANSFER_IN, no reference document) was
+      // received on a later date than its PULLOUT dispatch. Migration 0118
+      // must still match it and stamp the operation's dispatch cost.
+      await client.query(
+        `INSERT INTO products (id, sku, name, category, product_group)
+         VALUES ('legacy-prod', 'LEGACY-SKU', 'Legacy Product', 'Equipment', 'Product Item')`
+      );
+      await client.query(
+        `INSERT INTO stock_operations
+           (id, reference_number, type, branch_id, destination_warehouse_id,
+            date_ad, date_bs, status, reason, items)
+         VALUES ('legacy-late-op', 'LEGACY-LATE-OP', 'PULLOUT', 'b-replay', 'b-replay',
+                 DATE '2000-01-01', '2056-09-17', 'RECEIVED', 'Legacy late receipt fixture',
+                 '[{"productId":"legacy-prod","quantity":1,"condition":"USABLE","unitCost":42}]'::jsonb)`
+      );
+      await client.query(
+        `INSERT INTO transaction_logs
+           (id, transaction_number, product_id, product_sku, product_name, branch_id,
+            change_type, quantity_before, quantity_changed, quantity_after, unit_cost,
+            reference_doc_id, timestamp_ad, timestamp_bs)
+         VALUES ('txn-undefined-recv-legacy-prod', 'TXN-LEGACY-RCV', 'legacy-prod', '', 'Legacy Product',
+                 'b-replay', 'TRANSFER_IN', 0, 1, 1, 0, NULL,
+                 TIMESTAMPTZ '2000-01-06 00:00:00+00', '2056-09-22')`
+      );
+
       const result = await runSchemaMigrations(client as any, {
         baselineSql: SCHEMA_SQL,
         migrationsDir: REAL_MIGRATIONS_DIR,
@@ -319,6 +344,17 @@ describe('schema migration runner', { skip: skipNoDb }, () => {
       );
       assert.ok(finalRoles.includes('LOAN_PAYABLE'), 'LOAN_PAYABLE must survive the replay');
       assert.ok(finalRoles.includes('SALES_RETURNS'), 'SALES_RETURNS must survive the replay');
+
+      const backfilled = await client.query(
+        `SELECT change_type, reference_doc_id AS "referenceDocId", unit_cost::numeric AS "unitCost"
+           FROM transaction_logs WHERE id = 'txn-undefined-recv-legacy-prod'`
+      );
+      assert.equal(backfilled.rows[0]?.change_type, 'PULLOUT',
+        'a legacy receipt received after the dispatch date becomes a PULLOUT row');
+      assert.equal(backfilled.rows[0]?.referenceDocId, 'legacy-late-op',
+        'the later receipt is linked to the matching PULLOUT operation');
+      assert.equal(Number(backfilled.rows[0]?.unitCost), 42,
+        'the backfilled receipt takes the dispatch cost from the operation');
 
       const seeded = await client.query(
         `SELECT count(*)::int AS accounts FROM gl_accounts WHERE id LIKE 'replay-%'`

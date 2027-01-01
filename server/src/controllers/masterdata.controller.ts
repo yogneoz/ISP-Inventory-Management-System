@@ -657,6 +657,7 @@ try {
           damagedQty: 0,
           reservedQty: 0,
           incomingQty: 0,
+          averageCost: 0,
           minReorderLevel: newProd.minReorderLevel,
           lastUpdated: new Date().toISOString(),
         };

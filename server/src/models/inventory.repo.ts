@@ -21,7 +21,7 @@ export { MISC_PULLOUT_TXN_SQL as TXN_INSERT_NOW_SQL, miscPulloutTxnParams } from
 // ---------------------------------------------------------------------------
 
 export const STOCK_SELECT_COLUMNS =
-  'id, product_id AS "productId", branch_id AS "branchId", quantity_on_hand AS "quantityOnHand", damaged_qty AS "damagedQty", reserved_qty AS "reservedQty", incoming_qty AS "incomingQty", min_reorder_level AS "minReorderLevel", last_updated AS "lastUpdated"';
+  'id, product_id AS "productId", branch_id AS "branchId", quantity_on_hand AS "quantityOnHand", damaged_qty AS "damagedQty", reserved_qty AS "reservedQty", incoming_qty AS "incomingQty", average_cost AS "averageCost", min_reorder_level AS "minReorderLevel", last_updated AS "lastUpdated"';
 
 /** Builds the stock list query with an optional branch filter. */
 export function buildStockListQuery(branchId?: unknown): { sql: string; params: unknown[] } {
@@ -38,7 +38,7 @@ export function buildStockListQuery(branchId?: unknown): { sql: string; params: 
 export const STOCK_FIND_BY_PRODUCT_BRANCH_SQL = `SELECT ${STOCK_SELECT_COLUMNS} FROM inventory_stock WHERE product_id = $1 AND branch_id = $2 LIMIT 1`;
 
 export const STOCK_FIND_BY_ID_SQL =
-  'SELECT id, product_id AS "productId", branch_id AS "branchId", quantity_on_hand AS "quantityOnHand", damaged_qty AS "damagedQty", reserved_qty AS "reservedQty", incoming_qty AS "incomingQty", min_reorder_level AS "minReorderLevel" FROM inventory_stock WHERE id = $1';
+  'SELECT id, product_id AS "productId", branch_id AS "branchId", quantity_on_hand AS "quantityOnHand", damaged_qty AS "damagedQty", reserved_qty AS "reservedQty", incoming_qty AS "incomingQty", average_cost AS "averageCost", min_reorder_level AS "minReorderLevel" FROM inventory_stock WHERE id = $1';
 
 /** Row lock for a direct level correction. Reads the cost basis in the same
  * statement, so the value journal cannot be written from a stale average. */
@@ -46,12 +46,13 @@ export const STOCK_LOCK_BY_ID_SQL = `SELECT id, product_id AS "productId", branc
  FROM inventory_stock WHERE id = $1 FOR UPDATE`;
 
 /** Level-touching upsert (PATCH /api/stock/:id): stamps last_updated via NOW(). */
-export const STOCK_UPSERT_LEVELS_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty, reserved_qty, incoming_qty, min_reorder_level, last_updated)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+export const STOCK_UPSERT_LEVELS_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty, reserved_qty, incoming_qty, min_reorder_level, average_cost, last_updated)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
  ON CONFLICT (id) DO UPDATE SET
    quantity_on_hand = EXCLUDED.quantity_on_hand,
    damaged_qty = EXCLUDED.damaged_qty,
    min_reorder_level = EXCLUDED.min_reorder_level,
+   average_cost = EXCLUDED.average_cost,
    last_updated = NOW();`;
 
 export function stockUpsertLevelsParams(stk: Record<string, any>): unknown[] {
@@ -64,6 +65,7 @@ export function stockUpsertLevelsParams(stk: Record<string, any>): unknown[] {
     stk.reservedQty || 0,
     stk.incomingQty || 0,
     stk.minReorderLevel ?? 5,
+    stk.averageCost || 0,
   ];
 }
 
@@ -106,9 +108,15 @@ export function stockReconcileDamagedAdjustParams(
   return [shortageQty, productId, branchId];
 }
 
-export const STOCK_RECONCILE_UPSERT_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty, reserved_qty, incoming_qty)
- VALUES ($1, $2, $3, $4, $5, $6, $7)
- ON CONFLICT (id) DO UPDATE SET quantity_on_hand = EXCLUDED.quantity_on_hand;`;
+export const STOCK_RECONCILE_UPSERT_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty, reserved_qty, incoming_qty, average_cost)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ ON CONFLICT (id) DO UPDATE SET
+   quantity_on_hand = EXCLUDED.quantity_on_hand,
+   average_cost = CASE
+     WHEN EXCLUDED.quantity_on_hand > inventory_stock.quantity_on_hand
+     THEN EXCLUDED.average_cost
+     ELSE inventory_stock.average_cost
+   END;`;
 
 export function stockReconcileUpsertParams(stk: Record<string, any>): unknown[] {
   return [
@@ -119,6 +127,7 @@ export function stockReconcileUpsertParams(stk: Record<string, any>): unknown[] 
     stk.damagedQty || 0,
     stk.reservedQty || 0,
     stk.incomingQty || 0,
+    stk.averageCost || 0,
   ];
 }
 
@@ -947,21 +956,53 @@ export const STOCK_OPERATION_CANCEL_SQL = `UPDATE stock_operations SET status = 
 
 /** Locks a stock-operation row and reads the fields needed to receive it. */
 export const STOCK_OPERATION_FIND_FOR_RECEIVE_SQL =
-  'SELECT status, type, branch_id AS "branchId", date_ad AS "dateAD", destination_warehouse_id AS "destinationWarehouseId", items FROM stock_operations WHERE id = $1 FOR UPDATE';
+  'SELECT id, reference_number AS "referenceNumber", status, type, branch_id AS "branchId", date_ad AS "dateAD", date_bs AS "dateBS", destination_warehouse_id AS "destinationWarehouseId", items FROM stock_operations WHERE id = $1 FOR UPDATE';
 
 /** Full-row read by id for the receive/reverse pre-checks (mirror step 3: PG-first). */
 export const STOCK_OPERATION_FIND_BY_ID_SQL = `SELECT ${STOCK_OP_SELECT_COLUMNS} FROM stock_operations WHERE id = $1`;
 
 export const STOCK_OPERATION_SET_STATUS_SQL = 'UPDATE stock_operations SET status = $1 WHERE id = $2';
 
-/** Settles received pull-out units into the destination warehouse stock. */
-export const PULLOUT_RECEIVE_STOCK_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty)
- VALUES ($1, $2, $3, $4, 0)
+/**
+ * Settles received pull-out units into the destination warehouse stock. The
+ * destination's moving average is re-weighted by the dispatch cost stamped on
+ * the receipt, so the stock register value matches the posted GL debit.
+ */
+export const PULLOUT_RECEIVE_STOCK_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty, average_cost)
+ VALUES ($1, $2, $3, $4, 0, $5)
  ON CONFLICT (product_id, branch_id) DO UPDATE SET
+   average_cost = CASE
+     WHEN inventory_stock.quantity_on_hand + $4 > 0
+     THEN ROUND((
+       inventory_stock.quantity_on_hand * inventory_stock.average_cost + $4 * $5
+     ) / (inventory_stock.quantity_on_hand + $4), 4)
+     ELSE inventory_stock.average_cost
+   END,
    quantity_on_hand = inventory_stock.quantity_on_hand + $4,
    last_updated = CURRENT_TIMESTAMP;`;
 
-export function pulloutReceiveStockParams(destBranchId: string, item: Record<string, any>): unknown[] {
+export function pulloutReceiveStockParams(
+  destBranchId: string,
+  item: Record<string, any>,
+  unitCost = 0
+): unknown[] {
+  return [
+    `stk-${destBranchId.toLowerCase()}-${item.productId}`,
+    item.productId,
+    destBranchId,
+    Number(item.quantity) || 1,
+    Math.max(0, Number(unitCost) || 0),
+  ];
+}
+
+/** Receives damaged pull-out units into the destination's damaged pool only. */
+export const PULLOUT_RECEIVE_DAMAGED_SQL = `INSERT INTO inventory_stock (id, product_id, branch_id, quantity_on_hand, damaged_qty)
+ VALUES ($1, $2, $3, 0, $4)
+ ON CONFLICT (product_id, branch_id) DO UPDATE SET
+   damaged_qty = inventory_stock.damaged_qty + $4,
+   last_updated = CURRENT_TIMESTAMP;`;
+
+export function pulloutReceiveDamagedParams(destBranchId: string, item: Record<string, any>): unknown[] {
   return [`stk-${destBranchId.toLowerCase()}-${item.productId}`, item.productId, destBranchId, Number(item.quantity) || 1];
 }
 

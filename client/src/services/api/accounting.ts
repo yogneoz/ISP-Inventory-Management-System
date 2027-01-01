@@ -1536,6 +1536,141 @@ export interface AccountingOutboxResponse {
   summary: { owed: number; failed: number; parked: number };
 }
 
+/** One movement row in the inventory reconciliation detail view. */
+export interface InventoryReconciliationMovement {
+  id: string;
+  transactionNumber: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  branchId: string;
+  changeType: string;
+  quantityBefore: number;
+  quantityChanged: number;
+  quantityAfter: number;
+  unitCost: number;
+  value: number;
+  referenceDocId: string | null;
+  timestampAD: string;
+  timestampBS: string | null;
+  recordedAt: string;
+}
+
+/** One GL line related to inventory, COGS or stock expense. */
+export interface InventoryReconciliationJournalLine {
+  id: string;
+  journalId: string;
+  journalNo: string;
+  journalDateAD: string;
+  branchId: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  debit: number;
+  credit: number;
+  memo: string | null;
+  sourceType: string;
+  sourceId: string | null;
+  status: string;
+  postedAt: string;
+}
+
+export interface InventoryReconciliationIntegrityIssue {
+  code: string;
+  message: string;
+  branchId: string | null;
+  transactionId?: string;
+  documentId?: string | null;
+  referenceDocId?: string | null;
+  changeType?: string;
+  expected?: number | null;
+  actual?: number | null;
+}
+
+export interface InventoryReconciliationResponse {
+  from: string;
+  to: string;
+  asOf: string;
+  branchId: string | null;
+  accounts: {
+    inventory: { id: string; code: string; name: string };
+    cogs: { id: string; code: string; name: string };
+    stockExpense: { id: string; code: string; name: string };
+  };
+  branches: Array<{
+    branchId: string;
+    branchCode: string;
+    branchName: string;
+    valuation: number;
+    control: number;
+    difference: number;
+    reconciled: boolean;
+  }>;
+  products: Array<{
+    branchId: string;
+    branchCode: string;
+    branchName: string;
+    productId: string;
+    sku: string;
+    productName: string;
+    quantity: number;
+    averageCost: number;
+    value: number;
+  }>;
+  totals: { valuation: number; control: number; difference: number; reconciled: boolean };
+  cogs: {
+    posted: number;
+    sourceAmount: number;
+    difference: number;
+    reconciled: boolean;
+    branches: Array<{
+      branchId: string;
+      branchCode: string;
+      posted: number;
+      sourceAmount: number;
+      difference: number;
+      reconciled: boolean;
+    }>;
+  };
+  stockExpense: {
+    posted: number;
+    sourceAmount: number;
+    difference: number;
+    reconciled: boolean;
+    branches: Array<{
+      branchId: string;
+      branchCode: string;
+      posted: number;
+      sourceAmount: number;
+      difference: number;
+      reconciled: boolean;
+    }>;
+  };
+  movements: InventoryReconciliationMovement[];
+  journalLines: InventoryReconciliationJournalLine[];
+  integrity: {
+    ok: boolean;
+    issueCount: number;
+    issues: InventoryReconciliationIntegrityIssue[];
+  };
+}
+
+/** Inventory-to-finance reconciliation with movement and journal detail. */
+export async function getInventoryReconciliation(params: {
+  branchId?: string;
+  from?: string;
+  to?: string;
+  asOf?: string;
+} = {}): Promise<InventoryReconciliationResponse> {
+  const search = new URLSearchParams();
+  if (params.branchId && params.branchId !== 'ALL') search.append('branchId', params.branchId);
+  if (params.from) search.append('from', params.from);
+  if (params.to) search.append('to', params.to);
+  if (params.asOf) search.append('asOf', params.asOf);
+  const qs = search.toString();
+  return fetchJson(`/api/accounting/inventory-reconciliation${qs ? `?${qs}` : ''}`);
+}
+
 /** Pending/failed accounting outbox rows, with attempts and last error. */
 export async function getAccountingOutbox(params?: {
   status?: string;

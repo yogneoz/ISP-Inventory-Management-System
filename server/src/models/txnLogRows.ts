@@ -114,6 +114,7 @@ export function findOrCreateDemoStock(
       damagedQty: 0,
       reservedQty: 0,
       incomingQty: 0,
+      averageCost: 0,
       minReorderLevel: 5,
       lastUpdated: new Date().toISOString(),
     };
@@ -153,6 +154,8 @@ export interface LedgerReplayRow {
   changeType: string;
   quantityChanged: number;
   timestampAD: string | Date;
+  /** Wall-clock record timestamp; falls back to timestampAD for legacy rows. */
+  recordedAt?: string | Date;
 }
 
 export interface LedgerBalanceUpdate {
@@ -215,9 +218,12 @@ export function replayLedgerBalances(rows: readonly LedgerReplayRow[]): LedgerRe
 
   for (const bucket of groups.values()) {
     bucket.sort((a, b) => {
-      const at = new Date(a.timestampAD).getTime();
-      const bt = new Date(b.timestampAD).getTime();
+      const at = new Date(a.recordedAt ?? a.timestampAD).getTime();
+      const bt = new Date(b.recordedAt ?? b.timestampAD).getTime();
       if (at !== bt) return at - bt;
+      const ast = new Date(a.timestampAD).getTime();
+      const bst = new Date(b.timestampAD).getTime();
+      if (ast !== bst) return ast - bst;
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
 

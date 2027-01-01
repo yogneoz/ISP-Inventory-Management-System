@@ -105,16 +105,16 @@ const FRONT_DESK = {
   canSwitchUser: false,
 } as any;
 
-const REPORT_YEAR = new Date().getUTCFullYear();
+const REPORT_TODAY = businessDateAD();
 const EMPLOYEES = [
   ['hr-rpt-emp-a1', 'RPT-A1', 'Report Alice', BRANCH_A, 'Operations', true, '2020-01-01', null],
   ['hr-rpt-emp-a2', 'RPT-A2', 'Report Bob', BRANCH_A, 'Operations', true, '2020-01-01', null],
   ['hr-rpt-emp-a3', 'RPT-A3', 'Report Cara', BRANCH_A, 'Sales', true, '2020-01-01', null],
-  ['hr-rpt-emp-a4', 'RPT-A4', 'Report Dana Inactive', BRANCH_A, 'Sales', false, '2020-01-01', `${REPORT_YEAR}-02-14`],
+  ['hr-rpt-emp-a4', 'RPT-A4', 'Report Dana Inactive', BRANCH_A, 'Sales', false, '2020-01-01', REPORT_TODAY],
   ['hr-rpt-emp-b1', 'RPT-B1', 'Report Dan', BRANCH_B, 'Operations', true, '2020-01-01', null],
   ['hr-rpt-emp-b2', 'RPT-B2', 'Report Eve', BRANCH_B, null, true, '2020-01-01', null],
   ['hr-rpt-emp-b3', 'RPT-B3', 'Report Fay', BRANCH_B, 'Support', true, '2020-01-01', null],
-  ['hr-rpt-emp-b4', 'RPT-B4', 'Report Gus Inactive', BRANCH_B, 'Support', false, '2020-01-01', `${REPORT_YEAR}-08-09`],
+  ['hr-rpt-emp-b4', 'RPT-B4', 'Report Gus Inactive', BRANCH_B, 'Support', false, '2020-01-01', REPORT_TODAY],
 ] as const;
 
 // Posted/paid runs only. The DRAFT run and its line are deliberately present
@@ -141,12 +141,12 @@ const PAYROLL_LINES = [
 ] as const;
 
 const ATTENDANCE = [
-  ['hr-rpt-att-a1-present', 'hr-rpt-emp-a1', BRANCH_A, `${REPORT_YEAR}-03-01`, 'PRESENT', 2],
-  ['hr-rpt-att-a2-absent', 'hr-rpt-emp-a2', BRANCH_A, `${REPORT_YEAR}-03-01`, 'ABSENT', 0],
-  ['hr-rpt-att-b1-leave', 'hr-rpt-emp-b1', BRANCH_B, `${REPORT_YEAR}-03-01`, 'LEAVE', 0],
-  ['hr-rpt-att-b2-half', 'hr-rpt-emp-b2', BRANCH_B, `${REPORT_YEAR}-03-02`, 'HALF_DAY', 1.5],
-  ['hr-rpt-att-b3-holiday', 'hr-rpt-emp-b3', BRANCH_B, `${REPORT_YEAR}-03-03`, 'HOLIDAY', 0],
-  ['hr-rpt-att-a3-weekend', 'hr-rpt-emp-a3', BRANCH_A, `${REPORT_YEAR}-03-06`, 'WEEKEND', 0],
+  ['hr-rpt-att-a1-present', 'hr-rpt-emp-a1', BRANCH_A, REPORT_TODAY, 'PRESENT', 2],
+  ['hr-rpt-att-a2-absent', 'hr-rpt-emp-a2', BRANCH_A, REPORT_TODAY, 'ABSENT', 0],
+  ['hr-rpt-att-b1-leave', 'hr-rpt-emp-b1', BRANCH_B, REPORT_TODAY, 'LEAVE', 0],
+  ['hr-rpt-att-b2-half', 'hr-rpt-emp-b2', BRANCH_B, REPORT_TODAY, 'HALF_DAY', 1.5],
+  ['hr-rpt-att-b3-holiday', 'hr-rpt-emp-b3', BRANCH_B, REPORT_TODAY, 'HOLIDAY', 0],
+  ['hr-rpt-att-a3-weekend', 'hr-rpt-emp-a3', BRANCH_A, REPORT_TODAY, 'WEEKEND', 0],
 ] as const;
 
 const REQUESTS = [
@@ -568,7 +568,7 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
 
   test('attrition counts stored separation dates and refuses to invent a rate without a baseline', async () => {
     const boundary = await get(
-      `/api/hr/reports/workforce?dateFrom=${REPORT_YEAR}-02-14&dateTo=${REPORT_YEAR}-02-14`,
+      `/api/hr/reports/workforce?dateFrom=${REPORT_TODAY}&dateTo=${REPORT_TODAY}`,
       managerAToken
     );
     assert.equal(boundary.status, 200, JSON.stringify(boundary.json));
@@ -576,8 +576,9 @@ describe('HR workforce reports (real HTTP + PostgreSQL)', { skip: skipNoDb }, ()
     assert.equal(boundary.json.attrition.headcountAtStart, 4);
     assert.equal(boundary.json.attrition.ratePercent, 25);
 
+    const dayAfterDate = addDaysAD(REPORT_TODAY, 1);
     const dayAfter = await get(
-      `/api/hr/reports/workforce?dateFrom=${REPORT_YEAR}-02-15&dateTo=${REPORT_YEAR}-12-31`,
+      `/api/hr/reports/workforce?dateFrom=${dayAfterDate}&dateTo=${addDaysAD(dayAfterDate, 30)}`,
       managerAToken
     );
     assert.equal(dayAfter.status, 200, JSON.stringify(dayAfter.json));

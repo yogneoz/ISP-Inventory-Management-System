@@ -893,6 +893,10 @@ CREATE TABLE IF NOT EXISTS transaction_logs (
     unit_cost NUMERIC(12, 2) DEFAULT 0.00,
     reference_doc_id VARCHAR(100),
     timestamp_ad TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Wall-clock insert timestamp. timestamp_ad is the Nepal business date
+    -- (stock operations stamp midnight UTC), so ordering history and latest-row
+    -- reads use recorded_at instead.
+    recorded_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     timestamp_bs VARCHAR(20),
     fiscal_year_id VARCHAR(50) REFERENCES fiscal_years(id) ON DELETE SET NULL,
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
@@ -4928,6 +4932,7 @@ CREATE INDEX IF NOT EXISTS idx_txn_timestamp ON transaction_logs(timestamp_ad DE
 CREATE INDEX IF NOT EXISTS idx_txn_type ON transaction_logs(change_type);
 CREATE INDEX IF NOT EXISTS idx_transaction_logs_fiscal_year_id ON transaction_logs(fiscal_year_id) WHERE fiscal_year_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_transaction_logs_demo ON transaction_logs(id) WHERE is_demo = TRUE;
+CREATE INDEX IF NOT EXISTS idx_transaction_logs_recorded ON transaction_logs(recorded_at DESC, id DESC);
 -- Same BRIN treatment as audit_logs: time-ordered inserts, range-bounded reads,
 -- and the B-tree on the same column kept for the ordered listing.
 CREATE INDEX IF NOT EXISTS idx_txn_timestamp_brin ON transaction_logs USING brin (timestamp_ad);
