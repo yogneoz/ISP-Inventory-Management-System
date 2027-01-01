@@ -1166,6 +1166,10 @@ export function buildScreenRoutes(props: ScreenRouteProps): AppRoute[] {
         <PostingRulesRegister
           dateMode={dateMode}
           currentUser={currentUser}
+          onOpenSource={(tab, recordId) => {
+            handleSelectTab(tab);
+            if (recordId) handleRecordRouteChange({ kind: 'detail', id: recordId });
+          }}
         />
     )),
     screenRoute('subledgers', (

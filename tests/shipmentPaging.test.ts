@@ -89,10 +89,11 @@ describe('shipment list filters', () => {
     assert.deepEqual(q.params, [['WH001', 'WH002']]);
   });
 
-  test('search escapes LIKE wildcards and spans tracking code, branches and items', () => {
+  test('search escapes LIKE wildcards and spans tracking code, id, branches and items', () => {
     assert.equal(escapeShipmentSearch('50%_off'), '50\\%\\_off');
     const q = buildShipmentListSql({ search: 'ST-100%' });
     assert.match(q.sql, /tracking_code ILIKE \$1 ESCAPE/);
+    assert.match(q.sql, / OR id ILIKE \$1 ESCAPE/);
     assert.match(q.sql, /source_branch_name, ''\) ILIKE \$1 ESCAPE/);
     assert.match(q.sql, /destination_branch_name, ''\) ILIKE \$1 ESCAPE/);
     assert.match(q.sql, /items::text, ''\) ILIKE \$1 ESCAPE/);
@@ -151,8 +152,9 @@ describe('mirror twin (PG-down demo mode)', () => {
     assert.deepEqual(filterShipmentsMirror(rows, { branchId: 'BR01', direction: 'CREATED' }).map((r) => r.id), ['b']);
   });
 
-  test('searches tracking code, branch names and item lines', () => {
+  test('searches tracking code, id, branch names and item lines', () => {
     assert.deepEqual(filterShipmentsMirror(rows, { search: 'st-3' }).map((r) => r.id), ['c']);
+    assert.deepEqual(filterShipmentsMirror(rows, { search: 'b' }).map((r) => r.id), ['b']);
     assert.deepEqual(filterShipmentsMirror(rows, { search: 'router' }).map((r) => r.id), ['a']);
   });
 

@@ -126,6 +126,7 @@ function buildShipmentWhere(opts: ShipmentListOptions): { where: string; params:
     params.push(`%${escapeShipmentSearch(term)}%`);
     conds.push(
       `(tracking_code ILIKE $${params.length} ESCAPE '\\'` +
+        ` OR id ILIKE $${params.length} ESCAPE '\\'` +
         ` OR COALESCE(source_branch_name, '') ILIKE $${params.length} ESCAPE '\\'` +
         ` OR COALESCE(destination_branch_name, '') ILIKE $${params.length} ESCAPE '\\'` +
         ` OR COALESCE(items::text, '') ILIKE $${params.length} ESCAPE '\\')`
@@ -238,6 +239,7 @@ export function filterShipmentsMirror(rows: readonly any[], opts: ShipmentListOp
     if (direction === 'RECEIVED' && (requested ? destination !== requested : !destination)) return false;
     if (term) {
       const haystack = [
+        row?.id,
         row?.trackingCode,
         row?.sourceBranchName,
         row?.destinationBranchName,
