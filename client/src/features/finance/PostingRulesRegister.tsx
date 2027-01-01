@@ -32,9 +32,11 @@ import type {
   AccountingSubledger,
   ChartHealth,
   ControlReconciliationResponse,
+  InventoryReconciliationMovement,
   InventoryReconciliationResponse,
   PostingDefault,
 } from '../../services/api/accounting';
+import type { NavTab } from '../../components/layout/Sidebar';
 import { isOperationAllowed } from '../../utils/permissions';
 import {
   AccountingRegisterShell,
@@ -71,6 +73,42 @@ const EMPTY_STATE: RulesState = {
 };
 
 type RulesTab = 'RULES' | 'CONTROL' | 'INVENTORY' | 'OUTBOX';
+
+interface MovementSourceTarget {
+  tab: NavTab;
+  recordId?: string;
+}
+
+function movementSourceTarget(row: InventoryReconciliationMovement): MovementSourceTarget | null {
+  const reference = row.referenceDocId?.trim() || undefined;
+  switch (row.changeType) {
+    case 'SALES_INVOICE':
+    case 'SALES_INVOICE_CANCELLED':
+      return { tab: 'sales-list', recordId: reference };
+    case 'SALES_RETURN':
+    case 'SALES_RETURN_CANCELLED':
+      return { tab: 'sales-returns', recordId: reference };
+    case 'PURCHASE_INVOICE':
+    case 'PURCHASE_INVOICE_CANCELLED':
+      return { tab: 'purchase-list', recordId: reference };
+    case 'PURCHASE_RETURN':
+    case 'PURCHASE_RETURN_CANCELLED':
+      return { tab: 'purchase-returns', recordId: reference };
+    case 'TRANSFER_IN':
+    case 'TRANSFER_OUT':
+    case 'TRANSFER_CANCELLED':
+    case 'TRANSFER_RECEIPT_CANCELLED':
+      return { tab: 'shipment-list', recordId: reference };
+    case 'PULLOUT':
+      return { tab: 'pullout-report' };
+    case 'DAMAGE':
+    case 'DAMAGE_REVERSED':
+    case 'DISPOSAL':
+      return { tab: 'damage-report' };
+    default:
+      return reference ? { tab: 'stock-ledger' } : null;
+  }
+}
 
 const panel =
   'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900/40';
@@ -617,13 +655,98 @@ const AccountControlView: React.FC<{ state: RulesState; branchId: string }> = ({
 };
 
 
+const PeriodTiePanel: React.FC<{
+  title: string;
+  description: string;
+  tie: InventoryReconciliationResponse['cogs'] | InventoryReconciliationResponse['stockExpense'];
+}> = ({ title, description, tie }) => {
+  const activeBranches = tie.branches.filter(
+    (branch) => branch.posted !== 0 || branch.sourceAmount !== 0 || branch.difference !== 0
+  );
+  return (
+    <div className={`${panel} overflow-hidden`}>
+      <div className={`${panelHeader} flex flex-wrap items-center justify-between gap-2`}>
+        <div>
+          <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">{title}</h3>
+          <p className={subtle}>{description}</p>
+        </div>
+        <StatusPill
+          ok={tie.reconciled}
+          okLabel="Tied"
+          badLabel={`Difference ${money(tie.difference)}`}
+        />
+      </div>
+      <div className="grid grid-cols-3 gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
+        <div>
+          <p className={sectionLabel}>Posted</p>
+          <p className="mt-1 font-mono text-sm font-bold text-slate-800 dark:text-slate-100">{money(tie.posted)}</p>
+        </div>
+        <div>
+          <p className={sectionLabel}>Source movements</p>
+          <p className="mt-1 font-mono text-sm font-bold text-slate-800 dark:text-slate-100">{money(tie.sourceAmount)}</p>
+        </div>
+        <div>
+          <p className={sectionLabel}>Difference</p>
+          <p className="mt-1 font-mono text-sm font-bold text-slate-800 dark:text-slate-100">{money(tie.difference)}</p>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-[11px]">
+          <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+            <tr>
+              <th className="px-3 py-2">Branch</th>
+              <th className="px-3 py-2 text-right">Posted</th>
+              <th className="px-3 py-2 text-right">Source</th>
+              <th className="px-3 py-2 text-right">Difference</th>
+              <th className="px-3 py-2">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {activeBranches.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-4 text-center text-slate-400">
+                  No posted or source amounts in this period.
+                </td>
+              </tr>
+            ) : (
+              activeBranches.map((branch) => (
+                <tr
+                  key={branch.branchId}
+                  className={!branch.reconciled ? 'bg-rose-50/60 dark:bg-rose-950/20' : ''}
+                >
+                  <td className="px-3 py-2">
+                    <span className="mr-1.5 font-mono text-[10px] text-slate-400">{branch.branchCode}</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{branch.branchId}</span>
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono">{money(branch.posted)}</td>
+                  <td className="px-3 py-2 text-right font-mono">{money(branch.sourceAmount)}</td>
+                  <td className={`px-3 py-2 text-right font-mono ${branch.reconciled ? '' : 'font-bold text-rose-600 dark:text-rose-400'}`}>
+                    {money(branch.difference)}
+                  </td>
+                  <td className="px-3 py-2">
+                    <StatusPill ok={branch.reconciled} okLabel="Tied" badLabel="Difference" />
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
 const InventoryReconciliationView: React.FC<{
   report: InventoryReconciliationResponse | null;
   loading: boolean;
   error: string;
   branchId: string;
   onRefresh: () => void;
-}> = ({ report, loading, error, branchId, onRefresh }) => {
+  onOpenSource?: (tab: NavTab, recordId?: string) => void;
+}> = ({ report, loading, error, branchId, onRefresh, onOpenSource }) => {
+  const unreconciledBranches = report
+    ? report.branches.filter((branch) => !branch.reconciled).length
+    : 0;
   return (
     <div className="space-y-4">
       <div className={`${panel} overflow-hidden`}>
@@ -680,7 +803,7 @@ const InventoryReconciliationView: React.FC<{
                   label: 'INTEGRITY ISSUES',
                   value: String(report.integrity.issueCount),
                   tone: KPI_TONE_TEXT[report.integrity.ok ? 'emerald' : 'rose'],
-                  hint: 'Before/after, cost and journal checks',
+                  hint: 'Valuation, movement, cost and journal checks',
                 },
               ]}
             />
@@ -716,6 +839,79 @@ const InventoryReconciliationView: React.FC<{
       {report ? (
         <>
           <div className={`${panel} overflow-hidden`}>
+            <div className={`${panelHeader} flex flex-wrap items-center justify-between gap-2`}>
+              <div>
+                <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Branch valuation vs INVENTORY control
+                </h3>
+                <p className={subtle}>
+                  Stock register value by branch compared with the posted INVENTORY control account through the as-of date.
+                </p>
+              </div>
+              <StatusPill
+                ok={unreconciledBranches === 0}
+                okLabel="All branches agree"
+                badLabel={`${unreconciledBranches} branch${unreconciledBranches === 1 ? '' : 'es'} with difference`}
+              />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Branch</th>
+                    <th className="px-3 py-2 text-right">Valuation</th>
+                    <th className="px-3 py-2 text-right">Control</th>
+                    <th className="px-3 py-2 text-right">Difference</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {report.branches.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                        No branch balances in this scope.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.branches.map((branch) => (
+                      <tr
+                        key={branch.branchId}
+                        className={!branch.reconciled ? 'bg-rose-50/60 dark:bg-rose-950/20' : ''}
+                      >
+                        <td className="px-3 py-2">
+                          <span className="mr-1.5 font-mono text-[10px] text-slate-400">{branch.branchCode}</span>
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">{branch.branchName}</span>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">{money(branch.valuation)}</td>
+                        <td className="px-3 py-2 text-right font-mono">{money(branch.control)}</td>
+                        <td className={`px-3 py-2 text-right font-mono ${branch.reconciled ? '' : 'font-bold text-rose-600 dark:text-rose-400'}`}>
+                          {money(branch.difference)}
+                        </td>
+                        <td className="px-3 py-2">
+                          <StatusPill ok={branch.reconciled} okLabel="Reconciled" badLabel="Difference" />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <PeriodTiePanel
+              title="Cost of goods sold tie-out"
+              description="Posted COGS against sale and return movement rows in the selected period."
+              tie={report.cogs}
+            />
+            <PeriodTiePanel
+              title="Stock expense tie-out"
+              description="Posted stock expense against adjustment and damage movement rows in the selected period."
+              tie={report.stockExpense}
+            />
+          </div>
+
+          <div className={`${panel} overflow-hidden`}>
             <div className={panelHeader}>
               <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">Related movements</h3>
               <p className={subtle}>
@@ -746,20 +942,41 @@ const InventoryReconciliationView: React.FC<{
                       </td>
                     </tr>
                   ) : (
-                    report.movements.map((row) => (
-                      <tr key={`${row.id}-${row.timestampAD}`} className="align-top">
-                        <td className="whitespace-nowrap px-3 py-2 font-mono">{String(row.timestampAD).slice(0, 10)}</td>
-                        <td className="px-3 py-2 font-mono">{row.branchId}</td>
-                        <td className="px-3 py-2">{row.productName || row.productId}</td>
-                        <td className="px-3 py-2 font-mono text-[10px]">{row.changeType}</td>
-                        <td className="px-3 py-2 text-right font-mono">{row.quantityBefore}</td>
-                        <td className="px-3 py-2 text-right font-mono">{row.quantityChanged}</td>
-                        <td className="px-3 py-2 text-right font-mono">{row.quantityAfter}</td>
-                        <td className="px-3 py-2 text-right font-mono">{money(row.unitCost)}</td>
-                        <td className="px-3 py-2 text-right font-mono">{money(row.value)}</td>
-                        <td className="px-3 py-2 font-mono text-[10px]">{row.referenceDocId || '—'}</td>
-                      </tr>
-                    ))
+                    report.movements.map((row) => {
+                      const reference = row.referenceDocId?.trim() || '';
+                      const target = reference ? movementSourceTarget(row) : null;
+                      return (
+                        <tr key={`${row.id}-${row.timestampAD}`} className="align-top">
+                          <td className="whitespace-nowrap px-3 py-2 font-mono">{String(row.timestampAD).slice(0, 10)}</td>
+                          <td className="px-3 py-2 font-mono">{row.branchId}</td>
+                          <td className="px-3 py-2">{row.productName || row.productId}</td>
+                          <td className="px-3 py-2 font-mono text-[10px]">{row.changeType}</td>
+                          <td className="px-3 py-2 text-right font-mono">{row.quantityBefore}</td>
+                          <td className="px-3 py-2 text-right font-mono">{row.quantityChanged}</td>
+                          <td className="px-3 py-2 text-right font-mono">{row.quantityAfter}</td>
+                          <td className="px-3 py-2 text-right font-mono">{money(row.unitCost)}</td>
+                          <td className="px-3 py-2 text-right font-mono">{money(row.value)}</td>
+                          <td className="px-3 py-2 font-mono text-[10px]">
+                            {reference ? (
+                              target && onOpenSource ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenSource(target.tab, target.recordId)}
+                                  className="font-mono text-[10px] font-semibold text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400"
+                                  title="Open source document"
+                                >
+                                  {reference}
+                                </button>
+                              ) : (
+                                reference
+                              )
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -821,10 +1038,9 @@ const InventoryReconciliationView: React.FC<{
   );
 };
 
-export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
-  dateMode,
-  currentUser,
-}) => {
+export const PostingRulesRegister: React.FC<
+  AccountingScreenProps & { onOpenSource?: (tab: NavTab, recordId?: string) => void }
+> = ({ dateMode, currentUser, onOpenSource }) => {
   // Workspace data: owned by BootstrapDataProvider (step 6 of the App split).
   const { branches } = useBootstrapData();
   const scope = useAccountingScope(branches, currentUser, { tab: 'posting-rules' });
@@ -954,7 +1170,7 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVisible, tab, scope.branchId, scope.fromDate, scope.asOfDate, activationKey, inventoryReloadKey]);
+  }, [isVisible, tab, scope.branchId, scope.fromDate, scope.asOfDate, activationKey, inventoryReloadKey, reloadKey]);
 
   const canPost = isOperationAllowed('gl-post', currentUser?.role);
 
@@ -1159,6 +1375,7 @@ export const PostingRulesRegister: React.FC<AccountingScreenProps> = ({
               error={inventoryError}
               branchId={scope.branchId}
               onRefresh={() => setInventoryReloadKey((key) => key + 1)}
+              onOpenSource={onOpenSource}
             />
           ) : (
             <div className={`${panel} overflow-hidden`}>

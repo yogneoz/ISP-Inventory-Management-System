@@ -1189,6 +1189,41 @@ describe('stock operations post value to the ledger (real HTTP + PostgreSQL)', {
     assert.equal(cleanAgain.integrity.ok, true, JSON.stringify(cleanAgain.integrity.issues));
   });
 
+  test('reconciliation includes branch valuation-to-control mismatches in integrity', async () => {
+    const before = await pool!.query(
+      `SELECT average_cost::text AS "averageCost"
+         FROM inventory_stock WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, BR]
+    );
+    assert.ok(before.rows[0], 'fixture stock row exists');
+    await pool!.query(
+      `UPDATE inventory_stock SET average_cost = average_cost + 1
+        WHERE product_id = $1 AND branch_id = $2`,
+      [PRODUCT, BR]
+    );
+    try {
+      const report = await reconciliationReport();
+      const branch = report.branches.find((row: any) => row.branchId === BR);
+      assert.ok(branch, 'branch detail is returned for the mismatched branch');
+      assert.equal(branch.reconciled, false);
+      assert.equal(report.integrity.ok, false);
+      const issue = report.integrity.issues.find(
+        (entry: any) => entry.code === 'VALUATION_CONTROL_MISMATCH' && entry.branchId === BR
+      );
+      assert.ok(issue, `expected VALUATION_CONTROL_MISMATCH in ${JSON.stringify(report.integrity.issues)}`);
+      assert.equal(issue.expected, branch.control);
+      assert.equal(issue.actual, branch.valuation);
+    } finally {
+      await pool!.query(
+        `UPDATE inventory_stock SET average_cost = $3::numeric
+          WHERE product_id = $1 AND branch_id = $2`,
+        [PRODUCT, BR, before.rows[0].averageCost]
+      );
+    }
+    const clean = await reconciliationReport();
+    assert.equal(clean.integrity.ok, true, JSON.stringify(clean.integrity.issues));
+  });
+
   test('a cancelled pullout cannot be received and a receipt reweights destination stock', async () => {
     await postStockOperation({
       id: 'sa-cancelled-receive',

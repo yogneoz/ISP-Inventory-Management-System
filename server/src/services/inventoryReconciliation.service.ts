@@ -342,6 +342,19 @@ export async function readInventoryReconciliation(
       actual: journalValue,
     });
   }
+  for (const branch of branchRows) {
+    if (branch.reconciled) continue;
+    issues.push({
+      code: 'VALUATION_CONTROL_MISMATCH',
+      message:
+        `Branch ${branch.branchCode} (${branch.branchName}) stock valuation ${branch.valuation.toFixed(2)} ` +
+        `does not match INVENTORY control ${branch.control.toFixed(2)} ` +
+        `(difference ${branch.difference.toFixed(2)}).`,
+      branchId: branch.branchId,
+      expected: branch.control,
+      actual: branch.valuation,
+    });
+  }
 
   return {
     from,
